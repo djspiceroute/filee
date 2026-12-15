@@ -109,6 +109,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// The file commands and view controls under the title bar (CommandBar). ⌥⌘T or View > Show or Hide Toolbar.
     let commandBar = CommandBar()
     private(set) var toolbarVisible = true
+    /// The side preview (PreviewPane), right of the panes.
+    let preview = PreviewPane()
+    private(set) var previewVisible = false
     let statusBar = StatusBar()
     let transfers = TransferPanel()
     let toast = Toast()
@@ -149,6 +152,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         dualPane = state.dualPane
         sidebarVisible = state.sidebarVisible
         toolbarVisible = state.toolbarVisible
+        previewVisible = state.previewVisible
         sidebarWidth = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, CGFloat(state.sidebarWidth)))
         showHidden = Theme.settings.showHidden
         activePaneIndex = min(max(0, state.activePane), 1)
@@ -193,7 +197,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             self.copyFolderPath(of: self.activePane)
         }
         for v in [titleBar, commandBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
-                  transfers, statusBar, toast] as [NSView] {
+                  preview, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
         layoutAll()
@@ -226,7 +230,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         sidebarDivider.frame = NSRect(x: sideW, y: top, width: sidebarVisible ? 1 : 0, height: h)
         sidebarHandle.frame = NSRect(x: sideW - 3, y: top, width: 7, height: h)
         let x0 = sideW + (sidebarVisible ? 1 : 0)
-        let w = b.width - x0
+        // The preview takes its width from the panes' right, never below 2 × 220 px of panes.
+        let previewW: CGFloat = previewVisible ? min(PreviewPane.width, max(0, b.width - x0 - 440)) : 0
+        preview.setShown(previewVisible && previewW > 0)
+        preview.frame = NSRect(x: b.width - previewW, y: top, width: previewW, height: h)
+        let w = b.width - x0 - previewW
         if dualPane {
             let half = floor((w - 1) / 2)
             panes[0].container.isHidden = false
@@ -330,6 +338,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
             QLPreviewPanel.shared().reloadData()
         }
+        if previewVisible { preview.show(sel) }
         refreshCommandBar()
     }
 
@@ -340,6 +349,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func appearanceChanged() {
         titleBar.appearanceChanged()
         commandBar.appearanceChanged()
+        preview.appearanceChanged()
         statusBar.appearanceChanged()
         transfers.appearanceChanged()
         toast.applyColours()
@@ -418,6 +428,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleSidebar":
             sidebarVisible.toggle()
             layoutAll()
+            stateChanged()
+        case "togglePreview":
+            previewVisible.toggle()
+            layoutAll()
+            preview.show(activePane.selectedItems)
             stateChanged()
         case "toggleToolbar":
             toolbarVisible.toggle()
@@ -980,6 +995,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleDualPane": return dualPane
         case "toggleSidebar": return sidebarVisible
         case "toggleToolbar": return toolbarVisible
+        case "togglePreview": return previewVisible
         default: return false
         }
     }

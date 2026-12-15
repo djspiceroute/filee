@@ -43,7 +43,8 @@ final class CommandBar: FlippedView {
          Item(id: "viewThumbnails", symbol: "square.grid.2x2", title: "", tip: "View as Thumbnails (⌘3)", kind: .toggle)],
         [Item(id: "toggleHidden", symbol: "eye.slash", title: "", tip: "Show or hide invisible files (⇧⌘I)", kind: .toggle, drop: 1),
          Item(id: "toggleDualPane", symbol: "rectangle.split.2x1", title: "", tip: "Single or dual pane (⌘1, ⌘2)", kind: .toggle),
-         Item(id: "toggleSidebar", symbol: "sidebar.left", title: "", tip: "Show or hide the sidebar (⌘B)", kind: .toggle)],
+         Item(id: "toggleSidebar", symbol: "sidebar.left", title: "", tip: "Show or hide the sidebar (⌘B)", kind: .toggle),
+         Item(id: "togglePreview", symbol: "sidebar.right", title: "", tip: "Show or hide the preview of the selected file", kind: .toggle)],
     ]
 
     static let height: CGFloat = 34

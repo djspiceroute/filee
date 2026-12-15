@@ -169,6 +169,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var sidebarVisible: Bool
     /// The command bar under the title bar (buttons for the file commands and views).
     public var toolbarVisible: Bool
+    /// The side preview right of the panes.
+    public var previewVisible: Bool
     public var sidebarWidth: Double
     public var recent: [String]
     public var dropStack: [String]
@@ -186,6 +188,7 @@ public struct AppState: Codable, Equatable, Sendable {
         dualPane = true
         sidebarVisible = true
         toolbarVisible = true
+        previewVisible = false
         sidebarWidth = 260
         recent = []
         dropStack = []
@@ -204,6 +207,7 @@ public struct AppState: Codable, Equatable, Sendable {
         dualPane = try c.decodeIfPresent(Bool.self, forKey: .dualPane) ?? d.dualPane
         sidebarVisible = try c.decodeIfPresent(Bool.self, forKey: .sidebarVisible) ?? d.sidebarVisible
         toolbarVisible = try c.decodeIfPresent(Bool.self, forKey: .toolbarVisible) ?? d.toolbarVisible
+        previewVisible = try c.decodeIfPresent(Bool.self, forKey: .previewVisible) ?? d.previewVisible
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? d.sidebarWidth
         recent = try c.decodeIfPresent([String].self, forKey: .recent) ?? d.recent
         dropStack = try c.decodeIfPresent([String].self, forKey: .dropStack) ?? d.dropStack

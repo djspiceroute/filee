@@ -49,6 +49,7 @@ enum CommandCatalog {
         .init(id: "viewList", title: "View as List", key: "cmd+5", args: nil),
         .init(id: "toggleSidebar", title: "Show or Hide Sidebar", key: "cmd+b", args: nil),
         .init(id: "toggleToolbar", title: "Show or Hide Toolbar", key: nil, args: nil),
+        .init(id: "togglePreview", title: "Show or Hide Preview", key: nil, args: nil),
         .init(id: "sort", title: "Sort by Name", key: nil, args: "name"),
         .init(id: "sort", title: "Sort by Kind", key: nil, args: "kind"),
         .init(id: "sort", title: "Sort by Size", key: nil, args: "size"),

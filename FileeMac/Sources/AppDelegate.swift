@@ -322,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.dualPane = w.dualPane
             state.sidebarVisible = w.sidebarVisible
             state.toolbarVisible = w.toolbarVisible
+            state.previewVisible = w.previewVisible
             state.sidebarWidth = Double(w.sidebarWidth)
         }
         state.zoomSteps = Theme.zoomSteps
@@ -523,7 +524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu("View", [
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), sep(),
-            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"), cmd("Show or Hide Invisible Files", "toggleHidden"),
+            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"), cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
             cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
             cmd("Expand All", "expandAll"), cmd("Collapse All", "collapseAll"), sep(),

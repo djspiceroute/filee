@@ -208,7 +208,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         commandBar.onCommand = { [weak self] id, args in
             guard let self else { return }
             self.perform(id, args: args)
-            if !id.hasPrefix("toggle") { self.activePane.focusContent() }
+            // Back to the files, unless the command opened a field of its own (Rename's name field).
+            if !id.hasPrefix("toggle"), (self.window?.firstResponder as? NSTextView)?.isFieldEditor != true {
+                self.activePane.focusContent()
+            }
         }
         commandBar.menuFor = { [weak self] id in self?.commandBarMenu(id) }
         titleBar.copyButton.onClick = { [weak self] in

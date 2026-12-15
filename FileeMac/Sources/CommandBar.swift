@@ -199,15 +199,18 @@ final class CommandBar: FlippedView {
             while maxDrop > 0, width(of: leftViews, labels: false, maxDrop: maxDrop) > avail { maxDrop -= 1 }
         }
         var x = pad
+        // Never under the right-hand group: at the narrowest windows the last buttons hide (their commands stay in
+        // the menus and the right-click menu).
+        let leftEnd = w - pad - rightW
         for g in leftViews {
             var any = false
             for b in g {
                 let item = items[b.identifier!.rawValue]!
-                let show = item.drop <= maxDrop && x < w
+                let bw = buttonWidth(b, labels: labels)
+                let show = item.drop <= maxDrop && x + bw <= leftEnd
                 b.isHidden = !show
                 guard show else { continue }
                 b.imagePosition = (labels || item.kind == .menu) ? .imageLeading : .imageOnly
-                let bw = buttonWidth(b, labels: labels)
                 b.frame = NSRect(x: x, y: ((h - bh) / 2).rounded(), width: bw, height: bh)
                 x += bw + gap
                 any = true

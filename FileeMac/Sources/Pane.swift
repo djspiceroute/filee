@@ -471,8 +471,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageAction.target = self
         messageAction.action = #selector(clickMessageAction)
         messageAction.isHidden = true
-        container.addSubview(messageAction)
-        for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel] as [NSView] { container.addSubview(v) }
+        // The message's button goes above contentHost (added last): under it, the file view took its clicks.
+        for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction] as [NSView] { container.addSubview(v) }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -534,6 +534,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     var qaMessageAction: String { messageAction.isHidden ? "" : messageAction.title }
     func qaRunMessageAction() -> Bool {
         guard !messageAction.isHidden else { return false }
+        // A real click must reach it: a hit test at its centre lands on the button, not on a view above it.
+        let centre = NSPoint(x: messageAction.frame.midX, y: messageAction.frame.midY)
+        guard let hit = container.hitTest(container.superview?.convert(centre, from: container) ?? centre),
+              hit === messageAction || hit.isDescendant(of: messageAction) else { return false }
         clickMessageAction()
         return true
     }

@@ -601,6 +601,11 @@ final class QAHarness {
             guard let b = wc.commandBar.buttons[step["id"] as? String ?? ""], !b.isHidden, b.isEnabled else {
                 record(step, ok: false, ["error": "no enabled button"]); done(); return
             }
+            // A real click must reach it: nothing (another group, an overlay) sits over the button.
+            let bar = wc.commandBar
+            if let sup = bar.superview, bar.hitTest(sup.convert(NSPoint(x: b.frame.midX, y: b.frame.midY), from: bar)) !== b {
+                record(step, ok: false, ["error": "covered"]); done(); return
+            }
             b.performClick(nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step); done() }
 

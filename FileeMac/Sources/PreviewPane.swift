@@ -44,6 +44,8 @@ final class PreviewPane: FlippedView {
     func setShown(_ shown: Bool) {
         isHidden = !shown
         if !shown {
+            debounce?.cancel()
+            debounce = nil
             preview?.close()
             preview?.removeFromSuperview()
             preview = nil
@@ -61,6 +63,7 @@ final class PreviewPane: FlippedView {
     }
 
     private func render(_ items: [FileItem]) {
+        guard !isHidden else { return }
         guard let item = items.first else {
             shownPath = nil
             preview?.previewItem = nil

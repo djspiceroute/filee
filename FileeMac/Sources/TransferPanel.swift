@@ -112,8 +112,9 @@ final class TransferPanel: FlippedView {
         row.title.stringValue = text
         row.title.textColor = error ? Theme.accentText : Theme.fg
         row.detail.stringValue = ""
-        let remove = { [weak self] in
-            guard let self, self.rows[id] === row else { return }
+        let remove = { [weak self, weak row] in
+            guard let self, let row, self.rows[id] === row else { return }
+            row.onDismiss = nil
             row.removeFromSuperview()
             self.rows[id] = nil
             self.order.removeAll { $0 == id }

@@ -1,5 +1,6 @@
 import AppKit
 import FileeCore
+import ImageIO
 import Quartz
 import UniformTypeIdentifiers
 

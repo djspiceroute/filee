@@ -5,6 +5,9 @@ on:
     branches: ["**"]
   pull_request:
     branches: [main]
+  # The upstream sync job starts this by hand: its own pushes and PRs (made
+  # with GITHUB_TOKEN) never trigger push or pull_request runs.
+  workflow_dispatch: {}
 
 jobs:
   # The required status check (branch protection: "test"). Correctness only —

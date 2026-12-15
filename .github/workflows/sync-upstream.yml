@@ -5,7 +5,11 @@ name: Sync upstream
 # CLAUDE.md's "Syncing with upstream" for the manual steps after.
 #
 # Needs repo setting Settings > Actions > General > "Allow GitHub Actions to
-# create and approve pull requests" on, or PR creation below fails silently.
+# create and approve pull requests" on, or PR creation below fails with
+# "Resource not accessible by integration".
+# Pushes and PRs made with GITHUB_TOKEN don't trigger other workflows, so the
+# required "test" check would never run on the sync PR: a step starts
+# test.yml on the branch through workflow_dispatch, which is exempt.
 # GitHub disables scheduled workflows after 60 days with no repo activity;
 # workflow_dispatch lets you re-trigger by hand if that happens.
 
@@ -15,6 +19,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
+  actions: write # gh workflow run test.yml
   contents: write
   pull-requests: write
   issues: write
@@ -22,6 +27,11 @@ permissions:
 jobs:
   sync:
     runs-on: macos-latest
+    env:
+      # The job adds an "upstream" remote, and gh picks that remote over
+      # origin when it guesses the repo: every gh call below would then hit
+      # ndeville/filee, where this token can't open PRs or run workflows.
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +62,12 @@ jobs:
             echo "clean=false" >> "$GITHUB_OUTPUT"
           fi
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Run the test check on the sync branch
+        if: steps.check.outputs.count != '0' && steps.merge.outputs.clean == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run test.yml --ref "${{ steps.merge.outputs.branch }}"
 
       - name: Open or reuse the sync PR
         if: steps.check.outputs.count != '0' && steps.merge.outputs.clean == 'true'

@@ -60,6 +60,14 @@ final class StatusBar: FlippedView {
         layer?.backgroundColor = Theme.surface.cgColor
     }
 
+    /// A click on the selection text: Get Info for it.
+    var onClickSelection: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if left.frame.contains(p) { onClickSelection?() } else { super.mouseDown(with: event) }
+    }
+
     func setCut(_ text: String?) {
         cutLabel.stringValue = text ?? ""
         cutLabel.isHidden = text == nil
@@ -170,6 +178,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         statusBar.themeButton.target = self
         statusBar.cutCancel.target = self
+        statusBar.left.toolTip = "Click for Get Info (⌘I)"
+        statusBar.onClickSelection = { [weak self] in _ = self?.perform("info") }
         var t = Profile.now
         sidebar = SidebarController(window: self)
         t = Profile.mark("launch: sidebar", t)
@@ -342,8 +352,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         refreshCommandBar()
     }
 
+    /// The undo steps there were at the last message: a message right after a new step offers Undo on the pill.
+    private var undoCountSeen = 0
+
     func showMessage(_ text: String, detail: String? = nil, error: Bool = false) {
-        toast.show(text, detail: detail, error: error)
+        let n = OperationCenter.shared.undoStack.undo.count
+        defer { undoCountSeen = n }
+        if !error, n > undoCountSeen {
+            toast.show(text, detail: detail, action: "Undo") { [weak self] in self?.perform("undo") }
+        } else {
+            toast.show(text, detail: detail, error: error)
+        }
+        refreshCommandBar()
     }
 
     private func appearanceChanged() {

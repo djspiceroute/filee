@@ -76,7 +76,7 @@ final class OperationCenter {
                 // The transfer row already shows the result in place — no need for a second, duplicate toast.
                 if !t.errors.isEmpty {
                     let text = "❌ " + t.errors.prefix(3).joined(separator: " · ")
-                    panel?.finish(t, text: text, error: true)
+                    panel?.finish(t, text: text, error: true, sticky: true)
                 } else if t.cancel.isCancelled {
                     let text = "Cancelled after \(t.results.count.formatted()) of \(sources.count.formatted())"
                     panel?.finish(t, text: text, error: true)

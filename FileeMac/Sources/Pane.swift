@@ -335,7 +335,7 @@ final class TabButton: NSButton {
 }
 
 /// 1 pane: tabs, path, the file view, the filter line. Each pane has its own tabs, history and view.
-final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
+final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     let container = FlippedView()
     let accentBar = ColorView(Theme.activeBar)
     let tabStrip = TabStrip()
@@ -370,6 +370,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     private var filterArmed = false
     private var caretTimer: Timer?
     let messageLabel = label("", size: 13, color: Theme.muted)
+    /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder, Open Privacy Settings).
+    private let messageAction = NSButton(title: "", target: nil, action: nil)
+    private var messageActionRun: (() -> Void)?
     let contentHost = FlippedView()
 
     unowned let window: BrowserWindowController
@@ -423,6 +426,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         }
         backButton.target = self
         backButton.action = #selector(clickBack)
+        // Right-click (or a long press) on Back or Forward: the history, to jump several folders at once.
+        for (b, back) in [(backButton, true), (forwardButton, false)] {
+            let m = NSMenu()
+            m.identifier = NSUserInterfaceItemIdentifier(back ? "back" : "forward")
+            m.delegate = self
+            b.menu = m
+            b.toolTip = (back ? "Back (⌘[)" : "Forward (⌘])") + "\nRight-click: the history"
+        }
         forwardButton.target = self
         forwardButton.action = #selector(clickForward)
         upButton.target = self
@@ -453,6 +464,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         messageLabel.maximumNumberOfLines = 3
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
+        messageAction.bezelStyle = .rounded
+        messageAction.target = self
+        messageAction.action = #selector(clickMessageAction)
+        messageAction.isHidden = true
+        container.addSubview(messageAction)
         for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, filterButton, countLabel, contentHost, filterBar, messageLabel] as [NSView] { container.addSubview(v) }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
@@ -482,6 +498,36 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         } else {
             armFilter()
         }
+        focusContent()
+    }
+
+    /// The Back or Forward history menu: nearest folder first.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let id = menu.identifier?.rawValue, id == "back" || id == "forward" else { return }
+        menu.removeAllItems()
+        let back = id == "back"
+        let list = Array((back ? tab.back : tab.forward).reversed().prefix(20))
+        for (n, p) in list.enumerated() {
+            let it = ClosureMenuItem(title: p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine) { [weak self] in
+                guard let self else { return }
+                self.window.activate(pane: self.index)
+                self.goHistory(back: back, steps: n + 1)
+                self.focusContent()
+            }
+            it.toolTip = p.abbreviatingHome
+            it.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            menu.addItem(it)
+        }
+        if list.isEmpty {
+            let none = NSMenuItem(title: back ? "Nothing to go back to" : "Nothing to go forward to", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+    }
+
+    @objc private func clickMessageAction() {
+        window.activate(pane: index)
+        messageActionRun?()
         focusContent()
     }
 
@@ -542,6 +588,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
         messageLabel.frame = NSRect(x: 30, y: top + filterH + 60, width: max(0, b.width - 60), height: 60)
+        let aw = max(120, textWidth(messageAction.title, font: messageAction.font ?? Theme.ui(13)) + 36)
+        messageAction.frame = NSRect(x: ((b.width - aw) / 2).rounded(), y: top + filterH + 124, width: aw, height: 28)
     }
 
     // MARK: Active state
@@ -765,15 +813,33 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             fileView.selectVisible(0)
         }
         if reloaded { autoThumbnails(m) }
+        var action: (String, () -> Void)?
         if let err = m.error {
             messageLabel.stringValue = err
             messageLabel.isHidden = false
+            // Most often macOS privacy (Files and Folders, Full Disk Access): the settings are 1 click away.
+            action = ("Open Privacy Settings", {
+                if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(u) }
+            })
         } else if m.visible.isEmpty {
-            messageLabel.stringValue = m.query.isEmpty ? "Empty folder" : "No match for “\(m.query)”"
+            if !m.query.isEmpty {
+                messageLabel.stringValue = "No match for “\(m.query)”"
+                action = ("Clear Filter", { [weak self] in self?.clearFilter() })
+            } else if m.types != .all, !m.items.isEmpty {
+                messageLabel.stringValue = "No \(m.types.title) files here"
+                action = ("Show All Files", { [weak self] in self?.setTypeFilter(.all) })
+            } else {
+                messageLabel.stringValue = "Empty folder"
+                action = ("New Folder", { [weak self] in _ = self?.window.perform("newFolder") })
+            }
             messageLabel.isHidden = false
         } else {
             messageLabel.isHidden = true
         }
+        messageAction.isHidden = action == nil
+        messageAction.title = action?.0 ?? ""
+        messageActionRun = action?.1
+        if action != nil { layout() }
         // An empty folder, an unreadable one or a filter with no match changes no selection, so AppKit sends no
         // notice: the status bar kept the last folder's selection ("34 selected").
         if fileView.selectedItems.isEmpty { window.selectionChanged(in: self) }
@@ -853,6 +919,25 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         let from = path
         let saved = tab.placeSelection[p] ?? []
         navigate(to: p, select: saved.isEmpty ? [from].filter { ($0 as NSString).deletingLastPathComponent == p } : saved, record: false)
+    }
+
+    /// Several steps at once, from the history menu: `steps` folders back (or forward). The folders skipped
+    /// go on the other stack, as they would 1 step at a time.
+    func goHistory(back: Bool, steps: Int) {
+        var current = path
+        for _ in 0..<steps {
+            if back {
+                guard let p = tab.back.popLast() else { break }
+                tab.forward.append(current)
+                current = p
+            } else {
+                guard let p = tab.forward.popLast() else { break }
+                tab.back.append(current)
+                current = p
+            }
+        }
+        guard current != path else { return }
+        navigate(to: current, select: tab.placeSelection[current] ?? [], record: false)
     }
 
     func goForward() {

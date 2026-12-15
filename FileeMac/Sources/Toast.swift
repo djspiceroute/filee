@@ -6,6 +6,9 @@ final class Toast: FlippedView {
     let title = label("", size: 14, weight: .bold, color: .white)
     let detail = label("", size: 12, color: .white)
     private(set) var isError = false
+    /// "Undo" after an operation that can be undone: the only part of the pill that takes a click.
+    private let actionButton = NSButton(title: "", target: nil, action: nil)
+    private var action: (() -> Void)?
     private var hideWork: DispatchWorkItem?
     /// Where the pill sits: centred on x, bottom edge at y (flipped coordinates of the root view).
     var anchor: (x: CGFloat, bottom: CGFloat, maxWidth: CGFloat) = (0, 0, 600)
@@ -22,19 +25,38 @@ final class Toast: FlippedView {
         detail.font = Theme.mono(12)
         addSubview(title)
         addSubview(detail)
+        actionButton.isBordered = false
+        actionButton.target = self
+        actionButton.action = #selector(runAction)
+        actionButton.isHidden = true
+        addSubview(actionButton)
         isHidden = true
         alphaValue = 0
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, !actionButton.isHidden else { return nil }
+        let p = convert(point, from: superview)
+        return actionButton.frame.contains(p) ? actionButton : nil
+    }
+
+    @objc private func runAction() {
+        let a = action
+        action = nil
+        dismiss()
+        a?()
+    }
 
     /// The visible text, for QA.
     var text: String { isHidden ? "" : [title.stringValue, detail.stringValue].filter { !$0.isEmpty }.joined(separator: " ") }
 
-    func show(_ text: String, detail more: String? = nil, error: Bool = false) {
+    func show(_ text: String, detail more: String? = nil, error: Bool = false, action title: String? = nil, run: (() -> Void)? = nil) {
         isError = error
+        action = run
+        actionButton.isHidden = title == nil || run == nil
+        actionButton.title = title ?? ""
         title.stringValue = text
         detail.stringValue = more ?? ""
         detail.isHidden = (more ?? "").isEmpty
@@ -50,7 +72,7 @@ final class Toast: FlippedView {
         }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 6 : 2.5), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 6 : actionButton.isHidden ? 2.5 : 5), execute: work)
     }
 
     func dismiss() {
@@ -71,6 +93,10 @@ final class Toast: FlippedView {
         let ink = isError ? NSColor.white : Theme.bg
         title.textColor = ink
         detail.textColor = ink.withAlphaComponent(0.75)
+        actionButton.attributedTitle = NSAttributedString(string: actionButton.title, attributes: [
+            .font: Theme.ui(13, weight: .bold), .foregroundColor: isError ? NSColor.white : Theme.accent,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+        ])
     }
 
     func place() {
@@ -78,11 +104,13 @@ final class Toast: FlippedView {
         let hasDetail = !detail.isHidden
         let tw = textWidth(title.stringValue, font: title.font!)
         let dw = hasDetail ? textWidth(detail.stringValue, font: detail.font!) : 0
-        let w = min(anchor.maxWidth, max(tw, dw) + pad * 2 + 4)
+        let aw: CGFloat = actionButton.isHidden ? 0 : textWidth(actionButton.title, font: Theme.ui(13, weight: .bold)) + 20
+        let w = min(anchor.maxWidth, max(tw, dw) + pad * 2 + 4 + aw)
         let h: CGFloat = hasDetail ? 56 : 38
         frame = NSRect(x: (anchor.x - w / 2).rounded(), y: anchor.bottom - h, width: w, height: h)
         layer?.cornerRadius = min(Theme.radius(12), h / 2)
-        title.frame = NSRect(x: pad, y: hasDetail ? 9 : 10, width: w - pad * 2, height: 19)
-        detail.frame = NSRect(x: pad, y: 31, width: w - pad * 2, height: 16)
+        title.frame = NSRect(x: pad, y: hasDetail ? 9 : 10, width: w - pad * 2 - aw, height: 19)
+        detail.frame = NSRect(x: pad, y: 31, width: w - pad * 2 - aw, height: 16)
+        actionButton.frame = NSRect(x: w - pad - aw + 8, y: (h - 22) / 2, width: aw - 8, height: 22)
     }
 }

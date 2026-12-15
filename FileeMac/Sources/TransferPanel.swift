@@ -16,9 +16,16 @@ final class TransferPanel: FlippedView {
         let started = ProcessInfo.processInfo.systemUptime
         var finished = false
 
+        /// A failed row stays until its ✕ is clicked: the same button, which cancels while the transfer runs.
+        var onDismiss: (() -> Void)?
+
         init(onCancel: @escaping () -> Void) {
-            cancel = ClosureButton(symbol: "xmark.circle.fill", tip: "Cancel", handler: onCancel)
+            var dismiss: (() -> Void)?
+            var isFinished = { false }
+            cancel = ClosureButton(symbol: "xmark.circle.fill", tip: "Cancel") { if isFinished() { dismiss?() } else { onCancel() } }
             super.init(frame: .zero)
+            dismiss = { [weak self] in self?.onDismiss?() }
+            isFinished = { [weak self] in self?.finished ?? false }
             title.lineBreakMode = .byTruncatingMiddle
             detail.alignment = .right
             for bar in [track, fill] {
@@ -94,8 +101,9 @@ final class TransferPanel: FlippedView {
         row.needsLayout = true
     }
 
-    /// Fills the bar, shows the result, removes the row after 2 s.
-    func finish(_ key: AnyObject, text: String, error: Bool) {
+    /// Fills the bar, shows the result, removes the row after 2 s (5 s for an error).
+    /// `sticky`: a failure stays, with its full text selectable, until its ✕ is clicked.
+    func finish(_ key: AnyObject, text: String, error: Bool, sticky: Bool = false) {
         let id = ObjectIdentifier(key)
         guard let row = rows[id] else { return }
         row.finished = true
@@ -104,14 +112,22 @@ final class TransferPanel: FlippedView {
         row.title.stringValue = text
         row.title.textColor = error ? Theme.accentText : Theme.fg
         row.detail.stringValue = ""
-        row.cancel.isHidden = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 5 : 2)) { [weak self] in
-            guard let self else { return }
+        let remove = { [weak self] in
+            guard let self, self.rows[id] === row else { return }
             row.removeFromSuperview()
             self.rows[id] = nil
             self.order.removeAll { $0 == id }
             self.onHeightChange?()
         }
+        if sticky {
+            row.title.isSelectable = true
+            row.title.toolTip = text
+            row.cancel.toolTip = "Dismiss"
+            row.onDismiss = remove
+            return
+        }
+        row.cancel.isHidden = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 5 : 2)) { remove() }
     }
 
     /// "1.2 GB of 4.0 GB · 85 MB/s · 31 s left"

@@ -25,6 +25,14 @@ ROOT = Path(__file__).resolve().parent
 APP = ROOT / "build/Filee.app/Contents/MacOS/Filee"
 BASE = Path(os.environ.get("TMPDIR", "/tmp")) / "filee-qa"
 YYMMDD = datetime.now().strftime("%y%m%d")
+# Time budgets (budgetMs) are tuned on a developer Mac. FILEE_QA_PERF_SCALE multiplies them for a slower machine: CI sets 2
+# (GitHub's shared Mac runners, December 2026: the 36-item open took 150-170 ms against 150, the 50,000-file open 800-920 ms
+# against 1,000, and the numbers vary run to run). A real 2x slowdown still fails there. Memory limits never scale.
+PERF_SCALE = float(os.environ.get("FILEE_QA_PERF_SCALE") or 1)
+
+
+def budget(ms: float) -> float:
+    return ms * PERF_SCALE
 
 
 def png_bytes(w: int, h: int, rgb: tuple) -> bytes:
@@ -250,6 +258,16 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "F1 (Fn+= on the Kinesis) toggles to single pane", "dual": False},
             {"op": "key", "keys": "f1"},
             {"op": "expect", "label": "F1 again: dual pane", "dual": True},
+            {"op": "expect", "label": "the panes start at equal halves", "paneSplit": 0.5},
+            {"op": "dragDivider", "fraction": 0.3},
+            {"op": "expect", "label": "dragging the divider narrows the left pane", "paneSplit": 0.3},
+            {"op": "dragDivider", "at": 5},
+            {"op": "expect", "label": "the divider stops at the minimum pane width (240)", "paneLeft": 240},
+            {"op": "key", "keys": "cmd+1"},
+            {"op": "key", "keys": "cmd+2"},
+            {"op": "expect", "label": "single then dual pane keeps the divider where it was", "dual": True, "paneLeft": 240},
+            {"op": "command", "id": "equalPanes"},
+            {"op": "expect", "label": "Make Panes Equal Width (and a double-click on the divider) resets it", "paneSplit": 0.5},
             {"op": "expect", "label": "title bar: logo, Filee and the folder, above the panes", "titleBar": True},
             {"op": "expect", "label": "sidebar rows sized from sidebarFontSize (14)", "sidebarFont": 14},
             {"op": "expect", "label": "each mounted volume has an icon and its own colour", "volumeIcons": True},
@@ -473,6 +491,10 @@ def suites(fx: dict) -> dict:
             {"op": "command", "id": "extract"},
             {"op": "wait", "ms": 1500},
             {"op": "expect", "label": "extract next to the zip", "exists": A + "/sub 2/deeper/deep.txt"},
+            {"op": "select", "pane": 0, "names": ["sub.zip"]},
+            {"op": "command", "id": "open"},
+            {"op": "wait", "ms": 1500},
+            {"op": "expect", "label": "opening a zip extracts it in Filee, not in Archive Utility", "exists": A + "/sub 3/deeper/deep.txt"},
             {"op": "select", "pane": 0, "names": ["alpha.txt"]},
             {"op": "command", "id": "duplicate"},
             {"op": "waitIdle"},
@@ -627,6 +649,28 @@ def suites(fx: dict) -> dict:
              "exists": [A + "/cafe-menu-final.PDF", A + "/arrived.txt"], "missing": A + "/Café Menu_Final.PDF", "selectedCount": 2},
             {"op": "key", "keys": "cmd+z"},
             {"op": "expect", "label": "1 undo puts the old name back", "exists": A + "/Café Menu_Final.PDF", "missing": A + "/cafe-menu-final.PDF"},
+        ],
+        "sizes": [
+            # Size Browser (SPEC 3.5): the fixture base holds A, B (1.5 MB), big (10,000 empty files), pics, Branded.
+            {"op": "navigate", "pane": 0, "path": str(Path(A).parent)},
+            {"op": "key", "keys": "cmd+6"},
+            {"op": "wait", "ms": 1500},
+            {"op": "expect", "label": "cmd+6 opens the Size Browser, the walk ends, largest first",
+             "view": "sizes", "sizeWalking": False, "sizeRows": ["B"]},
+            {"op": "screenshot", "name": "08-sizes"},
+            {"op": "select", "pane": 0, "names": ["B"]},
+            {"op": "key", "keys": "right"},
+            {"op": "expect", "label": "right enters the folder without a new walk", "path": B, "view": "sizes",
+             "sizeWalking": False, "sizeRows": ["sized.bin"]},
+            {"op": "key", "keys": "left"},
+            {"op": "expect", "label": "left goes back up and selects the folder it came from",
+             "path": str(Path(A).parent), "selected": ["B"], "sizeWalking": False},
+            {"op": "navigate", "pane": 0, "path": A},
+            {"op": "wait", "ms": 800},
+            {"op": "expect", "label": "the Size Browser stays for the tab; a folder inside the tree needs no walk", "view": "sizes",
+             "sizeWalking": False},
+            {"op": "key", "keys": "cmd+5"},
+            {"op": "expect", "label": "cmd+5 goes back to the list", "view": "list"},
         ],
         "budgets": [
             {"op": "navigate", "pane": 0, "path": big},
@@ -855,11 +899,11 @@ def worst_suite(fx: dict) -> list:
     steps += [
         # The listing alone has the SPEC budget scaled by 5 (750 ms, the measure below); open to rows on screen adds the view
         # (nodes, column sizes): measured 510-760 ms, guarded at 1 s.
-        {"op": "measureOpen", "pane": 0, "path": huge, "budgetMs": 1000},
+        {"op": "measureOpen", "pane": 0, "path": huge, "budgetMs": budget(1000)},
         {"op": "measure", "pane": 0, "query": "inv9"},
         {"op": "expect", "label": f"{HUGE_FILES:,} files listed", "visible": HUGE_FILES},
         {"op": "measureScroll", "pane": 0, "pages": 200},
-        {"op": "measureScroll", "pane": 0, "pages": 300, "rowsPerFrame": 3, "budgetMs": 16},
+        {"op": "measureScroll", "pane": 0, "pages": 300, "rowsPerFrame": 3, "budgetMs": budget(16)},
         {"op": "query", "text": "invoice 4"},
         {"op": "expect", "label": "the filter count has thousands separators", "countContains": [f"of {HUGE_FILES:,}"]},
         {"op": "screenshot", "name": "huge-filter-light"},
@@ -869,7 +913,7 @@ def worst_suite(fx: dict) -> list:
         {"op": "theme", "theme": "dark"},
         {"op": "screenshot", "name": "huge-select-all-dark"},
         {"op": "theme", "theme": "light"},
-        {"op": "measureOpen", "pane": 0, "path": W, "budgetMs": 150},
+        {"op": "measureOpen", "pane": 0, "path": W, "budgetMs": budget(150)},
         {"op": "wait", "ms": 3000},  # the app's own memory relief runs 2 s after a folder change
         {"op": "measure", "pane": 0},
         # SPEC 1.3 sets 120 MB for 2 panes and 4 tabs; this home has 19 tabs and just selected 50,000 files (about 120 MB).
@@ -1138,8 +1182,8 @@ def main():
             continue
         fails = [s for s in r["steps"] if not s.get("ok")]
         total_fail += len(fails)
-        checks = [s for s in r["steps"] if s.get("op") == "expect"]
-        print(f"{'✅' if not fails else '❌'} {name}: {len(checks) - len([f for f in fails if f.get('op') == 'expect'])}/{len(checks)} checks passed in {r['seconds']}s (launch {r.get('launch_ms')} ms)")
+        checks = [s for s in r["steps"] if s.get("op") == "expect" or s.get("budget_ms")]
+        print(f"{'✅' if not fails else '❌'} {name}: {len([c for c in checks if c.get('ok')])}/{len(checks)} checks passed in {r['seconds']}s (launch {r.get('launch_ms')} ms)")
         for f in fails:
             print(f"   ❌ {f.get('op')} {f.get('label', '')}: {json.dumps({k: v for k, v in f.items() if k not in ('op', 'label', 'ok')})}", file=sys.stderr)
         for s in r["steps"]:

@@ -569,6 +569,15 @@ final class QAHarness {
                           "memory_mb": mem.rounded(), "memory_before_relief_mb": before.rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
             done()
 
+        case "dragDivider":
+            // The divider between the panes, dragged (the handle's path) to `at` points from the left of the panes' room,
+            // or to `fraction` of it.
+            let room = Double(wc.panesW) - PaneSplit.divider
+            let at = (step["at"] as? NSNumber)?.doubleValue ?? ((step["fraction"] as? NSNumber)?.doubleValue ?? 0.5) * room
+            wc.setPaneSplit(PaneSplit.ratio(forDividerAt: at, total: Double(wc.panesW)), save: false)
+            record(step)
+            done()
+
         case "action":
             ActionRunner.shared.run(named: step["name"] as? String ?? "", in: wc)
             DispatchQueue.main.asyncAfter(deadline: .now() + ((step["wait"] as? Double) ?? 1500) / 1000) {
@@ -592,7 +601,7 @@ final class QAHarness {
         }
         return ["widths": widths, "path": p.path, "selected": names(p.selectedItems), "visible": p.folderModel.visible.count,
                 "query": p.folderModel.query, "view": p.tab.view.rawValue, "activePane": wc.activePaneIndex,
-                "dual": wc.dualPane, "tabs": p.tabs.count, "activeTab": p.activeTab, "hiddenTabs": p.tabStrip.hiddenTabs.count, "count": p.countLabel.stringValue, "status": wc.toast.text,
+                "dual": wc.dualPane, "paneSplit": wc.paneSplit, "tabs": p.tabs.count, "activeTab": p.activeTab, "hiddenTabs": p.tabStrip.hiddenTabs.count, "count": p.countLabel.stringValue, "status": wc.toast.text,
                 "statusBar": wc.statusBar.left.stringValue, "message": p.messageLabel.isHidden ? "" : p.messageLabel.stringValue,
                 "favourites": wc.sidebar.favouritesOutline, "info": InfoPanel.shared.shownText]
     }
@@ -632,8 +641,18 @@ final class QAHarness {
         if let n = step["rows"] as? Int { ok = ok && ((p.fileView as? ListView)?.outline.numberOfRows ?? -1) == n }
         if let path = step["path"] as? String { ok = ok && p.path == canonicalFolder(path.expandingHome) }
         if let v = step["view"] as? String { ok = ok && p.tab.view.rawValue == v }
+        if let r = step["sizeRows"] as? [String] { ok = ok && Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(r.count)) == r }
+        if let w = step["sizeWalking"] as? Bool { ok = ok && (p.fileView as? SizeView)?.isWalking == w }
         if let a = step["activePane"] as? Int { ok = ok && wc.activePaneIndex == a }
         if let d = step["dual"] as? Bool { ok = ok && wc.dualPane == d }
+        if let r = step["paneSplit"] as? NSNumber {
+            // The ratio, and the left pane's width from it: both panes and the divider fill the room.
+            let left = CGFloat(PaneSplit.leftWidth(total: Double(wc.panesW), ratio: wc.paneSplit))
+            let f0 = wc.panes[0].container.frame, f1 = wc.panes[1].container.frame
+            ok = ok && abs(wc.paneSplit - r.doubleValue) < 0.005 && f0.width == left && f1.minX == f0.maxX + 1
+                && abs(f1.maxX - (wc.panesX + wc.panesW)) < 0.5 && f0.width >= min(CGFloat(PaneSplit.minPaneWidth), wc.panesW / 2)
+        }
+        if let w = step["paneLeft"] as? NSNumber { ok = ok && wc.dualPane && wc.panes[0].container.frame.width == CGFloat(w.doubleValue) }
         if let t = step["tabs"] as? Int { ok = ok && p.tabs.count == t }
         if let o = step["overflow"] as? Bool { p.container.layoutSubtreeIfNeeded(); ok = ok && p.tabStrip.overflowShown == o && p.tabStrip.hiddenTabs.isEmpty == !o }
         if let v = step["activeTabInView"] as? Bool { ok = ok && p.tabStrip.activeTabInView == v }

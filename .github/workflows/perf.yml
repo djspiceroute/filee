@@ -1,0 +1,37 @@
+name: Perf
+
+# qa.py's "worst" suite: the hot-path time budgets (open a 50,000-file folder, scroll, open a small folder) and the
+# memory limits. Not on pull requests: it queues behind them for a Mac runner and isn't a required check.
+# It runs on every push to main, nightly (catches a regression from a merge the push run missed), and by hand
+# (Actions > Perf > Run workflow, any branch) for a change to a hot path before it merges.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    runs-on: macos-latest
+    env:
+      # Doubles the time budgets: shared runners measure about 1.1-1.2x a developer Mac and vary run to run.
+      # A real 2x slowdown still fails. Memory limits don't scale.
+      FILEE_QA_PERF_SCALE: "2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install xcodegen librsvg
+
+      - name: Build
+        run: ./build.sh
+
+      # One timing sample can land on a busy moment of the runner: a failure gets 1 retry. A real regression
+      # fails both runs; a noisy one passes the second.
+      - name: Run QA worst-case suite (performance budgets)
+        run: python3 qa.py --only worst || { echo "::warning::worst suite failed, retrying once"; python3 qa.py --only worst; }

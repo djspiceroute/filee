@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ViewMode: String, Codable, Sendable {
-    case list, columns, thumbnails
+    case list, columns, thumbnails, sizes
 }
 
 public enum SortKey: String, Codable, Sendable {
@@ -168,6 +168,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var dualPane: Bool
     public var sidebarVisible: Bool
     public var sidebarWidth: Double
+    /// The left pane's share of the room in dual pane (PaneSplit): 0.5 is equal halves.
+    public var paneSplit: Double
     public var recent: [String]
     public var dropStack: [String]
     public var folders: [String: FolderView]
@@ -184,6 +186,7 @@ public struct AppState: Codable, Equatable, Sendable {
         dualPane = true
         sidebarVisible = true
         sidebarWidth = 260
+        paneSplit = PaneSplit.equal
         recent = []
         dropStack = []
         folders = [:]
@@ -201,6 +204,7 @@ public struct AppState: Codable, Equatable, Sendable {
         dualPane = try c.decodeIfPresent(Bool.self, forKey: .dualPane) ?? d.dualPane
         sidebarVisible = try c.decodeIfPresent(Bool.self, forKey: .sidebarVisible) ?? d.sidebarVisible
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? d.sidebarWidth
+        paneSplit = PaneSplit.clamp(try c.decodeIfPresent(Double.self, forKey: .paneSplit) ?? d.paneSplit)
         recent = try c.decodeIfPresent([String].self, forKey: .recent) ?? d.recent
         dropStack = try c.decodeIfPresent([String].self, forKey: .dropStack) ?? d.dropStack
         folders = try c.decodeIfPresent([String: FolderView].self, forKey: .folders) ?? d.folders

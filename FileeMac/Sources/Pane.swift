@@ -582,7 +582,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         }
         folderModel.query = ""
         let model = tab.go(to: p, record: record)
-        tab.view = AppDelegate.shared.view(for: p) ?? tab.view
+        // The Size Browser stays on from folder to folder, as Path Finder's does: ⌘3, ⌘4 or ⌘5 leaves it.
+        tab.view = tab.view == .sizes ? .sizes : AppDelegate.shared.view(for: p)
         attach(model)
         setView(tab.view, focus: false)
         loadCurrent(select: select)
@@ -641,6 +642,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             navigate(to: target.path)
             return
         }
+        if item.ext == "zip" { return extractZips([item.path]) }
         NSWorkspace.shared.open(url)
     }
 
@@ -649,8 +651,16 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         if items.count == 1 {
             open(items[0])
         } else {
-            for it in items where !it.isFolder { NSWorkspace.shared.open(it.url) }
+            let files = items.filter { !$0.isFolder }
+            extractZips(files.filter { $0.ext == "zip" }.map(\.path))
+            for it in files where it.ext != "zip" { NSWorkspace.shared.open(it.url) }
         }
+    }
+
+    /// A zip opens in Filee: Archive Utility refuses some valid zips, such as an Office file renamed to .zip.
+    private func extractZips(_ zips: [String]) {
+        guard !zips.isEmpty else { return }
+        OperationCenter.shared.extract(zips) { [weak window] out in window?.selectInPanes(out) }
     }
 
     // MARK: Views
@@ -671,6 +681,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
                 case .list: v = ListView(delegate: self)
                 case .columns: v = ColumnsView(delegate: self)
                 case .thumbnails: v = ThumbnailsView(delegate: self)
+                case .sizes: v = SizeView(delegate: self)
                 }
                 views[mode] = v
             }
@@ -910,6 +921,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     func fileView(rename item: FileItem, to name: String) {
         window.rename(item, to: name, in: self)
     }
+
+    func fileViewGoUp() { goUp() }
 
     func fileViewBecameFocused() {
         if !isActivePane { window.activate(pane: index) }

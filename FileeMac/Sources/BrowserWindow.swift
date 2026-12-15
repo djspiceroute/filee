@@ -500,6 +500,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "reload":
             for p in panes { p.reload() }
             sidebar.reload()
+        case "toggleFilter": pane.toggleFilter()
         case "focusFilter":
             pane.focusContent()
             pane.armFilter()
@@ -1016,6 +1017,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleSidebar": return sidebarVisible
         case "toggleToolbar": return toolbarVisible
         case "togglePreview": return previewVisible
+        case "toggleFilter": return activePane.filterOn
         default: return false
         }
     }

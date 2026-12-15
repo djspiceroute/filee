@@ -36,6 +36,7 @@ final class CommandBar: FlippedView {
     ]
 
     static let rightGroups: [[Item]] = [
+        [Item(id: "toggleFilter", symbol: "magnifyingglass", title: "Filter", tip: "Filter this folder: click, then type (or just type)", kind: .toggle)],
         [Item(id: "typeMenu", symbol: "line.3.horizontal.decrease", title: "Type", tip: "Show only 1 kind of file (folders stay)", kind: .menu),
          Item(id: "sortMenu", symbol: "arrow.up.arrow.down", title: "Sort", tip: "Sort this folder", kind: .menu)],
         [Item(id: "viewList", symbol: "list.bullet", title: "", tip: "View as List (⌘5)", kind: .toggle),

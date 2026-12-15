@@ -155,7 +155,7 @@ A file or folder added to its folder today shows a red dot before its name. "Tod
 ### 4.1 Rules
 
 - The keymap sees every key before the views and menus (as in Notee).
-- **Filter with the mouse** (DJ, 15th December 2026): a filter button right of each pane's path opens the filter bar, empty with a caret, so the next letter filters; a ✕ in the bar clears it, as Esc does. The button turns red while a filter is on, and a click on it then clears it.
+- **Filter with the mouse** (DJ, 15th December 2026): the command bar's Filter button opens the active pane's filter bar, empty with a caret, so the next letter filters; a ✕ in the bar clears it, as Esc does. The button shows on while a filter is on, and a click on it then clears it. (Not in the path row: the path keeps its room.)
 - **Cut files** fade (45%) in every view until they're pasted, and the status bar shows "✂︎ n items cut · Paste moves them" with a ✕ that cancels the cut. Copying something else ends the cut. The command bar's tooltips name where a paste or a Copy to Other goes (in Columns view, the folder in focus).
 - **Type ▾** in the command bar lists the file-type families by name, checked, at any pane width; its label shows the family while one is on, in red.
 - **Rename in place in every view**: ⌘R or a second, slow click on a selected name (list) edits the name where it is. Columns and thumbnails lay a field over the name; ↩ renames, Esc keeps the old name.

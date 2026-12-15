@@ -77,6 +77,7 @@ enum CommandCatalog {
         .init(id: "toggleHidden", title: "Show or Hide Invisible Files", key: "shift+cmd+i", args: nil),
         .init(id: "reload", title: "Reload", key: "shift+cmd+r", args: nil),
         .init(id: "focusFilter", title: "Filter This Folder", key: nil, args: nil),
+        .init(id: "toggleFilter", title: "Filter This Folder or Clear the Filter", key: nil, args: nil),
         .init(id: "zoomIn", title: "Zoom In", key: "cmd+=", args: nil),
         .init(id: "zoomIn", title: "Zoom In", key: "shift+cmd+=", args: nil),
         .init(id: "zoomOut", title: "Zoom Out", key: "cmd+-", args: nil),

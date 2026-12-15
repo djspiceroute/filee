@@ -19,7 +19,7 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     weak var fileDelegate: FileViewDelegate?
     var activePane = true
 
-    override func keyDown(with event: NSEvent) {
+    private func handleKey(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.isDisjoint(with: [.command, .control]) {
             switch Int(event.keyCode) {
@@ -51,9 +51,36 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
         return fileDelegate?.fileViewMenu(for: row >= 0 ? items : [])
     }
 
+    /// A second, slow click on the name of the only selected row renames it (Finder, Explorer).
+    var onSlowClick: (() -> Void)?
+    private var renameTimer: Timer?
+
     override func mouseDown(with event: NSEvent) {
+        renameTimer?.invalidate()
+        let p = convert(event.locationInWindow, from: nil)
+        let r = row(at: p)
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let wasSole = r >= 0 && selectedRowIndexes == IndexSet(integer: r) && window?.firstResponder === self
+            && flags.isDisjoint(with: [.command, .shift, .control, .option]) && event.clickCount == 1
         window?.makeFirstResponder(self)
         super.mouseDown(with: event)
+        // super returns after the mouse is up. A drag, or a click off the name, doesn't rename.
+        guard wasSole, onName(p, row: r), selectedRowIndexes == IndexSet(integer: r),
+              let up = window?.mouseLocationOutsideOfEventStream, hypot(up.x - event.locationInWindow.x, up.y - event.locationInWindow.y) < 4 else { return }
+        renameTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.doubleClickInterval + 0.05, repeats: false) { [weak self] _ in
+            guard let self, self.selectedRowIndexes == IndexSet(integer: r), self.window?.firstResponder === self else { return }
+            self.onSlowClick?()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        renameTimer?.invalidate()
+        handleKey(event)
+    }
+
+    private func onName(_ p: NSPoint, row r: Int) -> Bool {
+        guard column(at: p) == 0, let cell = view(atColumn: 0, row: r, makeIfNecessary: false) as? NameCellView else { return false }
+        return cell.convert(cell.name.frame, to: self).insetBy(dx: -2, dy: -2).contains(p)
     }
 
     // Never start an edit on its own (Return opens, ⌘R renames).
@@ -76,6 +103,7 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     /// timer doesn't restart on its own when the drag slides from one folder onto another — this
     /// view has to notice the target changed and tell AppKit to restart it.
     private var lastSpringLoadPath: String?
+    private let springCue = SpringCue()
 
     func springLoadingEntered(_ draggingInfo: NSDraggingInfo) -> NSSpringLoadingOptions {
         let target = springLoadTarget(draggingInfo)
@@ -102,14 +130,20 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
 
     func springLoadingExited(_ draggingInfo: NSDraggingInfo) {
         lastSpringLoadPath = nil
+        springCue.hide()
     }
 
     func springLoadingActivated(_ activated: Bool, draggingInfo: NSDraggingInfo) {
+        springCue.hide()
         guard activated, let n = springLoadTarget(draggingInfo) else { return }
         fileDelegate?.fileView(open: n.item)
     }
 
-    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {}
+    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {
+        let n = springLoadTarget(draggingInfo)
+        let r = n.map { rect(ofRow: row(forItem: $0)) }
+        springCue.show(in: self, rect: r, highlight: draggingInfo.springLoadingHighlight)
+    }
 }
 
 /// The tree list (⌘5): columns size themselves to their content on every load.
@@ -146,6 +180,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.selectionHighlightStyle = .regular
         outline.target = self
         outline.doubleAction = #selector(doubleClicked)
+        outline.onSlowClick = { [weak self] in _ = self?.beginInlineRename() }
         outline.registerForDraggedTypes([.fileURL])
         outline.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
         outline.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
@@ -252,6 +287,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cancelInlineRename()
         }
         deferredReload = false
+        syncSortIndicator(model)
         var t0 = Profile.now
         // Another folder: the old selection can't be in it (a 50,000-row selection cost 130 ms to carry over).
         let selected = model.path == cachedFolder ? selectedItems.map(\.path) : []
@@ -370,6 +406,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.name.delegate = self
             cell.icon.image = Icons.icon(for: it)
             cell.icon.alphaValue = it.isHidden ? 0.5 : 1
+            // Cut, waiting for a paste: the whole name fades (Windows Explorer).
+            cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
             return cell
         }
@@ -416,8 +454,19 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         delegate?.fileViewSelectionChanged()
     }
 
+    /// The header's sort arrow follows the model, when the sort came from the command bar or the palette.
+    private var syncingSort = false
+    private func syncSortIndicator(_ model: FolderModel) {
+        let want = NSSortDescriptor(key: model.sortKey.rawValue, ascending: model.ascending)
+        if let cur = outline.sortDescriptors.first, cur.key == want.key, cur.ascending == want.ascending { return }
+        guard outline.tableColumns.contains(where: { $0.sortDescriptorPrototype?.key == want.key }) else { return }
+        syncingSort = true
+        outline.sortDescriptors = [want]
+        syncingSort = false
+    }
+
     func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        guard let sd = outlineView.sortDescriptors.first, let key = sd.key, let model else { return }
+        guard !syncingSort, let sd = outlineView.sortDescriptors.first, let key = sd.key, let model else { return }
         model.sortKey = SortKey(rawValue: key) ?? .name
         model.ascending = sd.ascending
         AppDelegate.shared.rememberSort(for: model.path, key: model.sortKey, ascending: model.ascending)

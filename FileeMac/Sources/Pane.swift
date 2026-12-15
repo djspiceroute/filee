@@ -36,7 +36,13 @@ final class TabStrip: FlippedView {
     var onSelect: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
     var onNew: (() -> Void)?
-    private var buttons: [NSButton] = []
+    /// Each tab's folder: its tooltip, and what a right-click or a drop acts on.
+    var paths: [String] = []
+    var onMenu: ((Int) -> NSMenu?)?
+    var onDrop: ((_ tab: Int, _ urls: [URL], _ copy: Bool) -> Bool)?
+    /// A tab dragged sideways to a new place.
+    var onMove: ((_ from: Int, _ to: Int) -> Void)?
+    private var buttons: [TabButton] = []
     private let plus = iconButton("plus", tip: "New Tab (⌘T)", target: nil, action: #selector(newTab))
     private let overflow = iconButton("chevron.down", tip: "Hidden tabs", target: nil, action: #selector(showOverflow))
     /// The tabs sit in a clip view, so a scrolled tab never draws under the + or the chevron.
@@ -84,6 +90,20 @@ final class TabStrip: FlippedView {
 
     @objc private func clicked(_ b: NSButton) {
         if NSEvent.modifierFlags.contains(.option) || NSApp.currentEvent?.buttonNumber == 2 { onClose?(b.tag) } else { onSelect?(b.tag) }
+    }
+
+    func close(_ i: Int) { onClose?(i) }
+    func select(_ i: Int) { onSelect?(i) }
+    func menu(forTab i: Int) -> NSMenu? { onMenu?(i) }
+    func drop(on i: Int, urls: [URL], copy: Bool) -> Bool { onDrop?(i, urls, copy) ?? false }
+    func folder(of i: Int) -> String? { paths.indices.contains(i) ? paths[i] : nil }
+
+    /// A tab let go after a sideways drag: the slot under its centre is its new place.
+    func finishDrag(_ b: TabButton) {
+        let mid = b.frame.midX
+        var to = buttons.filter { $0 !== b }.filter { $0.frame.midX < mid }.count
+        to = min(max(0, to), buttons.count - 1)
+        if to != b.tag { onMove?(b.tag, to) } else { needsLayout = true }
     }
 
     /// The chevron's menu: 1 item per hidden tab, in strip order.
@@ -140,9 +160,13 @@ final class TabStrip: FlippedView {
 
     private func rebuildButtons() {
         buttons.forEach { $0.removeFromSuperview() }
+        let closable = titles.count > 1
         buttons = titles.map(\.singleLine).enumerated().map { i, t in
-            let b = NSButton(title: t, target: self, action: #selector(clicked(_:)))
+            let b = TabButton(tabTitle: t, target: self, action: #selector(clicked(_:)))
             b.tag = i
+            b.strip = self
+            b.closable = closable
+            b.isActiveTab = i == active
             b.isBordered = false
             b.wantsLayer = true
             b.layer?.cornerRadius = Theme.radius()
@@ -152,7 +176,8 @@ final class TabStrip: FlippedView {
                 .font: Theme.listFont(bold: isActive),
                 .foregroundColor: isActive ? Theme.fg : Theme.muted,
             ])
-            b.toolTip = "\(t)\nClick: show. ⌥-click: close."
+            let where_ = paths.indices.contains(i) ? paths[i].abbreviatingHome : t
+            b.toolTip = "\(where_)\nClick: show. Drag: move the tab. Right-click: more. Drop files: move or copy them here."
             clip.addSubview(b)
             return b
         }
@@ -165,7 +190,7 @@ final class TabStrip: FlippedView {
         let h = bounds.height
         let p = (h * 0.7).rounded()
         let maxW = max(60, min(Theme.listSize * 15, (bounds.width - 48) / CGFloat(max(1, buttons.count))))
-        let widths = buttons.map { min(maxW, $0.intrinsicContentSize.width + 28) }
+        let widths = buttons.map { min(maxW, $0.intrinsicContentSize.width + 28 + ($0.closable ? 14 : 0)) }
         let total = widths.reduce(0, +) + 4 * CGFloat(max(0, widths.count - 1))
         if bounds.width != lastWidth { revealActive = true; lastWidth = bounds.width }
         // Without overflow the + follows the last tab; with it, the + and the chevron hold the trailing edge.
@@ -201,8 +226,123 @@ final class TabStrip: FlippedView {
     }
 }
 
+/// 1 tab in the strip: a click shows it, a sideways drag moves it, the × (on the active tab and on hover) closes it,
+/// a right-click opens its menu, and files dropped on it go into its folder (hovering a moment shows the tab).
+final class TabButton: NSButton {
+    weak var strip: TabStrip?
+    var closable = false { didSet { updateClose() } }
+    var isActiveTab = false { didSet { updateClose() } }
+    private var hovering = false { didSet { updateClose() } }
+    /// Made the first time the × shows (a strip rebuilds every tab's button on each change).
+    private var closeButton: NSButton?
+    private var springTimer: Timer?
+
+    convenience init(tabTitle title: String, target: AnyObject?, action: Selector) {
+        self.init(frame: .zero)
+        self.title = title
+        self.target = target
+        self.action = action
+        registerForDraggedTypes([.fileURL])
+        updateClose()
+    }
+
+    private func updateClose() {
+        let show = closable && (isActiveTab || hovering)
+        if show, closeButton == nil {
+            let b = NSButton()
+            b.image = Icons.symbol("xmark")
+            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+            b.isBordered = false
+            b.bezelStyle = .regularSquare
+            b.contentTintColor = Theme.muted
+            b.toolTip = "Close Tab (⌘W)"
+            b.target = self
+            b.action = #selector(closeClicked)
+            addSubview(b)
+            closeButton = b
+            needsLayout = true
+        }
+        closeButton?.isHidden = !show
+    }
+
+    @objc private func closeClicked() { strip?.close(tag) }
+
+    override func layout() {
+        super.layout()
+        closeButton?.frame = NSRect(x: bounds.width - 18, y: (bounds.height - 14) / 2, width: 14, height: 14)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func menu(for event: NSEvent) -> NSMenu? { strip?.menu(forTab: tag) }
+
+    /// A click, or a sideways drag that moves the tab (it follows the mouse, the strip finds its new slot on release).
+    override func mouseDown(with event: NSEvent) {
+        guard let window, event.clickCount == 1, closable else { return super.mouseDown(with: event) }
+        let start = event.locationInWindow
+        let x0 = frame.minX
+        var dragging = false
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if e.type == .leftMouseUp { break }
+            let dx = e.locationInWindow.x - start.x
+            if !dragging, abs(dx) > 6 {
+                dragging = true
+                superview?.addSubview(self, positioned: .above, relativeTo: nil)
+            }
+            if dragging { setFrameOrigin(NSPoint(x: x0 + dx, y: frame.minY)) }
+        }
+        if dragging { strip?.finishDrag(self) } else { sendAction(action, to: target) }
+    }
+
+    // MARK: Drop
+
+    private func operation(_ info: NSDraggingInfo) -> NSDragOperation {
+        guard let folder = strip?.folder(of: tag) else { return [] }
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard PathCrumbs.canDrop(urls, into: folder) else { return [] }
+        return dragOperation(info, into: folder, urls: urls)
+    }
+
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+        layer?.borderWidth = 2
+        layer?.borderColor = Theme.accent.cgColor
+        // Hovering shows the tab, so the drop can go into a folder inside it.
+        springTimer?.invalidate()
+        springTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
+            guard let self, !self.isActiveTab else { return }
+            self.strip?.select(self.tag)
+        }
+        return operation(info)
+    }
+
+    override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { operation(info) }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { endDrag() }
+
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+        defer { endDrag() }
+        guard let folder = strip?.folder(of: tag) else { return false }
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard PathCrumbs.canDrop(urls, into: folder) else { return false }
+        return strip?.drop(on: tag, urls: urls, copy: dragOperation(info, into: folder, urls: urls) == .copy) ?? false
+    }
+
+    private func endDrag() {
+        springTimer?.invalidate()
+        springTimer = nil
+        layer?.borderWidth = 0
+    }
+}
+
 /// 1 pane: tabs, path, the file view, the filter line. Each pane has its own tabs, history and view.
-final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
+final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     let container = FlippedView()
     let accentBar = ColorView(Theme.activeBar)
     let tabStrip = TabStrip()
@@ -229,8 +369,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     let filterLabel = label("", size: 15, weight: .bold, color: Theme.fg)
     private let filterCaret = ColorView(Theme.accent)
     private let filterHint = label("", size: 11.5, color: Theme.muted)
+    /// ✕ in the filter bar: clears the filter with the mouse, as Esc does.
+    private let filterClear = iconButton("xmark.circle.fill", tip: "Clear the filter (Esc)", target: nil, action: #selector(PaneController.clickClearFilter))
+    /// Opened with the mouse (the filter button, View > Filter This Folder): the bar shows, empty, waiting for a letter.
+    private var filterArmed = false
     private var caretTimer: Timer?
     let messageLabel = label("", size: 13, color: Theme.muted)
+    /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder, Open Privacy Settings).
+    private let messageAction = NSButton(title: "", target: nil, action: nil)
+    private var messageActionRun: (() -> Void)?
     let contentHost = FlippedView()
 
     unowned let window: BrowserWindowController
@@ -272,6 +419,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         pathField.isHidden = true
         crumbs.onEdit = { [weak self] in self?.editPath() }
         crumbs.onGo = { [weak self] p in self?.goFromCrumb(p) }
+        crumbs.menuForFolder = { [weak self] p in
+            guard let self else { return nil }
+            self.window.activate(pane: self.index)
+            return self.window.folderMenu(p, in: self)
+        }
         crumbs.onDrop = { [weak self] urls, folder, copy in
             guard let self else { return false }
             self.window.activate(pane: self.index)
@@ -279,6 +431,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         }
         backButton.target = self
         backButton.action = #selector(clickBack)
+        // Right-click (or a long press) on Back or Forward: the history, to jump several folders at once.
+        for (b, back) in [(backButton, true), (forwardButton, false)] {
+            let m = NSMenu()
+            m.identifier = NSUserInterfaceItemIdentifier(back ? "back" : "forward")
+            m.delegate = self
+            b.menu = m
+            b.toolTip = (back ? "Back (⌘[)" : "Forward (⌘])") + "\nRight-click: the history"
+        }
         forwardButton.target = self
         forwardButton.action = #selector(clickForward)
         upButton.target = self
@@ -286,20 +446,33 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         tabStrip.onSelect = { [weak self] i in self?.showTab(i) }
         tabStrip.onClose = { [weak self] i in self?.closeTab(i) }
         tabStrip.onNew = { [weak self] in self?.newTab() }
+        tabStrip.onMenu = { [weak self] i in self?.tabMenu(i) }
+        tabStrip.onMove = { [weak self] from, to in self?.moveTab(from, to: to) }
+        tabStrip.onDrop = { [weak self] i, urls, copy in
+            guard let self, self.tabs.indices.contains(i) else { return false }
+            self.window.activate(pane: self.index)
+            return self.window.drop(urls: urls, into: self.tabs[i].path, copy: copy)
+        }
         typeBar.onSelect = { [weak self] f in self?.setTypeFilter(f) }
         filterLabel.lineBreakMode = .byTruncatingHead
         filterHint.alignment = .right
         filterHint.lineBreakMode = .byTruncatingHead
-        filterIcon.image = NSImage(systemSymbolName: "line.3.horizontal.decrease", accessibilityDescription: "Filter")
+        filterIcon.image = Icons.symbol("line.3.horizontal.decrease")
         filterIcon.contentTintColor = Theme.accent
         filterIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
-        for v in [filterStripe, filterIcon, filterLabel, filterCaret, filterHint] as [NSView] { filterBar.addSubview(v) }
+        filterClear.target = self
+        for v in [filterStripe, filterIcon, filterLabel, filterCaret, filterHint, filterClear] as [NSView] { filterBar.addSubview(v) }
         filterBar.isHidden = true
         messageLabel.alignment = .center
         messageLabel.maximumNumberOfLines = 3
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
-        for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel] as [NSView] { container.addSubview(v) }
+        messageAction.bezelStyle = .rounded
+        messageAction.target = self
+        messageAction.action = #selector(clickMessageAction)
+        messageAction.isHidden = true
+        // The message's button goes above contentHost (added last): under it, the file view took its clicks.
+        for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction] as [NSView] { container.addSubview(v) }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -308,7 +481,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     @objc private func headerClicked() { window.activate(pane: index) }
 
     private static func navButton(symbol: String, tip: String) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: nil, action: nil)
+        let b = NSButton(image: Icons.symbol(symbol) ?? NSImage(), target: nil, action: nil)
         b.isBordered = false
         b.bezelStyle = .regularSquare
         b.contentTintColor = Theme.muted
@@ -320,6 +493,78 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     @objc private func clickBack() { window.activate(pane: index); goBack(); focusContent() }
     @objc private func clickForward() { window.activate(pane: index); goForward(); focusContent() }
     @objc private func clickUp() { window.activate(pane: index); goUp(); focusContent() }
+
+    /// The command bar's Filter button: opens the filter bar for typing, or clears a filter that's on.
+    func toggleFilter() {
+        if !folderModel.query.isEmpty || filterArmed {
+            clearFilter()
+        } else {
+            armFilter()
+        }
+        focusContent()
+    }
+
+    var filterOn: Bool { !folderModel.query.isEmpty || filterArmed }
+
+    /// The Back or Forward history menu: nearest folder first.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let id = menu.identifier?.rawValue, id == "back" || id == "forward" else { return }
+        menu.removeAllItems()
+        let back = id == "back"
+        let list = Array((back ? tab.back : tab.forward).reversed().prefix(20))
+        for (n, p) in list.enumerated() {
+            let it = ClosureMenuItem(title: p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine) { [weak self] in
+                guard let self else { return }
+                self.window.activate(pane: self.index)
+                self.goHistory(back: back, steps: n + 1)
+                self.focusContent()
+            }
+            it.toolTip = p.abbreviatingHome
+            it.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            menu.addItem(it)
+        }
+        if list.isEmpty {
+            let none = NSMenuItem(title: back ? "Nothing to go back to" : "Nothing to go forward to", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+    }
+
+    /// QA: the button under the empty-folder message ("" when none shows), a click on it, and the history menus.
+    var qaMessageAction: String { messageAction.isHidden ? "" : messageAction.title }
+    func qaRunMessageAction() -> Bool {
+        guard !messageAction.isHidden else { return false }
+        // A real click must reach it: a hit test at its centre lands on the button, not on a view above it.
+        let centre = NSPoint(x: messageAction.frame.midX, y: messageAction.frame.midY)
+        guard let hit = container.hitTest(container.superview?.convert(centre, from: container) ?? centre),
+              hit === messageAction || hit.isDescendant(of: messageAction) else { return false }
+        clickMessageAction()
+        return true
+    }
+
+    func qaHistoryMenu(back: Bool) -> NSMenu? {
+        guard let menu = (back ? backButton : forwardButton).menu else { return nil }
+        menuNeedsUpdate(menu)
+        return menu
+    }
+
+    @objc private func clickMessageAction() {
+        window.activate(pane: index)
+        messageActionRun?()
+        focusContent()
+    }
+
+    @objc private func clickClearFilter() {
+        window.activate(pane: index)
+        clearFilter()
+        focusContent()
+    }
+
+    /// Shows the filter bar, empty, with the caret: the next letter typed filters.
+    func armFilter() {
+        filterArmed = true
+        updateFilterBar()
+    }
 
     func layout() {
         let b = container.bounds
@@ -362,6 +607,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
         messageLabel.frame = NSRect(x: 30, y: top + filterH + 60, width: max(0, b.width - 60), height: 60)
+        let aw = max(120, textWidth(messageAction.title, font: messageAction.font ?? Theme.ui(13)) + 36)
+        messageAction.frame = NSRect(x: ((b.width - aw) / 2).rounded(), y: top + filterH + 124, width: aw, height: 28)
     }
 
     // MARK: Active state
@@ -442,6 +689,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         tab.types = f
         typeBar.selected = f
         folderModel.types = f
+        window.refreshCommandBar()
         window.showMessage(f == .all ? "Showing all files" : "Showing only \(f.title) files")
     }
 
@@ -454,6 +702,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             folderModel.stopWatching()
         }
         activeTab = i
+        tabStrip.paths = tabs.map(\.path)
         tabStrip.titles = tabs.map { $0.folder.name }
         tabStrip.active = i
         typeBar.selected = tab.types
@@ -487,6 +736,51 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         window.stateChanged()
     }
 
+    /// A tab dragged to a new place in the strip. The shown tab stays shown.
+    func moveTab(_ from: Int, to: Int) {
+        guard tabs.indices.contains(from), tabs.indices.contains(to), from != to else { return }
+        let shown = tabs[activeTab]
+        let t = tabs.remove(at: from)
+        tabs.insert(t, at: to)
+        activeTab = tabs.firstIndex { $0 === shown } ?? 0
+        tabStrip.paths = tabs.map(\.path)
+        tabStrip.titles = tabs.map { $0.folder.name }
+        tabStrip.active = activeTab
+        window.stateChanged()
+    }
+
+    func closeOtherTabs(_ keep: Int) {
+        guard tabs.indices.contains(keep), tabs.count > 1 else { return }
+        let kept = tabs[keep]
+        for t in tabs where t !== kept { t.folder.stopWatching() }
+        tabs = [kept]
+        activeTab = -1
+        showTab(0)
+        window.stateChanged()
+    }
+
+    /// The right-click menu of a tab.
+    func tabMenu(_ i: Int) -> NSMenu? {
+        guard tabs.indices.contains(i) else { return nil }
+        let folder = tabs[i].path
+        let menu = window.folderMenu(folder, in: self)
+        menu.autoenablesItems = false
+        menu.insertItem(.separator(), at: 0)
+        let close = ClosureMenuItem(title: "Close Tab") { [weak self] in self?.closeTab(i) }
+        close.isEnabled = tabs.count > 1
+        let others = ClosureMenuItem(title: "Close Other Tabs") { [weak self] in self?.closeOtherTabs(i) }
+        others.isEnabled = tabs.count > 1
+        let dup = ClosureMenuItem(title: "Duplicate Tab") { [weak self] in
+            guard let self else { return }
+            self.showTab(i)
+            self.newTab(path: folder)
+        }
+        // The folder menu's own Open is redundant on a tab: it starts with the tab commands instead.
+        if let open = menu.items.first(where: { $0.title == "Open" }) { menu.removeItem(open) }
+        for it in [dup, others, close] { menu.insertItem(it, at: 0) }
+        return menu
+    }
+
     func cycleTab(_ step: Int) {
         guard tabs.count > 1 else { return }
         showTab((activeTab + step + tabs.count) % tabs.count)
@@ -516,6 +810,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         model.load(sync: !model.loaded)
         model.startWatching()
         updatePathLabel()
+        tabStrip.paths = tabs.map(\.path)
         tabStrip.titles = tabs.map { $0.folder.name }
         countContents()
         updateCount()
@@ -537,15 +832,33 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             fileView.selectVisible(0)
         }
         if reloaded { autoThumbnails(m) }
+        var action: (String, () -> Void)?
         if let err = m.error {
             messageLabel.stringValue = err
             messageLabel.isHidden = false
+            // Most often macOS privacy (Files and Folders, Full Disk Access): the settings are 1 click away.
+            action = ("Open Privacy Settings", {
+                if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(u) }
+            })
         } else if m.visible.isEmpty {
-            messageLabel.stringValue = m.query.isEmpty ? "Empty folder" : "No match for “\(m.query)”"
+            if !m.query.isEmpty {
+                messageLabel.stringValue = "No match for “\(m.query)”"
+                action = ("Clear Filter", { [weak self] in self?.clearFilter() })
+            } else if m.types != .all, !m.items.isEmpty {
+                messageLabel.stringValue = "No \(m.types.title) files here"
+                action = ("Show All Files", { [weak self] in self?.setTypeFilter(.all) })
+            } else {
+                messageLabel.stringValue = "Empty folder"
+                action = ("New Folder", { [weak self] in _ = self?.window.perform("newFolder") })
+            }
             messageLabel.isHidden = false
         } else {
             messageLabel.isHidden = true
         }
+        messageAction.isHidden = action == nil
+        messageAction.title = action?.0 ?? ""
+        messageActionRun = action?.1
+        if action != nil { layout() }
         // An empty folder, an unreadable one or a filter with no match changes no selection, so AppKit sends no
         // notice: the status bar kept the last folder's selection ("34 selected").
         if fileView.selectedItems.isEmpty { window.selectionChanged(in: self) }
@@ -580,7 +893,17 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             reload()
             return
         }
+        // Back and Forward come back to this selection.
+        if fileView != nil {
+            let sel = fileView.selectedItems.map(\.path)
+            tab.placeSelection[path] = sel.isEmpty ? nil : sel
+            if tab.placeSelection.count > 200 { tab.placeSelection.removeAll() }
+        }
         folderModel.query = ""
+        if filterArmed {
+            filterArmed = false
+            updateFilterBar()
+        }
         let model = tab.go(to: p, record: record)
         // The Size Browser stays on from folder to folder, as Path Finder's does: ⌘3, ⌘4 or ⌘5 leaves it.
         tab.view = tab.view == .sizes ? .sizes : AppDelegate.shared.view(for: p)
@@ -614,7 +937,27 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         }
         tab.forward.append(path)
         let from = path
-        navigate(to: p, select: [from].filter { ($0 as NSString).deletingLastPathComponent == p }, record: false)
+        let saved = tab.placeSelection[p] ?? []
+        navigate(to: p, select: saved.isEmpty ? [from].filter { ($0 as NSString).deletingLastPathComponent == p } : saved, record: false)
+    }
+
+    /// Several steps at once, from the history menu: `steps` folders back (or forward). The folders skipped
+    /// go on the other stack, as they would 1 step at a time.
+    func goHistory(back: Bool, steps: Int) {
+        var current = path
+        for _ in 0..<steps {
+            if back {
+                guard let p = tab.back.popLast() else { break }
+                tab.forward.append(current)
+                current = p
+            } else {
+                guard let p = tab.forward.popLast() else { break }
+                tab.back.append(current)
+                current = p
+            }
+        }
+        guard current != path else { return }
+        navigate(to: current, select: tab.placeSelection[current] ?? [], record: false)
     }
 
     func goForward() {
@@ -623,7 +966,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             return
         }
         tab.back.append(path)
-        navigate(to: p, record: false)
+        navigate(to: p, select: tab.placeSelection[p] ?? [], record: false)
     }
 
     func reload() {
@@ -699,6 +1042,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         layout()
     }
 
+    /// Sort from the command bar or the palette: the same as a click on a list header, in every view.
+    func setSort(_ key: SortKey, ascending: Bool) {
+        let m = folderModel
+        m.sortKey = key
+        m.ascending = ascending
+        AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending)
+        m.resort()
+    }
+
     func changeView(_ mode: ViewMode) {
         setView(mode)
         AppDelegate.shared.rememberView(for: path, mode)
@@ -749,6 +1101,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     }
 
     func fileViewEscape() -> Bool {
+        if filterArmed, folderModel.query.isEmpty {
+            filterArmed = false
+            updateFilterBar()
+            return true
+        }
         guard !folderModel.query.isEmpty else { return false }
         clearFilter()
         return true
@@ -762,16 +1119,21 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
 
     func clearFilter() {
         let selection = selectedItems.map(\.path)
+        filterArmed = false
+        if folderModel.query.isEmpty { updateFilterBar() }
         folderModel.query = ""
         fileView.select(paths: selection, scroll: true)
     }
 
     private func updateFilterBar() {
         let q = folderModel.query
-        let hidden = q.isEmpty
+        let hidden = q.isEmpty && !filterArmed
+        let waiting = q.isEmpty && filterArmed
         // Spaces would be invisible: show them as a middle dot.
-        filterLabel.stringValue = q.replacingOccurrences(of: " ", with: "·")
-        filterHint.stringValue = hidden ? "" : "\(folderModel.visible.count.formatted()) of \(folderModel.unfilteredCount.formatted())   ·   Esc clears   ·   ⌫ deletes"
+        filterLabel.stringValue = waiting ? "Type to filter this folder" : q.replacingOccurrences(of: " ", with: "·")
+        filterLabel.textColor = waiting ? Theme.muted : Theme.fg
+        filterHint.stringValue = hidden ? "" : waiting ? "Esc closes" : "\(folderModel.visible.count.formatted()) of \(folderModel.unfilteredCount.formatted())   ·   Esc clears   ·   ⌫ deletes"
+        window.refreshCommandBar()
         if filterBar.isHidden != hidden {
             filterBar.isHidden = hidden
             layout()
@@ -786,9 +1148,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         let w = filterBar.bounds.width, h = filterBar.bounds.height
         filterStripe.frame = NSRect(x: 0, y: 0, width: 3, height: h)
         filterIcon.frame = NSRect(x: 12, y: (h - 18) / 2, width: 18, height: 18)
+        filterClear.frame = NSRect(x: w - 28, y: (h - 16) / 2, width: 16, height: 16)
         let hintW = min(w * 0.45, textWidth(filterHint.stringValue, font: filterHint.font!) + 8)
-        filterHint.frame = NSRect(x: w - hintW - 12, y: (h - 15) / 2, width: hintW, height: 15)
-        let maxQ = max(20, w - hintW - 36 - 30)
+        filterHint.frame = NSRect(x: w - hintW - 36, y: (h - 15) / 2, width: hintW, height: 15)
+        let maxQ = max(20, w - hintW - 36 - 54)
         let qW = min(maxQ, textWidth(filterLabel.stringValue, font: filterLabel.font!) + 6)
         filterLabel.frame = NSRect(x: 36, y: (h - 20) / 2, width: qW, height: 20)
         filterCaret.frame = NSRect(x: 36 + qW, y: (h - 18) / 2, width: 2, height: 18)

@@ -321,6 +321,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.activePane = w.activePaneIndex
             state.dualPane = w.dualPane
             state.sidebarVisible = w.sidebarVisible
+            state.toolbarVisible = w.toolbarVisible
+            state.previewVisible = w.previewVisible
             state.sidebarWidth = Double(w.sidebarWidth)
             state.paneSplit = w.paneSplit
         }
@@ -421,9 +423,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setTheme(isDark ? "light" : "dark")
     }
 
-    func setTheme(_ theme: String) {
+    /// `announce: false` (QA screenshots) changes the theme without a message over the one on screen.
+    func setTheme(_ theme: String, announce: Bool = true) {
         state.theme = theme
         applyTheme()
+        guard announce else { return scheduleSave() }
         let text = theme == "system" ? "Theme follows macOS" : (theme == "dark" ? "Dark theme" : "Light theme")
         for w in windows { w.showMessage(text) }
         scheduleSave()
@@ -524,7 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"),
             cmd("Make Panes Equal Width", "equalPanes"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
-            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Invisible Files", "toggleHidden"),
+            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"), cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
             cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
             cmd("Expand All", "expandAll"), cmd("Collapse All", "collapseAll"), sep(),

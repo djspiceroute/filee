@@ -40,6 +40,7 @@ final class ColumnTableView: NSTableView, NSSpringLoadingDestination {
     /// timer doesn't restart on its own when the drag slides from one row onto another — this view
     /// has to notice the target changed and tell AppKit to restart it.
     private var lastSpringLoadRow: Int?
+    private let springCue = SpringCue()
 
     func springLoadingEntered(_ draggingInfo: NSDraggingInfo) -> NSSpringLoadingOptions {
         let row = springLoadRow(draggingInfo)
@@ -65,14 +66,19 @@ final class ColumnTableView: NSTableView, NSSpringLoadingDestination {
 
     func springLoadingExited(_ draggingInfo: NSDraggingInfo) {
         lastSpringLoadRow = nil
+        springCue.hide()
     }
 
     func springLoadingActivated(_ activated: Bool, draggingInfo: NSDraggingInfo) {
+        springCue.hide()
         guard activated, let r = springLoadRow(draggingInfo) else { return }
         owner?.springLoadActivate(column: column, row: r)
     }
 
-    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {}
+    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {
+        let r = springLoadRow(draggingInfo).map { rect(ofRow: $0) }
+        springCue.show(in: self, rect: r, highlight: draggingInfo.springLoadingHighlight)
+    }
 }
 
 /// Miller columns (⌘4). Column 0 shows the pane's folder; a selected folder opens the next column.
@@ -294,6 +300,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         cell.name.font = Theme.listFont(bold: it.isFolder, italic: it.kind == .symlink)
         cell.icon.image = Icons.icon(for: it)
         cell.icon.alphaValue = it.isHidden ? 0.5 : 1
+        cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         return cell
     }
@@ -425,7 +432,27 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         return columns[focused].folder
     }
 
-    func beginInlineRename() -> Bool { false }
+    private lazy var renamer: FloatingRename = {
+        let r = FloatingRename()
+        r.onCommit = { [weak self] it, name in self?.delegate?.fileView(rename: it, to: name) }
+        return r
+    }()
+
+    /// Over the selected row's name, in the focused column.
+    func beginInlineRename() -> Bool {
+        guard columns.indices.contains(focused) else { return false }
+        let c = columns[focused]
+        let rows = c.table.selectedRowIndexes
+        guard rows.count == 1, let row = rows.first, row < c.items.count else { return false }
+        c.table.scrollRowToVisible(row)
+        var rect = c.table.rect(ofRow: row)
+        if let cell = c.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView {
+            rect = cell.convert(cell.name.frame, to: c.table).insetBy(dx: -3, dy: -2)
+        }
+        rect.size.width = max(rect.width, 160)
+        renamer.begin(c.items[row], in: c.table, rect: rect, font: Theme.listFont(bold: c.items[row].isFolder))
+        return true
+    }
 
     func styleChanged() {
         for c in columns {

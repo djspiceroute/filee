@@ -1,5 +1,6 @@
 import AppKit
 import FileeCore
+import UniformTypeIdentifiers
 
 /// The Settings window (⌘,): a toolbar of panes, matching Path Finder's own Settings
 /// window (General / Browser / Features / Appearance / Finder). Only General (the
@@ -142,7 +143,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 title: "New tabs open in:",
                 initial: Theme.settings.newTabPath,
                 store: { self.newTabPathField = $0 },
-                action: #selector(changeNewTabPath(_:))),
+                action: #selector(changeNewTabPath(_:)), choose: .folder),
             labeledPicker(
                 title: "Reveal in Filee:",
                 options: [(false, "Use active pane"), (true, "Open in a new tab")],
@@ -168,7 +169,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 title: "Terminal app:",
                 initial: Theme.settings.terminalApp,
                 store: { self.terminalAppField = $0 },
-                action: #selector(changeTerminalApp(_:))),
+                action: #selector(changeTerminalApp(_:)), choose: .app),
             buttonRow(titles: ["Edit keybindings.json…", "Edit actions.json…"],
                       actions: [#selector(editKeybindings(_:)), #selector(editActions(_:))]),
             labeledPicker(
@@ -183,7 +184,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 title: "File list font:",
                 initial: Theme.settings.fontName,
                 store: { self.fontNameField = $0 },
-                action: #selector(changeFontName(_:))),
+                action: #selector(changeFontName(_:)), choose: .font),
             labeledSlider(
                 title: "File list font size:",
                 range: 9...28,
@@ -195,7 +196,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 title: "Interface font:",
                 initial: Theme.settings.uiFontName,
                 store: { self.uiFontNameField = $0 },
-                action: #selector(changeUIFontName(_:))),
+                action: #selector(changeUIFontName(_:)), choose: .font),
             labeledSlider(
                 title: "Sidebar font size:",
                 range: 10...24,
@@ -346,8 +347,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     }
 
     /// 1 labeled text field, title + field, stacked like labeledPicker.
+    /// What a field's Choose… button picks, so a path, an app or a font is never typed by hand.
+    enum Choose { case folder, app, font }
+
     private func labeledTextField(title: String, initial: String,
-                                   store: (NSTextField) -> Void, action: Selector) -> NSView {
+                                   store: (NSTextField) -> Void, action: Selector, choose: Choose? = nil) -> NSView {
         let field = NSTextField(string: initial)
         field.translatesAutoresizingMaskIntoConstraints = false
         field.widthAnchor.constraint(equalToConstant: 180).isActive = true
@@ -355,7 +359,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         field.action = action
         store(field)
         let titleLabel = NSTextField(labelWithString: title)
-        let row = NSStackView(views: [titleLabel, field])
+        var views: [NSView] = [titleLabel, field]
+        if let choose {
+            let b = ClosureButton(symbol: "ellipsis", tip: "Choose…") { [weak self, weak field] in
+                guard let self, let field else { return }
+                self.choose(choose, for: field)
+            }
+            b.title = "Choose…"
+            b.imagePosition = .noImage
+            b.isBordered = true
+            b.bezelStyle = .rounded
+            views.append(b)
+        }
+        let row = NSStackView(views: views)
         row.orientation = .horizontal
         row.spacing = 8
         return row
@@ -372,6 +388,44 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         row.orientation = .horizontal
         row.spacing = 8
         return row
+    }
+
+    private weak var fontTarget: NSTextField?
+
+    private func choose(_ kind: Choose, for field: NSTextField) {
+        switch kind {
+        case .folder, .app:
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = kind == .folder
+            panel.canChooseFiles = kind == .app
+            panel.allowsMultipleSelection = false
+            if kind == .app {
+                panel.allowedContentTypes = [.application]
+                panel.directoryURL = URL(fileURLWithPath: "/Applications")
+            } else {
+                panel.directoryURL = URL(fileURLWithPath: field.stringValue.expandingHome)
+            }
+            guard let w = window else { return }
+            panel.beginSheetModal(for: w) { [weak self, weak field] r in
+                guard r == .OK, let url = panel.url, let field, let self else { return }
+                field.stringValue = kind == .app ? url.deletingPathExtension().lastPathComponent : url.path.abbreviatingHome
+                if let a = field.action { NSApp.sendAction(a, to: self, from: field) }
+            }
+        case .font:
+            fontTarget = field
+            let fm = NSFontManager.shared
+            fm.target = self
+            fm.action = #selector(fontPicked(_:))
+            fm.setSelectedFont(NSFont(name: field.stringValue, size: 13) ?? .systemFont(ofSize: 13), isMultiple: false)
+            fm.orderFrontFontPanel(self)
+        }
+    }
+
+    @objc private func fontPicked(_ sender: NSFontManager) {
+        guard let field = fontTarget else { return }
+        let font = sender.convert(NSFont(name: field.stringValue, size: 13) ?? .systemFont(ofSize: 13))
+        field.stringValue = font.fontName
+        if let a = field.action { NSApp.sendAction(a, to: self, from: field) }
     }
 
     // MARK: Actions

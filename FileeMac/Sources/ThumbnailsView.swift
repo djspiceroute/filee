@@ -70,10 +70,15 @@ final class ThumbItem: NSCollectionViewItem {
     }
 
     override var isSelected: Bool { didSet { updateSelection() } }
+    /// A folder under a drag: a red ring says the files go into it.
+    override var highlightState: NSCollectionViewItem.HighlightState { didSet { updateSelection() } }
 
     func updateSelection() {
         view.layer?.cornerRadius = Theme.radius(6)
         view.layer?.backgroundColor = isSelected ? (activePane ? Theme.accentFill : Theme.selectionInactive).cgColor : NSColor.clear.cgColor
+        let dropTarget = highlightState == .asDropTarget
+        view.layer?.borderWidth = dropTarget ? 2 : 0
+        view.layer?.borderColor = Theme.accent.cgColor
         name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
     }
 }
@@ -159,14 +164,22 @@ final class ThumbCollectionView: NSCollectionView, NSSpringLoadingDestination {
 
     func springLoadingExited(_ draggingInfo: NSDraggingInfo) {
         lastSpringLoadPath = nil
+        springCue.hide()
     }
 
     func springLoadingActivated(_ activated: Bool, draggingInfo: NSDraggingInfo) {
+        springCue.hide()
         guard activated, let it = springLoadTarget(draggingInfo) else { return }
         fileDelegate?.fileView(open: it)
     }
 
-    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {}
+    private let springCue = SpringCue()
+
+    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {
+        let p = convert(draggingInfo.draggingLocation, from: nil)
+        let r = springLoadTarget(draggingInfo) != nil ? indexPathForItem(at: p).flatMap { item(at: $0)?.view.frame } : nil
+        springCue.show(in: self, rect: r, highlight: draggingInfo.springLoadingHighlight)
+    }
 }
 
 /// The thumbnail grid (⌘3). ⌘+ and ⌘- change the size, per folder.
@@ -192,6 +205,8 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         grid.allowsMultipleSelection = true
         grid.backgroundColors = [Theme.bg]
         grid.register(ThumbItem.self, forItemWithIdentifier: itemID)
+        grid.register(NoGapIndicator.self, forSupplementaryViewOfKind: NSCollectionView.elementKindInterItemGapIndicator,
+                      withIdentifier: Self.gapID)
         grid.registerForDraggedTypes([.fileURL])
         grid.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
         layout.minimumInteritemSpacing = 8
@@ -242,6 +257,12 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
 
+    static let gapID = NSUserInterfaceItemIdentifier("noGap")
+
+    func collectionView(_ collectionView: NSCollectionView, viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind, at indexPath: IndexPath) -> NSView {
+        collectionView.makeSupplementaryView(ofKind: kind, withIdentifier: Self.gapID, for: indexPath)
+    }
+
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let cell = collectionView.makeItem(withIdentifier: itemID, for: indexPath) as! ThumbItem
         let it = items[indexPath.item]
@@ -249,6 +270,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.name.stringValue = it.name.singleLine
         cell.name.font = Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1))
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
+        cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.activePane = activePane
         cell.updateSelection()
         let size = thumbSize
@@ -296,7 +318,23 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func selectLast() { selectVisible(items.count - 1) }
 
     var targetFolder: String { delegate?.folderModel.path ?? NSHomeDirectory() }
-    func beginInlineRename() -> Bool { false }
+    private lazy var renamer: FloatingRename = {
+        let r = FloatingRename()
+        r.onCommit = { [weak self] it, name in self?.delegate?.fileView(rename: it, to: name) }
+        return r
+    }()
+
+    /// Over the selected tile's name.
+    func beginInlineRename() -> Bool {
+        let ips = grid.selectionIndexPaths
+        guard ips.count == 1, let ip = ips.first, let it = item(at: ip.item) else { return false }
+        grid.scrollToItems(at: [ip], scrollPosition: .nearestHorizontalEdge)
+        guard let cell = grid.item(at: ip) as? ThumbItem else { return false }
+        let r = cell.view.convert(cell.name.frame, to: grid)
+        let rect = NSRect(x: r.minX - 6, y: r.minY, width: max(r.width + 12, 140), height: max(22, Theme.listSize + 9))
+        renamer.begin(it, in: grid, rect: rect, font: Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1)), alignment: .center)
+        return true
+    }
     func expandSelected(_ expand: Bool) -> Bool { false }
     func expandAll(_ expand: Bool) -> Bool { false }
 

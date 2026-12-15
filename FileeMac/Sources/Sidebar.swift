@@ -274,11 +274,37 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         let f = SidebarMetrics.font
         if let s = item as? Section {
-            let title = s.title.uppercased() + (s === sections[3] && s.rows.isEmpty ? "  ·  Drop files here" : "")
+            let stack = s === sections[3]
+            let count = stack && !s.rows.isEmpty ? "  ·  \(s.rows.count)" : ""
+            let title = s.title.uppercased() + count + (stack && s.rows.isEmpty ? "  ·  Drop files here" : "")
             let l = label(title, size: (f * 0.78).rounded(), weight: .bold, color: Theme.muted)
             let v = NSTableCellView()
             v.addSubview(l)
             l.frame = NSRect(x: 10, y: 5, width: 400, height: (f * 1.1).rounded())
+            // Buttons on the right of the title: what the section can do with the mouse.
+            var buttons: [ClosureButton] = []
+            if s === sections[0] {
+                buttons.append(ClosureButton(symbol: "plus", tip: "Add the active pane's folder to Favourites (⇧⌘F)") { [weak self] in
+                    guard let self else { return }
+                    self.window.toggleFavourite(self.window.activePane.path)
+                })
+            } else if stack, !s.rows.isEmpty {
+                buttons.append(ClosureButton(symbol: "doc.on.doc", tip: "Copy the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackCopyHere") })
+                buttons.append(ClosureButton(symbol: "arrow.down.doc", tip: "Move the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackMoveHere") })
+                buttons.append(ClosureButton(symbol: "xmark", tip: "Clear the stack (the files stay where they are)") { [weak self] in _ = self?.window.perform("stackClear") })
+            }
+            let bs = (f * 1.3).rounded()
+            var x = outline.bounds.width - 8
+            for b in buttons.reversed() {
+                b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: (f * 0.75).rounded(), weight: .semibold)
+                b.contentTintColor = Theme.muted
+                x -= bs
+                b.frame = NSRect(x: x, y: ((SidebarMetrics.headerHeight - bs) / 2).rounded(), width: bs, height: bs)
+                b.autoresizingMask = [.minXMargin]
+                v.addSubview(b)
+                x -= 4
+            }
+            if !buttons.isEmpty { l.frame.size.width = max(40, x - 14) }
             return v
         }
         guard let row = item as? Row else { return nil }
@@ -302,6 +328,15 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             }
         }
         v.name.stringValue = row.name.singleLine
+        if row.kind == .stack {
+            // Where it is; a file that was moved or deleted since stays listed, greyed, until the stack is cleared.
+            let exists = FileManager.default.fileExists(atPath: row.path)
+            v.toolTip = exists ? row.path.abbreviatingHome : "\(row.path.abbreviatingHome)\nNo longer there: moved or deleted."
+            if !exists {
+                v.name.textColor = Theme.muted
+                v.icon.alphaValue = 0.4
+            }
+        }
         if row.kind == .branch {
             v.name.textColor = Theme.muted
             // A logo (Dropbox) stays in full colour.
@@ -387,6 +422,43 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         window.activePane.focusContent()
     }
 
+    /// A folder row takes a drop unless the folder is missing, or is one of the files, inside one, or already holds them.
+    static func rowTakes(_ folder: String, urls: [URL]) -> Bool {
+        var isDir: ObjCBool = false
+        guard !urls.isEmpty, FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue else { return false }
+        return !urls.contains { folder == $0.path || folder.hasPrefix($0.path + "/") || $0.deletingLastPathComponent().path == folder }
+    }
+
+    // MARK: QA
+
+    private func allRows() -> [Row] {
+        func walk(_ rows: [Row]) -> [Row] { rows.flatMap { [$0] + walk($0.children) } }
+        return sections.flatMap { walk($0.rows) }
+    }
+
+    /// What a drop of these files on the folder row with this path does, without a drag session.
+    func qaDrop(_ paths: [String], onRow path: String, copy: Bool) -> Bool {
+        let urls = paths.map { URL(fileURLWithPath: $0) }
+        guard let row = allRows().first(where: { $0.path == path && $0.kind != .stack }), Self.rowTakes(row.path, urls: urls) else { return false }
+        return window.drop(urls: urls, into: row.path, copy: copy)
+    }
+
+    /// A click on the section header button whose tooltip starts with this text (Favourites +, the Drop Stack's buttons).
+    func qaHeaderButton(_ tip: String) -> Bool {
+        outline.layoutSubtreeIfNeeded()
+        for r in 0..<outline.numberOfRows {
+            guard outline.item(atRow: r) is Section, let v = outline.view(atColumn: 0, row: r, makeIfNecessary: true) else { continue }
+            if let b = v.subviews.compactMap({ $0 as? ClosureButton }).first(where: { $0.toolTip?.hasPrefix(tip) == true }) {
+                b.performClick(nil)
+                return true
+            }
+        }
+        return false
+    }
+
+    /// The Drop Stack's rows, as paths.
+    var stackPaths: [String] { sections[3].rows.map(\.path) }
+
     /// The tree as text ("Home(Dropbox(Family Work))"), with folded rows marked "-", for QA.
     var favouritesOutline: String {
         func text(_ r: Row) -> String {
@@ -414,16 +486,34 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         return URL(fileURLWithPath: row.path) as NSURL
     }
 
+    /// Dropping files on a folder row (a favourite, a branch, a volume, a recent folder) copies or moves them
+    /// into it, as on a folder in the file list: copy across volumes, move on the same volume, ⌥ copies, ⌘ moves.
+    /// Between favourites or on the Favourites title, a folder is pinned; on the Drop Stack, files are stacked.
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
-        guard let section = section(of: item), section === sections[0] || section === sections[3] else { return [] }
         if info.draggingSource as AnyObject? === outlineView { return [] }
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
+        if let row = item as? Row, index == NSOutlineViewDropOnItemIndex, row.kind != .stack, let op = dropIntoRow(row, urls: urls, info: info) {
+            return op
+        }
+        guard let section = section(of: item), section === sections[0] || section === sections[3] else { return [] }
         outlineView.setDropItem(section, dropChildIndex: NSOutlineViewDropOnItemIndex)
         return .link
     }
 
+    /// The operation for a drop into a folder row, or nil when the row can't take it (itself, or a folder inside the drag).
+    private func dropIntoRow(_ row: Row, urls: [URL], info: NSDraggingInfo) -> NSDragOperation? {
+        guard Self.rowTakes(row.path, urls: urls) else { return nil }
+        let op = dragOperation(info, into: row.path, urls: urls)
+        return op.isEmpty ? nil : op
+    }
+
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
-        guard let section = item as? Section, !urls.isEmpty else { return false }
+        guard !urls.isEmpty else { return false }
+        if let row = item as? Row, index == NSOutlineViewDropOnItemIndex, row.kind != .stack, let op = dropIntoRow(row, urls: urls, info: info) {
+            return window.drop(urls: urls, into: row.path, copy: op == .copy)
+        }
+        guard let section = item as? Section else { return false }
         if section === sections[0] {
             AppDelegate.shared.addFavourites(urls.map(\.path).filter { p in
                 var d: ObjCBool = false

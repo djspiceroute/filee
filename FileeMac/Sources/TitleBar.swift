@@ -78,7 +78,7 @@ final class TitleBarButton: NSButton {
     var onClick: (() -> Void)?
 
     convenience init(symbol: String, tip: String) {
-        self.init(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: nil, action: nil)
+        self.init(image: Icons.symbol(symbol) ?? NSImage(), target: nil, action: nil)
         target = self
         action = #selector(run)
         isBordered = false

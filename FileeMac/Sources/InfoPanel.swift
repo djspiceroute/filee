@@ -6,7 +6,7 @@ import ImageIO
 
 /// Get Info (⌘I): 1 panel for the selection. The main thread shows what 1 stat gives;
 /// folder sizes, size on disk, media, Spotlight and Launch Services details fill in from the background.
-final class InfoPanel: NSObject {
+final class InfoPanel: NSObject, NSTextViewDelegate {
     static let shared = InfoPanel()
 
     private let panel = FileePanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 480), styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: true)
@@ -15,6 +15,8 @@ final class InfoPanel: NSObject {
     private var token = CancelToken()
     private var title = ""
     private var values: [String: String] = [:]
+    /// The items shown: what the links at the bottom act on.
+    private var paths: [String] = []
 
     /// The rows in the order they show. A row shows once it has a value.
     private static let order = [
@@ -29,12 +31,15 @@ final class InfoPanel: NSObject {
         super.init()
         panel.title = "Info"
         panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = true
+        // Stays while another app is in front: its values can be read and copied next to that app.
+        panel.hidesOnDeactivate = false
         let scroll = NSScrollView(frame: panel.contentRect(forFrameRect: panel.frame))
         scroll.autoresizingMask = [.width, .height]
         scroll.documentView = text
         scroll.hasVerticalScroller = true
         text.isEditable = false
+        text.isSelectable = true
+        text.delegate = self
         text.isRichText = true
         text.textContainerInset = NSSize(width: 14, height: 14)
         text.autoresizingMask = [.width]
@@ -48,6 +53,7 @@ final class InfoPanel: NSObject {
         token = CancelToken()
         values = [:]
         title = items.count == 1 ? items[0].name : Format.items(items.count)
+        paths = items.map(\.path)
         if items.count == 1 { fillOne(items[0]) } else { fillMany(items) }
         render()
         if !panel.isVisible {
@@ -247,9 +253,66 @@ final class InfoPanel: NSObject {
             guard let v = values[k] else { continue }
             let pending = v == Self.calculating || v.hasSuffix(" so far")
             out.append(NSAttributedString(string: "\(k)\t", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
-            out.append(NSAttributedString(string: "\(v)\n", attributes: [.font: Theme.ui(12.5), .foregroundColor: pending ? Theme.muted : Theme.fg, .paragraphStyle: para]))
+            var attrs: [NSAttributedString.Key: Any] = [.font: Theme.ui(12.5), .foregroundColor: pending ? Theme.muted : Theme.fg, .paragraphStyle: para]
+            // Where and Points to are links: a click shows that folder in Filee.
+            if k == "Where" || k == "Points to" {
+                var c = URLComponents()
+                c.scheme = "filee-info"
+                c.path = "show"
+                c.queryItems = [URLQueryItem(name: "path", value: k == "Where" ? (paths.first.map { ($0 as NSString).deletingLastPathComponent } ?? "/") : v.expandingHome)]
+                attrs[.link] = c.url
+            }
+            out.append(NSAttributedString(string: "\(v)\n", attributes: attrs))
+        }
+        // Actions as links, one click each: values themselves can be selected and copied (⌘C).
+        out.append(NSAttributedString(string: "\n"))
+        let actions = [("Copy Path", "copy"), ("Show in Filee", "reveal"), ("Reveal in Finder", "finder")]
+        for (i, (title, id)) in actions.enumerated() {
+            if i > 0 { out.append(NSAttributedString(string: "   ·   ", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted])) }
+            out.append(NSAttributedString(string: title, attributes: [.font: Theme.ui(12, weight: .semibold), .link: URL(string: "filee-info:" + id)!]))
         }
         text.textStorage?.setAttributedString(out)
+        text.linkTextAttributes = [.foregroundColor: Theme.accent, .cursor: NSCursor.pointingHand]
+    }
+
+    /// QA: every link in the panel, and a click on one.
+    var qaLinks: [URL] {
+        var links: [URL] = []
+        guard let storage = text.textStorage else { return links }
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { v, _, _ in
+            if let u = v as? URL { links.append(u) }
+        }
+        return links
+    }
+
+    func qaClick(_ link: URL) -> Bool { textView(text, clickedOnLink: link, at: 0) }
+
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        guard let url = link as? URL, url.scheme == "filee-info", let w = AppDelegate.shared.activeWindow else { return false }
+        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let action = parts?.path ?? ""
+        switch action {
+        case "copy":
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(paths.joined(separator: "\n"), forType: .string)
+            w.showMessage("📋 Copied \(paths.count == 1 ? "path" : "\(paths.count) paths")", detail: paths.first?.abbreviatingHome)
+        case "reveal":
+            guard let first = paths.first else { return true }
+            w.activePane.navigate(to: (first as NSString).deletingLastPathComponent, select: paths)
+            w.window?.makeKeyAndOrderFront(nil)
+        case "finder": w.revealInFinder(paths)
+        case "show":
+            let folder = parts?.queryItems?.first { $0.name == "path" }?.value ?? "/"
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), !isDir.boolValue {
+                w.activePane.navigate(to: (folder as NSString).deletingLastPathComponent, select: [folder])
+            } else {
+                w.activePane.navigate(to: folder)
+            }
+            w.window?.makeKeyAndOrderFront(nil)
+        default: return false
+        }
+        return true
     }
 
     /// QA: the panel's text.

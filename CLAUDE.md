@@ -14,6 +14,8 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk), F
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Pane (tabs, path field, filter), FolderModel, ListView / ColumnsView / ThumbnailsView,
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
+                  CommandBar (the buttons under the title bar: file commands, Sort, views, panes, sidebar; greyed by `canRun`),
+                  PreviewPane (the side preview: QLPreviewView and the file's details), 
                   Corners (FileeWindow and FileePanel: square window corners from settings.json),
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
@@ -145,6 +147,9 @@ filee tabs --json                     # every pane's tabs
 
 ## Facts
 
+- 15th December 2026 (DJ's choice): the idle budget with 2 panes and 5 tabs is 125 MB, not 120 MB. The command bar and
+  preview measure 119-123 MB right after the 10,000-file folder step (main: 116-118 MB), and the same build moves about 4 MB
+  from hour to hour (freed malloc memory). SF Symbols go through `Icons.symbol` (cached): an image per button cost 2-5 MB.
 - 10th October 2026, measured with `qa.py`: launch 140-220 ms, 10,000-file folder listed in 66-83 ms (11 ms of system calls), filter keystroke 7-8 ms, 72 MB footprint idle with 2 panes and 5 tabs. Path Finder: 305 MB footprint.
 - Real folders, read-only run: a mail export folder on Dropbox (21,361 files) lists in 250 ms (90 ms system calls on Dropbox), filter 54 ms, footprint peaks at 160-190 MB and settles at about 112 MB after leaving it. Freed malloc memory isn't returned by `malloc_zone_pressure_relief`.
 - 14th November 2026, `benchmark.py` (folders of 10,000 files, median of 5, ForkLift not installed): launch to files on

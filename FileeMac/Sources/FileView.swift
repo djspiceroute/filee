@@ -179,3 +179,103 @@ enum ListColumn: String, CaseIterable {
 func textWidth(_ s: String, font: NSFont) -> CGFloat {
     ceil((s as NSString).size(withAttributes: [.font: font]).width)
 }
+
+/// The spring-loading cue: a red ring on the folder a drag hovers, filled for a moment just before it opens.
+/// AppKit tells the view when to show it (`springLoadingHighlightChanged`); the view gives the folder's rect.
+final class SpringCue {
+    private let ring = CueRing()
+
+    init() {
+        ring.wantsLayer = true
+        ring.layer?.borderWidth = 2
+        ring.isHidden = true
+    }
+
+    func show(in view: NSView, rect: NSRect?, highlight: NSSpringLoadingHighlight) {
+        guard let rect, highlight != .none else { return hide() }
+        if ring.superview !== view { view.addSubview(ring) }
+        ring.frame = rect.insetBy(dx: 2, dy: 0)
+        ring.layer?.cornerRadius = Theme.radius(6)
+        ring.layer?.borderColor = Theme.accent.cgColor
+        ring.layer?.backgroundColor = (highlight == .emphasized ? Theme.accent.withAlphaComponent(0.25) : .clear).cgColor
+        ring.isHidden = false
+    }
+
+    func hide() {
+        ring.isHidden = true
+        ring.removeFromSuperview()
+    }
+}
+
+/// Never takes the mouse or a drag: they go to the list under it.
+final class CueRing: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Thumbnails: no insertion bar between tiles. The grid is sorted, so a drop between 2 tiles goes to the folder anyway.
+final class NoGapIndicator: NSView, NSCollectionViewElement {}
+
+/// Inline rename for views whose rows reload under them (columns, thumbnails): a text field laid over the name,
+/// owned by the view, not by a cell, so a reload can't take it away mid-edit. ↩ renames, Esc or a click elsewhere
+/// keeps the old name (as Finder). The name's stem is selected, not the extension.
+final class FloatingRename: NSObject, NSTextFieldDelegate {
+    private let field = NSTextField()
+    private var item: FileItem?
+    private weak var host: NSView?
+    private var cancelled = false
+    var onCommit: ((FileItem, String) -> Void)?
+
+    var isEditing: Bool { item != nil }
+
+    override init() {
+        super.init()
+        field.isBordered = true
+        field.bezelStyle = .squareBezel
+        field.focusRingType = .exterior
+        field.cell?.usesSingleLineMode = true
+        field.lineBreakMode = .byClipping
+        field.delegate = self
+    }
+
+    func begin(_ it: FileItem, in view: NSView, rect: NSRect, font: NSFont, alignment: NSTextAlignment = .left) {
+        end(commit: false)
+        item = it
+        host = view
+        cancelled = false
+        field.font = font
+        field.alignment = alignment
+        field.stringValue = it.name
+        field.frame = rect
+        view.addSubview(field)
+        view.window?.makeFirstResponder(field)
+        if let editor = field.currentEditor() {
+            let stem = it.isFolder ? it.name : it.stem
+            editor.selectedRange = NSRange(location: 0, length: (stem as NSString).length)
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.cancelOperation(_:)) {
+            cancelled = true
+            end(commit: false)
+            return true
+        }
+        return false
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        // ↩ (or Tab) ends with a rename; leaving the field any other way keeps the name.
+        let movement = (obj.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
+        end(commit: !cancelled && (movement == .return || movement == .tab))
+    }
+
+    private func end(commit: Bool) {
+        guard let it = item else { return }
+        item = nil
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = self.host
+        field.removeFromSuperview()
+        if commit, !name.isEmpty, name != it.name { onCommit?(it, name) }
+        if let host { host.window?.makeFirstResponder(host) }
+    }
+}

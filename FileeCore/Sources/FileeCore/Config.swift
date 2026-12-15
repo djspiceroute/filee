@@ -167,6 +167,10 @@ public struct AppState: Codable, Equatable, Sendable {
     public var activePane: Int
     public var dualPane: Bool
     public var sidebarVisible: Bool
+    /// The command bar under the title bar (buttons for the file commands and views).
+    public var toolbarVisible: Bool
+    /// The side preview right of the panes.
+    public var previewVisible: Bool
     public var sidebarWidth: Double
     /// The left pane's share of the room in dual pane (PaneSplit): 0.5 is equal halves.
     public var paneSplit: Double
@@ -185,6 +189,8 @@ public struct AppState: Codable, Equatable, Sendable {
         activePane = 0
         dualPane = true
         sidebarVisible = true
+        toolbarVisible = true
+        previewVisible = false
         sidebarWidth = 260
         paneSplit = PaneSplit.equal
         recent = []
@@ -203,6 +209,8 @@ public struct AppState: Codable, Equatable, Sendable {
         activePane = try c.decodeIfPresent(Int.self, forKey: .activePane) ?? d.activePane
         dualPane = try c.decodeIfPresent(Bool.self, forKey: .dualPane) ?? d.dualPane
         sidebarVisible = try c.decodeIfPresent(Bool.self, forKey: .sidebarVisible) ?? d.sidebarVisible
+        toolbarVisible = try c.decodeIfPresent(Bool.self, forKey: .toolbarVisible) ?? d.toolbarVisible
+        previewVisible = try c.decodeIfPresent(Bool.self, forKey: .previewVisible) ?? d.previewVisible
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? d.sidebarWidth
         paneSplit = PaneSplit.clamp(try c.decodeIfPresent(Double.self, forKey: .paneSplit) ?? d.paneSplit)
         recent = try c.decodeIfPresent([String].self, forKey: .recent) ?? d.recent

@@ -7,6 +7,22 @@ import UniformTypeIdentifiers
 final class RootView: FlippedView {
     var onLayout: (() -> Void)?
     var onAppearance: (() -> Void)?
+    /// Mouse buttons 4 and 5 (back, forward) and a swipe: history of the pane under the mouse. True: back.
+    var onHistory: ((_ back: Bool, _ at: NSPoint) -> Void)?
+
+    override func otherMouseUp(with event: NSEvent) {
+        switch event.buttonNumber {
+        case 3: onHistory?(true, convert(event.locationInWindow, from: nil))
+        case 4: onHistory?(false, convert(event.locationInWindow, from: nil))
+        default: super.otherMouseUp(with: event)
+        }
+    }
+
+    /// A 3-finger swipe (or 2 fingers, with Trackpad > Swipe between pages set that way): right goes back, as Safari.
+    override func swipe(with event: NSEvent) {
+        guard event.deltaX != 0 else { return super.swipe(with: event) }
+        onHistory?(event.deltaX > 0, convert(event.locationInWindow, from: nil))
+    }
     override func layout() {
         super.layout()
         onLayout?()
@@ -22,6 +38,9 @@ final class RootView: FlippedView {
 /// The status bar: the selection. Each pane shows its free space under its tabs. Messages are in Toast, copy and move progress in TransferPanel.
 final class StatusBar: FlippedView {
     let left = label("", size: 11.5, color: Theme.muted)
+    /// Cut files waiting for a paste, and a button that cancels the cut.
+    let cutLabel = label("", size: 11.5, weight: .semibold, color: Theme.accent)
+    let cutCancel = iconButton("xmark.circle.fill", tip: "Cancel the cut", target: nil, action: #selector(BrowserWindowController.cancelCutClicked(_:)))
     let themeButton = iconButton("circle.lefthalf.filled", tip: "Switch light or dark theme (⌃⌘L)", target: nil, action: #selector(BrowserWindowController.toggleThemeClicked(_:)))
 
     override init(frame: NSRect) {
@@ -30,7 +49,9 @@ final class StatusBar: FlippedView {
         layer?.backgroundColor = Theme.surface.cgColor
         left.lineBreakMode = .byTruncatingTail
         left.allowsExpansionToolTips = true
-        for v in [left, themeButton] { addSubview(v) }
+        cutLabel.isHidden = true
+        cutCancel.isHidden = true
+        for v in [left, cutLabel, cutCancel, themeButton] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -39,10 +60,32 @@ final class StatusBar: FlippedView {
         layer?.backgroundColor = Theme.surface.cgColor
     }
 
+    /// A click on the selection text: Get Info for it.
+    var onClickSelection: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if left.frame.contains(p) { onClickSelection?() } else { super.mouseDown(with: event) }
+    }
+
+    func setCut(_ text: String?) {
+        cutLabel.stringValue = text ?? ""
+        cutLabel.isHidden = text == nil
+        cutCancel.isHidden = text == nil
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
-        left.frame = NSRect(x: 10, y: (h - 15) / 2, width: w - 46, height: 15)
+        var right = w - 36
+        if !cutLabel.isHidden {
+            cutCancel.frame = NSRect(x: right - 16, y: (h - 14) / 2, width: 14, height: 14)
+            let cw = min(w * 0.4, textWidth(cutLabel.stringValue, font: cutLabel.font!) + 6)
+            cutLabel.frame = NSRect(x: right - 20 - cw, y: (h - 15) / 2, width: cw, height: 15)
+            right = cutLabel.frame.minX - 12
+        }
+        left.frame = NSRect(x: 10, y: (h - 15) / 2, width: max(0, right - 10), height: 15)
         themeButton.frame = NSRect(x: w - 26, y: (h - 16) / 2, width: 16, height: 16)
     }
 }
@@ -74,6 +117,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var showHidden = false
     var sidebar: SidebarController!
     let titleBar = TitleBar()
+    /// The file commands and view controls under the title bar (CommandBar). ⌥⌘T or View > Show or Hide Toolbar.
+    let commandBar = CommandBar()
+    private(set) var toolbarVisible = true
+    /// The side preview (PreviewPane), right of the panes: made the first time it shows (memory budget).
+    private var previewPane: PreviewPane?
+    /// QA: the preview's metadata ("" while it shows none).
+    var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
+    private var preview: PreviewPane {
+        if let p = previewPane { return p }
+        let p = PreviewPane()
+        root.addSubview(p, positioned: .below, relativeTo: transfers)
+        previewPane = p
+        return p
+    }
+    private(set) var previewVisible = false
     let statusBar = StatusBar()
     let transfers = TransferPanel()
     let toast = Toast()
@@ -119,6 +177,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if state.frame == nil { window.center() }
         dualPane = state.dualPane
         sidebarVisible = state.sidebarVisible
+        toolbarVisible = state.toolbarVisible
+        previewVisible = state.previewVisible
         sidebarWidth = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, CGFloat(state.sidebarWidth)))
         paneSplit = PaneSplit.clamp(state.paneSplit)
         showHidden = Theme.settings.showHidden
@@ -128,10 +188,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = root
         root.onLayout = { [weak self] in self?.layoutAll() }
         root.onAppearance = { [weak self] in self?.appearanceChanged() }
+        root.onHistory = { [weak self] back, point in
+            guard let self else { return }
+            let pane = self.panes.first { !$0.container.isHidden && $0.container.frame.contains(point) } ?? self.activePane
+            self.activate(pane: pane.index)
+            if back { pane.goBack() } else { pane.goForward() }
+            self.refreshCommandBar()
+        }
         // A new accent colour in System Settings: layer colours and drawn selections take it at once.
         NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
                                                name: NSColor.systemColorsDidChangeNotification, object: nil)
         statusBar.themeButton.target = self
+        statusBar.cutCancel.target = self
+        statusBar.left.toolTip = "Click for Get Info (⌘I)"
+        statusBar.onClickSelection = { [weak self] in _ = self?.perform("info") }
         var t = Profile.now
         sidebar = SidebarController(window: self)
         t = Profile.mark("launch: sidebar", t)
@@ -154,11 +224,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         paneHandle.onEnd = { [weak self] in self?.stateChanged() }
         paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
         titleBar.themeButton.onClick = { [weak self] in self?.perform("toggleTheme") }
+        commandBar.onCommand = { [weak self] id, args in
+            guard let self else { return }
+            self.perform(id, args: args)
+            // Back to the files, unless the command opened a field of its own (Rename's name field).
+            if !id.hasPrefix("toggle"), (self.window?.firstResponder as? NSTextView)?.isFieldEditor != true {
+                self.activePane.focusContent()
+            }
+        }
+        commandBar.menuFor = { [weak self] id in self?.commandBarMenu(id) }
         titleBar.copyButton.onClick = { [weak self] in
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [titleBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
+        for v in [titleBar, commandBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -167,6 +246,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         for p in panes { p.activeChanged() }
         t = Profile.mark("launch: activeChanged", t)
         updateTitle()
+        refreshCommandBar()
         Profile.mark("launch: title", t)
     }
 
@@ -174,11 +254,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func layoutAll() {
         let b = root.bounds
-        let top = titleBarHeight
+        let barH: CGFloat = toolbarVisible ? CommandBar.height : 0
+        commandBar.isHidden = !toolbarVisible
+        commandBar.frame = NSRect(x: 0, y: titleBarHeight, width: b.width, height: barH)
+        let top = titleBarHeight + barH
         let statusH: CGFloat = 24
         let transferH = transfers.height
         let h = b.height - top - statusH - transferH
-        titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
+        titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: titleBarHeight)
         titleBar.leading = titleBarLeading
         let sideW: CGFloat = sidebarVisible ? sidebarWidth : 0
         sidebar.scroll.isHidden = !sidebarVisible
@@ -188,7 +271,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         sidebarDivider.frame = NSRect(x: sideW, y: top, width: sidebarVisible ? 1 : 0, height: h)
         sidebarHandle.frame = NSRect(x: sideW - 3, y: top, width: 7, height: h)
         let x0 = sideW + (sidebarVisible ? 1 : 0)
-        let w = b.width - x0
+        // The preview takes its width from the panes' right, never below 2 × 220 px of panes.
+        let previewW: CGFloat = previewVisible ? min(PreviewPane.width, max(0, b.width - x0 - 440)) : 0
+        if previewVisible || previewPane != nil {
+            preview.setShown(previewVisible && previewW > 0)
+            preview.frame = NSRect(x: b.width - previewW, y: top, width: previewW, height: h)
+        }
+        let w = b.width - x0 - previewW
         panesX = x0
         panesW = w
         if dualPane {
@@ -252,6 +341,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         for p in panes { p.activeChanged() }
         updateTitle()
         selectionChanged(in: activePane)
+        refreshCommandBar()
         stateChanged()
     }
 
@@ -266,7 +356,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func paneContentChanged(_ pane: PaneController) {
         guard panes.count == 2 else { return }
-        if pane === activePane { updateTitle() }
+        if pane === activePane {
+            updateTitle()
+            refreshCommandBar()
+        }
     }
 
     func updateTitle() {
@@ -293,10 +386,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
             QLPreviewPanel.shared().reloadData()
         }
+        if previewVisible { preview.show(sel) }
+        refreshCommandBar()
     }
 
+    /// The undo steps there were at the last message: a message right after a new step offers Undo on the pill.
+    private var undoCountSeen = 0
+
     func showMessage(_ text: String, detail: String? = nil, error: Bool = false) {
-        toast.show(text, detail: detail, error: error)
+        let n = OperationCenter.shared.undoStack.undo.count
+        defer { undoCountSeen = n }
+        if !error, n > undoCountSeen {
+            toast.show(text, detail: detail, action: "Undo") { [weak self] in self?.perform("undo") }
+        } else {
+            toast.show(text, detail: detail, error: error)
+        }
+        refreshCommandBar()
     }
 
     @objc private func systemColorsChanged() {
@@ -308,6 +413,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     private func appearanceChanged() {
         titleBar.appearanceChanged()
+        commandBar.appearanceChanged()
+        previewPane?.appearanceChanged()
         statusBar.appearanceChanged()
         transfers.appearanceChanged()
         toast.applyColours()
@@ -327,6 +434,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func perform(_ id: String, args: String? = nil) -> Bool {
         let pane = activePane
         let ops = OperationCenter.shared
+        // The buttons follow every command: a paste, an undo, a view switch.
+        defer { refreshCommandBar() }
         switch id {
         case "open": pane.openSelection()
         case "openWith": openWith()
@@ -355,6 +464,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // The folder that holds the selection (a tree list can select inside an expanded folder).
             toggleFavourite(pane.selectedItems.first?.parent ?? pane.path)
         case "focusFavourites": focusSidebar(section: 0)
+        case "toggleFavouritePath":
+            guard let a = args else { return false }
+            toggleFavourite(a)
         case "sendToDialog":
             // Foldee moves the open Open or Save dialog to the selected file, else to this folder. Delivered at once,
             // because Foldee is never the active app.
@@ -384,6 +496,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             sidebarVisible.toggle()
             layoutAll()
             stateChanged()
+        case "togglePreview":
+            previewVisible.toggle()
+            layoutAll()
+            preview.show(activePane.selectedItems)
+            stateChanged()
+        case "toggleToolbar":
+            toolbarVisible.toggle()
+            layoutAll()
+            stateChanged()
+        case "sort":
+            // args: a SortKey, or "ascending" / "descending".
+            guard let a = args else { return false }
+            if let key = SortKey(rawValue: a) {
+                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : Self.defaultAscending(key))
+            } else if a == "ascending" || a == "descending" {
+                pane.setSort(pane.folderModel.sortKey, ascending: a == "ascending")
+            } else {
+                return false
+            }
         case "newTab": pane.newTab()
         case "openInNewTab":
             guard let f = pane.selectedItems.first(where: \.isFolder) else { return beep() }
@@ -395,6 +526,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "cut": cut(nil)
         case "copy": copy(nil)
         case "cutEmpty", "copyEmpty": beepVoid()
+        case "cancelCut":
+            guard !CutState.paths.isEmpty else { return false }
+            CutState.clear()
+            cutChanged()
         case "openInOtherPane":
             guard let f = pane.selectedItems.first(where: \.isFolder) else { return beep() }
             otherPane.navigate(to: f.path)
@@ -412,9 +547,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "reload":
             for p in panes { p.reload() }
             sidebar.reload()
+        case "toggleFilter": pane.toggleFilter()
         case "focusFilter":
             pane.focusContent()
-            showMessage("Type to filter this folder · Esc clears")
+            pane.armFilter()
         case "zoomIn": AppDelegate.shared.zoom(by: 1)
         case "zoomOut": AppDelegate.shared.zoom(by: -1)
         case "zoomReset": AppDelegate.shared.zoom(by: 0)
@@ -797,14 +933,27 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return true
     }
 
-    private var cutPaths: [String] = []
-    private var cutChangeCount = -1
+    /// After a cut or a paste: the panes draw cut items faded, the status bar shows what waits.
+    private func cutChanged() {
+        for w in AppDelegate.shared.windows {
+            for p in w.panes { p.styleChanged() }
+            w.updateClipboardChip()
+        }
+    }
+
+    /// "2 items cut · Paste moves them" in the status bar, with a ✕ that cancels the cut.
+    func updateClipboardChip() {
+        let n = CutState.validCount
+        statusBar.setCut(n == 0 ? nil : "✂︎ \(Format.items(n)) cut · Paste moves them")
+    }
 
     @objc func copy(_ sender: Any?) {
         let items = activePane.selectedItems
         guard !items.isEmpty else { return }
         writeToPasteboard(items)
-        cutPaths = []
+        let hadCut = !CutState.paths.isEmpty
+        CutState.clear()
+        if hadCut { cutChanged() }
         showMessage("Copied \(Format.items(items.count)) · ⌘F pastes")
     }
 
@@ -812,8 +961,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let items = activePane.selectedItems
         guard !items.isEmpty else { return }
         writeToPasteboard(items)
-        cutPaths = items.map(\.path)
-        cutChangeCount = Clipboard.board.changeCount
+        CutState.set(items.map(\.path), changeCount: Clipboard.board.changeCount)
+        cutChanged()
         showMessage("Cut \(Format.items(items.count)) · ⌘F moves them here")
     }
 
@@ -831,9 +980,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let target = activePane.targetFolder
         if !urls.isEmpty {
-            let move = !cutPaths.isEmpty && pb.changeCount == cutChangeCount && Set(urls.map(\.path)) == Set(cutPaths)
+            let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
             OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: target) { [weak self] r in self?.selectInPanes(r) }
-            if move { cutPaths = [] }
+            if move {
+                CutState.clear()
+                cutChanged()
+            }
             return
         }
         // Text that is a path: go there.
@@ -858,9 +1010,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let pb = Clipboard.board
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard !urls.isEmpty else { return NSSound.beep() }
-        let move = !cutPaths.isEmpty && pb.changeCount == cutChangeCount && Set(urls.map(\.path)) == Set(cutPaths)
+        let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
         OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: folder) { [weak self] r in self?.selectInPanes(r) }
-        if move { cutPaths = [] }
+        if move {
+            CutState.clear()
+            cutChanged()
+        }
     }
 
     @objc override func selectAll(_ sender: Any?) {
@@ -868,6 +1023,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func undo(_ sender: Any?) { perform("undo") }
+    @objc func cancelCutClicked(_ sender: Any?) { perform("cancelCut") }
     @objc func toggleThemeClicked(_ sender: Any?) { perform("toggleTheme") }
     @objc func redo(_ sender: Any?) { perform("redo") }
 
@@ -876,16 +1032,164 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         perform(info[0], args: info.count > 1 ? info[1] : nil)
     }
 
+    // MARK: Command state
+
+    /// Whether a command can run now: the command bar greys out the ones that can't (and the menus, later).
+    func canRun(_ id: String) -> Bool {
+        guard panes.count == 2 else { return false }
+        let hasSelection = !activePane.selectedItems.isEmpty
+        switch id {
+        case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
+            return hasSelection
+        case "pasteHere": return Self.clipboardHasPaste
+        case "pasteIntoFolder": return Clipboard.board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        case "cutEmpty", "copyEmpty": return false
+        case "undo": return !OperationCenter.shared.undoStack.undo.isEmpty
+        case "redo": return !OperationCenter.shared.undoStack.redo.isEmpty
+        case "back": return !activePane.tab.back.isEmpty
+        case "forward": return !activePane.tab.forward.isEmpty
+        case "up": return activePane.path != "/"
+        case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
+        default: return true
+        }
+    }
+
+    /// Files on the clipboard, or a path as text (Paste then goes there).
+    static var clipboardHasPaste: Bool {
+        let pb = Clipboard.board
+        if pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return true }
+        guard let s = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return s.hasPrefix("/") || s.hasPrefix("~")
+    }
+
+    /// On/off state of a toggle button.
+    func isOn(_ id: String) -> Bool {
+        switch id {
+        case "viewList": return activePane.tab.view == .list
+        case "viewColumns": return activePane.tab.view == .columns
+        case "viewThumbnails": return activePane.tab.view == .thumbnails
+        case "toggleHidden": return showHidden
+        case "toggleDualPane": return dualPane
+        case "toggleSidebar": return sidebarVisible
+        case "toggleToolbar": return toolbarVisible
+        case "togglePreview": return previewVisible
+        case "toggleFilter": return activePane.filterOn
+        default: return false
+        }
+    }
+
+    func refreshCommandBar() {
+        guard panes.count == 2, toolbarVisible else { return }
+        commandBar.update(canRun: canRun, isOn: isOn)
+        // Where the files go. In Columns view that's the folder in focus, not always the pane's own folder.
+        let here = activePane.targetFolder, there = otherPane.targetFolder
+        func name(_ p: String) -> String { p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine }
+        commandBar.setTip("pasteHere", "Paste into “\(name(here))” (⌘F)")
+        commandBar.setTip("copyToOther", dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)")
+        commandBar.setTip("moveToOther", dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)")
+        let types = activePane.folderModel.types
+        commandBar.setMenuTitle("typeMenu", types == .all ? "Type" : types.title, highlighted: types != .all)
+        commandBar.setTip("newMenu", "New folder or file in “\(name(here))”")
+    }
+
+    /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
+    static func defaultAscending(_ key: SortKey) -> Bool {
+        switch key {
+        case .name, .kind, .ext: return true
+        case .size, .modified, .added, .created, .items: return false
+        }
+    }
+
+    static let sortTitles: [(SortKey, String)] = [
+        (.name, "Name"), (.kind, "Kind"), (.ext, "Extension"), (.size, "Size"), (.modified, "Date Modified"),
+        (.added, "Date Added"), (.created, "Date Created"), (.items, "Item Count"),
+    ]
+
+    /// The menus of the command bar's menu buttons.
+    func commandBarMenu(_ id: String) -> NSMenu? {
+        switch id {
+        case "newMenu": return newSubmenu(for: activePane)
+        case "typeMenu":
+            // The type filter by name: the same families as the icons right of the tabs, reachable at any pane width.
+            let menu = NSMenu()
+            let current = activePane.folderModel.types
+            for f in FileTypeFilter.allCases {
+                let it = NSMenuItem(title: f == .all ? "All Files" : f.title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = ["typeFilter", f.rawValue]
+                it.state = f == current ? .on : .off
+                menu.addItem(it)
+                if f == .all { menu.addItem(.separator()) }
+            }
+            return menu
+        case "sortMenu":
+            let menu = NSMenu()
+            let m = activePane.folderModel
+            for (key, title) in Self.sortTitles {
+                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = ["sort", key.rawValue]
+                it.state = m.sortKey == key ? .on : .off
+                menu.addItem(it)
+            }
+            menu.addItem(.separator())
+            for (dir, title) in [("ascending", "Ascending"), ("descending", "Descending")] {
+                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = ["sort", dir]
+                it.state = m.ascending == (dir == "ascending") ? .on : .off
+                menu.addItem(it)
+            }
+            return menu
+        default: return nil
+        }
+    }
+
+    /// The menu of a folder outside the file list: a path crumb, a tab. Explorer-style: open it anywhere, copy its path.
+    func folderMenu(_ folder: String, in pane: PaneController) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ run: @escaping () -> Void) { menu.addItem(ClosureMenuItem(title: title, handler: run)) }
+        add("Open") { [weak pane] in pane?.navigate(to: folder) }
+        add("Open in New Tab") { [weak pane] in pane?.newTab(path: folder) }
+        add("Open in Other Pane") { [weak self] in
+            guard let self else { return }
+            let other = self.panes[pane.index == 0 ? 1 : 0]
+            if !self.dualPane { self.setDual(true) }
+            other.navigate(to: folder)
+        }
+        menu.addItem(.separator())
+        add("Copy Path") { [weak self] in self?.copyText(folder, what: "path") }
+        add("Copy Path with ~") { [weak self] in self?.copyText(folder.abbreviatingHome, what: "path") }
+        let paste = ClosureMenuItem(title: "Paste Into Folder") { [weak self] in self?.pasteInto(folder) }
+        paste.isEnabled = canRun("pasteIntoFolder")
+        menu.autoenablesItems = false
+        menu.addItem(paste)
+        menu.addItem(.separator())
+        let fav = Theme.settings.favourites.contains { $0.path.expandingHome == folder }
+        add(fav ? "Remove from Favourites" : "Add to Favourites") { [weak self] in self?.toggleFavourite(folder) }
+        add("Open \(Theme.settings.terminalApp) Here") { [weak self] in self?.openTerminal(at: folder) }
+        add("Reveal in Finder") { [weak self] in self?.revealInFinder([folder]) }
+        return menu
+    }
+
     // MARK: Context menu
 
     func contextMenu(for items: [FileItem], in pane: PaneController) -> NSMenu {
         let menu = NSMenu()
+        // Items that can't run show greyed, not beeping when chosen (Explorer).
+        menu.autoenablesItems = false
         func add(_ title: String, _ id: String, args: String? = nil, to target: NSMenu = menu) {
             let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = [id] + (args.map { [$0] } ?? [])
             if let b = Keymap.shared.binding(for: id, args: args) { AppDelegate.showKey(b, on: it) }
+            it.isEnabled = canRun(id)
             target.addItem(it)
+        }
+        func submenu(_ title: String, _ sub: NSMenu) {
+            let it = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            it.submenu = sub
+            menu.addItem(it)
         }
         if items.isEmpty {
             let newItem = NSMenuItem(title: "New", action: nil, keyEquivalent: "")
@@ -894,14 +1198,42 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Cut", "cutEmpty")
             add("Copy", "copyEmpty")
             add("Paste", "pasteHere")
+            add("Undo", "undo")
             menu.addItem(.separator())
+            // View and sort, as on Explorer's empty-space menu.
+            let view = NSMenu()
+            view.autoenablesItems = false
+            for (title, id) in [("List", "viewList"), ("Columns", "viewColumns"), ("Thumbnails", "viewThumbnails")] {
+                add(title, id, to: view)
+                view.items.last?.state = isOn(id) ? .on : .off
+            }
+            submenu("View", view)
+            if let sort = commandBarMenu("sortMenu") { submenu("Sort By", sort) }
+            add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
+            add("Reload", "reload")
+            menu.addItem(.separator())
+            if !AppDelegate.shared.state.dropStack.isEmpty {
+                add("Copy Drop Stack Here", "stackCopyHere")
+                add("Move Drop Stack Here", "stackMoveHere")
+                menu.addItem(.separator())
+            }
+            let inFavourites = Theme.settings.favourites.contains { $0.path.expandingHome == pane.path }
+            add(inFavourites ? "Remove Folder from Favourites" : "Add Folder to Favourites", "toggleFavouritePath", args: pane.path)
             add("Open \(Theme.settings.terminalApp) Here", "terminalHere")
             add("Calculate Folder Sizes", "folderSizes")
             add("Reveal in Finder", "revealInFinder")
+            add("Get Info", "info")
             appendActions(to: menu, items: [])
             return menu
         }
         add("Open", "open")
+        if items.count == 1, items[0].isFolder {
+            // A folder opens anywhere: a new tab, the other pane, Favourites.
+            add("Open in New Tab", "openInNewTab")
+            add("Open in Other Pane", "openInOtherPane")
+            let fav = Theme.settings.favourites.contains { $0.path.expandingHome == items[0].path }
+            add(fav ? "Remove from Favourites" : "Add to Favourites", "toggleFavouritePath", args: items[0].path)
+        }
         let files = items.filter { !$0.isFolder }
         if !files.isEmpty {
             let it = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
@@ -1007,7 +1339,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) { stateChanged() }
     func windowDidMove(_ notification: Notification) { stateChanged() }
-    func windowDidBecomeKey(_ notification: Notification) { AppDelegate.shared.windowBecameKey(self) }
+    func windowDidBecomeKey(_ notification: Notification) {
+        AppDelegate.shared.windowBecameKey(self)
+        // Another app may have changed the clipboard: Paste's state, and a cut that no longer holds.
+        if !CutState.paths.isEmpty, CutState.validCount == 0 {
+            CutState.clear()
+            cutChanged()
+        }
+        refreshCommandBar()
+    }
 
     func windowWillClose(_ notification: Notification) {
         AppDelegate.shared.saveState()
@@ -1021,6 +1361,35 @@ extension PaneController {
         let sel = selectedItems
         if !sel.isEmpty { return sel }
         return [FileItem(name: (path as NSString).lastPathComponent, parent: (path as NSString).deletingLastPathComponent, kind: .directory)]
+    }
+}
+
+/// Files cut (⌘X) and waiting for a paste. App-wide, like the clipboard: every pane draws them faded.
+/// A cut holds only while the clipboard still has the same content (its change count).
+enum CutState {
+    private(set) static var paths: [String] = []
+    private static var members: Set<String> = []
+    private static var changeCount = -1
+
+    static func set(_ p: [String], changeCount c: Int) {
+        paths = p
+        members = Set(p)
+        changeCount = c
+    }
+
+    static func clear() {
+        paths = []
+        members = []
+        changeCount = -1
+    }
+
+    static func contains(_ path: String) -> Bool { !members.isEmpty && members.contains(path) }
+
+    /// The cut still holds: nothing else was copied since.
+    static var validCount: Int { !paths.isEmpty && Clipboard.board.changeCount == changeCount ? paths.count : 0 }
+
+    static func matches(_ urls: [String], changeCount c: Int) -> Bool {
+        !paths.isEmpty && c == changeCount && Set(urls) == members
     }
 }
 

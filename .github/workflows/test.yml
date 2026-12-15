@@ -1,18 +1,25 @@
 name: Tests
 
+# Once per change: a PR runs it on each push to its branch (the pull_request event), and main runs it after the merge.
+# A branch push without a PR runs nothing, so it doesn't hold a Mac runner that a PR is waiting for.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     branches: [main]
   # The upstream sync job starts this by hand: its own pushes and PRs (made
   # with GITHUB_TOKEN) never trigger push or pull_request runs.
   workflow_dispatch: {}
 
+# A new push to a PR cancels the run for the push before it: only the latest commit is worth a Mac runner.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # The required status check (branch protection: "test"). Correctness only —
   # no wall-clock performance budgets, which are tuned against Nic's own Mac
-  # and flake on a shared/noisier CI runner (see the "perf" job below).
+  # and flake on a shared/noisier CI runner (see perf.yml).
   test:
     runs-on: macos-latest
     steps:
@@ -29,22 +36,3 @@ jobs:
           for suite in browse filter ops rename budgets cli; do
             python3 qa.py --only "$suite"
           done
-
-  # Informational only, not a required check: qa.py's "worst" suite includes
-  # wall-clock performance budgets (CLAUDE.md's measured numbers are from
-  # Nic's own Mac) that a shared CI runner can legitimately miss without any
-  # real regression. Reported here so a genuine slowdown is still visible.
-  perf:
-    runs-on: macos-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install dependencies
-        run: brew install xcodegen librsvg
-
-      - name: Build
-        run: ./build.sh
-
-      - name: Run QA worst-case suite (performance budgets, informational)
-        run: python3 qa.py --only worst

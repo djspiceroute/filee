@@ -6,6 +6,12 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-15
+
+- Draggable divider between the 2 panes: each keeps at least 240 px, snaps
+  to equal halves near the middle, double-click (or View > Make Panes Equal
+  Width) resets it. Kept in `state.json` as `paneSplit`.
+
 ## 2026-11-14
 
 - Settings window (⌘,): toggle Filee as the default file browser, hide

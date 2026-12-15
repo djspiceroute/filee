@@ -109,10 +109,10 @@ def ux_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
-        # Not Paste: QA's private pasteboard outlives the run, so what an earlier run copied can still be there.
-        {"op": "expect", "label": "command bar: file buttons on with a selection, Undo greyed",
+        # The harness empties QA's private pasteboard at launch, so Paste starts greyed.
+        {"op": "expect", "label": "command bar: file buttons on with a selection, Paste and Undo greyed",
          "barEnabled": {"cut": True, "copy": True, "rename": True, "trash": True, "quickLook": True, "info": True,
-                        "undo": False}},
+                        "pasteHere": False, "undo": False}},
         shots("ux-01-command-bar"),
 
         # New menu → Folder: made and named in place.
@@ -209,6 +209,11 @@ def ux_suite(fx: dict) -> list:
             {"op": "expect", "label": f"Trash ({theme}): the message offers Undo", "missing": A + "/alpha.txt",
              "toastAction": "Undo", "statusContains": "Trash"},
             {"op": "screenshot", "name": f"ux-10-undo-pill-{theme}"},
+            # The theme switches while the pill is up (macOS going dark at sunset): the pill follows, the text stays readable.
+            {"op": "theme", "theme": "dark" if theme == "light" else "light", "quiet": True},
+            {"op": "expect", "label": f"the pill shown in {theme} stays readable after a theme switch",
+             "toastAction": "Undo", "toastContrast": 4.5},
+            {"op": "screenshot", "name": f"ux-10b-pill-switched-from-{theme}"},
             {"op": "toastAction"},
             {"op": "waitIdle"},
             {"op": "expect", "label": f"Undo on the pill ({theme}) puts the file back", "exists": A + "/alpha.txt",

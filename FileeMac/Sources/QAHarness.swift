@@ -17,6 +17,8 @@ final class QAHarness {
         let env = ProcessInfo.processInfo.environment
         guard let path = env["FILEE_QA"], let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
               let steps = (try? JSONC.object(from: data)) as? [[String: Any]] else { return }
+        // QA's private pasteboard outlives the app: start each run with it empty, as a fresh login would.
+        Clipboard.board.clearContents()
         let out = URL(fileURLWithPath: env["FILEE_QA_OUT"] ?? NSTemporaryDirectory() + "filee-qa")
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         isRunning = true
@@ -138,7 +140,8 @@ final class QAHarness {
 
         case "theme":
             // "light" or "dark", set in the step: a snapshot never takes the system appearance by accident.
-            AppDelegate.shared.setTheme(step["theme"] as? String ?? "light")
+            // "quiet": true switches without the "Dark theme" message, so a message already up stays (the pill's own test).
+            AppDelegate.shared.setTheme(step["theme"] as? String ?? "light", announce: step["quiet"] as? Bool != true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 self.record(step, ok: AppDelegate.shared.isDark == (step["theme"] as? String == "dark"))
                 done()
@@ -978,6 +981,7 @@ final class QAHarness {
         if let a = step["ascending"] as? Bool { ok = ok && p.folderModel.ascending == a }
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
+        if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
         if let c = step["cutChip"] as? String {
             ok = ok && (c.isEmpty ? wc.statusBar.cutLabel.isHidden : (!wc.statusBar.cutLabel.isHidden && wc.statusBar.cutLabel.stringValue.contains(c)))

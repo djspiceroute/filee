@@ -50,6 +50,19 @@ final class Toast: FlippedView {
         return true
     }
 
+    /// QA: the contrast ratio (WCAG, 1 to 21) between the message text and the pill, in the pill's current appearance.
+    var qaContrast: Double {
+        func luminance(_ c: NSColor?) -> Double? {
+            guard let c = c?.usingColorSpace(.sRGB) else { return nil }
+            func lin(_ v: CGFloat) -> Double { let v = Double(v); return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
+        }
+        var text: Double?
+        effectiveAppearance.performAsCurrentDrawingAppearance { text = luminance(title.textColor) }
+        guard let bg = luminance(layer?.backgroundColor.flatMap { NSColor(cgColor: $0) }), let text else { return 0 }
+        return (max(bg, text) + 0.05) / (min(bg, text) + 0.05)
+    }
+
     @objc private func runAction() {
         let a = action
         action = nil

@@ -786,11 +786,13 @@ final class QAHarness {
             p.container.effectiveAppearance.performAsCurrentDrawingAppearance { expected = Theme.bg.cgColor }
             ok = ok && p.container.layer?.backgroundColor == expected
             if t != "system", p.isActivePane {
-                // The bar over the active pane: white in dark, red in light.
-                var bar: NSColor?
-                p.container.effectiveAppearance.performAsCurrentDrawingAppearance { bar = p.accentBar.color.usingColorSpace(.sRGB) }
-                let white = (bar?.redComponent ?? 0) > 0.99 && (bar?.greenComponent ?? 0) > 0.99 && (bar?.blueComponent ?? 0) > 0.99
-                ok = ok && white == (t == "dark")
+                // The bar over the active pane: the system accent colour, in light and in dark.
+                var bar: NSColor?, accent: NSColor?
+                p.container.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    bar = p.accentBar.color.usingColorSpace(.sRGB)
+                    accent = Theme.activeBar.usingColorSpace(.sRGB)
+                }
+                ok = ok && bar != nil && bar == accent
                 // The title bar's theme button shows the other theme.
                 let icon = wc.titleBar.themeButton.image?.accessibilityDescription ?? ""
                 ok = ok && wc.titleBar.isDark == (t == "dark") && icon.contains(t == "dark" ? "light" : "dark")

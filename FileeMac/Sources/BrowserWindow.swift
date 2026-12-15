@@ -128,6 +128,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = root
         root.onLayout = { [weak self] in self?.layoutAll() }
         root.onAppearance = { [weak self] in self?.appearanceChanged() }
+        // A new accent colour in System Settings: layer colours and drawn selections take it at once.
+        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
+                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
         statusBar.themeButton.target = self
         var t = Profile.now
         sidebar = SidebarController(window: self)
@@ -294,6 +297,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func showMessage(_ text: String, detail: String? = nil, error: Bool = false) {
         toast.show(text, detail: detail, error: error)
+    }
+
+    @objc private func systemColorsChanged() {
+        // Resolve layer colours with the window's (pinned) theme, as RootView.viewDidChangeEffectiveAppearance does.
+        root.effectiveAppearance.performAsCurrentDrawingAppearance { self.appearanceChanged() }
+        func redraw(_ v: NSView) { v.needsDisplay = true; v.subviews.forEach(redraw) }
+        if let content = window?.contentView { redraw(content) }
     }
 
     private func appearanceChanged() {

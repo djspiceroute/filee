@@ -100,9 +100,9 @@ final class TransferPanel: FlippedView {
         guard let row = rows[id] else { return }
         row.finished = true
         row.fraction = error ? row.fraction : 1
-        row.fill.color = error ? Theme.accentText : Theme.success
+        row.fill.color = error ? Theme.danger : Theme.success
         row.title.stringValue = text
-        row.title.textColor = error ? Theme.accentText : Theme.fg
+        row.title.textColor = error ? Theme.dangerText : Theme.fg
         row.detail.stringValue = ""
         row.cancel.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 5 : 2)) { [weak self] in

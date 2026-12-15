@@ -157,7 +157,7 @@ final class PathCrumbs: NSView {
             let current = i == shown.count - 1
             let box = c.rect.insetBy(dx: 0, dy: 1)
             if current, i != dropIndex {
-                // The current folder, as a selected row: red in the active pane, grey in the other.
+                // The current folder, as a selected row: the accent in the active pane, grey in the other.
                 (active ? Theme.accentFill : Theme.selectionInactive).setFill()
                 NSBezierPath(roundedRect: box, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
             } else if i == dropIndex {
@@ -177,12 +177,12 @@ final class PathCrumbs: NSView {
                                     width: size.width, height: size.height))
                 x += iconWidth + 3
             }
-            let color = current && i != dropIndex ? (active ? NSColor.white : Theme.fg) : (i == hover || i == dropIndex ? Theme.fg : Theme.muted)
+            let color = current && i != dropIndex ? (active ? Theme.accentFillText : Theme.fg) : (i == hover || i == dropIndex ? Theme.fg : Theme.muted)
             let text = NSAttributedString(string: c.title, attributes: [.font: current ? currentFont : font, .foregroundColor: color, .paragraphStyle: para])
             text.draw(with: NSRect(x: x, y: ((bounds.height - lineH) / 2).rounded(), width: max(0, c.rect.maxX - pad - x), height: lineH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             if !current {
-                let sep = NSAttributedString(string: "›", attributes: [.font: currentFont, .foregroundColor: Theme.accent])
+                let sep = NSAttributedString(string: "›", attributes: [.font: currentFont, .foregroundColor: Theme.muted])
                 let sw = sep.size().width
                 sep.draw(at: NSPoint(x: c.rect.maxX + (separatorWidth - sw) / 2, y: ((bounds.height - lineH) / 2).rounded()))
             }

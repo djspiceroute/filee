@@ -54,7 +54,7 @@ comes from `volumeIcons` in `settings.json`.
 ./build.sh --install      # also copy it to /Applications/Filee.app (quits a running Filee first)
 ./build.sh --test         # run the FileeCore unit tests first
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
-python3 qa.py --only worst # worst-case data: 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
+python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)
 cd FileeCore && swift test
 ```
@@ -112,6 +112,7 @@ filee tabs --json                     # every pane's tabs
 | `FILEE_QA_OUT`       | QA report and screenshots folder                                     |
 | `FILEE_QA_KEEP_OPEN` | `1` keeps the app open after the script                              |
 | `FILEE_QA_CONFLICT`  | `keepBoth`, `replace` or `skip`: answers name conflicts without a dialog |
+| `FILEE_QA_PERF_SCALE` | Multiplies `qa.py`'s time budgets (CI's Perf workflow sets 2; memory limits don't scale) |
 | `FILEE_PROFILE`      | `1` logs the time of each listing, sort, view and launch phase       |
 | `FILEE_DEBUG_KEYS`   | `1` logs how the key map resolves each key press                     |
 | `FILEE_OPEN_TOOL`    | `filee` CLI: the `open` command (QA uses a fake)                     |

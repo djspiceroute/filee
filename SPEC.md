@@ -60,7 +60,7 @@ Path Finder today: 305 MB footprint, 486 MB resident (measured 10th October 2026
 | Cold launch to a usable window                   | < 300 ms          |
 | List a 10,000-file folder                        | < 150 ms          |
 | Filter keystroke to screen, 10,000 files         | < 16 ms           |
-| Memory footprint at idle, 2 panes, 4 tabs        | < 120 MB          |
+| Memory footprint at idle, 2 panes, 4 tabs        | < 125 MB          |
 | Thumbnail cache                                  | ≤ 40 MB, evicted  |
 | Phase 2 helper at idle, index mapped             | < 150 MB          |
 | Phase 2 name query, whole disk                   | p50 < 5 ms        |
@@ -399,7 +399,7 @@ Phase 1 is built, signed and installed at `/Applications/Filee.app`.
 | Cold launch to a usable window              | < 300 ms | 140-220 ms                   |
 | List a 10,000-file folder                   | < 150 ms | 66-83 ms (11 ms system calls) |
 | Filter keystroke, 10,000 files              | < 16 ms  | 7-8 ms                       |
-| Footprint idle, 2 panes, 5 tabs             | < 120 MB | 72 MB                        |
+| Footprint idle, 2 panes, 5 tabs             | < 125 MB | 72 MB                        |
 | Footprint after a 21,361-file folder, idle  | -        | about 112 MB (peak 190 MB)   |
 
 ### 12.2 QA

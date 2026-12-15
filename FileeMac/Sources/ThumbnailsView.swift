@@ -318,7 +318,23 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func selectLast() { selectVisible(items.count - 1) }
 
     var targetFolder: String { delegate?.folderModel.path ?? NSHomeDirectory() }
-    func beginInlineRename() -> Bool { false }
+    private lazy var renamer: FloatingRename = {
+        let r = FloatingRename()
+        r.onCommit = { [weak self] it, name in self?.delegate?.fileView(rename: it, to: name) }
+        return r
+    }()
+
+    /// Over the selected tile's name.
+    func beginInlineRename() -> Bool {
+        let ips = grid.selectionIndexPaths
+        guard ips.count == 1, let ip = ips.first, let it = item(at: ip.item) else { return false }
+        grid.scrollToItems(at: [ip], scrollPosition: .nearestHorizontalEdge)
+        guard let cell = grid.item(at: ip) as? ThumbItem else { return false }
+        let r = cell.view.convert(cell.name.frame, to: grid)
+        let rect = NSRect(x: r.minX - 6, y: r.minY, width: max(r.width + 12, 140), height: max(22, Theme.listSize + 9))
+        renamer.begin(it, in: grid, rect: rect, font: Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1)), alignment: .center)
+        return true
+    }
     func expandSelected(_ expand: Bool) -> Bool { false }
     func expandAll(_ expand: Bool) -> Bool { false }
 

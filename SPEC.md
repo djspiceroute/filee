@@ -155,6 +155,9 @@ A file or folder added to its folder today shows a red dot before its name. "Tod
 - The keymap sees every key before the views and menus (as in Notee).
 - **Filter with the mouse** (DJ, 15th December 2026): a filter button right of each pane's path opens the filter bar, empty with a caret, so the next letter filters; a ✕ in the bar clears it, as Esc does. The button turns red while a filter is on, and a click on it then clears it.
 - **Cut files** fade (45%) in every view until they're pasted, and the status bar shows "✂︎ n items cut · Paste moves them" with a ✕ that cancels the cut. Copying something else ends the cut. The command bar's tooltips name where a paste or a Copy to Other goes (in Columns view, the folder in focus).
+- **Type ▾** in the command bar lists the file-type families by name, checked, at any pane width; its label shows the family while one is on, in red.
+- **Rename in place in every view**: ⌘R or a second, slow click on a selected name (list) edits the name where it is. Columns and thumbnails lay a field over the name; ↩ renames, Esc keeps the old name.
+- **History**: Back and Forward return to the selection the folder had. Mouse buttons 4 and 5 and a swipe go back and forward in the pane under the mouse.
 - **Typing filters** (decision 17): a letter or digit starts a fuzzy filter on the current folder. Esc clears it. ↑↓ move in the filtered list. Enter opens. A bar at the top of the list shows the typed text in large bold type with a blinking red caret, the match count and the keys (Esc, ⌫). Spaces show as `·`.
 - Copy (⌘D) and Paste (⌘F) come from Nic's global App Shortcuts, which act on the **Edit > Copy** and **Edit > Paste** menu items. Filee keeps those 2 menu titles and binds nothing else to ⌘D or ⌘F. Hammerspoon's `editKeysTap` presses the same menu items.
 - `~/.filee/keybindings.json` applies on top of the defaults, in VS Code's format. `"-command"` removes a default key.
@@ -296,6 +299,7 @@ Sidebar sections (decision 12):
 - **Recent**: the last 10 folders visited.
 - **Drop stack**: a holding list. ⌃⌘D adds the selection. Drag items out, or use the palette: "Copy stack here", "Move stack here", "Clear stack". The stack survives a restart.
 
+- Drop Stack and Favourites with the mouse (DJ, 15th December 2026): the Drop Stack's title shows its count and, when it holds files, buttons to copy or move them into the active pane's folder and to clear it. A stacked file that was moved or deleted shows greyed, its tooltip says so. Favourites' title has a + that adds the active pane's folder.
 The sidebar toggles with ⌘B. Drag its right edge to change its width (160-480 px, default 260, kept in `state.json`). `sidebarFontSize` in `settings.json` sets its text size (default 14 pt); rows and icons scale with it.
 
 ---

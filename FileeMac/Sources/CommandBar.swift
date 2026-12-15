@@ -36,7 +36,8 @@ final class CommandBar: FlippedView {
     ]
 
     static let rightGroups: [[Item]] = [
-        [Item(id: "sortMenu", symbol: "arrow.up.arrow.down", title: "Sort", tip: "Sort this folder", kind: .menu)],
+        [Item(id: "typeMenu", symbol: "line.3.horizontal.decrease", title: "Type", tip: "Show only 1 kind of file (folders stay)", kind: .menu),
+         Item(id: "sortMenu", symbol: "arrow.up.arrow.down", title: "Sort", tip: "Sort this folder", kind: .menu)],
         [Item(id: "viewList", symbol: "list.bullet", title: "", tip: "View as List (⌘5)", kind: .toggle),
          Item(id: "viewColumns", symbol: "rectangle.split.3x1", title: "", tip: "View as Columns (⌘4)", kind: .toggle),
          Item(id: "viewThumbnails", symbol: "square.grid.2x2", title: "", tip: "View as Thumbnails (⌘3)", kind: .toggle)],
@@ -76,15 +77,17 @@ final class CommandBar: FlippedView {
     private func make(_ item: Item) -> NSButton {
         let image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.tip) ?? NSImage()
         let b = CommandBarButton(title: item.title, image: image, target: self, action: #selector(clicked(_:)))
-        b.bezelStyle = .accessoryBarAction
-        b.showsBorderOnlyWhileMouseInside = true
+        // Borderless, no layer: the bar draws the hover and the on state behind the buttons (a bezel per button cost 5-7 MB).
+        b.isBordered = false
+        b.bezelStyle = .regularSquare
+        b.contentTintColor = Theme.fg2
         b.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
         b.imageScaling = .scaleProportionallyDown
         b.font = Theme.ui(12)
         b.toolTip = item.tip
         b.identifier = NSUserInterfaceItemIdentifier(item.id)
         b.setAccessibilityLabel(item.title.isEmpty ? item.tip : item.title)
-        if item.kind == .toggle { b.setButtonType(.pushOnPushOff) }
+        if item.kind == .toggle { b.setButtonType(.pushOnPushOff) } else { b.setButtonType(.momentaryChange) }
         if item.kind == .menu {
             b.imagePosition = .imageLeading
             b.title = item.title + " ▾"
@@ -113,10 +116,21 @@ final class CommandBar: FlippedView {
             b.isEnabled = item.kind == .menu || canRun(id)
             if item.kind == .toggle { b.state = isOn(id) ? .on : .off }
         }
+        needsDisplay = true
         // An open eye while invisible files show, a crossed one while they're hidden.
         if let hidden = buttons["toggleHidden"] {
             hidden.image = NSImage(systemSymbolName: hidden.state == .on ? "eye" : "eye.slash", accessibilityDescription: hidden.toolTip)
         }
+    }
+
+    /// A menu button's label, red while it narrows the listing (the Type filter).
+    func setMenuTitle(_ id: String, _ title: String, highlighted: Bool) {
+        guard let b = buttons[id] else { return }
+        let t = title + " ▾"
+        guard b.title != t || (b.contentTintColor == Theme.accent) != highlighted else { return }
+        b.title = t
+        b.contentTintColor = highlighted ? Theme.accent : nil
+        needsLayout = true
     }
 
     /// Tooltips that name where the files go: the paste target, the other pane's folder.
@@ -124,8 +138,41 @@ final class CommandBar: FlippedView {
         buttons[id]?.toolTip = tip
     }
 
+    // MARK: Hover and on state, drawn by the bar
+
+    private var hovered: NSButton?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let b = buttons.values.first { !$0.isHidden && $0.isEnabled && $0.frame.contains(p) }
+        guard b !== hovered else { return }
+        hovered = b
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = nil
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        for b in buttons.values where !b.isHidden {
+            let on = b.state == .on && items[b.identifier!.rawValue]?.kind == .toggle
+            guard on || b === hovered else { continue }
+            (on ? Theme.accentSoft : Theme.surface2).setFill()
+            NSBezierPath(roundedRect: b.frame, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
+        }
+    }
+
     override func layout() {
         super.layout()
+        needsDisplay = true
         let w = bounds.width, h = bounds.height
         line.frame = NSRect(x: 0, y: h - 1, width: w, height: 1)
         let gap: CGFloat = 2, groupGap: CGFloat = 14, pad: CGFloat = 8

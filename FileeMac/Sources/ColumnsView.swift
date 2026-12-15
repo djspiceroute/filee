@@ -432,7 +432,27 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         return columns[focused].folder
     }
 
-    func beginInlineRename() -> Bool { false }
+    private lazy var renamer: FloatingRename = {
+        let r = FloatingRename()
+        r.onCommit = { [weak self] it, name in self?.delegate?.fileView(rename: it, to: name) }
+        return r
+    }()
+
+    /// Over the selected row's name, in the focused column.
+    func beginInlineRename() -> Bool {
+        guard columns.indices.contains(focused) else { return false }
+        let c = columns[focused]
+        let rows = c.table.selectedRowIndexes
+        guard rows.count == 1, let row = rows.first, row < c.items.count else { return false }
+        c.table.scrollRowToVisible(row)
+        var rect = c.table.rect(ofRow: row)
+        if let cell = c.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView {
+            rect = cell.convert(cell.name.frame, to: c.table).insetBy(dx: -3, dy: -2)
+        }
+        rect.size.width = max(rect.width, 160)
+        renamer.begin(c.items[row], in: c.table, rect: rect, font: Theme.listFont(bold: c.items[row].isFolder))
+        return true
+    }
 
     func styleChanged() {
         for c in columns {

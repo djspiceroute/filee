@@ -176,6 +176,8 @@ final class TabModel {
     var types: FileTypeFilter = .all
     /// Paths selected when the tab was left, restored on return.
     var savedSelection: [String] = []
+    /// What was selected in each folder of the history, so Back and Forward return to the same place.
+    var placeSelection: [String: [String]] = [:]
 
     init(path: String, view: ViewMode) {
         folder = FolderModel(path: path)

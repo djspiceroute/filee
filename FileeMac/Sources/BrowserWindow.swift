@@ -7,6 +7,22 @@ import UniformTypeIdentifiers
 final class RootView: FlippedView {
     var onLayout: (() -> Void)?
     var onAppearance: (() -> Void)?
+    /// Mouse buttons 4 and 5 (back, forward) and a swipe: history of the pane under the mouse. True: back.
+    var onHistory: ((_ back: Bool, _ at: NSPoint) -> Void)?
+
+    override func otherMouseUp(with event: NSEvent) {
+        switch event.buttonNumber {
+        case 3: onHistory?(true, convert(event.locationInWindow, from: nil))
+        case 4: onHistory?(false, convert(event.locationInWindow, from: nil))
+        default: super.otherMouseUp(with: event)
+        }
+    }
+
+    /// A 3-finger swipe (or 2 fingers, with Trackpad > Swipe between pages set that way): right goes back, as Safari.
+    override func swipe(with event: NSEvent) {
+        guard event.deltaX != 0 else { return super.swipe(with: event) }
+        onHistory?(event.deltaX > 0, convert(event.locationInWindow, from: nil))
+    }
     override func layout() {
         super.layout()
         onLayout?()
@@ -141,6 +157,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = root
         root.onLayout = { [weak self] in self?.layoutAll() }
         root.onAppearance = { [weak self] in self?.appearanceChanged() }
+        root.onHistory = { [weak self] back, point in
+            guard let self else { return }
+            let pane = self.panes.first { !$0.container.isHidden && $0.container.frame.contains(point) } ?? self.activePane
+            self.activate(pane: pane.index)
+            if back { pane.goBack() } else { pane.goForward() }
+            self.refreshCommandBar()
+        }
         statusBar.themeButton.target = self
         statusBar.cutCancel.target = self
         var t = Profile.now
@@ -970,6 +993,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         commandBar.setTip("pasteHere", "Paste into “\(name(here))” (⌘F)")
         commandBar.setTip("copyToOther", dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)")
         commandBar.setTip("moveToOther", dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)")
+        let types = activePane.folderModel.types
+        commandBar.setMenuTitle("typeMenu", types == .all ? "Type" : types.title, highlighted: types != .all)
         commandBar.setTip("newMenu", "New folder or file in “\(name(here))”")
     }
 
@@ -990,6 +1015,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func commandBarMenu(_ id: String) -> NSMenu? {
         switch id {
         case "newMenu": return newSubmenu(for: activePane)
+        case "typeMenu":
+            // The type filter by name: the same families as the icons right of the tabs, reachable at any pane width.
+            let menu = NSMenu()
+            let current = activePane.folderModel.types
+            for f in FileTypeFilter.allCases {
+                let it = NSMenuItem(title: f == .all ? "All Files" : f.title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = ["typeFilter", f.rawValue]
+                it.state = f == current ? .on : .off
+                menu.addItem(it)
+                if f == .all { menu.addItem(.separator()) }
+            }
+            return menu
         case "sortMenu":
             let menu = NSMenu()
             let m = activePane.folderModel

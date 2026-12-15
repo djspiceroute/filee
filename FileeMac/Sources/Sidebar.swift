@@ -274,11 +274,37 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         let f = SidebarMetrics.font
         if let s = item as? Section {
-            let title = s.title.uppercased() + (s === sections[3] && s.rows.isEmpty ? "  ·  Drop files here" : "")
+            let stack = s === sections[3]
+            let count = stack && !s.rows.isEmpty ? "  ·  \(s.rows.count)" : ""
+            let title = s.title.uppercased() + count + (stack && s.rows.isEmpty ? "  ·  Drop files here" : "")
             let l = label(title, size: (f * 0.78).rounded(), weight: .bold, color: Theme.muted)
             let v = NSTableCellView()
             v.addSubview(l)
             l.frame = NSRect(x: 10, y: 5, width: 400, height: (f * 1.1).rounded())
+            // Buttons on the right of the title: what the section can do with the mouse.
+            var buttons: [ClosureButton] = []
+            if s === sections[0] {
+                buttons.append(ClosureButton(symbol: "plus", tip: "Add the active pane's folder to Favourites (⇧⌘F)") { [weak self] in
+                    guard let self else { return }
+                    self.window.toggleFavourite(self.window.activePane.path)
+                })
+            } else if stack, !s.rows.isEmpty {
+                buttons.append(ClosureButton(symbol: "doc.on.doc", tip: "Copy the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackCopyHere") })
+                buttons.append(ClosureButton(symbol: "arrow.down.doc", tip: "Move the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackMoveHere") })
+                buttons.append(ClosureButton(symbol: "xmark", tip: "Clear the stack (the files stay where they are)") { [weak self] in _ = self?.window.perform("stackClear") })
+            }
+            let bs = (f * 1.3).rounded()
+            var x = outline.bounds.width - 8
+            for b in buttons.reversed() {
+                b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: (f * 0.75).rounded(), weight: .semibold)
+                b.contentTintColor = Theme.muted
+                x -= bs
+                b.frame = NSRect(x: x, y: ((SidebarMetrics.headerHeight - bs) / 2).rounded(), width: bs, height: bs)
+                b.autoresizingMask = [.minXMargin]
+                v.addSubview(b)
+                x -= 4
+            }
+            if !buttons.isEmpty { l.frame.size.width = max(40, x - 14) }
             return v
         }
         guard let row = item as? Row else { return nil }
@@ -302,6 +328,15 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             }
         }
         v.name.stringValue = row.name.singleLine
+        if row.kind == .stack {
+            // Where it is; a file that was moved or deleted since stays listed, greyed, until the stack is cleared.
+            let exists = FileManager.default.fileExists(atPath: row.path)
+            v.toolTip = exists ? row.path.abbreviatingHome : "\(row.path.abbreviatingHome)\nNo longer there: moved or deleted."
+            if !exists {
+                v.name.textColor = Theme.muted
+                v.icon.alphaValue = 0.4
+            }
+        }
         if row.kind == .branch {
             v.name.textColor = Theme.muted
             // A logo (Dropbox) stays in full colour.

@@ -19,7 +19,7 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     weak var fileDelegate: FileViewDelegate?
     var activePane = true
 
-    override func keyDown(with event: NSEvent) {
+    private func handleKey(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.isDisjoint(with: [.command, .control]) {
             switch Int(event.keyCode) {
@@ -51,9 +51,36 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
         return fileDelegate?.fileViewMenu(for: row >= 0 ? items : [])
     }
 
+    /// A second, slow click on the name of the only selected row renames it (Finder, Explorer).
+    var onSlowClick: (() -> Void)?
+    private var renameTimer: Timer?
+
     override func mouseDown(with event: NSEvent) {
+        renameTimer?.invalidate()
+        let p = convert(event.locationInWindow, from: nil)
+        let r = row(at: p)
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let wasSole = r >= 0 && selectedRowIndexes == IndexSet(integer: r) && window?.firstResponder === self
+            && flags.isDisjoint(with: [.command, .shift, .control, .option]) && event.clickCount == 1
         window?.makeFirstResponder(self)
         super.mouseDown(with: event)
+        // super returns after the mouse is up. A drag, or a click off the name, doesn't rename.
+        guard wasSole, onName(p, row: r), selectedRowIndexes == IndexSet(integer: r),
+              let up = window?.mouseLocationOutsideOfEventStream, hypot(up.x - event.locationInWindow.x, up.y - event.locationInWindow.y) < 4 else { return }
+        renameTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.doubleClickInterval + 0.05, repeats: false) { [weak self] _ in
+            guard let self, self.selectedRowIndexes == IndexSet(integer: r), self.window?.firstResponder === self else { return }
+            self.onSlowClick?()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        renameTimer?.invalidate()
+        handleKey(event)
+    }
+
+    private func onName(_ p: NSPoint, row r: Int) -> Bool {
+        guard column(at: p) == 0, let cell = view(atColumn: 0, row: r, makeIfNecessary: false) as? NameCellView else { return false }
+        return cell.convert(cell.name.frame, to: self).insetBy(dx: -2, dy: -2).contains(p)
     }
 
     // Never start an edit on its own (Return opens, ⌘R renames).
@@ -153,6 +180,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.selectionHighlightStyle = .regular
         outline.target = self
         outline.doubleAction = #selector(doubleClicked)
+        outline.onSlowClick = { [weak self] in _ = self?.beginInlineRename() }
         outline.registerForDraggedTypes([.fileURL])
         outline.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
         outline.setDraggingSourceOperationMask([.copy, .move], forLocal: true)

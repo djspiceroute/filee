@@ -622,6 +622,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         tab.types = f
         typeBar.selected = f
         folderModel.types = f
+        window.refreshCommandBar()
         window.showMessage(f == .all ? "Showing all files" : "Showing only \(f.title) files")
     }
 
@@ -807,6 +808,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             reload()
             return
         }
+        // Back and Forward come back to this selection.
+        if fileView != nil {
+            let sel = fileView.selectedItems.map(\.path)
+            tab.placeSelection[path] = sel.isEmpty ? nil : sel
+            if tab.placeSelection.count > 200 { tab.placeSelection.removeAll() }
+        }
         folderModel.query = ""
         if filterArmed {
             filterArmed = false
@@ -844,7 +851,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         }
         tab.forward.append(path)
         let from = path
-        navigate(to: p, select: [from].filter { ($0 as NSString).deletingLastPathComponent == p }, record: false)
+        let saved = tab.placeSelection[p] ?? []
+        navigate(to: p, select: saved.isEmpty ? [from].filter { ($0 as NSString).deletingLastPathComponent == p } : saved, record: false)
     }
 
     func goForward() {
@@ -853,7 +861,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             return
         }
         tab.back.append(path)
-        navigate(to: p, record: false)
+        navigate(to: p, select: tab.placeSelection[p] ?? [], record: false)
     }
 
     func reload() {

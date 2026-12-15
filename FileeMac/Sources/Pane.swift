@@ -688,6 +688,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         layout()
     }
 
+    /// Sort from the command bar or the palette: the same as a click on a list header, in every view.
+    func setSort(_ key: SortKey, ascending: Bool) {
+        let m = folderModel
+        m.sortKey = key
+        m.ascending = ascending
+        AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending)
+        m.resort()
+    }
+
     func changeView(_ mode: ViewMode) {
         setView(mode)
         AppDelegate.shared.rememberView(for: path, mode)

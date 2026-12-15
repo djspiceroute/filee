@@ -252,6 +252,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cancelInlineRename()
         }
         deferredReload = false
+        syncSortIndicator(model)
         var t0 = Profile.now
         // Another folder: the old selection can't be in it (a 50,000-row selection cost 130 ms to carry over).
         let selected = model.path == cachedFolder ? selectedItems.map(\.path) : []
@@ -416,8 +417,19 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         delegate?.fileViewSelectionChanged()
     }
 
+    /// The header's sort arrow follows the model, when the sort came from the command bar or the palette.
+    private var syncingSort = false
+    private func syncSortIndicator(_ model: FolderModel) {
+        let want = NSSortDescriptor(key: model.sortKey.rawValue, ascending: model.ascending)
+        if let cur = outline.sortDescriptors.first, cur.key == want.key, cur.ascending == want.ascending { return }
+        guard outline.tableColumns.contains(where: { $0.sortDescriptorPrototype?.key == want.key }) else { return }
+        syncingSort = true
+        outline.sortDescriptors = [want]
+        syncingSort = false
+    }
+
     func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        guard let sd = outlineView.sortDescriptors.first, let key = sd.key, let model else { return }
+        guard !syncingSort, let sd = outlineView.sortDescriptors.first, let key = sd.key, let model else { return }
         model.sortKey = SortKey(rawValue: key) ?? .name
         model.ascending = sd.ascending
         AppDelegate.shared.rememberSort(for: model.path, key: model.sortKey, ascending: model.ascending)

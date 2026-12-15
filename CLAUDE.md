@@ -14,6 +14,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk), F
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Pane (tabs, path field, filter), FolderModel, ListView / ColumnsView / ThumbnailsView,
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
+                  CommandBar (the buttons under the title bar: file commands, Sort, views, panes, sidebar; greyed by `canRun`),
                   Corners (FileeWindow and FileePanel: square window corners from settings.json),
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,

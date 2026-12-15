@@ -71,6 +71,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var showHidden = false
     var sidebar: SidebarController!
     let titleBar = TitleBar()
+    /// The file commands and view controls under the title bar (CommandBar). ⌥⌘T or View > Show or Hide Toolbar.
+    let commandBar = CommandBar()
+    private(set) var toolbarVisible = true
     let statusBar = StatusBar()
     let transfers = TransferPanel()
     let toast = Toast()
@@ -110,6 +113,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if state.frame == nil { window.center() }
         dualPane = state.dualPane
         sidebarVisible = state.sidebarVisible
+        toolbarVisible = state.toolbarVisible
         sidebarWidth = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, CGFloat(state.sidebarWidth)))
         showHidden = Theme.settings.showHidden
         activePaneIndex = min(max(0, state.activePane), 1)
@@ -135,11 +139,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         sidebarHandle.onEnd = { [weak self] in self?.stateChanged() }
         titleBar.themeButton.onClick = { [weak self] in self?.perform("toggleTheme") }
+        commandBar.onCommand = { [weak self] id, args in
+            guard let self else { return }
+            self.perform(id, args: args)
+            if !id.hasPrefix("toggle") { self.activePane.focusContent() }
+        }
+        commandBar.menuFor = { [weak self] id in self?.commandBarMenu(id) }
         titleBar.copyButton.onClick = { [weak self] in
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [titleBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
+        for v in [titleBar, commandBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
                   transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -148,6 +158,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         for p in panes { p.activeChanged() }
         t = Profile.mark("launch: activeChanged", t)
         updateTitle()
+        refreshCommandBar()
         Profile.mark("launch: title", t)
     }
 
@@ -155,11 +166,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func layoutAll() {
         let b = root.bounds
-        let top = titleBarHeight
+        let barH: CGFloat = toolbarVisible ? CommandBar.height : 0
+        commandBar.isHidden = !toolbarVisible
+        commandBar.frame = NSRect(x: 0, y: titleBarHeight, width: b.width, height: barH)
+        let top = titleBarHeight + barH
         let statusH: CGFloat = 24
         let transferH = transfers.height
         let h = b.height - top - statusH - transferH
-        titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
+        titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: titleBarHeight)
         titleBar.leading = titleBarLeading
         let sideW: CGFloat = sidebarVisible ? sidebarWidth : 0
         sidebar.scroll.isHidden = !sidebarVisible
@@ -228,6 +242,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         for p in panes { p.activeChanged() }
         updateTitle()
         selectionChanged(in: activePane)
+        refreshCommandBar()
         stateChanged()
     }
 
@@ -242,7 +257,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func paneContentChanged(_ pane: PaneController) {
         guard panes.count == 2 else { return }
-        if pane === activePane { updateTitle() }
+        if pane === activePane {
+            updateTitle()
+            refreshCommandBar()
+        }
     }
 
     func updateTitle() {
@@ -269,6 +287,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
             QLPreviewPanel.shared().reloadData()
         }
+        refreshCommandBar()
     }
 
     func showMessage(_ text: String, detail: String? = nil, error: Bool = false) {
@@ -277,6 +296,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     private func appearanceChanged() {
         titleBar.appearanceChanged()
+        commandBar.appearanceChanged()
         statusBar.appearanceChanged()
         transfers.appearanceChanged()
         toast.applyColours()
@@ -296,6 +316,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func perform(_ id: String, args: String? = nil) -> Bool {
         let pane = activePane
         let ops = OperationCenter.shared
+        // The buttons follow every command: a paste, an undo, a view switch.
+        defer { refreshCommandBar() }
         switch id {
         case "open": pane.openSelection()
         case "openWith": openWith()
@@ -351,6 +373,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             sidebarVisible.toggle()
             layoutAll()
             stateChanged()
+        case "toggleToolbar":
+            toolbarVisible.toggle()
+            layoutAll()
+            stateChanged()
+        case "sort":
+            // args: a SortKey, or "ascending" / "descending".
+            guard let a = args else { return false }
+            if let key = SortKey(rawValue: a) {
+                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : Self.defaultAscending(key))
+            } else if a == "ascending" || a == "descending" {
+                pane.setSort(pane.folderModel.sortKey, ascending: a == "ascending")
+            } else {
+                return false
+            }
         case "newTab": pane.newTab()
         case "openInNewTab":
             guard let f = pane.selectedItems.first(where: \.isFolder) else { return beep() }
@@ -834,6 +870,93 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         perform(info[0], args: info.count > 1 ? info[1] : nil)
     }
 
+    // MARK: Command state
+
+    /// Whether a command can run now: the command bar greys out the ones that can't (and the menus, later).
+    func canRun(_ id: String) -> Bool {
+        guard panes.count == 2 else { return false }
+        let hasSelection = !activePane.selectedItems.isEmpty
+        switch id {
+        case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
+            return hasSelection
+        case "pasteHere": return Self.clipboardHasPaste
+        case "undo": return !OperationCenter.shared.undoStack.undo.isEmpty
+        case "redo": return !OperationCenter.shared.undoStack.redo.isEmpty
+        case "back": return !activePane.tab.back.isEmpty
+        case "forward": return !activePane.tab.forward.isEmpty
+        case "up": return activePane.path != "/"
+        case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
+        default: return true
+        }
+    }
+
+    /// Files on the clipboard, or a path as text (Paste then goes there).
+    static var clipboardHasPaste: Bool {
+        let pb = Clipboard.board
+        if pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return true }
+        guard let s = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return s.hasPrefix("/") || s.hasPrefix("~")
+    }
+
+    /// On/off state of a toggle button.
+    func isOn(_ id: String) -> Bool {
+        switch id {
+        case "viewList": return activePane.tab.view == .list
+        case "viewColumns": return activePane.tab.view == .columns
+        case "viewThumbnails": return activePane.tab.view == .thumbnails
+        case "toggleHidden": return showHidden
+        case "toggleDualPane": return dualPane
+        case "toggleSidebar": return sidebarVisible
+        case "toggleToolbar": return toolbarVisible
+        default: return false
+        }
+    }
+
+    func refreshCommandBar() {
+        guard panes.count == 2, toolbarVisible else { return }
+        commandBar.update(canRun: canRun, isOn: isOn)
+    }
+
+    /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
+    static func defaultAscending(_ key: SortKey) -> Bool {
+        switch key {
+        case .name, .kind, .ext: return true
+        case .size, .modified, .added, .created, .items: return false
+        }
+    }
+
+    static let sortTitles: [(SortKey, String)] = [
+        (.name, "Name"), (.kind, "Kind"), (.ext, "Extension"), (.size, "Size"), (.modified, "Date Modified"),
+        (.added, "Date Added"), (.created, "Date Created"), (.items, "Item Count"),
+    ]
+
+    /// The menus of the command bar's menu buttons.
+    func commandBarMenu(_ id: String) -> NSMenu? {
+        switch id {
+        case "newMenu": return newSubmenu(for: activePane)
+        case "sortMenu":
+            let menu = NSMenu()
+            let m = activePane.folderModel
+            for (key, title) in Self.sortTitles {
+                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = ["sort", key.rawValue]
+                it.state = m.sortKey == key ? .on : .off
+                menu.addItem(it)
+            }
+            menu.addItem(.separator())
+            for (dir, title) in [("ascending", "Ascending"), ("descending", "Descending")] {
+                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = ["sort", dir]
+                it.state = m.ascending == (dir == "ascending") ? .on : .off
+                menu.addItem(it)
+            }
+            return menu
+        default: return nil
+        }
+    }
+
     // MARK: Context menu
 
     func contextMenu(for items: [FileItem], in pane: PaneController) -> NSMenu {
@@ -965,7 +1088,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) { stateChanged() }
     func windowDidMove(_ notification: Notification) { stateChanged() }
-    func windowDidBecomeKey(_ notification: Notification) { AppDelegate.shared.windowBecameKey(self) }
+    func windowDidBecomeKey(_ notification: Notification) {
+        AppDelegate.shared.windowBecameKey(self)
+        // Another app may have changed the clipboard: Paste's state.
+        refreshCommandBar()
+    }
 
     func windowWillClose(_ notification: Notification) {
         AppDelegate.shared.saveState()

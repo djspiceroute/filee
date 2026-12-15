@@ -732,6 +732,20 @@ final class QAHarness {
                 if step["name"] != nil || step["cancel"] != nil { opened = opened && !(self.wc.window?.firstResponder is NSTextView) }
                 // Where the field sits: a field under the rows is open but can't be seen.
                 var extra: [String: Any] = [:]
+                // "visible": the field shows on top: not hidden, fully inside its visible rect, and a click at its
+                // centre lands on it (no row or overlay above it). cacheDisplay can't draw it in columns and
+                // thumbnails, so this is the check that it is really there for the user.
+                if step["visible"] as? Bool == true {
+                    var seen = false
+                    if let field = editor?.delegate as? NSTextField, let content = self.wc.window?.contentView,
+                       !field.isHiddenOrHasHiddenAncestor, field.alphaValue > 0.99, field.visibleRect.size == field.bounds.size {
+                        let centre = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+                        let hit = content.hitTest(content.convert(centre, from: nil))
+                        seen = hit.map { $0 === field || $0.isDescendant(of: field) } ?? false
+                    }
+                    opened = opened && seen
+                    extra["seen"] = seen
+                }
                 if let field = editor?.delegate as? NSTextField, let sup = field.superview {
                     extra["field"] = ["in": String(describing: type(of: sup)), "frame": NSStringFromRect(field.frame),
                                       "index": sup.subviews.firstIndex(of: field) ?? -1, "of": sup.subviews.count,

@@ -551,7 +551,7 @@ final class CoreTests: XCTestCase {
         try p.run()
         p.waitUntilExit()
         let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        XCTAssertEqual(text, "\(evil)|\((evil as NSString).lastPathComponent)|\(root)|\(evil)|")
+        XCTAssertEqual(text, "\(evil)|\((evil as NSString).lastPathComponent)|\(root!)|\(evil)|")
         for n in ["PWNED1", "PWNED2", "PWNED3"] { XCTAssertFalse(fm.fileExists(atPath: path(n)), n) }
     }
 

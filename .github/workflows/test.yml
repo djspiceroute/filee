@@ -1,10 +1,17 @@
 name: Tests
 
+# Once per change: a PR runs it on each push to its branch (the pull_request event), and main runs it after the merge.
+# A branch push without a PR runs nothing, so it doesn't hold a Mac runner that a PR is waiting for.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     branches: [main]
+
+# A new push to a PR cancels the run for the push before it: only the latest commit is worth a Mac runner.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The required status check (branch protection: "test"). Correctness only —

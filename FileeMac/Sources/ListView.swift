@@ -76,6 +76,7 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     /// timer doesn't restart on its own when the drag slides from one folder onto another — this
     /// view has to notice the target changed and tell AppKit to restart it.
     private var lastSpringLoadPath: String?
+    private let springCue = SpringCue()
 
     func springLoadingEntered(_ draggingInfo: NSDraggingInfo) -> NSSpringLoadingOptions {
         let target = springLoadTarget(draggingInfo)
@@ -102,14 +103,20 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
 
     func springLoadingExited(_ draggingInfo: NSDraggingInfo) {
         lastSpringLoadPath = nil
+        springCue.hide()
     }
 
     func springLoadingActivated(_ activated: Bool, draggingInfo: NSDraggingInfo) {
+        springCue.hide()
         guard activated, let n = springLoadTarget(draggingInfo) else { return }
         fileDelegate?.fileView(open: n.item)
     }
 
-    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {}
+    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {
+        let n = springLoadTarget(draggingInfo)
+        let r = n.map { rect(ofRow: row(forItem: $0)) }
+        springCue.show(in: self, rect: r, highlight: draggingInfo.springLoadingHighlight)
+    }
 }
 
 /// The tree list (⌘5): columns size themselves to their content on every load.

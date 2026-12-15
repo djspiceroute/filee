@@ -414,16 +414,38 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         return URL(fileURLWithPath: row.path) as NSURL
     }
 
+    /// Dropping files on a folder row (a favourite, a branch, a volume, a recent folder) copies or moves them
+    /// into it, as on a folder in the file list: copy across volumes, move on the same volume, ⌥ copies, ⌘ moves.
+    /// Between favourites or on the Favourites title, a folder is pinned; on the Drop Stack, files are stacked.
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
-        guard let section = section(of: item), section === sections[0] || section === sections[3] else { return [] }
         if info.draggingSource as AnyObject? === outlineView { return [] }
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
+        if let row = item as? Row, index == NSOutlineViewDropOnItemIndex, row.kind != .stack, let op = dropIntoRow(row, urls: urls, info: info) {
+            return op
+        }
+        guard let section = section(of: item), section === sections[0] || section === sections[3] else { return [] }
         outlineView.setDropItem(section, dropChildIndex: NSOutlineViewDropOnItemIndex)
         return .link
     }
 
+    /// The operation for a drop into a folder row, or nil when the row can't take it (itself, or a folder inside the drag).
+    private func dropIntoRow(_ row: Row, urls: [URL], info: NSDraggingInfo) -> NSDragOperation? {
+        let folder = row.path
+        var isDir: ObjCBool = false
+        guard !urls.isEmpty, FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue else { return nil }
+        // Into itself or inside itself, or already there: nothing to do.
+        if urls.contains(where: { folder == $0.path || folder.hasPrefix($0.path + "/") || $0.deletingLastPathComponent().path == folder }) { return nil }
+        let op = dragOperation(info, into: folder, urls: urls)
+        return op.isEmpty ? nil : op
+    }
+
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
-        guard let section = item as? Section, !urls.isEmpty else { return false }
+        guard !urls.isEmpty else { return false }
+        if let row = item as? Row, index == NSOutlineViewDropOnItemIndex, row.kind != .stack, let op = dropIntoRow(row, urls: urls, info: info) {
+            return window.drop(urls: urls, into: row.path, copy: op == .copy)
+        }
+        guard let section = item as? Section else { return false }
         if section === sections[0] {
             AppDelegate.shared.addFavourites(urls.map(\.path).filter { p in
                 var d: ObjCBool = false

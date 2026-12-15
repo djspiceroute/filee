@@ -70,10 +70,15 @@ final class ThumbItem: NSCollectionViewItem {
     }
 
     override var isSelected: Bool { didSet { updateSelection() } }
+    /// A folder under a drag: a red ring says the files go into it.
+    override var highlightState: NSCollectionViewItem.HighlightState { didSet { updateSelection() } }
 
     func updateSelection() {
         view.layer?.cornerRadius = Theme.radius(6)
         view.layer?.backgroundColor = isSelected ? (activePane ? Theme.accentFill : Theme.selectionInactive).cgColor : NSColor.clear.cgColor
+        let dropTarget = highlightState == .asDropTarget
+        view.layer?.borderWidth = dropTarget ? 2 : 0
+        view.layer?.borderColor = Theme.accent.cgColor
         name.textColor = isSelected && activePane ? .white : Theme.fg
     }
 }
@@ -159,14 +164,22 @@ final class ThumbCollectionView: NSCollectionView, NSSpringLoadingDestination {
 
     func springLoadingExited(_ draggingInfo: NSDraggingInfo) {
         lastSpringLoadPath = nil
+        springCue.hide()
     }
 
     func springLoadingActivated(_ activated: Bool, draggingInfo: NSDraggingInfo) {
+        springCue.hide()
         guard activated, let it = springLoadTarget(draggingInfo) else { return }
         fileDelegate?.fileView(open: it)
     }
 
-    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {}
+    private let springCue = SpringCue()
+
+    func springLoadingHighlightChanged(_ draggingInfo: NSDraggingInfo) {
+        let p = convert(draggingInfo.draggingLocation, from: nil)
+        let r = springLoadTarget(draggingInfo) != nil ? indexPathForItem(at: p).flatMap { item(at: $0)?.view.frame } : nil
+        springCue.show(in: self, rect: r, highlight: draggingInfo.springLoadingHighlight)
+    }
 }
 
 /// The thumbnail grid (⌘3). ⌘+ and ⌘- change the size, per folder.
@@ -192,6 +205,8 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         grid.allowsMultipleSelection = true
         grid.backgroundColors = [Theme.bg]
         grid.register(ThumbItem.self, forItemWithIdentifier: itemID)
+        grid.register(NoGapIndicator.self, forSupplementaryViewOfKind: NSCollectionView.elementKindInterItemGapIndicator,
+                      withIdentifier: Self.gapID)
         grid.registerForDraggedTypes([.fileURL])
         grid.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
         layout.minimumInteritemSpacing = 8
@@ -241,6 +256,12 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
+
+    static let gapID = NSUserInterfaceItemIdentifier("noGap")
+
+    func collectionView(_ collectionView: NSCollectionView, viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind, at indexPath: IndexPath) -> NSView {
+        collectionView.makeSupplementaryView(ofKind: kind, withIdentifier: Self.gapID, for: indexPath)
+    }
 
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let cell = collectionView.makeItem(withIdentifier: itemID, for: indexPath) as! ThumbItem

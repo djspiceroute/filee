@@ -177,3 +177,38 @@ enum ListColumn: String, CaseIterable {
 func textWidth(_ s: String, font: NSFont) -> CGFloat {
     ceil((s as NSString).size(withAttributes: [.font: font]).width)
 }
+
+/// The spring-loading cue: a red ring on the folder a drag hovers, filled for a moment just before it opens.
+/// AppKit tells the view when to show it (`springLoadingHighlightChanged`); the view gives the folder's rect.
+final class SpringCue {
+    private let ring = CueRing()
+
+    init() {
+        ring.wantsLayer = true
+        ring.layer?.borderWidth = 2
+        ring.isHidden = true
+    }
+
+    func show(in view: NSView, rect: NSRect?, highlight: NSSpringLoadingHighlight) {
+        guard let rect, highlight != .none else { return hide() }
+        if ring.superview !== view { view.addSubview(ring) }
+        ring.frame = rect.insetBy(dx: 2, dy: 0)
+        ring.layer?.cornerRadius = Theme.radius(6)
+        ring.layer?.borderColor = Theme.accent.cgColor
+        ring.layer?.backgroundColor = (highlight == .emphasized ? Theme.accent.withAlphaComponent(0.25) : .clear).cgColor
+        ring.isHidden = false
+    }
+
+    func hide() {
+        ring.isHidden = true
+        ring.removeFromSuperview()
+    }
+}
+
+/// Never takes the mouse or a drag: they go to the list under it.
+final class CueRing: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Thumbnails: no insertion bar between tiles. The grid is sorted, so a drop between 2 tiles goes to the folder anyway.
+final class NoGapIndicator: NSView, NSCollectionViewElement {}

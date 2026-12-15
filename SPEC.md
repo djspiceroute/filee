@@ -210,6 +210,8 @@ Vim keys (`hjkl`) are off and available as a setting (decision 19).
 - ⌥⌘↑ shows the enclosing folder in the other pane, with the active pane's folder selected. The active pane keeps the keyboard. With 1 pane shown, it opens the second pane.
 - F5 and F6 copy or move the selection to the other pane's folder. With 1 pane shown, they ask for a folder in the palette.
 - Drag and drop: between panes, to and from other apps, to the drop stack. ⌥ forces copy, ⌘ forces move.
+- Sidebar rows take drops (DJ, 15th December 2026): files dropped on a favourite, a volume or a recent folder are copied or moved into it, with the same rules. Dropped between favourites or on the Favourites title, a folder is pinned; on the Drop Stack, files are stacked.
+- A folder a drag hovers gets a red ring (thumbnails: the tile), filled for a moment just before it springs open. Thumbnails show no insertion bar between tiles.
 
 ### 5.2 Batch rename (decisions 25, 45, 46)
 

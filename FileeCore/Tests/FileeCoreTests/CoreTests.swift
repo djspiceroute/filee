@@ -246,6 +246,17 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testReplaceWorksAtTheNameLengthLimit() throws {
+        let long = String(repeating: "n", count: 251) + ".txt"
+        touch("src/\(long)", "new")
+        touch("dst/\(long)", "old")
+        let t = Transfer(mode: .copy, sources: [path("src/\(long)")], into: path("dst"))
+        t.resolveConflict = { _ in (.replace, false) }
+        XCTAssertNotNil(t.run())
+        XCTAssertEqual(t.errors, [])
+        XCTAssertEqual(try String(contentsOfFile: path("dst/\(long)"), encoding: .utf8), "new")
+    }
+
     func testFailedCopyNeverDeletesExistingDestination() throws {
         touch("s.txt", "source")
         touch("existing.txt", "keep me")
@@ -553,6 +564,22 @@ final class CoreTests: XCTestCase {
         let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         XCTAssertEqual(text, "\(evil)|\((evil as NSString).lastPathComponent)|\(root!)|\(evil)|")
         for n in ["PWNED1", "PWNED2", "PWNED3"] { XCTAssertFalse(fm.fileExists(atPath: path(n)), n) }
+    }
+
+    func testShellPlaceholdersKeepTheirQuoting() throws {
+        XCTAssertEqual(CustomAction.shellScript("cat {path} > '{dir}/out.txt'"), #"cat "$1" > ''"$2"'/out.txt'"#)
+        XCTAssertEqual(CustomAction.shellScript(#"tool "--in={path}" '{name}' \{stem}"#), #"tool "--in=$1" ''"$3"'' \{stem}"#)
+        let a = CustomAction(name: "s", command: ["printf '%s|' '{dir}/out.txt' \"--in={name}\" '--x={stem}'"], shell: true)
+        let inv = a.invocations(paths: [path("it's here.txt")], dir: root)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: inv[0][0])
+        p.arguments = Array(inv[0].dropFirst())
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        p.waitUntilExit()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertEqual(text, "\(root!)/out.txt|--in=it's here.txt|--x=it's here|")
     }
 
     func testDefaultFilesParse() throws {

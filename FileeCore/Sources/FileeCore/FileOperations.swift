@@ -36,6 +36,8 @@ public enum OperationError: Error, LocalizedError {
     case failed(String, String)
     /// The item's volume has no Trash (network shares): the UI offers to delete it.
     case noTrash(String)
+    /// A move to another volume copied the item but couldn't remove the original.
+    case sourceKept(String, String)
 
     public var errorDescription: String? {
         switch self {
@@ -43,6 +45,7 @@ public enum OperationError: Error, LocalizedError {
         case .intoItself(let name): return "Can't copy \(name) into itself"
         case .failed(let name, let why): return "\(name): \(why)"
         case .noTrash(let name): return "\(name): this volume has no Trash"
+        case .sourceKept(let name, let why): return "\(name): copied, but the original couldn't be removed: \(why)"
         }
     }
 }
@@ -224,7 +227,7 @@ public enum FileOps {
         do {
             try fm.removeItem(atPath: source)
         } catch {
-            throw OperationError.failed((source as NSString).lastPathComponent, "copied, but the original couldn't be removed: \(error.localizedDescription)")
+            throw OperationError.sourceKept((source as NSString).lastPathComponent, error.localizedDescription)
         }
     }
 

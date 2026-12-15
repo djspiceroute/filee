@@ -132,6 +132,8 @@ public final class Transfer: @unchecked Sendable {
         var created: [String] = []
         /// Items that a Replace moved to the Trash: (original path, path in the Trash).
         var replaced: [UndoRecord.Pair] = []
+        /// Moves across volumes that copied but couldn't remove their source: copies, as far as undo is concerned.
+        var copiedNotMoved: [String] = []
         var bytesBefore: Int64 = 0
 
         for (index, source) in sources.enumerated() {
@@ -184,6 +186,22 @@ public final class Transfer: @unchecked Sendable {
                 let landing = replacing ? Self.stagingPath(for: name, in: destinationFolder) : target
                 if mode == .copy {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
+                } else if replacing {
+                    do {
+                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report)
+                    } catch OperationError.sourceKept(let n, let reason) {
+                        // The copy is complete (a failed copy removes its own partial target), only the
+                        // original stayed. Finish the Replace with the copy and report the original.
+                        try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true).map { replaced.append($0) }
+                        copiedNotMoved.append(target)
+                        results.append(target)
+                        errors.append(OperationError.sourceKept(n, reason).localizedDescription)
+                        bytesBefore += sizes[index]
+                        progress.bytesDone = bytesBefore
+                        progress.itemsDone += 1
+                        onProgress?(progress)
+                        continue
+                    }
                 } else {
                     try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report)
                 }
@@ -206,21 +224,26 @@ public final class Transfer: @unchecked Sendable {
         }
         let main: UndoRecord? = mode == .copy ? (created.isEmpty ? nil : .created(created))
                                               : (moved.isEmpty ? nil : .moved(moved))
-        guard let main else { return nil }
         // Undo reverts a group last first: the new items go away, then the replaced ones come back from the Trash.
-        return replaced.isEmpty ? main : .group([.trashed(replaced), main])
+        var records: [UndoRecord] = []
+        if !replaced.isEmpty { records.append(.trashed(replaced)) }
+        if !copiedNotMoved.isEmpty { records.append(.created(copiedNotMoved)) }
+        if let main { records.append(main) }
+        if records.isEmpty { return nil }
+        return records.count == 1 ? records[0] : .group(records)
     }
 
-    /// A hidden, unused name in `folder` for an item on its way to replace `name`.
+    /// A hidden, unused name in `folder` for an item on its way to replace `name` (kept for the call sites' clarity).
     static func stagingPath(for name: String, in folder: String) -> String {
         let short = String(UUID().uuidString.prefix(8))
-        return (folder as NSString).appendingPathComponent(".filee-replace-\(short)-\(name)")
+        // A fixed, short name: the original may already be at the volume's name length limit.
+        return (folder as NSString).appendingPathComponent(".filee-replace-\(short)")
     }
 
     /// Puts the staged item in place of `target`: the old item to the Trash, then the staged one renamed.
     /// On failure the old item is back where it was and the staged item is removed (a move goes back to `source`).
-    private func finishReplace(staged: String, target: String, source: String) throws -> UndoRecord.Pair? {
-        let isMove = mode == .move
+    private func finishReplace(staged: String, target: String, source: String, stagedIsCopy: Bool = false) throws -> UndoRecord.Pair? {
+        let isMove = mode == .move && !stagedIsCopy
         let undoStage = {
             if isMove { try? FileOps.moveItem(staged, to: source) } else { try? FileManager.default.removeItem(atPath: staged) }
         }

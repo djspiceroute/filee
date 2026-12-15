@@ -77,7 +77,7 @@ final class CommandBar: FlippedView {
     }
 
     private func make(_ item: Item) -> NSButton {
-        let image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.tip) ?? NSImage()
+        let image = Icons.symbol(item.symbol)
         let b = CommandBarButton(title: item.title, image: image, target: self, action: #selector(clicked(_:)))
         // Borderless, no layer: the bar draws the hover and the on state behind the buttons (a bezel per button cost 5-7 MB).
         b.isBordered = false
@@ -87,6 +87,7 @@ final class CommandBar: FlippedView {
         b.imageScaling = .scaleProportionallyDown
         b.font = Theme.ui(12)
         b.toolTip = item.tip
+        b.setAccessibilityLabel(item.tip)
         b.identifier = NSUserInterfaceItemIdentifier(item.id)
         b.setAccessibilityLabel(item.title.isEmpty ? item.tip : item.title)
         if item.kind == .toggle { b.setButtonType(.pushOnPushOff) } else { b.setButtonType(.momentaryChange) }
@@ -121,7 +122,7 @@ final class CommandBar: FlippedView {
         needsDisplay = true
         // An open eye while invisible files show, a crossed one while they're hidden.
         if let hidden = buttons["toggleHidden"] {
-            hidden.image = NSImage(systemSymbolName: hidden.state == .on ? "eye" : "eye.slash", accessibilityDescription: hidden.toolTip)
+            hidden.image = Icons.symbol(hidden.state == .on ? "eye" : "eye.slash")
         }
     }
 

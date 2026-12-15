@@ -263,6 +263,60 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(t3.run())
     }
 
+    func testReplaceKeepsOldItemWhenCopyFails() throws {
+        touch("src/a.txt", "new")
+        touch("dst/a.txt", "old")
+        // An unreadable source makes the copy fail after the user chose Replace.
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path("src/a.txt"))
+        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path("src/a.txt")) }
+        let t = Transfer(mode: .copy, sources: [path("src/a.txt")], into: path("dst"))
+        t.resolveConflict = { _ in (.replace, false) }
+        XCTAssertNil(t.run())
+        XCTAssertFalse(t.errors.isEmpty)
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "old")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: path("dst")), ["a.txt"], "no staging copy left behind")
+    }
+
+    func testReplaceUndoBringsBackOldItem() throws {
+        for mode in [Transfer.Mode.copy, .move] {
+            touch("src/a.txt", "new")
+            touch("dst/a.txt", "old")
+            let t = Transfer(mode: mode, sources: [path("src/a.txt")], into: path("dst"))
+            t.resolveConflict = { _ in (.replace, false) }
+            let record = try XCTUnwrap(t.run())
+            XCTAssertEqual(record.title, mode == .copy ? "Create" : "Move")
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "new")
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: path("dst")), ["a.txt"])
+            let redo = try record.revert()
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "old", "undo restores the replaced item")
+            XCTAssertEqual(fm.fileExists(atPath: path("src/a.txt")), true)
+            // Redo puts the new item back in place.
+            let again = try redo.revert()
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "new")
+            _ = try again.revert()
+            try? fm.removeItem(atPath: path("src"))
+            try? fm.removeItem(atPath: path("dst"))
+        }
+    }
+
+    func testReplaceWorksAtTheNameLengthLimit() throws {
+        let long = String(repeating: "n", count: 251) + ".txt"
+        touch("src/\(long)", "new")
+        touch("dst/\(long)", "old")
+        let t = Transfer(mode: .copy, sources: [path("src/\(long)")], into: path("dst"))
+        t.resolveConflict = { _ in (.replace, false) }
+        XCTAssertNotNil(t.run())
+        XCTAssertEqual(t.errors, [])
+        XCTAssertEqual(try String(contentsOfFile: path("dst/\(long)"), encoding: .utf8), "new")
+    }
+
+    func testFailedCopyNeverDeletesExistingDestination() throws {
+        touch("s.txt", "source")
+        touch("existing.txt", "keep me")
+        XCTAssertThrowsError(try FileOps.copyItem(path("s.txt"), to: path("existing.txt")))
+        XCTAssertEqual(try String(contentsOfFile: path("existing.txt"), encoding: .utf8), "keep me")
+    }
+
     func testCopyIntoItselfFails() {
         touch("loop/a.txt")
         let t = Transfer(mode: .copy, sources: [path("loop")], into: path("loop"))
@@ -544,6 +598,43 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(folders.applies(to: [FileItem(name: "d", parent: "/", kind: .directory)]))
     }
 
+    func testShellActionTreatsFilenamesAsData() throws {
+        let evil = path("a; touch PWNED1 $(touch PWNED2) `touch PWNED3` 'q\".txt")
+        touch((evil as NSString).lastPathComponent, "x")
+        let a = CustomAction(name: "s", command: ["printf '%s|' {path} \"{name}\" '{dir}' {paths}"], each: false, shell: true)
+        let inv = a.invocations(paths: [evil], dir: root)
+        XCTAssertEqual(inv.count, 1)
+        XCTAssertEqual(Array(inv[0].prefix(2)), ["/bin/zsh", "-lc"])
+        XCTAssertFalse(inv[0][2].contains("PWNED"), "a filename never becomes shell text")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: inv[0][0])
+        p.arguments = Array(inv[0].dropFirst())
+        p.currentDirectoryURL = URL(fileURLWithPath: root)
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        p.waitUntilExit()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertEqual(text, "\(evil)|\((evil as NSString).lastPathComponent)|\(root!)|\(evil)|")
+        for n in ["PWNED1", "PWNED2", "PWNED3"] { XCTAssertFalse(fm.fileExists(atPath: path(n)), n) }
+    }
+
+    func testShellPlaceholdersKeepTheirQuoting() throws {
+        XCTAssertEqual(CustomAction.shellScript("cat {path} > '{dir}/out.txt'"), #"cat "$1" > ''"$2"'/out.txt'"#)
+        XCTAssertEqual(CustomAction.shellScript(#"tool "--in={path}" '{name}' \{stem}"#), #"tool "--in=$1" ''"$3"'' \{stem}"#)
+        let a = CustomAction(name: "s", command: ["printf '%s|' '{dir}/out.txt' \"--in={name}\" '--x={stem}'"], shell: true)
+        let inv = a.invocations(paths: [path("it's here.txt")], dir: root)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: inv[0][0])
+        p.arguments = Array(inv[0].dropFirst())
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        p.waitUntilExit()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertEqual(text, "\(root!)/out.txt|--in=it's here.txt|--x=it's here|")
+    }
+
     func testDefaultFilesParse() throws {
         let store = ConfigStore(home: URL(fileURLWithPath: path("home")))
         store.ensureDefaults(keybindingsText: "[]")
@@ -714,5 +805,33 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Format.items(1), "1 item")
         XCTAssertEqual(Format.items(50_000), "\(50_000.formatted()) items")
         XCTAssertEqual(UndoRecord.created(Array(repeating: "/tmp/x", count: 1200)).title, "Create \(1200.formatted()) Items")
+    }
+
+    /// The draggable divider between the panes (SPEC 4): a ratio that keeps both panes usable.
+    func testPaneSplit() throws {
+        // 1001 pt: 1000 for the panes and 1 for the divider.
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.5), 500)
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.3), 300)
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.1), 240, "a pane keeps at least minPaneWidth")
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.9), 760)
+        XCTAssertEqual(PaneSplit.leftWidth(total: 301, ratio: 0.9), 150, "too narrow for 2 minimum panes: equal halves")
+        XCTAssertEqual(PaneSplit.leftWidth(total: 0, ratio: 0.5), 0)
+        XCTAssertEqual(PaneSplit.clamp(.nan), 0.5)
+        XCTAssertEqual(PaneSplit.clamp(.infinity), 0.9)
+        XCTAssertEqual(PaneSplit.clamp(-3), 0.1)
+        // A drag: snaps to the middle within 8 pt, stops at the minimum width, follows the mouse in between.
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 506, total: 1001), 0.5)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 300, total: 1001), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 20, total: 1001), 0.24, accuracy: 1e-9)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 990, total: 1001), 0.76, accuracy: 1e-9)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: .nan, total: 1001), 0.5)
+        // Kept in state.json; an old file without it, or a broken value, gives equal halves.
+        let decode = { (json: String) in try JSONDecoder().decode(AppState.self, from: Data(json.utf8)) }
+        XCTAssertEqual(try decode("{}").paneSplit, 0.5)
+        XCTAssertEqual(try decode(#"{"paneSplit": 0.35}"#).paneSplit, 0.35)
+        XCTAssertEqual(try decode(#"{"paneSplit": 7}"#).paneSplit, 0.9)
+        var state = AppState()
+        state.paneSplit = 0.4
+        XCTAssertEqual(try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state)).paneSplit, 0.4)
     }
 }

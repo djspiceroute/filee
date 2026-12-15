@@ -36,6 +36,8 @@ public enum OperationError: Error, LocalizedError {
     case failed(String, String)
     /// The item's volume has no Trash (network shares): the UI offers to delete it.
     case noTrash(String)
+    /// A move to another volume copied the item but couldn't remove the original.
+    case sourceKept(String, String)
 
     public var errorDescription: String? {
         switch self {
@@ -43,6 +45,7 @@ public enum OperationError: Error, LocalizedError {
         case .intoItself(let name): return "Can't copy \(name) into itself"
         case .failed(let name, let why): return "\(name): \(why)"
         case .noTrash(let name): return "\(name): this volume has no Trash"
+        case .sourceKept(let name, let why): return "\(name): copied, but the original couldn't be removed: \(why)"
         }
     }
 }
@@ -133,7 +136,7 @@ public enum FileOps {
     // MARK: Copy
 
     /// Copies 1 item (file or folder) to `destination` (full target path). Clones on APFS, else copies
-    /// with progress. On failure or cancel, the partial target is removed.
+    /// with progress. On failure or cancel, the partial target is removed (never an item that was already there).
     public static func copyItem(_ source: String, to destination: String, cancel: CancelToken? = nil,
                                 progress: ((Int64) -> Void)? = nil) throws {
         if destination == source || destination.hasPrefix(source + "/") {
@@ -168,10 +171,14 @@ public enum FileOps {
         // Same volume: try a clone first (instant on APFS). copyfile falls back to a copy when it can't.
         if sameVolume(source, (destination as NSString).deletingLastPathComponent) { flags |= copyfile_flags_t(COPYFILE_CLONE) }
 
+        // Something already at the target is never ours to remove: COPYFILE_EXCL refuses it (EEXIST),
+        // and the cleanup below must not delete it.
+        var st = stat()
+        let existedBefore = lstat(destination, &st) == 0
         let rc = copyfile(source, destination, state, flags)
         let err = errno
         if rc != 0 || box.cancel?.isCancelled == true {
-            try? fm.removeItem(atPath: destination)
+            if !existedBefore && !(rc != 0 && err == EEXIST) { try? fm.removeItem(atPath: destination) }
             if box.cancel?.isCancelled == true { throw OperationError.cancelled }
             throw OperationError.failed((source as NSString).lastPathComponent, String(cString: strerror(err)))
         }
@@ -220,7 +227,7 @@ public enum FileOps {
         do {
             try fm.removeItem(atPath: source)
         } catch {
-            throw OperationError.failed((source as NSString).lastPathComponent, "copied, but the original couldn't be removed: \(error.localizedDescription)")
+            throw OperationError.sourceKept((source as NSString).lastPathComponent, error.localizedDescription)
         }
     }
 

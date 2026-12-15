@@ -105,6 +105,7 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 - **Sidebar logos**: a folder with a `.filee-icon.svg` or `.png` inside shows that image; Dropbox shows the Dropbox logo.
 - **Title bar**: a tall red strip in the app icon's gradient (darker in dark mode): the app icon and "Filee" in white right of the traffic lights, the active pane's folder in the centre. An empty unified toolbar gives it its height. The window's own title is hidden; the strip still moves the window and zooms it on a double-click.
 - 1 window. 2 panes side by side; ⌘1 shows 1 pane, ⌘2 shows 2 (decisions 5 and 43). ⌘N opens a second window.
+- **Pane divider**: drag the line between the 2 panes to give one more room. Each pane keeps at least 240 px, a drag that ends within 8 px of the middle snaps to equal halves, and a double-click on the line (or **View > Make Panes Equal Width**, also in ⌘K) gives equal halves again. The split is a share of the room, so it follows the window when it resizes; it is kept in `state.json` (`paneSplit`) and survives ⌘1 and ⌘2.
 - Each pane has its own tabs, path bar, view and history.
 - **Active pane** (decision 11): a 3 px red accent bar across the top of the active pane, and its path in bold. The inactive pane is dimmed to 85%. Tab switches the active pane.
 - **Path bar** (decision 13): the folder path as clickable folders, from the home folder down (outside home: from the volume or Macintosh HD). It uses the file list's font and size, as the tab names do, and grows with ⌘+. The current folder is highlighted like a selected row (red in the active pane, grey in the other) and red arrows separate the folders. A click on a folder goes there and selects the folder you came from. A drop on a folder moves or copies into it (Finder's rules: move on the same volume, copy across volumes, ⌥ copies). Folders that don't fit fold into `…`, a menu. 1 view draws the whole path: no disk access, a new layout only when the path or the width changes (under 1 ms). A click on the current folder or the free space after it, ⌘O, ⌘L, ⌘G or ⌃G makes it editable with all of it selected, ready for a paste, with Tab completion. Enter goes there; a file path goes to its folder and selects the file. A pasted path can carry quotes, `file://` or shell escapes. The copy button right of the folder in the title bar copies the active pane's full path (from `/`).
@@ -252,7 +253,7 @@ Renames run in 2 steps through temporary names, so swaps (`a`→`b`, `b`→`a`) 
 
 ### 5.3 Archives (decision 26)
 
-Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip.
+Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip. Opening a zip (↩, double-click) does the same in Filee, not in Archive Utility: Archive Utility refuses some valid zips, such as a .pptx renamed to .zip ("unsupported format"). When `ditto` fails, Filee tries `/usr/bin/unzip`.
 
 ### 5.4 Custom actions (decisions 28, 47, 48)
 
@@ -344,7 +345,7 @@ Results show in the active pane as a virtual folder (decision 34). Every file ac
 | `settings.json`    | Fonts, favourites, jumps, show invisibles, vim keys, default view, corners | Live   |
 | `keybindings.json` | Key overrides, VS Code format                                      | Live   |
 | `actions.json`     | Custom actions                                                     | Live   |
-| `state.json`       | Window frame, panes, tabs, views per folder, recent folders, stack | -      |
+| `state.json`       | Window frame, panes, pane split, tabs, views per folder, recent folders, stack | -      |
 | `logs/actions.log` | Output of background actions                                       | -      |
 
 ---
@@ -413,4 +414,3 @@ Not covered by automated QA, to check by hand: drag and drop, Quick Look, the co
 
 - Phase 1.5: Size Browser view (first version: section 3.5; disk-change updates and the worst-case budget check not built), default file viewer switch.
 - Phases 2 and 3: search.
-- A draggable divider between the panes.

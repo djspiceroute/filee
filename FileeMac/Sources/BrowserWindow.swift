@@ -47,13 +47,16 @@ final class StatusBar: FlippedView {
     }
 }
 
-/// A thin strip over the sidebar's right edge: drag it to change the sidebar's width.
+/// A thin strip over a divider (the sidebar's right edge, the line between the panes): drag it to move the divider.
 final class ResizeHandle: NSView {
     var onDrag: ((CGFloat) -> Void)?
     var onEnd: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
-    override func mouseDown(with event: NSEvent) {}
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { onDoubleClick?() }
+    }
     override func mouseDragged(with event: NSEvent) {
         guard let superview else { return }
         onDrag?(superview.convert(event.locationInWindow, from: nil).x)
@@ -77,6 +80,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private let sidebarDivider = ColorView(Theme.line)
     private let paneDivider = ColorView(Theme.line)
     private let sidebarHandle = ResizeHandle()
+    private let paneHandle = ResizeHandle()
+    /// The left pane's share of the room in dual pane (PaneSplit). The divider drags; a double-click resets it.
+    private(set) var paneSplit = PaneSplit.equal
+    /// Where the panes' room starts and how wide it is, from the last layout: the divider drag needs both.
+    private(set) var panesX: CGFloat = 0
+    private(set) var panesW: CGFloat = 0
     private(set) var sidebarWidth: CGFloat = 260
     static let sidebarWidths: ClosedRange<CGFloat> = 160...480
     static let imageExts: Set<String> = ["jpg", "jpeg", "png", "heic"]
@@ -111,6 +120,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         dualPane = state.dualPane
         sidebarVisible = state.sidebarVisible
         sidebarWidth = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, CGFloat(state.sidebarWidth)))
+        paneSplit = PaneSplit.clamp(state.paneSplit)
         showHidden = Theme.settings.showHidden
         activePaneIndex = min(max(0, state.activePane), 1)
 
@@ -134,13 +144,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             self.layoutAll()
         }
         sidebarHandle.onEnd = { [weak self] in self?.stateChanged() }
+        paneHandle.onDrag = { [weak self] x in
+            guard let self else { return }
+            self.setPaneSplit(PaneSplit.ratio(forDividerAt: Double(x - self.panesX), total: Double(self.panesW)), save: false)
+        }
+        paneHandle.onEnd = { [weak self] in self?.stateChanged() }
+        paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
         titleBar.themeButton.onClick = { [weak self] in self?.perform("toggleTheme") }
         titleBar.copyButton.onClick = { [weak self] in
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
         for v in [titleBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
-                  transfers, statusBar, toast] as [NSView] {
+                  paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
         layoutAll()
@@ -170,16 +186,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         sidebarHandle.frame = NSRect(x: sideW - 3, y: top, width: 7, height: h)
         let x0 = sideW + (sidebarVisible ? 1 : 0)
         let w = b.width - x0
+        panesX = x0
+        panesW = w
         if dualPane {
-            let half = floor((w - 1) / 2)
+            let left = CGFloat(PaneSplit.leftWidth(total: Double(w), ratio: paneSplit))
             panes[0].container.isHidden = false
             panes[1].container.isHidden = false
             paneDivider.isHidden = false
-            panes[0].container.frame = NSRect(x: x0, y: top, width: half, height: h)
-            paneDivider.frame = NSRect(x: x0 + half, y: top, width: 1, height: h)
-            panes[1].container.frame = NSRect(x: x0 + half + 1, y: top, width: w - half - 1, height: h)
+            paneHandle.isHidden = false
+            panes[0].container.frame = NSRect(x: x0, y: top, width: left, height: h)
+            paneDivider.frame = NSRect(x: x0 + left, y: top, width: 1, height: h)
+            paneHandle.frame = NSRect(x: x0 + left - 3, y: top, width: 7, height: h)
+            panes[1].container.frame = NSRect(x: x0 + left + 1, y: top, width: w - left - 1, height: h)
         } else {
             paneDivider.isHidden = true
+            paneHandle.isHidden = true
             for (i, p) in panes.enumerated() {
                 p.container.isHidden = i != activePaneIndex
                 p.container.frame = NSRect(x: x0, y: top, width: w, height: h)
@@ -339,6 +360,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "singlePane": setDual(false)
         case "toggleDualPane": setDual(!dualPane)
         case "dualPane": setDual(true)
+        case "equalPanes": setPaneSplit(PaneSplit.equal)
         case "viewThumbnails": pane.changeView(.thumbnails)
         case "viewColumns": pane.changeView(.columns)
         case "viewList": pane.changeView(.list)
@@ -527,6 +549,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func beep() -> Bool {
         NSSound.beep()
         return true
+    }
+
+    /// Moves the divider between the panes. A drag saves once, at mouse up.
+    func setPaneSplit(_ ratio: Double, save: Bool = true) {
+        let r = PaneSplit.clamp(ratio)
+        guard r != paneSplit else { return }
+        paneSplit = r
+        layoutAll()
+        if save { stateChanged() }
     }
 
     func setDual(_ dual: Bool) {

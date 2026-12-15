@@ -521,7 +521,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         menu("View", [
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"), sep(),
-            cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), sep(),
+            cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
             cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
             cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),

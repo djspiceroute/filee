@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ViewMode: String, Codable, Sendable {
-    case list, columns, thumbnails
+    case list, columns, thumbnails, sizes
 }
 
 public enum SortKey: String, Codable, Sendable {

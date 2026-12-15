@@ -47,6 +47,7 @@ enum CommandCatalog {
         .init(id: "viewThumbnails", title: "View as Thumbnails", key: "cmd+3", args: nil),
         .init(id: "viewColumns", title: "View as Columns", key: "cmd+4", args: nil),
         .init(id: "viewList", title: "View as List", key: "cmd+5", args: nil),
+        .init(id: "viewSizes", title: "View as Size Browser", key: "cmd+6", args: nil),
         .init(id: "toggleSidebar", title: "Show or Hide Sidebar", key: "cmd+b", args: nil),
         // File-type filter of the active tab
         .init(id: "typeFilter", title: "Show All Files", key: nil, args: "all"),

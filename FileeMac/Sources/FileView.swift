@@ -43,6 +43,8 @@ protocol FileViewDelegate: AnyObject {
     func fileView(drop urls: [URL], into folder: String, copy: Bool) -> Bool
     func fileView(rename item: FileItem, to name: String)
     func fileViewBecameFocused()
+    /// ← in the Size Browser: the enclosing folder, as ⌘↑.
+    func fileViewGoUp()
     var isActivePane: Bool { get }
     var folderModel: FolderModel { get }
     /// Folder model for a sub-folder (tree list children, column view columns).

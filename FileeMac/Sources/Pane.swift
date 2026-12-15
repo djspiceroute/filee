@@ -582,7 +582,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         }
         folderModel.query = ""
         let model = tab.go(to: p, record: record)
-        tab.view = AppDelegate.shared.view(for: p) ?? tab.view
+        // The Size Browser stays on from folder to folder, as Path Finder's does: ⌘3, ⌘4 or ⌘5 leaves it.
+        tab.view = tab.view == .sizes ? .sizes : AppDelegate.shared.view(for: p)
         attach(model)
         setView(tab.view, focus: false)
         loadCurrent(select: select)
@@ -671,6 +672,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
                 case .list: v = ListView(delegate: self)
                 case .columns: v = ColumnsView(delegate: self)
                 case .thumbnails: v = ThumbnailsView(delegate: self)
+                case .sizes: v = SizeView(delegate: self)
                 }
                 views[mode] = v
             }
@@ -910,6 +912,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     func fileView(rename item: FileItem, to name: String) {
         window.rename(item, to: name, in: self)
     }
+
+    func fileViewGoUp() { goUp() }
 
     func fileViewBecameFocused() {
         if !isActivePane { window.activate(pane: index) }

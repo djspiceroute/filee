@@ -632,6 +632,8 @@ final class QAHarness {
         if let n = step["rows"] as? Int { ok = ok && ((p.fileView as? ListView)?.outline.numberOfRows ?? -1) == n }
         if let path = step["path"] as? String { ok = ok && p.path == canonicalFolder(path.expandingHome) }
         if let v = step["view"] as? String { ok = ok && p.tab.view.rawValue == v }
+        if let r = step["sizeRows"] as? [String] { ok = ok && Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(r.count)) == r }
+        if let w = step["sizeWalking"] as? Bool { ok = ok && (p.fileView as? SizeView)?.isWalking == w }
         if let a = step["activePane"] as? Int { ok = ok && wc.activePaneIndex == a }
         if let d = step["dual"] as? Bool { ok = ok && wc.dualPane == d }
         if let t = step["tabs"] as? Int { ok = ok && p.tabs.count == t }

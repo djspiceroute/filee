@@ -49,7 +49,7 @@ protocol FileViewDelegate: AnyObject {
     func listing(of folder: String) -> [FileItem]
 }
 
-/// Draws the selection in red when the pane is active, grey when not. NicAI accent.
+/// Draws the selection in the accent colour when the pane is active, grey when not.
 final class FileRowView: NSTableRowView {
     var activePane = true
 
@@ -108,7 +108,7 @@ final class NameCellView: NSTableCellView {
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { name.textColor = backgroundStyle == .emphasized ? .white : Theme.fg }
+        didSet { name.textColor = backgroundStyle == .emphasized ? Theme.accentFillText : Theme.fg }
     }
 }
 
@@ -135,7 +135,7 @@ final class TextCellView: NSTableCellView {
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { text.textColor = backgroundStyle == .emphasized ? NSColor.white.withAlphaComponent(0.85) : Theme.muted }
+        didSet { text.textColor = backgroundStyle == .emphasized ? Theme.accentFillText.withAlphaComponent(0.85) : Theme.muted }
     }
 }
 

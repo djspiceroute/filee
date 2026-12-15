@@ -32,27 +32,49 @@ extension NSColor {
     }
 }
 
-/// NicAI Design tokens (assets/nicai/tokens.json), light and dark.
+/// Neutral Mac surfaces, light and dark; the one colour is the user's macOS accent (System Settings > Appearance),
+/// so Filee follows it, Graphite included. Accent colours are dynamic: resolve them inside
+/// `performAsCurrentDrawingAppearance`, and again on `NSColor.systemColorsDidChangeNotification` (BrowserWindow).
 enum Theme {
-    static let bg = NSColor.pair("#ffffff", "#0b0b0c")
-    static let surface = NSColor.pair("#f7f7f8", "#131316")
-    static let surface2 = NSColor.pair("#f0f0f2", "#19191d")
-    static let line = NSColor.pair("#e4e4e7", "#25252a")
-    static let line2 = NSColor.pair("#d2d2d6", "#34343a")
-    static let fg = NSColor.pair("#000305", "#ececee")
-    static let fg2 = NSColor.pair("#4a4a50", "#c3c3c9")
-    static let muted = NSColor.pair("#6b6b70", "#a1a1a8")
-    static let accent = NSColor.pair("#e74c3c", "#ff5a47")
-    static let accentFill = NSColor(hex: "#d63c2c")
-    /// The bar over the active pane: red in light, white in dark.
-    static let activeBar = NSColor.pair("#e74c3c", "#ffffff")
-    static let accentText = NSColor.pair("#c0392b", "#ff7a6b")
-    static let accentSoft = NSColor.pair("#fdeeec", "#2a1512")
-    static let success = NSColor.pair("#2f8a3a", "#4cc26b")
-    static let warning = NSColor.pair("#d98a00", "#f0ad4e")
+    static let bg = NSColor.pair("#ffffff", "#1e1e1e")
+    static let surface = NSColor.pair("#f5f5f7", "#252527")
+    static let surface2 = NSColor.pair("#ececef", "#2c2c2e")
+    static let line = NSColor.pair("#e5e5ea", "#38383a")
+    static let line2 = NSColor.pair("#d1d1d6", "#48484a")
+    static let fg = NSColor.pair("#1d1d1f", "#f2f2f7")
+    static let fg2 = NSColor.pair("#3c3c43", "#d1d1d6")
+    static let muted = NSColor.pair("#6e6e73", "#a1a1a6")
+    /// The user's accent colour.
+    static let accent = NSColor.controlAccentColor
+    /// Filled selections (rows, current folder): the system's selected-content colour, which follows the accent.
+    static let accentFill = NSColor.selectedContentBackgroundColor
+    /// Text and icons on `accentFill`.
+    static let accentFillText = NSColor.alternateSelectedControlTextColor
+    /// The bar over the active pane.
+    static let activeBar = NSColor.controlAccentColor
+    /// Accent-coloured text on the window background (links, active labels).
+    static let accentText = NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        var c = NSColor.controlAccentColor
+        appearance.performAsCurrentDrawingAppearance { c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c }
+        // Pushed toward the text colour so it reads at small sizes on white and on dark grey.
+        return c.blended(withFraction: 0.25, of: dark ? .white : .black) ?? c
+    }
+    /// A light tint of the accent: filter bar, drop targets, a type filter that is on.
+    static let accentSoft = NSColor(name: nil) { appearance in
+        var c = NSColor.controlAccentColor
+        appearance.performAsCurrentDrawingAppearance { c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c }
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return c.withAlphaComponent(dark ? 0.28 : 0.14)
+    }
+    /// Errors: failed transfers, rename problems, error messages. Never the accent, which the user picks.
+    static let danger = NSColor.pair("#d70015", "#ff453a")
+    static let dangerText = NSColor.pair("#c4001a", "#ff6961")
+    static let success = NSColor.pair("#248a3d", "#30d158")
+    static let warning = NSColor.pair("#c93400", "#ff9f0a")
     /// Selection in the inactive pane.
-    static let selectionInactive = NSColor.pair("#e4e4e7", "#2c2c31")
-    static let folderIcon = NSColor.pair("#4a4a50", "#a1a1a8")
+    static let selectionInactive = NSColor.pair("#dcdce0", "#3a3a3c")
+    static let folderIcon = NSColor.pair("#6e6e73", "#a1a1a6")
 
     static var settings = Settings()
 

@@ -24,7 +24,7 @@ assets/AppIcon.svg The app icon (1024 px, full canvas) with the name "Filee" (La
                   assets/AppIcon-small.svg: without the name, for 16 to 64 px. Both are generated from
                   assets/AppIcon-art.svg by ~/ai/_shared/nicai-design/app_icon.py (command in build.sh step 1).
                   build.sh rebuilds the .icns when either changes.
-FileeMac/Resources/Logo.png The title bar icon: assets/TitleBarLogo.svg (the rounded red tile, which stands out on the red bar) at 128 px (rsvg-convert).
+FileeMac/Resources/Logo.png The title bar icon: assets/TitleBarLogo.svg (the rounded red tile) at 128 px (rsvg-convert). The title bar itself is neutral (`Theme.surface`): the theme follows the macOS accent colour (DJ, 15th December 2026).
 assets/nicai/     NicAI Design kit, vendored by nicai_design.py. Never edit by hand.
 project.yml       XcodeGen project. The .xcodeproj is generated: don't edit it, don't commit it.
 filee.py          The agent CLI (Python standard library, runs on Python 3.9).

@@ -74,7 +74,7 @@ final class ThumbItem: NSCollectionViewItem {
     func updateSelection() {
         view.layer?.cornerRadius = Theme.radius(6)
         view.layer?.backgroundColor = isSelected ? (activePane ? Theme.accentFill : Theme.selectionInactive).cgColor : NSColor.clear.cgColor
-        name.textColor = isSelected && activePane ? .white : Theme.fg
+        name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
     }
 }
 

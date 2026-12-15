@@ -149,7 +149,7 @@ final class ClosureButton: NSButton {
     private var handler: () -> Void = {}
 
     convenience init(symbol: String, tip: String, handler: @escaping () -> Void) {
-        self.init(image: Icons.symbol(symbol), target: nil, action: nil)
+        self.init(image: Icons.symbol(symbol) ?? NSImage(), target: nil, action: nil)
         self.handler = handler
         target = self
         action = #selector(run)

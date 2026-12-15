@@ -77,7 +77,7 @@ final class CommandBar: FlippedView {
     }
 
     private func make(_ item: Item) -> NSButton {
-        let image = Icons.symbol(item.symbol)
+        let image = Icons.symbol(item.symbol) ?? NSImage()
         let b = CommandBarButton(title: item.title, image: image, target: self, action: #selector(clicked(_:)))
         // Borderless, no layer: the bar draws the hover and the on state behind the buttons (a bezel per button cost 5-7 MB).
         b.isBordered = false

@@ -481,7 +481,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     @objc private func headerClicked() { window.activate(pane: index) }
 
     private static func navButton(symbol: String, tip: String) -> NSButton {
-        let b = NSButton(image: Icons.symbol(symbol), target: nil, action: nil)
+        let b = NSButton(image: Icons.symbol(symbol) ?? NSImage(), target: nil, action: nil)
         b.isBordered = false
         b.bezelStyle = .regularSquare
         b.contentTintColor = Theme.muted

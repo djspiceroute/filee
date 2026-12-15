@@ -133,7 +133,7 @@ func label(_ text: String, size: CGFloat = 12, weight: NSFont.Weight = .regular,
 
 /// A flat icon button using an SF Symbol.
 func iconButton(_ symbol: String, tip: String, target: AnyObject?, action: Selector) -> NSButton {
-    let b = NSButton(image: Icons.symbol(symbol), target: target, action: action)
+    let b = NSButton(image: Icons.symbol(symbol) ?? NSImage(), target: target, action: action)
     b.isBordered = false
     b.bezelStyle = .regularSquare
     b.contentTintColor = Theme.muted
@@ -148,14 +148,6 @@ func iconButton(_ symbol: String, tip: String, target: AnyObject?, action: Selec
 enum Icons {
     private static var cache: [String: NSImage] = [:]
     private static var symbols: [String: NSImage] = [:]
-
-    /// An SF Symbol, made once and shared by every button that shows it (each one costs its vector data: memory budget).
-    static func symbol(_ name: String) -> NSImage {
-        if let img = symbols[name] { return img }
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: nil) ?? NSImage()
-        symbols[name] = img
-        return img
-    }
 
     /// The item's icon. The list and columns get a 64 px bitmap (`small`): raw icons decode their large images, and a
     /// folder with apps, libraries and many file kinds cost 60 MB. `large` (thumbnails, up to 384 px) keeps the raw icon.
@@ -240,8 +232,12 @@ enum Icons {
         return NSImage(contentsOfFile: file.expandingHome).map { small($0) }
     }
 
+    /// An SF Symbol, made once and shared by every view that shows it (each copy costs its vector data: memory budget).
     static func symbol(_ name: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        if let img = symbols[name] { return img }
+        let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        if let img { symbols[name] = img }
+        return img
     }
 
     /// Volume colours: readable on the light and the dark sidebar.

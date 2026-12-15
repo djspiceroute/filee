@@ -27,6 +27,11 @@ permissions:
 jobs:
   sync:
     runs-on: macos-latest
+    env:
+      # The job adds an "upstream" remote, and gh picks that remote over
+      # origin when it guesses the repo: every gh call below would then hit
+      # ndeville/filee, where this token can't open PRs or run workflows.
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
         with:

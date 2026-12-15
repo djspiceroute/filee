@@ -117,8 +117,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// The file commands and view controls under the title bar (CommandBar). ⌥⌘T or View > Show or Hide Toolbar.
     let commandBar = CommandBar()
     private(set) var toolbarVisible = true
-    /// The side preview (PreviewPane), right of the panes.
-    let preview = PreviewPane()
+    /// The side preview (PreviewPane), right of the panes: made the first time it shows (memory budget).
+    private var previewPane: PreviewPane?
+    private var preview: PreviewPane {
+        if let p = previewPane { return p }
+        let p = PreviewPane()
+        root.addSubview(p, positioned: .below, relativeTo: transfers)
+        previewPane = p
+        return p
+    }
     private(set) var previewVisible = false
     let statusBar = StatusBar()
     let transfers = TransferPanel()
@@ -207,7 +214,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             self.copyFolderPath(of: self.activePane)
         }
         for v in [titleBar, commandBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
-                  preview, transfers, statusBar, toast] as [NSView] {
+                  transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
         layoutAll()
@@ -242,8 +249,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let x0 = sideW + (sidebarVisible ? 1 : 0)
         // The preview takes its width from the panes' right, never below 2 × 220 px of panes.
         let previewW: CGFloat = previewVisible ? min(PreviewPane.width, max(0, b.width - x0 - 440)) : 0
-        preview.setShown(previewVisible && previewW > 0)
-        preview.frame = NSRect(x: b.width - previewW, y: top, width: previewW, height: h)
+        if previewVisible || previewPane != nil {
+            preview.setShown(previewVisible && previewW > 0)
+            preview.frame = NSRect(x: b.width - previewW, y: top, width: previewW, height: h)
+        }
         let w = b.width - x0 - previewW
         if dualPane {
             let half = floor((w - 1) / 2)
@@ -369,7 +378,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func appearanceChanged() {
         titleBar.appearanceChanged()
         commandBar.appearanceChanged()
-        preview.appearanceChanged()
+        previewPane?.appearanceChanged()
         statusBar.appearanceChanged()
         transfers.appearanceChanged()
         toast.applyColours()

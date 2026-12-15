@@ -233,7 +233,8 @@ final class TabButton: NSButton {
     var closable = false { didSet { updateClose() } }
     var isActiveTab = false { didSet { updateClose() } }
     private var hovering = false { didSet { updateClose() } }
-    private let closeButton = NSButton()
+    /// Made the first time the × shows (a strip rebuilds every tab's button on each change).
+    private var closeButton: NSButton?
     private var springTimer: Timer?
 
     convenience init(tabTitle title: String, target: AnyObject?, action: Selector) {
@@ -241,28 +242,34 @@ final class TabButton: NSButton {
         self.title = title
         self.target = target
         self.action = action
-        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Tab")
-        closeButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
-        closeButton.isBordered = false
-        closeButton.bezelStyle = .regularSquare
-        closeButton.contentTintColor = Theme.muted
-        closeButton.toolTip = "Close Tab (⌘W)"
-        closeButton.target = self
-        closeButton.action = #selector(closeClicked)
-        addSubview(closeButton)
         registerForDraggedTypes([.fileURL])
         updateClose()
     }
 
     private func updateClose() {
-        closeButton.isHidden = !(closable && (isActiveTab || hovering))
+        let show = closable && (isActiveTab || hovering)
+        if show, closeButton == nil {
+            let b = NSButton()
+            b.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Tab")
+            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+            b.isBordered = false
+            b.bezelStyle = .regularSquare
+            b.contentTintColor = Theme.muted
+            b.toolTip = "Close Tab (⌘W)"
+            b.target = self
+            b.action = #selector(closeClicked)
+            addSubview(b)
+            closeButton = b
+            needsLayout = true
+        }
+        closeButton?.isHidden = !show
     }
 
     @objc private func closeClicked() { strip?.close(tag) }
 
     override func layout() {
         super.layout()
-        closeButton.frame = NSRect(x: bounds.width - 18, y: (bounds.height - 14) / 2, width: 14, height: 14)
+        closeButton?.frame = NSRect(x: bounds.width - 18, y: (bounds.height - 14) / 2, width: 14, height: 14)
     }
 
     override func updateTrackingAreas() {

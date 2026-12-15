@@ -619,6 +619,24 @@ final class QAHarness {
             let ok = pick(menu, step["pick"] as? String)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["items": titles]); done() }
 
+        case "barLayout":
+            // Every shown command bar button: inside the bar, and no 2 of them overlap (narrow windows).
+            let bar = wc.commandBar
+            let shown = bar.buttons.filter { !$0.value.isHidden && $0.value.frame.width > 0 }
+            var overlaps: [String] = []
+            let ids = shown.keys.sorted()
+            for (i, a) in ids.enumerated() {
+                for b in ids[(i + 1)...] where shown[a]!.frame.insetBy(dx: 0.5, dy: 0.5).intersects(shown[b]!.frame) {
+                    overlaps.append("\(a)+\(b)")
+                }
+            }
+            let outside = ids.filter { !bar.bounds.contains(shown[$0]!.frame) }
+            let frames = Dictionary(uniqueKeysWithValues: ids.map { ($0, NSStringFromRect(shown[$0]!.frame)) })
+            record(step, ok: overlaps.isEmpty && outside.isEmpty,
+                   ["overlaps": overlaps, "outside": outside, "shown": ids.count, "hidden": bar.buttons.count - ids.count,
+                    "bar": NSStringFromRect(bar.bounds), "frames": frames])
+            done()
+
         case "crumbMenu":
             // The ">" after a folder in the path: the folders inside it, and the one picked.
             let p = pane(step)
@@ -742,10 +760,12 @@ final class QAHarness {
                 // thumbnails, so this is the check that it is really there for the user.
                 if step["visible"] as? Bool == true {
                     var seen = false
-                    if let field = editor?.delegate as? NSTextField, let content = self.wc.window?.contentView,
-                       !field.isHiddenOrHasHiddenAncestor, field.alphaValue > 0.99, field.visibleRect.size == field.bounds.size {
+                    // visibleRect can reach past the bounds (views don't clip since macOS 14): the bounds must lie inside it.
+                    // hitTest takes a point in the superview's coordinates: the content view is flipped, its theme frame isn't.
+                    if let field = editor?.delegate as? NSTextField, let content = self.wc.window?.contentView, let frame = content.superview,
+                       !field.isHiddenOrHasHiddenAncestor, field.alphaValue > 0.99, field.visibleRect.intersection(field.bounds) == field.bounds {
                         let centre = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
-                        let hit = content.hitTest(content.convert(centre, from: nil))
+                        let hit = content.hitTest(frame.convert(centre, from: nil))
                         seen = hit.map { $0 === field || $0.isDescendant(of: field) } ?? false
                     }
                     opened = opened && seen

@@ -342,7 +342,16 @@ def ux_suite(fx: dict) -> list:
         shots("ux-20-no-type"),
         {"op": "messageAction"},
         {"op": "expect", "label": "Show All Files in the message", "types": "all", "messageAction": ""},
+
+        # Narrow windows: the command bar hides buttons rather than overlap them (640 is the minimum width).
     ]
+    for width in (1000, 800, 640):
+        steps += [
+            {"op": "window", "width": width, "height": 900},
+            {"op": "barLayout", "label": f"command bar at {width} px: no button over another, all inside the bar"},
+            shots(f"ux-21-bar-{width}"),
+        ]
+    steps += [{"op": "window", "width": 1400, "height": 900}]
     return steps
 
 
@@ -888,7 +897,7 @@ def suites(fx: dict) -> dict:
             {"op": "key", "keys": "cmd+t"},
             {"op": "key", "keys": "tab"},
             {"op": "key", "keys": "cmd+t"},
-            {"op": "wait", "ms": 1500},
+            {"op": "wait", "ms": 3000},  # idle: the app's own memory relief runs 2 s after a folder change (as in worst)
             {"op": "measure", "pane": 0},
             # 125, not 120 (DJ, 15th December 2026): the command bar and preview put this at 119-123 MB right after the
             # 10,000-file folder (main: 116-118), and the same build moves about 4 MB from hour to hour (freed malloc memory).

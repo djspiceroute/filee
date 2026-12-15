@@ -42,6 +42,14 @@ final class Toast: FlippedView {
         return actionButton.frame.contains(p) ? actionButton : nil
     }
 
+    /// QA: the pill's action ("Undo"), when it shows one, and a click on it.
+    var qaActionTitle: String { isHidden || actionButton.isHidden ? "" : actionButton.title }
+    func qaRunAction() -> Bool {
+        guard !isHidden, !actionButton.isHidden else { return false }
+        runAction()
+        return true
+    }
+
     @objc private func runAction() {
         let a = action
         action = nil
@@ -83,6 +91,13 @@ final class Toast: FlippedView {
             guard let self, self.alphaValue == 0 else { return }
             self.isHidden = true
         })
+    }
+
+    /// A theme change while the pill shows: its own appearance changes after the window's, so it sets its colours again here
+    /// (the window's appearanceChanged still saw the old one, and the text became unreadable on the pill).
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColours()
     }
 
     /// Inverted colours: black pill in light mode, white pill in dark mode, red for errors.

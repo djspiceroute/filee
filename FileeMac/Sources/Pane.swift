@@ -530,6 +530,20 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
     }
 
+    /// QA: the button under the empty-folder message ("" when none shows), a click on it, and the history menus.
+    var qaMessageAction: String { messageAction.isHidden ? "" : messageAction.title }
+    func qaRunMessageAction() -> Bool {
+        guard !messageAction.isHidden else { return false }
+        clickMessageAction()
+        return true
+    }
+
+    func qaHistoryMenu(back: Bool) -> NSMenu? {
+        guard let menu = (back ? backButton : forwardButton).menu else { return nil }
+        menuNeedsUpdate(menu)
+        return menu
+    }
+
     @objc private func clickMessageAction() {
         window.activate(pane: index)
         messageActionRun?()

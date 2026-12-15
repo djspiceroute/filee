@@ -422,9 +422,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setTheme(isDark ? "light" : "dark")
     }
 
-    func setTheme(_ theme: String) {
+    /// `announce: false` (QA screenshots) changes the theme without a message over the one on screen.
+    func setTheme(_ theme: String, announce: Bool = true) {
         state.theme = theme
         applyTheme()
+        guard announce else { return scheduleSave() }
         let text = theme == "system" ? "Theme follows macOS" : (theme == "dark" ? "Dark theme" : "Light theme")
         for w in windows { w.showMessage(text) }
         scheduleSave()

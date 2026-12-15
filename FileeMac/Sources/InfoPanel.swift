@@ -275,6 +275,18 @@ final class InfoPanel: NSObject, NSTextViewDelegate {
         text.linkTextAttributes = [.foregroundColor: Theme.accent, .cursor: NSCursor.pointingHand]
     }
 
+    /// QA: every link in the panel, and a click on one.
+    var qaLinks: [URL] {
+        var links: [URL] = []
+        guard let storage = text.textStorage else { return links }
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { v, _, _ in
+            if let u = v as? URL { links.append(u) }
+        }
+        return links
+    }
+
+    func qaClick(_ link: URL) -> Bool { textView(text, clickedOnLink: link, at: 0) }
+
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let url = link as? URL, url.scheme == "filee-info", let w = AppDelegate.shared.activeWindow else { return false }
         let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)

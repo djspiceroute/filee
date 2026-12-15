@@ -422,6 +422,43 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         window.activePane.focusContent()
     }
 
+    /// A folder row takes a drop unless the folder is missing, or is one of the files, inside one, or already holds them.
+    static func rowTakes(_ folder: String, urls: [URL]) -> Bool {
+        var isDir: ObjCBool = false
+        guard !urls.isEmpty, FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue else { return false }
+        return !urls.contains { folder == $0.path || folder.hasPrefix($0.path + "/") || $0.deletingLastPathComponent().path == folder }
+    }
+
+    // MARK: QA
+
+    private func allRows() -> [Row] {
+        func walk(_ rows: [Row]) -> [Row] { rows.flatMap { [$0] + walk($0.children) } }
+        return sections.flatMap { walk($0.rows) }
+    }
+
+    /// What a drop of these files on the folder row with this path does, without a drag session.
+    func qaDrop(_ paths: [String], onRow path: String, copy: Bool) -> Bool {
+        let urls = paths.map { URL(fileURLWithPath: $0) }
+        guard let row = allRows().first(where: { $0.path == path && $0.kind != .stack }), Self.rowTakes(row.path, urls: urls) else { return false }
+        return window.drop(urls: urls, into: row.path, copy: copy)
+    }
+
+    /// A click on the section header button whose tooltip starts with this text (Favourites +, the Drop Stack's buttons).
+    func qaHeaderButton(_ tip: String) -> Bool {
+        outline.layoutSubtreeIfNeeded()
+        for r in 0..<outline.numberOfRows {
+            guard outline.item(atRow: r) is Section, let v = outline.view(atColumn: 0, row: r, makeIfNecessary: true) else { continue }
+            if let b = v.subviews.compactMap({ $0 as? ClosureButton }).first(where: { $0.toolTip?.hasPrefix(tip) == true }) {
+                b.performClick(nil)
+                return true
+            }
+        }
+        return false
+    }
+
+    /// The Drop Stack's rows, as paths.
+    var stackPaths: [String] { sections[3].rows.map(\.path) }
+
     /// The tree as text ("Home(Dropbox(Family Work))"), with folded rows marked "-", for QA.
     var favouritesOutline: String {
         func text(_ r: Row) -> String {
@@ -465,12 +502,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
 
     /// The operation for a drop into a folder row, or nil when the row can't take it (itself, or a folder inside the drag).
     private func dropIntoRow(_ row: Row, urls: [URL], info: NSDraggingInfo) -> NSDragOperation? {
-        let folder = row.path
-        var isDir: ObjCBool = false
-        guard !urls.isEmpty, FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue else { return nil }
-        // Into itself or inside itself, or already there: nothing to do.
-        if urls.contains(where: { folder == $0.path || folder.hasPrefix($0.path + "/") || $0.deletingLastPathComponent().path == folder }) { return nil }
-        let op = dragOperation(info, into: folder, urls: urls)
+        guard Self.rowTakes(row.path, urls: urls) else { return nil }
+        let op = dragOperation(info, into: row.path, urls: urls)
         return op.isEmpty ? nil : op
     }
 

@@ -32,6 +32,9 @@ final class PreviewPane: FlippedView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// QA: the metadata under the preview, and whether a file preview shows.
+    var qaText: String { details.isHidden ? "" : details.stringValue }
+
     func appearanceChanged() {
         layer?.backgroundColor = Theme.surface.cgColor
         line.color = Theme.line

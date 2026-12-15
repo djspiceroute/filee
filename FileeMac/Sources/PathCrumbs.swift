@@ -214,7 +214,13 @@ final class PathCrumbs: NSView {
 
     /// The folders inside a crumb's folder, A to Z, without invisible ones; the one on the path is checked.
     private func showChildren(of i: Int) {
-        guard let folder = shown[i].path else { return }
+        guard let menu = childrenMenu(of: i) else { return }
+        let r = separatorRect(i)
+        menu.popUp(positioning: nil, at: NSPoint(x: r.minX, y: r.maxY + 2), in: self)
+    }
+
+    private func childrenMenu(of i: Int) -> NSMenu? {
+        guard let folder = shown[i].path else { return nil }
         let next = i + 1 < shown.count ? shown[i + 1].path : nil
         let url = URL(fileURLWithPath: folder)
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
@@ -238,8 +244,7 @@ final class PathCrumbs: NSView {
             if u.path == next { item.state = .on }
             menu.addItem(item)
         }
-        let r = separatorRect(i)
-        menu.popUp(positioning: nil, at: NSPoint(x: r.minX, y: r.maxY + 2), in: self)
+        return menu
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -384,6 +389,13 @@ final class PathCrumbs: NSView {
         guard let c = shown.first(where: { $0.title == title }) else { return false }
         click(at: NSPoint(x: c.rect.midX, y: c.rect.midY))
         return true
+    }
+
+    /// The menu a click on the ">" after the crumb with this title opens: the folders inside it.
+    func qaChildrenMenu(after title: String) -> NSMenu? {
+        layoutSubtreeIfNeeded()
+        guard let i = shown.indices.dropLast().first(where: { shown[$0].title == title }) else { return nil }
+        return childrenMenu(of: i)
     }
 
     /// What a drop of these files on the crumb with this title does, without a drag session.

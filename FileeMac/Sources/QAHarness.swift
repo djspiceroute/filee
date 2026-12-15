@@ -84,6 +84,21 @@ final class QAHarness {
         if ProcessInfo.processInfo.environment["FILEE_QA_KEEP_OPEN"] != "1" { NSApp.terminate(nil) }
     }
 
+    /// Runs the item with this title (in submenus too), as a click in the open menu does. Nil title: nothing picked.
+    @discardableResult
+    private func pick(_ menu: NSMenu, _ title: String?) -> Bool {
+        guard let title else { return true }
+        menu.update()
+        for (i, item) in menu.items.enumerated() {
+            if item.title == title, item.isEnabled, item.submenu == nil {
+                menu.performActionForItem(at: i)
+                return true
+            }
+            if let sub = item.submenu, pick(sub, title) { return true }
+        }
+        return false
+    }
+
     private func names(_ items: [FileItem]) -> [String] { items.map(\.name) }
 
     /// Every item title in a menu, including submenus (Copy As, Naming, Tools, New, Open With…).
@@ -576,6 +591,176 @@ final class QAHarness {
                 done()
             }
 
+        // MARK: UX ops: the mouse paths, without a real mouse
+
+        case "bar":
+            // A click on a command bar button by id ("cut", "toggleFilter", "viewColumns"…). Menu buttons: "barMenu".
+            guard let b = wc.commandBar.buttons[step["id"] as? String ?? ""], !b.isHidden, b.isEnabled else {
+                record(step, ok: false, ["error": "no enabled button"]); done(); return
+            }
+            b.performClick(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step); done() }
+
+        case "barMenu":
+            // A command bar menu button ("newMenu", "typeMenu", "sortMenu") and the item picked in its menu.
+            let id = step["id"] as? String ?? ""
+            guard let b = wc.commandBar.buttons[id], !b.isHidden, let menu = wc.commandBarMenu(id) else {
+                record(step, ok: false, ["error": "no menu"]); done(); return
+            }
+            let titles = menuTitles(menu)
+            let ok = pick(menu, step["pick"] as? String)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["items": titles]); done() }
+
+        case "crumbMenu":
+            // The ">" after a folder in the path: the folders inside it, and the one picked.
+            let p = pane(step)
+            guard let menu = p.crumbs.qaChildrenMenu(after: step["title"] as? String ?? "") else {
+                record(step, ok: false, ["crumbs": p.crumbs.titles]); done(); return
+            }
+            let titles = menuTitles(menu)
+            var ok = true
+            if let want = step["contains"] as? [String] { ok = want.allSatisfy(titles.contains) }
+            if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
+            p.folderModel.load(sync: true)
+            record(step, ok: ok, ["items": titles, "path": p.path])
+            done()
+
+        case "historyMenu":
+            // Right-click on Back or Forward: the folders, newest first, and the one picked.
+            let p = pane(step)
+            guard let menu = p.qaHistoryMenu(back: step["back"] as? Bool ?? true) else { record(step, ok: false); done(); return }
+            let titles = menuTitles(menu)
+            var ok = true
+            if let want = step["items"] as? [String] { ok = titles == want }
+            if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
+            record(step, ok: ok, ["items": titles, "path": p.path])
+            done()
+
+        case "tab":
+            // A tab's mouse actions: "select" (a click), "close" (its ✕), "move" (a drag to index "to"), "drop" (files dropped on it),
+            // "menu" (right-click, then "pick").
+            let p = pane(step)
+            let i = step["tab"] as? Int ?? 0
+            var ok = p.tabs.indices.contains(i)
+            var extra: [String: Any] = [:]
+            switch step["action"] as? String ?? "" {
+            case "select": if ok { p.tabStrip.select(i) }
+            case "close": if ok { p.tabStrip.close(i) }
+            case "move": if ok { p.tabStrip.onMove?(i, step["to"] as? Int ?? 0) }
+            case "drop":
+                let paths = (step["paths"] as? [String] ?? []).map { $0.expandingHome }
+                ok = ok && p.tabStrip.drop(on: i, urls: paths.map { URL(fileURLWithPath: $0) }, copy: step["copy"] as? Bool ?? false)
+            case "menu":
+                if ok, let menu = p.tabStrip.menu(forTab: i) {
+                    extra["items"] = menuTitles(menu)
+                    if step["pick"] != nil { ok = pick(menu, step["pick"] as? String) }
+                } else { ok = false }
+            default: ok = false
+            }
+            extra["tabs"] = p.tabs.map { ($0.path as NSString).lastPathComponent }
+            record(step, ok: ok, extra)
+            done()
+
+        case "sidebarButton":
+            // A section header button, by the start of its tooltip.
+            let ok = wc.sidebar.qaHeaderButton(step["tip"] as? String ?? "")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step, ok: ok, ["favourites": self.wc.sidebar.favouritesOutline]); done() }
+
+        case "sidebarDrop":
+            // Files dropped on a folder row of the sidebar ("copy": with ⌥).
+            let paths = (step["paths"] as? [String] ?? []).map { $0.expandingHome }
+            var ok = wc.sidebar.qaDrop(paths, onRow: canonicalFolder((step["row"] as? String ?? "").expandingHome), copy: step["copy"] as? Bool ?? false)
+            if step["refused"] as? Bool == true { ok = !ok }
+            record(step, ok: ok)
+            done()
+
+        case "toastAction":
+            // A click on the message pill's action (Undo).
+            let title = wc.toast.qaActionTitle
+            let ok = wc.toast.qaRunAction()
+            record(step, ok: ok, ["action": title])
+            done()
+
+        case "messageAction":
+            // A click on the button under the empty-folder message.
+            let p = pane(step)
+            let title = p.qaMessageAction
+            let ok = p.qaRunMessageAction()
+            record(step, ok: ok, ["action": title])
+            done()
+
+        case "infoLink":
+            // A click on a link in the Get Info panel: "copy", "reveal", "finder" or "show" (Where).
+            let want = step["link"] as? String ?? ""
+            let links = InfoPanel.shared.qaLinks
+            guard let link = links.first(where: { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.path == want }) else {
+                record(step, ok: false, ["links": links.map(\.absoluteString)]); done(); return
+            }
+            let ok = InfoPanel.shared.qaClick(link)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.pane(step).folderModel.load(sync: true)
+                self.record(step, ok: ok, ["links": links.map(\.absoluteString)])
+                done()
+            }
+
+        case "cancelCut":
+            // The ✕ after "N items cut" in the status bar.
+            let b = wc.statusBar.cutCancel
+            let ok = !b.isHidden
+            if ok { b.performClick(nil) }
+            record(step, ok: ok)
+            done()
+
+        case "inlineRename":
+            // Rename in place (the command bar's Rename, a slow click): the field opens over the name. With "name":
+            // the new name typed and Return pressed; with "cancel": Esc.
+            // "start": false types into a field that is already open (New Folder opens one).
+            let ok = step["start"] as? Bool == false ? true : wc.perform("rename")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                let editor = self.wc.window?.firstResponder as? NSTextView
+                var opened = ok && editor?.isFieldEditor == true
+                if let name = step["name"] as? String, let editor {
+                    editor.selectAll(nil)
+                    editor.insertText(name, replacementRange: editor.selectedRange())
+                    editor.insertNewline(nil)
+                } else if step["cancel"] as? Bool == true, let editor {
+                    editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+                }
+                if step["name"] != nil || step["cancel"] != nil { opened = opened && !(self.wc.window?.firstResponder is NSTextView) }
+                // Where the field sits: a field under the rows is open but can't be seen.
+                var extra: [String: Any] = [:]
+                if let field = editor?.delegate as? NSTextField, let sup = field.superview {
+                    extra["field"] = ["in": String(describing: type(of: sup)), "frame": NSStringFromRect(field.frame),
+                                      "index": sup.subviews.firstIndex(of: field) ?? -1, "of": sup.subviews.count,
+                                      "visible": NSStringFromRect(field.visibleRect)]
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    for p in self.wc.panes { p.folderModel.load(sync: true) }
+                    self.record(step, ok: opened, extra)
+                    done()
+                }
+            }
+
+        case "shots":
+            // The window in light, then in dark: <name>-light.png and <name>-dark.png. The theme goes back after.
+            // Quietly: setTheme would show "Dark theme" over the message pill the step is there to capture.
+            let name = step["name"] as? String ?? "shot-\(index)"
+            let before = AppDelegate.shared.state.theme
+            func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
+            quietTheme("light")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.screenshot(name + "-light")
+                quietTheme("dark")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    self.screenshot(name + "-dark")
+                    quietTheme(before)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        self.record(step)
+                        done()
+                    }
+                }
+            }
+
         default:
             record(step, ok: false, ["error": "unknown op"])
             done()
@@ -777,6 +962,48 @@ final class QAHarness {
                 ok = ok && wc.titleBar.isDark == (t == "dark") && icon.contains(t == "dark" ? "light" : "dark")
             }
         }
+        if let want = step["barEnabled"] as? [String: Bool] {
+            for (id, v) in want {
+                let on = wc.commandBar.buttons[id].map { $0.isEnabled && !$0.isHidden } ?? false
+                if on != v { ok = false }
+            }
+        }
+        if let want = step["barOn"] as? [String: Bool] {
+            for (id, v) in want { ok = ok && (wc.commandBar.buttons[id]?.state == .on) == v }
+        }
+        if let want = step["barTitle"] as? [String: String] {
+            for (id, v) in want { ok = ok && wc.commandBar.buttons[id]?.title == v }
+        }
+        if let k = step["sort"] as? String { ok = ok && p.folderModel.sortKey.rawValue == k }
+        if let a = step["ascending"] as? Bool { ok = ok && p.folderModel.ascending == a }
+        if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
+        if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
+        if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
+        if let c = step["cutChip"] as? String {
+            ok = ok && (c.isEmpty ? wc.statusBar.cutLabel.isHidden : (!wc.statusBar.cutLabel.isHidden && wc.statusBar.cutLabel.stringValue.contains(c)))
+        }
+        if let names = step["faded"] as? [String], let list = p.fileView as? ListView {
+            // Cut items are drawn at 45% until the paste: the row's cell, not just the state.
+            for n in names {
+                let r = (0..<list.outline.numberOfRows).first { (list.outline.item(atRow: $0) as? ListNode)?.item.name == n } ?? -1
+                let cell = r >= 0 ? list.outline.view(atColumn: 0, row: r, makeIfNecessary: true) : nil
+                ok = ok && (cell?.alphaValue ?? 1) < 0.9
+            }
+        }
+        if let names = step["notFaded"] as? [String], let list = p.fileView as? ListView {
+            for n in names {
+                let r = (0..<list.outline.numberOfRows).first { (list.outline.item(atRow: $0) as? ListNode)?.item.name == n } ?? -1
+                let cell = r >= 0 ? list.outline.view(atColumn: 0, row: r, makeIfNecessary: true) : nil
+                ok = ok && (cell?.alphaValue ?? 0) > 0.99
+            }
+        }
+        if let v = step["preview"] as? Bool { ok = ok && wc.previewVisible == v }
+        if let want = step["previewContains"] as? [String] { ok = ok && want.allSatisfy { wc.qaPreviewText.contains($0) } }
+        if let v = step["editing"] as? Bool { ok = ok && ((wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true) == v }
+        if let want = step["tabOrder"] as? [String] { ok = ok && p.tabs.map { ($0.path as NSString).lastPathComponent } == want }
+        if let want = step["stackNames"] as? [String] { ok = ok && wc.sidebar.stackPaths.map { ($0 as NSString).lastPathComponent } == want }
+        if let n = step["backCount"] as? Int { ok = ok && p.tab.back.count == n }
+        if let n = step["forwardCount"] as? Int { ok = ok && p.tab.forward.count == n }
         if let m = step["memoryBelowMB"] as? Double { ok = ok && Double(AppDelegate.memoryFootprint()) / 1_048_576 < m }
         return ok
     }

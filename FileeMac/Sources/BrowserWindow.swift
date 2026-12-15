@@ -119,6 +119,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var toolbarVisible = true
     /// The side preview (PreviewPane), right of the panes: made the first time it shows (memory budget).
     private var previewPane: PreviewPane?
+    /// QA: the preview's metadata ("" while it shows none).
+    var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
     private var preview: PreviewPane {
         if let p = previewPane { return p }
         let p = PreviewPane()

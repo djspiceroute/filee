@@ -324,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.toolbarVisible = w.toolbarVisible
             state.previewVisible = w.previewVisible
             state.sidebarWidth = Double(w.sidebarWidth)
+            state.paneSplit = w.paneSplit
         }
         state.zoomSteps = Theme.zoomSteps
         config.saveState(state)
@@ -524,8 +525,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Move Drop Stack Here", "stackMoveHere"), cmd("Clear Drop Stack", "stackClear"),
         ])
         menu("View", [
-            cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"), sep(),
-            cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), sep(),
+            cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"),
+            cmd("Make Panes Equal Width", "equalPanes"), sep(),
+            cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
             cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"), cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
             cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),

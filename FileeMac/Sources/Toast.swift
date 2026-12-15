@@ -113,10 +113,10 @@ final class Toast: FlippedView {
         applyColours()
     }
 
-    /// Inverted colours: black pill in light mode, white pill in dark mode, red for errors.
+    /// Inverted colours: black pill in light mode, white pill in dark mode, red for errors (never the accent).
     func applyColours() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = (isError ? Theme.accentFill : Theme.fg).cgColor
+            layer?.backgroundColor = (isError ? Theme.danger : Theme.fg).cgColor
         }
         let ink = isError ? NSColor.white : Theme.bg
         title.textColor = ink

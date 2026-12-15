@@ -25,7 +25,10 @@ public enum UndoRecord: Sendable, Equatable {
         case .moved(let p): return p.count == 1 ? "Move" : "Move \(Count.of(p.count, "Item", "Items"))"
         case .created(let p): return p.count == 1 ? "Create" : "Create \(Count.of(p.count, "Item", "Items"))"
         case .trashed(let p): return p.count == 1 ? "Move to Trash" : "Move \(Count.of(p.count, "Item", "Items")) to Trash"
-        case .group(let r): return r.first?.title ?? "Change"
+        case .group(let r):
+            // A Replace groups the replaced items' Trash record with the copy or move: name it after the copy or move.
+            let main = r.first { if case .trashed = $0 { return false } else { return true } }
+            return (main ?? r.first)?.title ?? "Change"
         }
     }
 
@@ -127,12 +130,17 @@ public final class Transfer: @unchecked Sendable {
         var allChoice: ConflictChoice?
         var moved: [UndoRecord.Pair] = []
         var created: [String] = []
+        /// Items that a Replace moved to the Trash: (original path, path in the Trash).
+        var replaced: [UndoRecord.Pair] = []
+        /// Moves across volumes that copied but couldn't remove their source: copies, as far as undo is concerned.
+        var copiedNotMoved: [String] = []
         var bytesBefore: Int64 = 0
 
         for (index, source) in sources.enumerated() {
             if cancel.isCancelled { break }
             let name = (source as NSString).lastPathComponent
             var target = (destinationFolder as NSString).appendingPathComponent(name)
+            var replacing = false
             progress.currentName = name
             onProgress?(progress)
 
@@ -160,12 +168,8 @@ public final class Transfer: @unchecked Sendable {
                     case .keepBoth:
                         target = (destinationFolder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: destinationFolder))
                     case .replace:
-                        do {
-                            try FileOps.trash(target)
-                        } catch {
-                            errors.append(error.localizedDescription)
-                            continue
-                        }
+                        // The old item stays until the new one is complete (see below).
+                        replacing = true
                     }
                 }
             }
@@ -177,13 +181,36 @@ public final class Transfer: @unchecked Sendable {
                 self?.onProgress?(p)
             }
             do {
+                // A Replace copies or moves to a hidden name next to the target first, so a failure or a
+                // cancel leaves the old item untouched. Only then does the old item go to the Trash.
+                let landing = replacing ? Self.stagingPath(for: name, in: destinationFolder) : target
                 if mode == .copy {
-                    try FileOps.copyItem(source, to: target, cancel: cancel, progress: report)
-                    created.append(target)
+                    try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
+                } else if replacing {
+                    do {
+                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report)
+                    } catch OperationError.sourceKept(let n, let reason) {
+                        // The copy is complete (a failed copy removes its own partial target), only the
+                        // original stayed. Finish the Replace with the copy and report the original.
+                        try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true).map { replaced.append($0) }
+                        copiedNotMoved.append(target)
+                        results.append(target)
+                        errors.append(OperationError.sourceKept(n, reason).localizedDescription)
+                        bytesBefore += sizes[index]
+                        progress.bytesDone = bytesBefore
+                        progress.itemsDone += 1
+                        onProgress?(progress)
+                        continue
+                    }
                 } else {
-                    try FileOps.moveItem(source, to: target, cancel: cancel, progress: report)
-                    moved.append(.init(source, target))
+                    try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report)
                 }
+                if replacing {
+                    if let pair = try finishReplace(staged: landing, target: target, source: source) {
+                        replaced.append(pair)
+                    }
+                }
+                if mode == .copy { created.append(target) } else { moved.append(.init(source, target)) }
                 results.append(target)
             } catch OperationError.cancelled {
                 break
@@ -195,7 +222,45 @@ public final class Transfer: @unchecked Sendable {
             progress.itemsDone += 1
             onProgress?(progress)
         }
-        if mode == .copy { return created.isEmpty ? nil : .created(created) }
-        return moved.isEmpty ? nil : .moved(moved)
+        let main: UndoRecord? = mode == .copy ? (created.isEmpty ? nil : .created(created))
+                                              : (moved.isEmpty ? nil : .moved(moved))
+        // Undo reverts a group last first: the new items go away, then the replaced ones come back from the Trash.
+        var records: [UndoRecord] = []
+        if !replaced.isEmpty { records.append(.trashed(replaced)) }
+        if !copiedNotMoved.isEmpty { records.append(.created(copiedNotMoved)) }
+        if let main { records.append(main) }
+        if records.isEmpty { return nil }
+        return records.count == 1 ? records[0] : .group(records)
+    }
+
+    /// A hidden, unused name in `folder` for an item on its way to replace `name` (kept for the call sites' clarity).
+    static func stagingPath(for name: String, in folder: String) -> String {
+        let short = String(UUID().uuidString.prefix(8))
+        // A fixed, short name: the original may already be at the volume's name length limit.
+        return (folder as NSString).appendingPathComponent(".filee-replace-\(short)")
+    }
+
+    /// Puts the staged item in place of `target`: the old item to the Trash, then the staged one renamed.
+    /// On failure the old item is back where it was and the staged item is removed (a move goes back to `source`).
+    private func finishReplace(staged: String, target: String, source: String, stagedIsCopy: Bool = false) throws -> UndoRecord.Pair? {
+        let isMove = mode == .move && !stagedIsCopy
+        let undoStage = {
+            if isMove { try? FileOps.moveItem(staged, to: source) } else { try? FileManager.default.removeItem(atPath: staged) }
+        }
+        let inTrash: String
+        do {
+            inTrash = try FileOps.trash(target)
+        } catch {
+            undoStage()
+            throw error
+        }
+        do {
+            try FileManager.default.moveItem(atPath: staged, toPath: target)
+        } catch {
+            if !inTrash.isEmpty { try? FileManager.default.moveItem(atPath: inTrash, toPath: target) }
+            undoStage()
+            throw OperationError.failed((target as NSString).lastPathComponent, error.localizedDescription)
+        }
+        return inTrash.isEmpty ? nil : UndoRecord.Pair(target, inTrash)
     }
 }

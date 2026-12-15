@@ -558,7 +558,7 @@ extension SidebarController: NSMenuDelegate {
 
 /// A sidebar row: chevron, icon, name, then free space and an eject button at the right edge.
 /// Laid out from its own bounds: the cell starts at width 0 and grows to the column.
-/// The sidebar's selection, drawn like the file list's: red while the sidebar has the keyboard, grey when not.
+/// The sidebar's selection, drawn like the file list's: the accent colour while the sidebar has the keyboard, grey when not.
 /// Its corners follow settings.json "cornerRadius" (the system's source list selection is always rounded).
 final class SidebarRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
@@ -593,17 +593,17 @@ final class SidebarCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The colours set by the sidebar, kept while the row is selected in red.
+    /// The colours set by the sidebar, kept while the row is selected.
     private var normal: (name: NSColor?, detail: NSColor?, tint: NSColor?)?
 
-    /// White text and icon on the red selection.
+    /// Selected-text colour (white) on the accent selection.
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
             if backgroundStyle == .emphasized {
                 if normal == nil { normal = (name.textColor, detail?.textColor, icon.contentTintColor) }
-                name.textColor = .white
-                detail?.textColor = .white
-                if normal?.tint != nil { icon.contentTintColor = .white }
+                name.textColor = Theme.accentFillText
+                detail?.textColor = Theme.accentFillText
+                if normal?.tint != nil { icon.contentTintColor = Theme.accentFillText }
             } else if let n = normal {
                 name.textColor = n.name
                 detail?.textColor = n.detail

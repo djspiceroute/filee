@@ -1,0 +1,437 @@
+import AppKit
+import FileeCore
+
+/// The Size Browser's table: keys go to the pane first, → enters a folder, ← goes up.
+final class SizeTableView: NSTableView {
+    weak var fileDelegate: FileViewDelegate?
+    weak var owner: SizeView?
+    var activePane = true
+
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.isDisjoint(with: [.command, .control, .option, .shift]) {
+            switch Int(event.keyCode) {
+            case 53: if fileDelegate?.fileViewEscape() == true || owner?.cancelWalk() == true { return }
+            case 51: if fileDelegate?.fileViewBackspace() == true { return }
+            case 124: if owner?.enterSelected() == true { return }
+            case 123: fileDelegate?.fileViewGoUp(); return
+            case 125, 126, 115, 119, 116, 121: break
+            default:
+                if let chars = event.characters, let c = chars.unicodeScalars.first,
+                   !CharacterSet.controlCharacters.contains(c), c.value < 0xF700,
+                   fileDelegate?.fileView(typed: chars) == true { return }
+            }
+        } else if flags.isDisjoint(with: [.command, .control]), let chars = event.characters, let c = chars.unicodeScalars.first,
+                  !CharacterSet.controlCharacters.contains(c), c.value < 0xF700, fileDelegate?.fileView(typed: chars) == true {
+            // ⇧ and ⌥ letters filter too, as in the list.
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { fileDelegate?.fileViewBecameFocused() }
+        return ok
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let r = row(at: convert(event.locationInWindow, from: nil))
+        if r >= 0, !selectedRowIndexes.contains(r) { selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
+        return fileDelegate?.fileViewMenu(for: r >= 0 ? owner?.selectedItems ?? [] : [])
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        super.mouseDown(with: event)
+    }
+}
+
+/// The share of the folder an item takes: a red bar on a grey track.
+final class SizeBarCellView: NSTableCellView {
+    var fraction: Double = 0 { didSet { needsDisplay = true } }
+    var known = true { didSet { needsDisplay = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let h = max(4, (bounds.height * 0.36).rounded())
+        let track = NSRect(x: 4, y: (bounds.height - h) / 2, width: max(0, bounds.width - 8), height: h)
+        let r = min(h / 2, Theme.radius(3))
+        let emphasized = backgroundStyle == .emphasized
+        (emphasized ? NSColor.white.withAlphaComponent(0.25) : Theme.line).setFill()
+        NSBezierPath(roundedRect: track, xRadius: r, yRadius: r).fill()
+        guard known, fraction > 0 else { return }
+        var fill = track
+        fill.size.width = max(h, track.width * CGFloat(min(1, fraction)))
+        (emphasized ? NSColor.white : Theme.accent).setFill()
+        NSBezierPath(roundedRect: fill, xRadius: r, yRadius: r).fill()
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { needsDisplay = true }
+    }
+}
+
+/// Size Browser (SPEC 3.5, ⌘6): the folder's items largest first, with their share of the folder.
+/// 1 background walk (SizeTree) sizes every folder under the folder it started from: entering a sub-folder
+/// or coming back up to that folder needs no new walk. The tree goes when this view goes (another view, pane closed).
+final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDelegate {
+    private enum Column: String, CaseIterable {
+        case name, bar, size, percent, items
+        var title: String {
+            switch self {
+            case .name: return "Name"
+            case .bar: return "Share"
+            case .size: return "Size"
+            case .percent: return "%"
+            case .items: return "Files"
+            }
+        }
+    }
+
+    private struct Row {
+        let item: FileItem
+        /// Bytes, -1 while the walk hasn't reached the folder.
+        let bytes: Int64
+        /// Files inside a folder, -1 for a file or not reached yet.
+        let files: Int
+    }
+
+    let container = FlippedView()
+    let status = label("", size: 12, color: Theme.muted)
+    let scroll = NSScrollView()
+    let table = SizeTableView()
+    weak var delegate: FileViewDelegate?
+    private var rows: [Row] = []
+    private var dayStart = startOfDay()
+
+    private var tree: SizeTree?
+    /// The folder the running walk started from, nil when none runs.
+    private var walkingRoot: String?
+    private var walkToken: CancelToken?
+    private var generation = 0
+    private var folder = ""
+    private var frameObserver: NSObjectProtocol?
+
+    init(delegate: FileViewDelegate) {
+        self.delegate = delegate
+        super.init()
+        table.fileDelegate = delegate
+        table.owner = self
+        table.dataSource = self
+        table.delegate = self
+        table.headerView = NSTableHeaderView()
+        table.allowsMultipleSelection = true
+        table.allowsTypeSelect = false
+        table.usesAlternatingRowBackgroundColors = false
+        table.backgroundColor = Theme.bg
+        table.gridStyleMask = []
+        table.intercellSpacing = NSSize(width: 8, height: 0)
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.style = .plain
+        table.selectionHighlightStyle = .regular
+        table.target = self
+        table.doubleAction = #selector(doubleClicked)
+        table.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        for c in Column.allCases {
+            let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(c.rawValue))
+            col.title = c.title
+            col.minWidth = 40
+            col.resizingMask = c == .name ? [.autoresizingMask, .userResizingMask] : .userResizingMask
+            if c != .name && c != .bar { col.headerCell.alignment = .right }
+            table.addTableColumn(col)
+        }
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.bg
+        scroll.borderType = .noBorder
+        status.lineBreakMode = .byTruncatingTail
+        container.addSubview(status)
+        container.addSubview(scroll)
+        container.postsFrameChangedNotifications = true
+        frameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: container, queue: .main) { [weak self] _ in
+            self?.layout()
+        }
+        styleChanged()
+    }
+
+    deinit {
+        walkToken?.cancel()
+        if let frameObserver { NotificationCenter.default.removeObserver(frameObserver) }
+    }
+
+    var root: NSView { container }
+    var focusTarget: NSView { table }
+    private var model: FolderModel? { delegate?.folderModel }
+
+    private func layout() {
+        let b = container.bounds
+        let h = ceil(status.intrinsicContentSize.height) + 8
+        status.frame = NSRect(x: 12, y: 4, width: max(0, b.width - 24), height: h - 8)
+        scroll.frame = NSRect(x: 0, y: h, width: b.width, height: max(0, b.height - h))
+        table.sizeToFit()
+    }
+
+    // MARK: Walk
+
+    /// Starts a walk unless the folder is inside the tree, or inside the walk that runs.
+    private func ensureWalk(for path: String) {
+        if let w = walkingRoot, path == w || path.hasPrefix(w == "/" ? "/" : w + "/") { return }
+        if walkingRoot == nil, let t = tree, t.node(at: path) != nil { return }
+        startWalk(path)
+    }
+
+    private func startWalk(_ path: String) {
+        walkToken?.cancel()
+        generation += 1
+        let gen = generation
+        let token = CancelToken()
+        walkToken = token
+        walkingRoot = path
+        tree = nil
+        let started = Profile.now
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = SizeTree.build(path, cancelled: { token.isCancelled }, progress: { snapshot in
+                DispatchQueue.main.async { self?.walkUpdated(snapshot, gen: gen, done: false) }
+            })
+            DispatchQueue.main.async {
+                Profile.mark("size walk \(result.nodes.count) folders", started)
+                self?.walkUpdated(result, gen: gen, done: true)
+            }
+        }
+        refreshRows()
+    }
+
+    private func walkUpdated(_ t: SizeTree, gen: Int, done: Bool) {
+        guard gen == generation else { return }
+        tree = t
+        if done {
+            walkingRoot = nil
+            walkToken = nil
+        }
+        refreshRows()
+    }
+
+    /// Esc with no filter: stops a running walk and keeps the totals so far.
+    func cancelWalk() -> Bool {
+        guard let token = walkToken else { return false }
+        token.cancel()
+        return true
+    }
+
+    // MARK: Rows
+
+    func modelChanged(reloaded: Bool) {
+        guard let model else { return }
+        if model.path != folder {
+            folder = model.path
+            dayStart = startOfDay()
+        }
+        ensureWalk(for: model.path)
+        refreshRows()
+    }
+
+    /// Rows from the listing (filter and hidden files applied), sizes from the tree, largest first.
+    private func refreshRows() {
+        guard let model else { return }
+        let selected = selectedItems.map(\.path)
+        var sizes: [String: DirectoryLister.Usage] = [:]
+        var total: Int64 = -1
+        if let t = tree, let n = t.node(at: model.path) {
+            total = t.nodes[n].total.bytes
+            // 1 pass over the folder's children: a lookup per row would scan the siblings each time.
+            for c in t.children(of: n) { sizes[t.nodes[c].name] = t.nodes[c].total }
+        }
+        rows = model.visible.map { item in
+            if item.kind == .directory {
+                let u = sizes[item.name]
+                return Row(item: item, bytes: u?.bytes ?? -1, files: u?.files ?? -1)
+            }
+            return Row(item: item, bytes: max(0, item.size), files: -1)
+        }
+        rows.sort { a, b in
+            if a.bytes != b.bytes { return a.bytes > b.bytes }
+            // Ties by plain name: localizedStandardCompare costs 250 ms on 10,000 names (CLAUDE.md).
+            return a.item.name < b.item.name
+        }
+        if total < 0 { total = rows.reduce(0) { $0 + max(0, $1.bytes) } }
+        folderTotal = total
+        table.reloadData()
+        if !selected.isEmpty { select(paths: selected, scroll: false) }
+        updateStatus()
+    }
+
+    private var folderTotal: Int64 = 0
+
+    /// For QA: the rows in order, and whether a walk runs.
+    var rowNames: [String] { rows.map(\.item.name) }
+    var isWalking: Bool { walkingRoot != nil }
+
+    private func updateStatus() {
+        let unit = Theme.settings.sizeUnitBase1000
+        guard let model else { return }
+        var text: String
+        if let t = tree, let n = t.node(at: model.path) {
+            let u = t.nodes[n].total
+            text = "\(Format.size(u.bytes, base1000: unit)) in \(Count.of(u.files, "file", "files")), \(Count.of(u.folders, "folder", "folders"))"
+            if t.unreadable > 0 { text += " · \(Count.of(t.unreadable, "folder", "folders")) unreadable" }
+        } else {
+            text = "Sizing…"
+        }
+        if walkingRoot != nil { text = "Sizing… " + (tree == nil ? "" : text + " so far") + "  (Esc stops)" }
+        else if tree?.complete == false { text += " · stopped, totals so far" }
+        status.stringValue = text
+    }
+
+    @objc private func doubleClicked() {
+        let r = table.clickedRow
+        guard r >= 0, r < rows.count else { return }
+        delegate?.fileView(open: rows[r].item)
+    }
+
+    /// → on 1 selected folder: go into it. The tree already has its sizes.
+    func enterSelected() -> Bool {
+        let items = selectedItems
+        guard items.count == 1, items[0].isFolder else { return false }
+        delegate?.fileView(open: items[0])
+        return true
+    }
+
+    // MARK: Data source
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let rv = FileRowView()
+        rv.activePane = table.activePane
+        return rv
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard row < rows.count, let id = tableColumn?.identifier.rawValue, let c = Column(rawValue: id) else { return nil }
+        let r = rows[row]
+        let unit = Theme.settings.sizeUnitBase1000
+        switch c {
+        case .name:
+            let cell = (tableView.makeView(withIdentifier: .init("name"), owner: nil) as? NameCellView) ?? {
+                let v = NameCellView()
+                v.identifier = .init("name")
+                return v
+            }()
+            cell.name.stringValue = r.item.name.singleLine
+            cell.name.font = Theme.listFont(bold: r.item.isFolder, italic: r.item.kind == .symlink)
+            cell.icon.image = Icons.icon(for: r.item)
+            cell.icon.alphaValue = r.item.isHidden ? 0.5 : 1
+            cell.dot.isHidden = !(Theme.settings.newTodayMarker && r.item.isNew(since: dayStart))
+            return cell
+        case .bar:
+            let cell = (tableView.makeView(withIdentifier: .init("bar"), owner: nil) as? SizeBarCellView) ?? {
+                let v = SizeBarCellView()
+                v.identifier = .init("bar")
+                return v
+            }()
+            cell.known = r.bytes >= 0
+            cell.fraction = folderTotal > 0 && r.bytes > 0 ? Double(r.bytes) / Double(folderTotal) : 0
+            return cell
+        case .size, .percent, .items:
+            let cell = (tableView.makeView(withIdentifier: .init("text"), owner: nil) as? TextCellView) ?? {
+                let v = TextCellView()
+                v.identifier = .init("text")
+                return v
+            }()
+            cell.alignRight = true
+            cell.text.font = Theme.listFont()
+            switch c {
+            case .size: cell.text.stringValue = r.bytes >= 0 ? Format.size(r.bytes, base1000: unit) : "--"
+            case .percent:
+                cell.text.stringValue = r.bytes >= 0 && folderTotal > 0
+                    ? String(format: "%.1f %%", Double(r.bytes) * 100 / Double(folderTotal)) : ""
+            default: cell.text.stringValue = r.files >= 0 ? r.files.formatted() : ""
+            }
+            cell.needsLayout = true
+            return cell
+        }
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        delegate?.fileViewSelectionChanged()
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        row < rows.count ? rows[row].item.url as NSURL : nil
+    }
+
+    // MARK: FileView
+
+    var selectedItems: [FileItem] { table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].item : nil } }
+
+    func select(paths: [String], scroll: Bool) {
+        let wanted = Set(paths)
+        let set = IndexSet(rows.indices.filter { wanted.contains(rows[$0].item.path) })
+        table.selectRowIndexes(set, byExtendingSelection: false)
+        if scroll, let first = set.first { table.scrollRowToVisible(first) }
+    }
+
+    func selectVisible(_ index: Int) {
+        guard let model, index >= 0, index < model.visible.count else { return }
+        select(paths: [model.visible[index].path], scroll: true)
+    }
+
+    func selectLast() {
+        guard !rows.isEmpty else { return }
+        table.selectRowIndexes(IndexSet(integer: rows.count - 1), byExtendingSelection: false)
+        table.scrollRowToVisible(rows.count - 1)
+    }
+
+    var targetFolder: String { model?.path ?? folder }
+
+    func beginInlineRename() -> Bool { false }
+
+    func styleChanged() {
+        table.rowHeight = Theme.rowHeight
+        table.backgroundColor = Theme.bg
+        scroll.backgroundColor = Theme.bg
+        status.font = Theme.listFont(size: max(11, Theme.listSize - 1))
+        let font = Theme.listFont()
+        let widths: [Column: CGFloat] = [
+            .bar: 140,
+            .size: textWidth("999.9 MB", font: font) + 16,
+            .percent: textWidth("100.0 %", font: font) + 16,
+            .items: textWidth("9,999,999", font: font) + 16,
+        ]
+        for col in table.tableColumns {
+            guard let c = Column(rawValue: col.identifier.rawValue), let w = widths[c] else { continue }
+            col.width = w
+        }
+        table.reloadData()
+        layout()
+    }
+
+    func activeChanged(_ active: Bool) {
+        table.activePane = active
+        table.enumerateAvailableRowViews { rv, _ in
+            (rv as? FileRowView)?.activePane = active
+            rv.needsDisplay = true
+            for i in 0..<rv.numberOfColumns { (rv.view(atColumn: i) as? NSTableCellView)?.backgroundStyle = rv.interiorBackgroundStyle }
+        }
+    }
+
+    func screenFrame(of path: String) -> NSRect? {
+        guard let r = rows.firstIndex(where: { $0.item.path == path }),
+              let cell = table.view(atColumn: 0, row: r, makeIfNecessary: false) as? NameCellView,
+              let window = table.window else { return nil }
+        return window.convertToScreen(cell.convert(cell.icon.frame, to: nil))
+    }
+
+    func expandSelected(_ expand: Bool) -> Bool { false }
+    func expandAll(_ expand: Bool) -> Bool { false }
+}

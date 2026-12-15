@@ -79,7 +79,7 @@ final class ThumbItem: NSCollectionViewItem {
         let dropTarget = highlightState == .asDropTarget
         view.layer?.borderWidth = dropTarget ? 2 : 0
         view.layer?.borderColor = Theme.accent.cgColor
-        name.textColor = isSelected && activePane ? .white : Theme.fg
+        name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
     }
 }
 

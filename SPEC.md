@@ -107,9 +107,10 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 - **Command bar** (DJ, 15th December 2026, mouse-first): a row under the title bar. Left: New ▾ (folder, text file, Word, Excel), Cut, Copy, Paste, Rename, Trash, Copy and Move to the other pane, Quick Look, Info, Undo, Redo. Right: Sort ▾ (key and direction, checked), List / Columns / Thumbnails, invisible files, single or dual pane, sidebar. Every button runs the same command as its key, shows the key in its tooltip and greys out when the command can't run (no selection, empty clipboard, nothing to undo). A narrow window drops the labels, then the least used buttons. View > Show or Hide Toolbar hides it (kept in `state.json`).
 - **Preview** (DJ, 15th December 2026): View > Show or Hide Preview, or the command bar's right-most button, shows a 320 px column right of the panes: a live Quick Look of the selected file, and under it its kind, size, dates, image dimensions, type identifier, permissions and folder (read off the main thread). Hidden by default; hiding it frees Quick Look's memory. Kept in `state.json`.
 - 1 window. 2 panes side by side; ⌘1 shows 1 pane, ⌘2 shows 2 (decisions 5 and 43). ⌘N opens a second window.
+- **Pane divider**: drag the line between the 2 panes to give one more room. Each pane keeps at least 240 px, a drag that ends within 8 px of the middle snaps to equal halves, and a double-click on the line (or **View > Make Panes Equal Width**, also in ⌘K) gives equal halves again. The split is a share of the room, so it follows the window when it resizes; it is kept in `state.json` (`paneSplit`) and survives ⌘1 and ⌘2.
 - Each pane has its own tabs, path bar, view and history.
 - **Active pane** (decision 11): a 3 px red accent bar across the top of the active pane, and its path in bold. The inactive pane is dimmed to 85%. Tab switches the active pane.
-- **Breadcrumb menus** (DJ, 15th December 2026): a click on a red "›" lists the folders inside the folder before it (the one on the path checked), as Windows Explorer does. A right-click on a folder in the path, or on a tab, opens its menu: Open in New Tab, Open in Other Pane, Copy Path, Paste Into Folder, Add or Remove from Favourites, Open Terminal Here, Reveal in Finder.
+- **Breadcrumb menus** (DJ, 15th December 2026): a click on a "›" lists the folders inside the folder before it (the one on the path checked), as Windows Explorer does. A right-click on a folder in the path, or on a tab, opens its menu: Open in New Tab, Open in Other Pane, Copy Path, Paste Into Folder, Add or Remove from Favourites, Open Terminal Here, Reveal in Finder.
 - **Tabs**: the active tab, and any tab under the mouse, shows a × that closes it. Drag a tab sideways to move it. Its tooltip is its folder's path. Its right-click menu adds Close Tab, Close Other Tabs and Duplicate Tab. Files dropped on a tab go into its folder; hovering a moment shows the tab first.
 - **Context menus grey out** what can't run (no files on the clipboard, nothing to undo) instead of beeping. A folder's menu adds Open in New Tab, Open in Other Pane and Add or Remove from Favourites. The empty-space menu adds Undo, View, Sort By, Show or Hide Invisible Files, Reload, the Drop Stack's Copy and Move Here, Add Folder to Favourites and Get Info.
 - **Path bar** (decision 13): the folder path as clickable folders, from the home folder down (outside home: from the volume or Macintosh HD). It uses the file list's font and size, as the tab names do, and grows with ⌘+. The current folder is highlighted like a selected row (red in the active pane, grey in the other) and red arrows separate the folders. A click on a folder goes there and selects the folder you came from. A drop on a folder moves or copies into it (Finder's rules: move on the same volume, copy across volumes, ⌥ copies). Folders that don't fit fold into `…`, a menu. 1 view draws the whole path: no disk access, a new layout only when the path or the width changes (under 1 ms). A click on the current folder or the free space after it, ⌘O, ⌘L, ⌘G or ⌃G makes it editable with all of it selected, ready for a paste, with Tab completion. Enter goes there; a file path goes to its folder and selects the file. A pasted path can carry quotes, `file://` or shell escapes. The copy button right of the folder in the title bar copies the active pane's full path (from `/`).
@@ -118,10 +119,10 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 - **Status bar**: the selection (name, or count) and its size.
 - **Messages** (copied path, moved to Trash, errors): a pill at the bottom centre of the window, in large type with inverted colours (black in light mode, white in dark mode, red for errors). A copied path shows in full on a second line. It goes after 2.5 s, errors after 6 s.
 - **P2 mouse polish** (DJ, 15th December 2026): the message pill offers **Undo** for 5 s after an operation that can be undone. A failed copy or move keeps its row, text selectable, until its ✕ is clicked. Get Info stays open when another app is in front; Where and Points to are links that show the folder in Filee, and Copy Path, Show in Filee and Reveal in Finder sit at the bottom. An empty pane offers what to do: New Folder (empty), Clear Filter (no match), Show All Files (type filter), Open Privacy Settings (no access). A click on the status bar's selection opens Get Info. A right-click on Back or Forward lists the history. Settings fields for a folder, the terminal app and the fonts have Choose… buttons.
-- **Copy and move progress**: a panel above the status bar, 1 row per running copy or move: item `n of m` and its name, a red progress bar, bytes done of total, speed, time left, and a cancel button. The finished row turns green at 100% and goes after 2 s (5 s for an error).
-- **Look** (decision 14): NicAI Design. Black, white, red accent, Lato for the interface. Light and dark follow macOS until you switch: ⌃⌘L, the moon or sun button at the right of the title bar, the half-circle button at the right of the status bar, or **View > Switch Light or Dark Theme** pins the other theme; **View > Use System Theme** follows macOS again. The choice is kept in `state.json`. The bar over the active pane is red in light and white in dark.
+- **Copy and move progress**: a panel above the status bar, 1 row per running copy or move: item `n of m` and its name, a progress bar in the accent colour, bytes done of total, speed, time left, and a cancel button. The finished row turns green at 100% and goes after 2 s (5 s for an error).
+- **Look** (decision 14, changed by DJ on 15th December 2026): neutral Mac greys and the user's macOS accent colour (System Settings > Appearance, Graphite included), Lato for the interface. A new accent applies at once. Errors are red and never use the accent. The title bar is a flat neutral strip, not red. Light and dark follow macOS until you switch: ⌃⌘L, the moon or sun button at the right of the title bar, the half-circle button at the right of the status bar, or **View > Switch Light or Dark Theme** pins the other theme; **View > Use System Theme** follows macOS again. The choice is kept in `state.json`. The bar over the active pane, the selection in the active pane and the current folder in the path take the accent colour.
 - **App icon**: a white folder with the NicAI edelweiss in red, on the red body (`assets/AppIcon.svg`, Nic's pick on 10th October 2026: concept 7). The red plate fills the whole canvas, like every Nic app icon since 12th October 2026. From 128 px up, the name "Filee" sits under the folder in Lato Black, the same font, size and position as the name in Notee's icon. Every Nic app icon carries his logo.
-- **Corners**: 2 keys in `settings.json`, live. `windowCorners`: `rounded` (default, the macOS window) or `square`. `cornerRadius`: the radius of the highlights inside the window (file and sidebar selection, current folder in the path, tab, type filter buttons, key caps, progress bars, thumbnails), 0 (square) to 10, default 4; messages get 3 times it. The sidebar draws its own selection, like the file list: red while it has the keyboard, grey when not. Square windows use a private AppKit method (`_cornerMask`, see `CLAUDE.md`); if a macOS update drops it, the windows stay rounded and nothing else changes. A change of either key, or a zoom, keeps the selections.
+- **Corners**: 2 keys in `settings.json`, live. `windowCorners`: `rounded` (default, the macOS window) or `square`. `cornerRadius`: the radius of the highlights inside the window (file and sidebar selection, current folder in the path, tab, type filter buttons, key caps, progress bars, thumbnails), 0 (square) to 10, default 4; messages get 3 times it. The sidebar draws its own selection, like the file list: the accent colour while it has the keyboard, grey when not. Square windows use a private AppKit method (`_cornerMask`, see `CLAUDE.md`); if a macOS update drops it, the windows stay rounded and nothing else changes. A change of either key, or a zoom, keeps the selections.
 - **Font** (decision 10): the file list font and size live in `settings.json`. Default: SF Pro 13 pt. Folders bold, aliases and symlinks italic, extensions always shown (as in Path Finder today).
 - Window frame, panes, tabs and views come back at launch.
 
@@ -132,6 +133,7 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 | ⌘3  | Thumbnails | Grid, thumbnail size 64-384 px with ⌘+ and ⌘-, per folder                     |
 | ⌘4  | Columns    | Miller columns. → enters a folder, ← goes back. Each column fits its content  |
 | ⌘5  | List       | Tree list: → expands a folder in place, ← collapses (decision 7). ⌥⌘→ expands all folders 1 level per press, ⌥⌘← collapses all |
+| ⌘6  | Size       | Size Browser (phase 1.5, section 3.5): largest first, with a bar for each item's share of the folder |
 
 - The view is remembered per folder. A folder with no saved view uses the default (list).
 - Folders where Path Finder used icon view (image folders) open in thumbnails on first visit if more than half the items are images.
@@ -147,6 +149,20 @@ Every column fits its content, every time the folder loads or changes. The name 
 ### 3.4 "New today" marker (decision 50)
 
 A file or folder added to its folder today shows a red dot before its name. "Today" starts at 00:00 local time; at midnight every pane refreshes, so the markers reset each day. Date added comes from the file system (`ATTR_CMN_ADDEDTIME`), with the creation date as fallback. Nothing is written to disk. Nic turns off the 2 Hazel red-tag rules.
+
+
+### 3.5 Size Browser (phase 1.5)
+
+Path Finder's Size Browser, inside a pane: where the space in a folder went, without leaving the keyboard.
+
+- ⌘6, **View > as Size Browser** or ⌘K ("View as Size Browser"). A view like the others: remembered per folder, every file action works on its rows. It stays on from folder to folder (→, ↩, ←, ⌘↑, the path bar) until ⌘3, ⌘4 or ⌘5.
+- Rows: the folder's folders and files, largest first. Columns: name, a bar (the item's share of the folder, red), size, percent, items inside. Sizes are logical bytes, in the list's unit (`sizeUnitBase1000`).
+- The walk runs in the background (`SizeTree` in FileeCore, `getattrlistbulk`, no symlinks followed, package contents counted). Rows fill in largest first while it runs, with totals "so far" every 0.25 s in a line above the rows ("Sizing… 3.4 GB in 12,345 files so far"), then the folder's total, files and folders. Esc (with no filter typed) stops it and keeps the totals so far; leaving the view cancels it.
+- 1 walk gives every folder under the root: ↩ or → enters a folder at once, ← or ⌘↑ goes back up without a new walk. Going above the folder the walk started from starts a new one.
+- The tree keeps folders only (about 100 bytes each), never files: a folder's own files come from its listing. It belongs to the pane's Size view and goes with it (another view, another tab in another view, the pane closed).
+- Not built yet: a change on disk under the root (FSEvents) should walk the changed folder again after 1 s of quiet and update its parents. Today the rows follow the listing (new files show their size, new folders "--") and the totals stay as walked.
+- Unreadable folders (no permission) are counted and shown in that line. Open question: a walk of `~` reaches TCC-protected folders (other apps' `~/Library/Containers`, Desktop, Documents, Downloads) and macOS may ask; decide whether a walk skips them.
+- Budgets: the main thread never walks. The QA suite `sizes` checks ⌘6, the order (largest first), → and ← without a new walk, and ⌘5 back to the list. Still to add: the walk of the 50,000-file worst-case folder and the footprint after it (section 1.3, 120 MB at idle once the tree is dropped).
 
 ---
 
@@ -176,7 +192,7 @@ Path Finder keys are kept wherever Nic set one (decision 15).
 | ⌘O / ⌘L    | Go to a path (also ⌘G, ⌃G)             | ⌘K         | Command palette                       |
 | ⌘H         | Home                                   | ⌥⌘D        | Downloads                             |
 | ⌘J D / ⌘J H | Jumps: Downloads / Home (`jumps`)     |            |                                       |
-| ⌘1 / ⌘2    | Single pane / dual pane                | ⌘3 ⌘4 ⌘5   | Thumbnails / columns / list           |
+| ⌘1 / ⌘2    | Single pane / dual pane                | ⌘3 ⌘4 ⌘5 ⌘6 | Thumbnails / columns / list / size  |
 | ⌘T / ⌘W    | New tab / close tab                    | ⇧⌘] / ⇧⌘[  | Next / previous tab                   |
 | ⌘D / ⌘X / ⌘F | Copy / cut / paste (menu)            | ⇧⌘D        | Copy path                             |
 | F5 / F6    | Copy / move to the other pane          | ⌘R         | Rename (1 item) / batch rename (more) |
@@ -250,7 +266,7 @@ Renames run in 2 steps through temporary names, so swaps (`a`→`b`, `b`→`a`) 
 
 ### 5.3 Archives (decision 26)
 
-Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip.
+Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip. Opening a zip (↩, double-click) does the same in Filee, not in Archive Utility: Archive Utility refuses some valid zips, such as a .pptx renamed to .zip ("unsupported format"). When `ditto` fails, Filee tries `/usr/bin/unzip`.
 
 ### 5.4 Custom actions (decisions 28, 47, 48)
 
@@ -343,7 +359,7 @@ Results show in the active pane as a virtual folder (decision 34). Every file ac
 | `settings.json`    | Fonts, favourites, jumps, show invisibles, vim keys, default view, corners | Live   |
 | `keybindings.json` | Key overrides, VS Code format                                      | Live   |
 | `actions.json`     | Custom actions                                                     | Live   |
-| `state.json`       | Window frame, panes, tabs, views per folder, recent folders, stack | -      |
+| `state.json`       | Window frame, panes, pane split, tabs, views per folder, recent folders, stack | -      |
 | `logs/actions.log` | Output of background actions                                       | -      |
 
 ---
@@ -410,6 +426,5 @@ Not covered by automated QA, to check by hand: drag and drop, Quick Look, the co
 
 ### 12.3 Not built yet
 
-- Phase 1.5: Size Browser view, default file viewer switch.
+- Phase 1.5: Size Browser view (first version: section 3.5; disk-change updates and the worst-case budget check not built), default file viewer switch.
 - Phases 2 and 3: search.
-- A draggable divider between the panes.

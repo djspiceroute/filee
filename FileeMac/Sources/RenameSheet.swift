@@ -148,7 +148,7 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         table.reloadData()
         let problems = plan.entries.filter { $0.problem != nil }.count
         summary.stringValue = problems > 0 ? "\(Count.of(problems, "problem", "problems")): fix \(problems == 1 ? "it" : "them") to rename" : "\(plan.changedCount.formatted()) of \(paths.count.formatted()) will change"
-        summary.textColor = problems > 0 ? Theme.accentText : Theme.fg2
+        summary.textColor = problems > 0 ? Theme.dangerText : Theme.fg2
         renameButton.isEnabled = plan.isValid
     }
 
@@ -159,7 +159,7 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         let isNew = tableColumn?.identifier.rawValue == "new"
         var text = isNew ? e.newName : e.oldName
         if isNew, let p = e.problem { text += "   ⚠ \(p)" }
-        let l = label(text, size: 12.5, color: isNew ? (e.problem != nil ? Theme.accentText : (e.newName != e.oldName ? Theme.fg : Theme.muted)) : Theme.fg2)
+        let l = label(text, size: 12.5, color: isNew ? (e.problem != nil ? Theme.dangerText : (e.newName != e.oldName ? Theme.fg : Theme.muted)) : Theme.fg2)
         l.lineBreakMode = .byTruncatingMiddle
         let v = NSTableCellView()
         v.addSubview(l)

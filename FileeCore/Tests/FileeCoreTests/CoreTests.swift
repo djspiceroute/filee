@@ -662,4 +662,32 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Format.items(50_000), "\(50_000.formatted()) items")
         XCTAssertEqual(UndoRecord.created(Array(repeating: "/tmp/x", count: 1200)).title, "Create \(1200.formatted()) Items")
     }
+
+    /// The draggable divider between the panes (SPEC 4): a ratio that keeps both panes usable.
+    func testPaneSplit() throws {
+        // 1001 pt: 1000 for the panes and 1 for the divider.
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.5), 500)
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.3), 300)
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.1), 240, "a pane keeps at least minPaneWidth")
+        XCTAssertEqual(PaneSplit.leftWidth(total: 1001, ratio: 0.9), 760)
+        XCTAssertEqual(PaneSplit.leftWidth(total: 301, ratio: 0.9), 150, "too narrow for 2 minimum panes: equal halves")
+        XCTAssertEqual(PaneSplit.leftWidth(total: 0, ratio: 0.5), 0)
+        XCTAssertEqual(PaneSplit.clamp(.nan), 0.5)
+        XCTAssertEqual(PaneSplit.clamp(.infinity), 0.9)
+        XCTAssertEqual(PaneSplit.clamp(-3), 0.1)
+        // A drag: snaps to the middle within 8 pt, stops at the minimum width, follows the mouse in between.
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 506, total: 1001), 0.5)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 300, total: 1001), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 20, total: 1001), 0.24, accuracy: 1e-9)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: 990, total: 1001), 0.76, accuracy: 1e-9)
+        XCTAssertEqual(PaneSplit.ratio(forDividerAt: .nan, total: 1001), 0.5)
+        // Kept in state.json; an old file without it, or a broken value, gives equal halves.
+        let decode = { (json: String) in try JSONDecoder().decode(AppState.self, from: Data(json.utf8)) }
+        XCTAssertEqual(try decode("{}").paneSplit, 0.5)
+        XCTAssertEqual(try decode(#"{"paneSplit": 0.35}"#).paneSplit, 0.35)
+        XCTAssertEqual(try decode(#"{"paneSplit": 7}"#).paneSplit, 0.9)
+        var state = AppState()
+        state.paneSplit = 0.4
+        XCTAssertEqual(try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state)).paneSplit, 0.4)
+    }
 }

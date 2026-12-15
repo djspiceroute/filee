@@ -44,6 +44,7 @@ enum CommandCatalog {
         .init(id: "dualPane", title: "Dual Pane", key: "cmd+2", args: nil),
         // Fn+= on Nic's Kinesis sends F1: his Path Finder key for the dual browser.
         .init(id: "toggleDualPane", title: "Toggle Single or Dual Pane", key: "f1", args: nil),
+        .init(id: "equalPanes", title: "Make Panes Equal Width", key: nil, args: nil),
         .init(id: "viewThumbnails", title: "View as Thumbnails", key: "cmd+3", args: nil),
         .init(id: "viewColumns", title: "View as Columns", key: "cmd+4", args: nil),
         .init(id: "viewList", title: "View as List", key: "cmd+5", args: nil),

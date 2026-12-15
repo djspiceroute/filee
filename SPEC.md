@@ -150,6 +150,8 @@ A file or folder added to its folder today shows a red dot before its name. "Tod
 ### 4.1 Rules
 
 - The keymap sees every key before the views and menus (as in Notee).
+- **Filter with the mouse** (DJ, 15th December 2026): a filter button right of each pane's path opens the filter bar, empty with a caret, so the next letter filters; a ✕ in the bar clears it, as Esc does. The button turns red while a filter is on, and a click on it then clears it.
+- **Cut files** fade (45%) in every view until they're pasted, and the status bar shows "✂︎ n items cut · Paste moves them" with a ✕ that cancels the cut. Copying something else ends the cut. The command bar's tooltips name where a paste or a Copy to Other goes (in Columns view, the folder in focus).
 - **Typing filters** (decision 17): a letter or digit starts a fuzzy filter on the current folder. Esc clears it. ↑↓ move in the filtered list. Enter opens. A bar at the top of the list shows the typed text in large bold type with a blinking red caret, the match count and the keys (Esc, ⌫). Spaces show as `·`.
 - Copy (⌘D) and Paste (⌘F) come from Nic's global App Shortcuts, which act on the **Edit > Copy** and **Edit > Paste** menu items. Filee keeps those 2 menu titles and binds nothing else to ⌘D or ⌘F. Hammerspoon's `editKeysTap` presses the same menu items.
 - `~/.filee/keybindings.json` applies on top of the defaults, in VS Code's format. `"-command"` removes a default key.

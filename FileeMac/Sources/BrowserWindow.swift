@@ -22,6 +22,9 @@ final class RootView: FlippedView {
 /// The status bar: the selection. Each pane shows its free space under its tabs. Messages are in Toast, copy and move progress in TransferPanel.
 final class StatusBar: FlippedView {
     let left = label("", size: 11.5, color: Theme.muted)
+    /// Cut files waiting for a paste, and a button that cancels the cut.
+    let cutLabel = label("", size: 11.5, weight: .semibold, color: Theme.accent)
+    let cutCancel = iconButton("xmark.circle.fill", tip: "Cancel the cut", target: nil, action: #selector(BrowserWindowController.cancelCutClicked(_:)))
     let themeButton = iconButton("circle.lefthalf.filled", tip: "Switch light or dark theme (⌃⌘L)", target: nil, action: #selector(BrowserWindowController.toggleThemeClicked(_:)))
 
     override init(frame: NSRect) {
@@ -30,7 +33,9 @@ final class StatusBar: FlippedView {
         layer?.backgroundColor = Theme.surface.cgColor
         left.lineBreakMode = .byTruncatingTail
         left.allowsExpansionToolTips = true
-        for v in [left, themeButton] { addSubview(v) }
+        cutLabel.isHidden = true
+        cutCancel.isHidden = true
+        for v in [left, cutLabel, cutCancel, themeButton] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -39,10 +44,24 @@ final class StatusBar: FlippedView {
         layer?.backgroundColor = Theme.surface.cgColor
     }
 
+    func setCut(_ text: String?) {
+        cutLabel.stringValue = text ?? ""
+        cutLabel.isHidden = text == nil
+        cutCancel.isHidden = text == nil
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
-        left.frame = NSRect(x: 10, y: (h - 15) / 2, width: w - 46, height: 15)
+        var right = w - 36
+        if !cutLabel.isHidden {
+            cutCancel.frame = NSRect(x: right - 16, y: (h - 14) / 2, width: 14, height: 14)
+            let cw = min(w * 0.4, textWidth(cutLabel.stringValue, font: cutLabel.font!) + 6)
+            cutLabel.frame = NSRect(x: right - 20 - cw, y: (h - 15) / 2, width: cw, height: 15)
+            right = cutLabel.frame.minX - 12
+        }
+        left.frame = NSRect(x: 10, y: (h - 15) / 2, width: max(0, right - 10), height: 15)
         themeButton.frame = NSRect(x: w - 26, y: (h - 16) / 2, width: 16, height: 16)
     }
 }
@@ -123,6 +142,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         root.onLayout = { [weak self] in self?.layoutAll() }
         root.onAppearance = { [weak self] in self?.appearanceChanged() }
         statusBar.themeButton.target = self
+        statusBar.cutCancel.target = self
         var t = Profile.now
         sidebar = SidebarController(window: self)
         t = Profile.mark("launch: sidebar", t)
@@ -398,6 +418,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "cut": cut(nil)
         case "copy": copy(nil)
         case "cutEmpty", "copyEmpty": beepVoid()
+        case "cancelCut":
+            guard !CutState.paths.isEmpty else { return false }
+            CutState.clear()
+            cutChanged()
         case "openInOtherPane":
             guard let f = pane.selectedItems.first(where: \.isFolder) else { return beep() }
             otherPane.navigate(to: f.path)
@@ -417,7 +441,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             sidebar.reload()
         case "focusFilter":
             pane.focusContent()
-            showMessage("Type to filter this folder · Esc clears")
+            pane.armFilter()
         case "zoomIn": AppDelegate.shared.zoom(by: 1)
         case "zoomOut": AppDelegate.shared.zoom(by: -1)
         case "zoomReset": AppDelegate.shared.zoom(by: 0)
@@ -791,14 +815,27 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return true
     }
 
-    private var cutPaths: [String] = []
-    private var cutChangeCount = -1
+    /// After a cut or a paste: the panes draw cut items faded, the status bar shows what waits.
+    private func cutChanged() {
+        for w in AppDelegate.shared.windows {
+            for p in w.panes { p.styleChanged() }
+            w.updateClipboardChip()
+        }
+    }
+
+    /// "2 items cut · Paste moves them" in the status bar, with a ✕ that cancels the cut.
+    func updateClipboardChip() {
+        let n = CutState.validCount
+        statusBar.setCut(n == 0 ? nil : "✂︎ \(Format.items(n)) cut · Paste moves them")
+    }
 
     @objc func copy(_ sender: Any?) {
         let items = activePane.selectedItems
         guard !items.isEmpty else { return }
         writeToPasteboard(items)
-        cutPaths = []
+        let hadCut = !CutState.paths.isEmpty
+        CutState.clear()
+        if hadCut { cutChanged() }
         showMessage("Copied \(Format.items(items.count)) · ⌘F pastes")
     }
 
@@ -806,8 +843,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let items = activePane.selectedItems
         guard !items.isEmpty else { return }
         writeToPasteboard(items)
-        cutPaths = items.map(\.path)
-        cutChangeCount = Clipboard.board.changeCount
+        CutState.set(items.map(\.path), changeCount: Clipboard.board.changeCount)
+        cutChanged()
         showMessage("Cut \(Format.items(items.count)) · ⌘F moves them here")
     }
 
@@ -825,9 +862,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let target = activePane.targetFolder
         if !urls.isEmpty {
-            let move = !cutPaths.isEmpty && pb.changeCount == cutChangeCount && Set(urls.map(\.path)) == Set(cutPaths)
+            let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
             OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: target) { [weak self] r in self?.selectInPanes(r) }
-            if move { cutPaths = [] }
+            if move {
+                CutState.clear()
+                cutChanged()
+            }
             return
         }
         // Text that is a path: go there.
@@ -852,9 +892,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let pb = Clipboard.board
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard !urls.isEmpty else { return NSSound.beep() }
-        let move = !cutPaths.isEmpty && pb.changeCount == cutChangeCount && Set(urls.map(\.path)) == Set(cutPaths)
+        let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
         OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: folder) { [weak self] r in self?.selectInPanes(r) }
-        if move { cutPaths = [] }
+        if move {
+            CutState.clear()
+            cutChanged()
+        }
     }
 
     @objc override func selectAll(_ sender: Any?) {
@@ -862,6 +905,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func undo(_ sender: Any?) { perform("undo") }
+    @objc func cancelCutClicked(_ sender: Any?) { perform("cancelCut") }
     @objc func toggleThemeClicked(_ sender: Any?) { perform("toggleTheme") }
     @objc func redo(_ sender: Any?) { perform("redo") }
 
@@ -915,6 +959,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func refreshCommandBar() {
         guard panes.count == 2, toolbarVisible else { return }
         commandBar.update(canRun: canRun, isOn: isOn)
+        // Where the files go. In Columns view that's the folder in focus, not always the pane's own folder.
+        let here = activePane.targetFolder, there = otherPane.targetFolder
+        func name(_ p: String) -> String { p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine }
+        commandBar.setTip("pasteHere", "Paste into “\(name(here))” (⌘F)")
+        commandBar.setTip("copyToOther", dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)")
+        commandBar.setTip("moveToOther", dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)")
+        commandBar.setTip("newMenu", "New folder or file in “\(name(here))”")
     }
 
     /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
@@ -1090,7 +1141,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) { stateChanged() }
     func windowDidBecomeKey(_ notification: Notification) {
         AppDelegate.shared.windowBecameKey(self)
-        // Another app may have changed the clipboard: Paste's state.
+        // Another app may have changed the clipboard: Paste's state, and a cut that no longer holds.
+        if !CutState.paths.isEmpty, CutState.validCount == 0 {
+            CutState.clear()
+            cutChanged()
+        }
         refreshCommandBar()
     }
 
@@ -1106,6 +1161,35 @@ extension PaneController {
         let sel = selectedItems
         if !sel.isEmpty { return sel }
         return [FileItem(name: (path as NSString).lastPathComponent, parent: (path as NSString).deletingLastPathComponent, kind: .directory)]
+    }
+}
+
+/// Files cut (⌘X) and waiting for a paste. App-wide, like the clipboard: every pane draws them faded.
+/// A cut holds only while the clipboard still has the same content (its change count).
+enum CutState {
+    private(set) static var paths: [String] = []
+    private static var members: Set<String> = []
+    private static var changeCount = -1
+
+    static func set(_ p: [String], changeCount c: Int) {
+        paths = p
+        members = Set(p)
+        changeCount = c
+    }
+
+    static func clear() {
+        paths = []
+        members = []
+        changeCount = -1
+    }
+
+    static func contains(_ path: String) -> Bool { !members.isEmpty && members.contains(path) }
+
+    /// The cut still holds: nothing else was copied since.
+    static var validCount: Int { !paths.isEmpty && Clipboard.board.changeCount == changeCount ? paths.count : 0 }
+
+    static func matches(_ urls: [String], changeCount c: Int) -> Bool {
+        !paths.isEmpty && c == changeCount && Set(urls) == members
     }
 }
 

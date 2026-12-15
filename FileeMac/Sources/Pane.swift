@@ -229,6 +229,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     let filterLabel = label("", size: 15, weight: .bold, color: Theme.fg)
     private let filterCaret = ColorView(Theme.accent)
     private let filterHint = label("", size: 11.5, color: Theme.muted)
+    /// ✕ in the filter bar: clears the filter with the mouse, as Esc does.
+    private let filterClear = iconButton("xmark.circle.fill", tip: "Clear the filter (Esc)", target: nil, action: #selector(PaneController.clickClearFilter))
+    /// In the path row: opens the filter bar for typing, or clears a filter that's on.
+    private let filterButton = PaneController.navButton(symbol: "line.3.horizontal.decrease.circle", tip: "Filter this folder: click, then type")
+    /// Opened with the mouse (the filter button, View > Filter This Folder): the bar shows, empty, waiting for a letter.
+    private var filterArmed = false
     private var caretTimer: Timer?
     let messageLabel = label("", size: 13, color: Theme.muted)
     let contentHost = FlippedView()
@@ -293,13 +299,16 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         filterIcon.image = NSImage(systemSymbolName: "line.3.horizontal.decrease", accessibilityDescription: "Filter")
         filterIcon.contentTintColor = Theme.accent
         filterIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
-        for v in [filterStripe, filterIcon, filterLabel, filterCaret, filterHint] as [NSView] { filterBar.addSubview(v) }
+        filterClear.target = self
+        filterButton.target = self
+        filterButton.action = #selector(clickFilterButton)
+        for v in [filterStripe, filterIcon, filterLabel, filterCaret, filterHint, filterClear] as [NSView] { filterBar.addSubview(v) }
         filterBar.isHidden = true
         messageLabel.alignment = .center
         messageLabel.maximumNumberOfLines = 3
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
-        for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel] as [NSView] { container.addSubview(v) }
+        for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, filterButton, countLabel, contentHost, filterBar, messageLabel] as [NSView] { container.addSubview(v) }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -320,6 +329,28 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     @objc private func clickBack() { window.activate(pane: index); goBack(); focusContent() }
     @objc private func clickForward() { window.activate(pane: index); goForward(); focusContent() }
     @objc private func clickUp() { window.activate(pane: index); goUp(); focusContent() }
+
+    @objc private func clickFilterButton() {
+        window.activate(pane: index)
+        if !folderModel.query.isEmpty || filterArmed {
+            clearFilter()
+        } else {
+            armFilter()
+        }
+        focusContent()
+    }
+
+    @objc private func clickClearFilter() {
+        window.activate(pane: index)
+        clearFilter()
+        focusContent()
+    }
+
+    /// Shows the filter bar, empty, with the caret: the next letter typed filters.
+    func armFilter() {
+        filterArmed = true
+        updateFilterBar()
+    }
 
     func layout() {
         let b = container.bounds
@@ -351,8 +382,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             upButton.frame = NSRect(x: 5 + (navW + navGap) * 2, y: navY, width: navW, height: navH)
         }
         let pathX = 5 + navTotal
-        pathField.frame = NSRect(x: pathX + 5, y: accentH + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - 15, height: fieldH)
-        crumbs.frame = NSRect(x: pathX, y: accentH + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
+        // The filter button sits right of the path, left of the count (hidden with the nav buttons on a narrow pane).
+        filterButton.isHidden = !navShown
+        let filterW: CGFloat = navShown ? navW + 4 : 0
+        filterButton.frame = NSRect(x: b.width - countW - 6 - filterW, y: accentH + tabRowH + 2, width: navW, height: navH)
+        pathField.frame = NSRect(x: pathX + 5, y: accentH + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - 15 - filterW, height: fieldH)
+        crumbs.frame = NSRect(x: pathX, y: accentH + tabRowH + 2, width: b.width - countW - pathX - 10 - filterW, height: pathH - 4)
         countLabel.frame = NSRect(x: b.width - countW - 6, y: accentH + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
         let top = accentH + tabRowH + pathH
@@ -581,6 +616,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             return
         }
         folderModel.query = ""
+        if filterArmed {
+            filterArmed = false
+            updateFilterBar()
+        }
         let model = tab.go(to: p, record: record)
         tab.view = AppDelegate.shared.view(for: p) ?? tab.view
         attach(model)
@@ -747,6 +786,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
     }
 
     func fileViewEscape() -> Bool {
+        if filterArmed, folderModel.query.isEmpty {
+            filterArmed = false
+            updateFilterBar()
+            return true
+        }
         guard !folderModel.query.isEmpty else { return false }
         clearFilter()
         return true
@@ -760,16 +804,21 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
 
     func clearFilter() {
         let selection = selectedItems.map(\.path)
+        filterArmed = false
+        if folderModel.query.isEmpty { updateFilterBar() }
         folderModel.query = ""
         fileView.select(paths: selection, scroll: true)
     }
 
     private func updateFilterBar() {
         let q = folderModel.query
-        let hidden = q.isEmpty
+        let hidden = q.isEmpty && !filterArmed
+        let waiting = q.isEmpty && filterArmed
         // Spaces would be invisible: show them as a middle dot.
-        filterLabel.stringValue = q.replacingOccurrences(of: " ", with: "·")
-        filterHint.stringValue = hidden ? "" : "\(folderModel.visible.count.formatted()) of \(folderModel.unfilteredCount.formatted())   ·   Esc clears   ·   ⌫ deletes"
+        filterLabel.stringValue = waiting ? "Type to filter this folder" : q.replacingOccurrences(of: " ", with: "·")
+        filterLabel.textColor = waiting ? Theme.muted : Theme.fg
+        filterHint.stringValue = hidden ? "" : waiting ? "Esc closes" : "\(folderModel.visible.count.formatted()) of \(folderModel.unfilteredCount.formatted())   ·   Esc clears   ·   ⌫ deletes"
+        filterButton.contentTintColor = hidden ? Theme.muted : Theme.accent
         if filterBar.isHidden != hidden {
             filterBar.isHidden = hidden
             layout()
@@ -784,9 +833,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         let w = filterBar.bounds.width, h = filterBar.bounds.height
         filterStripe.frame = NSRect(x: 0, y: 0, width: 3, height: h)
         filterIcon.frame = NSRect(x: 12, y: (h - 18) / 2, width: 18, height: 18)
+        filterClear.frame = NSRect(x: w - 28, y: (h - 16) / 2, width: 16, height: 16)
         let hintW = min(w * 0.45, textWidth(filterHint.stringValue, font: filterHint.font!) + 8)
-        filterHint.frame = NSRect(x: w - hintW - 12, y: (h - 15) / 2, width: hintW, height: 15)
-        let maxQ = max(20, w - hintW - 36 - 30)
+        filterHint.frame = NSRect(x: w - hintW - 36, y: (h - 15) / 2, width: hintW, height: 15)
+        let maxQ = max(20, w - hintW - 36 - 54)
         let qW = min(maxQ, textWidth(filterLabel.stringValue, font: filterLabel.font!) + 6)
         filterLabel.frame = NSRect(x: 36, y: (h - 20) / 2, width: qW, height: 20)
         filterCaret.frame = NSRect(x: 36 + qW, y: (h - 18) / 2, width: 2, height: 18)

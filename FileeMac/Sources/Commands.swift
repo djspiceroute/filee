@@ -117,6 +117,7 @@ enum CommandCatalog {
         .init(id: "stackMoveHere", title: "Move Drop Stack Here", key: nil, args: nil),
         .init(id: "stackClear", title: "Clear Drop Stack", key: nil, args: nil),
         // App
+        .init(id: "cancelCut", title: "Cancel Cut", key: nil, args: nil),
         .init(id: "cancelOperation", title: "Cancel Running Operation", key: nil, args: nil),
         .init(id: "openSettings", title: "Settings…", key: "cmd+,", args: nil),
         .init(id: "editSettingsFile", title: "Edit settings.json…", key: nil, args: nil),

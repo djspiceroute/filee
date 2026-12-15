@@ -294,6 +294,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         cell.name.font = Theme.listFont(bold: it.isFolder, italic: it.kind == .symlink)
         cell.icon.image = Icons.icon(for: it)
         cell.icon.alphaValue = it.isHidden ? 0.5 : 1
+        cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         return cell
     }

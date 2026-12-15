@@ -371,6 +371,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.name.delegate = self
             cell.icon.image = Icons.icon(for: it)
             cell.icon.alphaValue = it.isHidden ? 0.5 : 1
+            // Cut, waiting for a paste: the whole name fades (Windows Explorer).
+            cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
             return cell
         }

@@ -249,6 +249,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.name.stringValue = it.name.singleLine
         cell.name.font = Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1))
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
+        cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.activePane = activePane
         cell.updateSelection()
         let size = thumbSize

@@ -119,6 +119,11 @@ final class CommandBar: FlippedView {
         }
     }
 
+    /// Tooltips that name where the files go: the paste target, the other pane's folder.
+    func setTip(_ id: String, _ tip: String) {
+        buttons[id]?.toolTip = tip
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height

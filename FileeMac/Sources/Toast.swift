@@ -52,11 +52,11 @@ final class Toast: FlippedView {
     /// The visible text, for QA.
     var text: String { isHidden ? "" : [title.stringValue, detail.stringValue].filter { !$0.isEmpty }.joined(separator: " ") }
 
-    func show(_ text: String, detail more: String? = nil, error: Bool = false, action title: String? = nil, run: (() -> Void)? = nil) {
+    func show(_ text: String, detail more: String? = nil, error: Bool = false, action actionTitle: String? = nil, run: (() -> Void)? = nil) {
         isError = error
         action = run
-        actionButton.isHidden = title == nil || run == nil
-        actionButton.title = title ?? ""
+        actionButton.isHidden = actionTitle == nil || run == nil
+        actionButton.title = actionTitle ?? ""
         title.stringValue = text
         detail.stringValue = more ?? ""
         detail.isHidden = (more ?? "").isEmpty

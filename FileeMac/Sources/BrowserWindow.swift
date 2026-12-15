@@ -279,7 +279,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func systemColorsChanged() {
-        appearanceChanged()
+        // Resolve layer colours with the window's (pinned) theme, as RootView.viewDidChangeEffectiveAppearance does.
+        root.effectiveAppearance.performAsCurrentDrawingAppearance { self.appearanceChanged() }
         func redraw(_ v: NSView) { v.needsDisplay = true; v.subviews.forEach(redraw) }
         if let content = window?.contentView { redraw(content) }
     }

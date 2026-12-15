@@ -127,6 +127,7 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 | ⌘3  | Thumbnails | Grid, thumbnail size 64-384 px with ⌘+ and ⌘-, per folder                     |
 | ⌘4  | Columns    | Miller columns. → enters a folder, ← goes back. Each column fits its content  |
 | ⌘5  | List       | Tree list: → expands a folder in place, ← collapses (decision 7). ⌥⌘→ expands all folders 1 level per press, ⌥⌘← collapses all |
+| ⌘6  | Size       | Size Browser (phase 1.5, section 3.5): largest first, with a bar for each item's share of the folder |
 
 - The view is remembered per folder. A folder with no saved view uses the default (list).
 - Folders where Path Finder used icon view (image folders) open in thumbnails on first visit if more than half the items are images.
@@ -142,6 +143,20 @@ Every column fits its content, every time the folder loads or changes. The name 
 ### 3.4 "New today" marker (decision 50)
 
 A file or folder added to its folder today shows a red dot before its name. "Today" starts at 00:00 local time; at midnight every pane refreshes, so the markers reset each day. Date added comes from the file system (`ATTR_CMN_ADDEDTIME`), with the creation date as fallback. Nothing is written to disk. Nic turns off the 2 Hazel red-tag rules.
+
+
+### 3.5 Size Browser (phase 1.5)
+
+Path Finder's Size Browser, inside a pane: where the space in a folder went, without leaving the keyboard.
+
+- ⌘6, **View > as Size Browser** or ⌘K ("View as Size Browser"). A view like the others: remembered per folder, every file action works on its rows. It stays on from folder to folder (→, ↩, ←, ⌘↑, the path bar) until ⌘3, ⌘4 or ⌘5.
+- Rows: the folder's folders and files, largest first. Columns: name, a bar (the item's share of the folder, red), size, percent, items inside. Sizes are logical bytes, in the list's unit (`sizeUnitBase1000`).
+- The walk runs in the background (`SizeTree` in FileeCore, `getattrlistbulk`, no symlinks followed, package contents counted). Rows fill in largest first while it runs, with totals "so far" every 0.25 s in a line above the rows ("Sizing… 3.4 GB in 12,345 files so far"), then the folder's total, files and folders. Esc (with no filter typed) stops it and keeps the totals so far; leaving the view cancels it.
+- 1 walk gives every folder under the root: ↩ or → enters a folder at once, ← or ⌘↑ goes back up without a new walk. Going above the folder the walk started from starts a new one.
+- The tree keeps folders only (about 100 bytes each), never files: a folder's own files come from its listing. It belongs to the pane's Size view and goes with it (another view, another tab in another view, the pane closed).
+- Not built yet: a change on disk under the root (FSEvents) should walk the changed folder again after 1 s of quiet and update its parents. Today the rows follow the listing (new files show their size, new folders "--") and the totals stay as walked.
+- Unreadable folders (no permission) are counted and shown in that line. Open question: a walk of `~` reaches TCC-protected folders (other apps' `~/Library/Containers`, Desktop, Documents, Downloads) and macOS may ask; decide whether a walk skips them.
+- Budgets: the main thread never walks. The QA suite `sizes` checks ⌘6, the order (largest first), → and ← without a new walk, and ⌘5 back to the list. Still to add: the walk of the 50,000-file worst-case folder and the footprint after it (section 1.3, 120 MB at idle once the tree is dropped).
 
 ---
 
@@ -166,7 +181,7 @@ Path Finder keys are kept wherever Nic set one (decision 15).
 | ⌘O / ⌘L    | Go to a path (also ⌘G, ⌃G)             | ⌘K         | Command palette                       |
 | ⌘H         | Home                                   | ⌥⌘D        | Downloads                             |
 | ⌘J D / ⌘J H | Jumps: Downloads / Home (`jumps`)     |            |                                       |
-| ⌘1 / ⌘2    | Single pane / dual pane                | ⌘3 ⌘4 ⌘5   | Thumbnails / columns / list           |
+| ⌘1 / ⌘2    | Single pane / dual pane                | ⌘3 ⌘4 ⌘5 ⌘6 | Thumbnails / columns / list / size  |
 | ⌘T / ⌘W    | New tab / close tab                    | ⇧⌘] / ⇧⌘[  | Next / previous tab                   |
 | ⌘D / ⌘X / ⌘F | Copy / cut / paste (menu)            | ⇧⌘D        | Copy path                             |
 | F5 / F6    | Copy / move to the other pane          | ⌘R         | Rename (1 item) / batch rename (more) |
@@ -397,5 +412,5 @@ Not covered by automated QA, to check by hand: drag and drop, Quick Look, the co
 
 ### 12.3 Not built yet
 
-- Phase 1.5: Size Browser view, default file viewer switch.
+- Phase 1.5: Size Browser view (first version: section 3.5; disk-change updates and the worst-case budget check not built), default file viewer switch.
 - Phases 2 and 3: search.

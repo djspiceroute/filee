@@ -96,6 +96,59 @@ final class CoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(u.allocated, 3 * 4096)
     }
 
+    // MARK: Size Browser
+
+    func testSizeTreeMatchesUsage() throws {
+        touch("s/a", String(repeating: "a", count: 100))
+        touch("s/big/c", String(repeating: "a", count: 5000))
+        touch("s/big/deep/e", "e")
+        touch("s/small/f", String(repeating: "a", count: 10))
+        try fm.createDirectory(atPath: path("s/empty"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: path("s/link"), withDestinationPath: path("s/big"))
+        let tree = SizeTree.build(path("s"))
+        let u = DirectoryLister.usage(path("s"))
+        XCTAssertTrue(tree.complete)
+        XCTAssertEqual(tree.nodes[0].total, u)
+        XCTAssertEqual(tree.nodes.count, 5)
+        XCTAssertEqual(tree.nodes[0].total.folders, 4)
+    }
+
+    func testSizeTreeChildrenAndPaths() {
+        touch("s/a", String(repeating: "a", count: 100))
+        touch("s/big/c", String(repeating: "a", count: 5000))
+        touch("s/big/deep/e", String(repeating: "a", count: 7))
+        touch("s/small/f", String(repeating: "a", count: 10))
+        let tree = SizeTree.build(path("s"))
+        let kids = tree.children(of: 0).map { tree.nodes[$0].name }
+        XCTAssertEqual(kids, ["big", "small"])
+        guard let big = tree.node(at: path("s/big")), let deep = tree.node(at: path("s/big/deep/")) else {
+            return XCTFail("folders not in the tree")
+        }
+        XCTAssertEqual(tree.node(at: path("s")), 0)
+        XCTAssertNil(tree.node(at: path("s/nope")))
+        XCTAssertNil(tree.node(at: path("other")))
+        XCTAssertEqual(tree.path(of: deep), path("s/big/deep"))
+        XCTAssertEqual(tree.path(of: 0), path("s"))
+        XCTAssertEqual(tree.nodes[big].total.bytes, 5007)
+        XCTAssertEqual(tree.nodes[big].total.files, 2)
+        XCTAssertEqual(tree.nodes[big].total.folders, 1)
+        XCTAssertEqual(tree.usage(at: path("s/big/deep"))?.bytes, 7)
+        XCTAssertEqual(tree.share(of: 0), 1)
+        XCTAssertEqual(tree.share(of: big), 5007.0 / 5117.0, accuracy: 1e-9)
+    }
+
+    func testSizeTreeCancelAndProgress() {
+        for i in 0..<30 { touch("p/f\(i)/x", "x") }
+        var snapshots = 0
+        let tree = SizeTree.build(path("p"), interval: 0, progress: { _ in snapshots += 1 })
+        XCTAssertGreaterThan(snapshots, 0)
+        XCTAssertEqual(tree.nodes[0].total.files, 30)
+        var checks = 0
+        let partial = SizeTree.build(path("p"), cancelled: { checks += 1; return checks > 3 })
+        XCTAssertFalse(partial.complete)
+        XCTAssertLessThan(partial.nodes[0].total.files, 30)
+    }
+
     // MARK: Formatting
 
     func testFormatSize() {

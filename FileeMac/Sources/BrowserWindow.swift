@@ -364,6 +364,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "viewThumbnails": pane.changeView(.thumbnails)
         case "viewColumns": pane.changeView(.columns)
         case "viewList": pane.changeView(.list)
+        case "viewSizes": pane.changeView(.sizes)
         case "toggleTheme": AppDelegate.shared.toggleTheme()
         case "systemTheme": AppDelegate.shared.setTheme("system")
         case "typeFilter":

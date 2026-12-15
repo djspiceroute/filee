@@ -13,7 +13,7 @@ public enum PaneSplit {
 
     /// A stored ratio made safe: NaN, infinities and values out of `range` come back clamped (NaN to equal halves).
     public static func clamp(_ ratio: Double) -> Double {
-        guard ratio.isFinite else { return equal }
+        guard !ratio.isNaN else { return equal }
         return min(range.upperBound, max(range.lowerBound, ratio))
     }
 

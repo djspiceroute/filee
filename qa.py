@@ -25,6 +25,14 @@ ROOT = Path(__file__).resolve().parent
 APP = ROOT / "build/Filee.app/Contents/MacOS/Filee"
 BASE = Path(os.environ.get("TMPDIR", "/tmp")) / "filee-qa"
 YYMMDD = datetime.now().strftime("%y%m%d")
+# Time budgets (budgetMs) are tuned on a developer Mac. FILEE_QA_PERF_SCALE multiplies them for a slower machine: CI sets 2
+# (GitHub's shared Mac runners, December 2026: the 36-item open took 150-170 ms against 150, the 50,000-file open 800-920 ms
+# against 1,000, and the numbers vary run to run). A real 2x slowdown still fails there. Memory limits never scale.
+PERF_SCALE = float(os.environ.get("FILEE_QA_PERF_SCALE") or 1)
+
+
+def budget(ms: float) -> float:
+    return ms * PERF_SCALE
 
 
 def png_bytes(w: int, h: int, rgb: tuple) -> bytes:
@@ -483,6 +491,10 @@ def suites(fx: dict) -> dict:
             {"op": "command", "id": "extract"},
             {"op": "wait", "ms": 1500},
             {"op": "expect", "label": "extract next to the zip", "exists": A + "/sub 2/deeper/deep.txt"},
+            {"op": "select", "pane": 0, "names": ["sub.zip"]},
+            {"op": "command", "id": "open"},
+            {"op": "wait", "ms": 1500},
+            {"op": "expect", "label": "opening a zip extracts it in Filee, not in Archive Utility", "exists": A + "/sub 3/deeper/deep.txt"},
             {"op": "select", "pane": 0, "names": ["alpha.txt"]},
             {"op": "command", "id": "duplicate"},
             {"op": "waitIdle"},
@@ -865,11 +877,11 @@ def worst_suite(fx: dict) -> list:
     steps += [
         # The listing alone has the SPEC budget scaled by 5 (750 ms, the measure below); open to rows on screen adds the view
         # (nodes, column sizes): measured 510-760 ms, guarded at 1 s.
-        {"op": "measureOpen", "pane": 0, "path": huge, "budgetMs": 1000},
+        {"op": "measureOpen", "pane": 0, "path": huge, "budgetMs": budget(1000)},
         {"op": "measure", "pane": 0, "query": "inv9"},
         {"op": "expect", "label": f"{HUGE_FILES:,} files listed", "visible": HUGE_FILES},
         {"op": "measureScroll", "pane": 0, "pages": 200},
-        {"op": "measureScroll", "pane": 0, "pages": 300, "rowsPerFrame": 3, "budgetMs": 16},
+        {"op": "measureScroll", "pane": 0, "pages": 300, "rowsPerFrame": 3, "budgetMs": budget(16)},
         {"op": "query", "text": "invoice 4"},
         {"op": "expect", "label": "the filter count has thousands separators", "countContains": [f"of {HUGE_FILES:,}"]},
         {"op": "screenshot", "name": "huge-filter-light"},
@@ -879,7 +891,7 @@ def worst_suite(fx: dict) -> list:
         {"op": "theme", "theme": "dark"},
         {"op": "screenshot", "name": "huge-select-all-dark"},
         {"op": "theme", "theme": "light"},
-        {"op": "measureOpen", "pane": 0, "path": W, "budgetMs": 150},
+        {"op": "measureOpen", "pane": 0, "path": W, "budgetMs": budget(150)},
         {"op": "wait", "ms": 3000},  # the app's own memory relief runs 2 s after a folder change
         {"op": "measure", "pane": 0},
         # SPEC 1.3 sets 120 MB for 2 panes and 4 tabs; this home has 19 tabs and just selected 50,000 files (about 120 MB).
@@ -1148,8 +1160,8 @@ def main():
             continue
         fails = [s for s in r["steps"] if not s.get("ok")]
         total_fail += len(fails)
-        checks = [s for s in r["steps"] if s.get("op") == "expect"]
-        print(f"{'✅' if not fails else '❌'} {name}: {len(checks) - len([f for f in fails if f.get('op') == 'expect'])}/{len(checks)} checks passed in {r['seconds']}s (launch {r.get('launch_ms')} ms)")
+        checks = [s for s in r["steps"] if s.get("op") == "expect" or s.get("budget_ms")]
+        print(f"{'✅' if not fails else '❌'} {name}: {len([c for c in checks if c.get('ok')])}/{len(checks)} checks passed in {r['seconds']}s (launch {r.get('launch_ms')} ms)")
         for f in fails:
             print(f"   ❌ {f.get('op')} {f.get('label', '')}: {json.dumps({k: v for k, v in f.items() if k not in ('op', 'label', 'ok')})}", file=sys.stderr)
         for s in r["steps"]:

@@ -58,6 +58,7 @@ public struct CustomAction: Codable, Equatable, Sendable {
     /// The argument lists to run: 1 per item when `each`, else 1 for all. `dir` is the current folder.
     public func invocations(paths: [String], dir: String) -> [[String]] {
         let groups: [[String]] = each ? paths.map { [$0] } : [paths]
+        if shell { return (groups.isEmpty ? [[]] : groups).map { shellInvocation(group: $0, dir: dir) } }
         return (groups.isEmpty ? [[]] : groups).map { group in
             var out: [String] = []
             for arg in command {
@@ -75,9 +76,60 @@ public struct CustomAction: Codable, Equatable, Sendable {
                 if a.hasPrefix("~/") { a = a.expandingHome }
                 out.append(a)
             }
-            if shell { return ["/bin/zsh", "-lc", out.joined(separator: " ")] }
             return out
         }
+    }
+
+    /// `shell: true`: the paths never become shell text, so a file named `x; rm -rf ~` or `$(cmd)` stays a name.
+    /// The placeholders turn into references to zsh's positional parameters, and the values follow the
+    /// script as plain arguments: $1 path, $2 dir, $3 name, $4 stem, $5... paths.
+    /// Each reference fits its place in the script: bare, inside "double quotes", or inside 'single quotes'
+    /// (closed and reopened around it), so `'{dir}/out.txt'` and `"--in={path}"` still expand.
+    func shellInvocation(group: [String], dir: String) -> [String] {
+        let first = group.first ?? dir
+        let name = (first as NSString).lastPathComponent
+        let script = Self.shellScript(command.map { $0.hasPrefix("~/") ? $0.expandingHome : $0 }.joined(separator: " "))
+        return ["/bin/zsh", "-lc", script, "zsh", first, dir, name, (name as NSString).deletingPathExtension] + group
+    }
+}
+
+extension CustomAction {
+    static let shellRefs: [(String, String)] = [
+        ("{paths}", "${@:5}"), ("{path}", "$1"), ("{dir}", "$2"), ("{name}", "$3"), ("{stem}", "$4"),
+    ]
+
+    /// Replaces the placeholders in a shell template with positional parameter references, quoted for
+    /// where each one stands.
+    static func shellScript(_ template: String) -> String {
+        enum Quote { case none, single, double }
+        var out = ""
+        var quote = Quote.none
+        var rest = Substring(template)
+        while let c = rest.first {
+            if c == "{", let match = shellRefs.first(where: { rest.hasPrefix($0.0) }) {
+                let (placeholder, ref) = match
+                switch quote {
+                case .none: out += "\"\(ref)\""
+                case .double: out += ref
+                case .single: out += "'\"\(ref)\"'"
+                }
+                rest = rest.dropFirst(placeholder.count)
+                continue
+            }
+            out.append(c)
+            rest = rest.dropFirst()
+            switch (quote, c) {
+            case (.none, "'"): quote = .single
+            case (.single, "'"): quote = .none
+            case (.none, "\""): quote = .double
+            case (.double, "\""): quote = .none
+            case (.none, "\\"), (.double, "\\"):
+                // An escaped character never opens or closes a quote.
+                if let next = rest.first { out.append(next); rest = rest.dropFirst() }
+            default: break
+            }
+        }
+        return out
     }
 }
 

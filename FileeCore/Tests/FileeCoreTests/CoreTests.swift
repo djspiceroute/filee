@@ -210,6 +210,49 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(t3.run())
     }
 
+    func testReplaceKeepsOldItemWhenCopyFails() throws {
+        touch("src/a.txt", "new")
+        touch("dst/a.txt", "old")
+        // An unreadable source makes the copy fail after the user chose Replace.
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path("src/a.txt"))
+        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path("src/a.txt")) }
+        let t = Transfer(mode: .copy, sources: [path("src/a.txt")], into: path("dst"))
+        t.resolveConflict = { _ in (.replace, false) }
+        XCTAssertNil(t.run())
+        XCTAssertFalse(t.errors.isEmpty)
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "old")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: path("dst")), ["a.txt"], "no staging copy left behind")
+    }
+
+    func testReplaceUndoBringsBackOldItem() throws {
+        for mode in [Transfer.Mode.copy, .move] {
+            touch("src/a.txt", "new")
+            touch("dst/a.txt", "old")
+            let t = Transfer(mode: mode, sources: [path("src/a.txt")], into: path("dst"))
+            t.resolveConflict = { _ in (.replace, false) }
+            let record = try XCTUnwrap(t.run())
+            XCTAssertEqual(record.title, mode == .copy ? "Create" : "Move")
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "new")
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: path("dst")), ["a.txt"])
+            let redo = try record.revert()
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "old", "undo restores the replaced item")
+            XCTAssertEqual(fm.fileExists(atPath: path("src/a.txt")), true)
+            // Redo puts the new item back in place.
+            let again = try redo.revert()
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "new")
+            _ = try again.revert()
+            try? fm.removeItem(atPath: path("src"))
+            try? fm.removeItem(atPath: path("dst"))
+        }
+    }
+
+    func testFailedCopyNeverDeletesExistingDestination() throws {
+        touch("s.txt", "source")
+        touch("existing.txt", "keep me")
+        XCTAssertThrowsError(try FileOps.copyItem(path("s.txt"), to: path("existing.txt")))
+        XCTAssertEqual(try String(contentsOfFile: path("existing.txt"), encoding: .utf8), "keep me")
+    }
+
     func testCopyIntoItselfFails() {
         touch("loop/a.txt")
         let t = Transfer(mode: .copy, sources: [path("loop")], into: path("loop"))
@@ -489,6 +532,27 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(imgs.applies(to: [FileItem(name: "a.png", parent: "/", kind: .file)]))
         let folders = CustomAction(name: "f", command: ["x"], extensions: ["/"])
         XCTAssertTrue(folders.applies(to: [FileItem(name: "d", parent: "/", kind: .directory)]))
+    }
+
+    func testShellActionTreatsFilenamesAsData() throws {
+        let evil = path("a; touch PWNED1 $(touch PWNED2) `touch PWNED3` 'q\".txt")
+        touch((evil as NSString).lastPathComponent, "x")
+        let a = CustomAction(name: "s", command: ["printf '%s|' {path} \"{name}\" '{dir}' {paths}"], each: false, shell: true)
+        let inv = a.invocations(paths: [evil], dir: root)
+        XCTAssertEqual(inv.count, 1)
+        XCTAssertEqual(Array(inv[0].prefix(2)), ["/bin/zsh", "-lc"])
+        XCTAssertFalse(inv[0][2].contains("PWNED"), "a filename never becomes shell text")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: inv[0][0])
+        p.arguments = Array(inv[0].dropFirst())
+        p.currentDirectoryURL = URL(fileURLWithPath: root)
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        p.waitUntilExit()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertEqual(text, "\(evil)|\((evil as NSString).lastPathComponent)|\(root)|\(evil)|")
+        for n in ["PWNED1", "PWNED2", "PWNED3"] { XCTAssertFalse(fm.fileExists(atPath: path(n)), n) }
     }
 
     func testDefaultFilesParse() throws {

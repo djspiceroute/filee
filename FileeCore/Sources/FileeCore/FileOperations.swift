@@ -133,7 +133,7 @@ public enum FileOps {
     // MARK: Copy
 
     /// Copies 1 item (file or folder) to `destination` (full target path). Clones on APFS, else copies
-    /// with progress. On failure or cancel, the partial target is removed.
+    /// with progress. On failure or cancel, the partial target is removed (never an item that was already there).
     public static func copyItem(_ source: String, to destination: String, cancel: CancelToken? = nil,
                                 progress: ((Int64) -> Void)? = nil) throws {
         if destination == source || destination.hasPrefix(source + "/") {
@@ -168,10 +168,14 @@ public enum FileOps {
         // Same volume: try a clone first (instant on APFS). copyfile falls back to a copy when it can't.
         if sameVolume(source, (destination as NSString).deletingLastPathComponent) { flags |= copyfile_flags_t(COPYFILE_CLONE) }
 
+        // Something already at the target is never ours to remove: COPYFILE_EXCL refuses it (EEXIST),
+        // and the cleanup below must not delete it.
+        var st = stat()
+        let existedBefore = lstat(destination, &st) == 0
         let rc = copyfile(source, destination, state, flags)
         let err = errno
         if rc != 0 || box.cancel?.isCancelled == true {
-            try? fm.removeItem(atPath: destination)
+            if !existedBefore && !(rc != 0 && err == EEXIST) { try? fm.removeItem(atPath: destination) }
             if box.cancel?.isCancelled == true { throw OperationError.cancelled }
             throw OperationError.failed((source as NSString).lastPathComponent, String(cString: strerror(err)))
         }

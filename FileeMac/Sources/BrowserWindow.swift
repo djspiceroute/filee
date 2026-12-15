@@ -366,6 +366,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // The folder that holds the selection (a tree list can select inside an expanded folder).
             toggleFavourite(pane.selectedItems.first?.parent ?? pane.path)
         case "focusFavourites": focusSidebar(section: 0)
+        case "toggleFavouritePath":
+            guard let a = args else { return false }
+            toggleFavourite(a)
         case "sendToDialog":
             // Foldee moves the open Open or Save dialog to the selected file, else to this folder. Delivered at once,
             // because Foldee is never the active app.
@@ -924,6 +927,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
             return hasSelection
         case "pasteHere": return Self.clipboardHasPaste
+        case "pasteIntoFolder": return Clipboard.board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        case "cutEmpty", "copyEmpty": return false
         case "undo": return !OperationCenter.shared.undoStack.undo.isEmpty
         case "redo": return !OperationCenter.shared.undoStack.redo.isEmpty
         case "back": return !activePane.tab.back.isEmpty
@@ -1008,16 +1013,51 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// The menu of a folder outside the file list: a path crumb, a tab. Explorer-style: open it anywhere, copy its path.
+    func folderMenu(_ folder: String, in pane: PaneController) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ run: @escaping () -> Void) { menu.addItem(ClosureMenuItem(title: title, handler: run)) }
+        add("Open") { [weak pane] in pane?.navigate(to: folder) }
+        add("Open in New Tab") { [weak pane] in pane?.newTab(path: folder) }
+        add("Open in Other Pane") { [weak self] in
+            guard let self else { return }
+            let other = self.panes[pane.index == 0 ? 1 : 0]
+            if !self.dualPane { self.setDual(true) }
+            other.navigate(to: folder)
+        }
+        menu.addItem(.separator())
+        add("Copy Path") { [weak self] in self?.copyText(folder, what: "path") }
+        add("Copy Path with ~") { [weak self] in self?.copyText(folder.abbreviatingHome, what: "path") }
+        let paste = ClosureMenuItem(title: "Paste Into Folder") { [weak self] in self?.pasteInto(folder) }
+        paste.isEnabled = canRun("pasteIntoFolder")
+        menu.autoenablesItems = false
+        menu.addItem(paste)
+        menu.addItem(.separator())
+        let fav = Theme.settings.favourites.contains { $0.path.expandingHome == folder }
+        add(fav ? "Remove from Favourites" : "Add to Favourites") { [weak self] in self?.toggleFavourite(folder) }
+        add("Open \(Theme.settings.terminalApp) Here") { [weak self] in self?.openTerminal(at: folder) }
+        add("Reveal in Finder") { [weak self] in self?.revealInFinder([folder]) }
+        return menu
+    }
+
     // MARK: Context menu
 
     func contextMenu(for items: [FileItem], in pane: PaneController) -> NSMenu {
         let menu = NSMenu()
+        // Items that can't run show greyed, not beeping when chosen (Explorer).
+        menu.autoenablesItems = false
         func add(_ title: String, _ id: String, args: String? = nil, to target: NSMenu = menu) {
             let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = [id] + (args.map { [$0] } ?? [])
             if let b = Keymap.shared.binding(for: id, args: args) { AppDelegate.showKey(b, on: it) }
+            it.isEnabled = canRun(id)
             target.addItem(it)
+        }
+        func submenu(_ title: String, _ sub: NSMenu) {
+            let it = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            it.submenu = sub
+            menu.addItem(it)
         }
         if items.isEmpty {
             let newItem = NSMenuItem(title: "New", action: nil, keyEquivalent: "")
@@ -1026,14 +1066,42 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Cut", "cutEmpty")
             add("Copy", "copyEmpty")
             add("Paste", "pasteHere")
+            add("Undo", "undo")
             menu.addItem(.separator())
+            // View and sort, as on Explorer's empty-space menu.
+            let view = NSMenu()
+            view.autoenablesItems = false
+            for (title, id) in [("List", "viewList"), ("Columns", "viewColumns"), ("Thumbnails", "viewThumbnails")] {
+                add(title, id, to: view)
+                view.items.last?.state = isOn(id) ? .on : .off
+            }
+            submenu("View", view)
+            if let sort = commandBarMenu("sortMenu") { submenu("Sort By", sort) }
+            add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
+            add("Reload", "reload")
+            menu.addItem(.separator())
+            if !AppDelegate.shared.state.dropStack.isEmpty {
+                add("Copy Drop Stack Here", "stackCopyHere")
+                add("Move Drop Stack Here", "stackMoveHere")
+                menu.addItem(.separator())
+            }
+            let inFavourites = Theme.settings.favourites.contains { $0.path.expandingHome == pane.path }
+            add(inFavourites ? "Remove Folder from Favourites" : "Add Folder to Favourites", "toggleFavouritePath", args: pane.path)
             add("Open \(Theme.settings.terminalApp) Here", "terminalHere")
             add("Calculate Folder Sizes", "folderSizes")
             add("Reveal in Finder", "revealInFinder")
+            add("Get Info", "info")
             appendActions(to: menu, items: [])
             return menu
         }
         add("Open", "open")
+        if items.count == 1, items[0].isFolder {
+            // A folder opens anywhere: a new tab, the other pane, Favourites.
+            add("Open in New Tab", "openInNewTab")
+            add("Open in Other Pane", "openInOtherPane")
+            let fav = Theme.settings.favourites.contains { $0.path.expandingHome == items[0].path }
+            add(fav ? "Remove from Favourites" : "Add to Favourites", "toggleFavouritePath", args: items[0].path)
+        }
         let files = items.filter { !$0.isFolder }
         if !files.isEmpty {
             let it = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")

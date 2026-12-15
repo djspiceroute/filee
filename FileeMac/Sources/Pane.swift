@@ -36,7 +36,13 @@ final class TabStrip: FlippedView {
     var onSelect: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
     var onNew: (() -> Void)?
-    private var buttons: [NSButton] = []
+    /// Each tab's folder: its tooltip, and what a right-click or a drop acts on.
+    var paths: [String] = []
+    var onMenu: ((Int) -> NSMenu?)?
+    var onDrop: ((_ tab: Int, _ urls: [URL], _ copy: Bool) -> Bool)?
+    /// A tab dragged sideways to a new place.
+    var onMove: ((_ from: Int, _ to: Int) -> Void)?
+    private var buttons: [TabButton] = []
     private let plus = iconButton("plus", tip: "New Tab (⌘T)", target: nil, action: #selector(newTab))
     private let overflow = iconButton("chevron.down", tip: "Hidden tabs", target: nil, action: #selector(showOverflow))
     /// The tabs sit in a clip view, so a scrolled tab never draws under the + or the chevron.
@@ -84,6 +90,20 @@ final class TabStrip: FlippedView {
 
     @objc private func clicked(_ b: NSButton) {
         if NSEvent.modifierFlags.contains(.option) || NSApp.currentEvent?.buttonNumber == 2 { onClose?(b.tag) } else { onSelect?(b.tag) }
+    }
+
+    func close(_ i: Int) { onClose?(i) }
+    func select(_ i: Int) { onSelect?(i) }
+    func menu(forTab i: Int) -> NSMenu? { onMenu?(i) }
+    func drop(on i: Int, urls: [URL], copy: Bool) -> Bool { onDrop?(i, urls, copy) ?? false }
+    func folder(of i: Int) -> String? { paths.indices.contains(i) ? paths[i] : nil }
+
+    /// A tab let go after a sideways drag: the slot under its centre is its new place.
+    func finishDrag(_ b: TabButton) {
+        let mid = b.frame.midX
+        var to = buttons.filter { $0 !== b }.filter { $0.frame.midX < mid }.count
+        to = min(max(0, to), buttons.count - 1)
+        if to != b.tag { onMove?(b.tag, to) } else { needsLayout = true }
     }
 
     /// The chevron's menu: 1 item per hidden tab, in strip order.
@@ -140,9 +160,13 @@ final class TabStrip: FlippedView {
 
     private func rebuildButtons() {
         buttons.forEach { $0.removeFromSuperview() }
+        let closable = titles.count > 1
         buttons = titles.map(\.singleLine).enumerated().map { i, t in
-            let b = NSButton(title: t, target: self, action: #selector(clicked(_:)))
+            let b = TabButton(tabTitle: t, target: self, action: #selector(clicked(_:)))
             b.tag = i
+            b.strip = self
+            b.closable = closable
+            b.isActiveTab = i == active
             b.isBordered = false
             b.wantsLayer = true
             b.layer?.cornerRadius = Theme.radius()
@@ -152,7 +176,8 @@ final class TabStrip: FlippedView {
                 .font: Theme.listFont(bold: isActive),
                 .foregroundColor: isActive ? Theme.fg : Theme.muted,
             ])
-            b.toolTip = "\(t)\nClick: show. ⌥-click: close."
+            let where_ = paths.indices.contains(i) ? paths[i].abbreviatingHome : t
+            b.toolTip = "\(where_)\nClick: show. Drag: move the tab. Right-click: more. Drop files: move or copy them here."
             clip.addSubview(b)
             return b
         }
@@ -165,7 +190,7 @@ final class TabStrip: FlippedView {
         let h = bounds.height
         let p = (h * 0.7).rounded()
         let maxW = max(60, min(Theme.listSize * 15, (bounds.width - 48) / CGFloat(max(1, buttons.count))))
-        let widths = buttons.map { min(maxW, $0.intrinsicContentSize.width + 28) }
+        let widths = buttons.map { min(maxW, $0.intrinsicContentSize.width + 28 + ($0.closable ? 14 : 0)) }
         let total = widths.reduce(0, +) + 4 * CGFloat(max(0, widths.count - 1))
         if bounds.width != lastWidth { revealActive = true; lastWidth = bounds.width }
         // Without overflow the + follows the last tab; with it, the + and the chevron hold the trailing edge.
@@ -198,6 +223,114 @@ final class TabStrip: FlippedView {
             plus.frame = NSRect(x: bounds.width - (p + 4) * 2, y: py, width: p, height: p)
             overflow.toolTip = Count.of(hiddenTabs.count, "hidden tab", "hidden tabs")
         }
+    }
+}
+
+/// 1 tab in the strip: a click shows it, a sideways drag moves it, the × (on the active tab and on hover) closes it,
+/// a right-click opens its menu, and files dropped on it go into its folder (hovering a moment shows the tab).
+final class TabButton: NSButton {
+    weak var strip: TabStrip?
+    var closable = false { didSet { updateClose() } }
+    var isActiveTab = false { didSet { updateClose() } }
+    private var hovering = false { didSet { updateClose() } }
+    private let closeButton = NSButton()
+    private var springTimer: Timer?
+
+    convenience init(tabTitle title: String, target: AnyObject?, action: Selector) {
+        self.init(frame: .zero)
+        self.title = title
+        self.target = target
+        self.action = action
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Tab")
+        closeButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+        closeButton.isBordered = false
+        closeButton.bezelStyle = .regularSquare
+        closeButton.contentTintColor = Theme.muted
+        closeButton.toolTip = "Close Tab (⌘W)"
+        closeButton.target = self
+        closeButton.action = #selector(closeClicked)
+        addSubview(closeButton)
+        registerForDraggedTypes([.fileURL])
+        updateClose()
+    }
+
+    private func updateClose() {
+        closeButton.isHidden = !(closable && (isActiveTab || hovering))
+    }
+
+    @objc private func closeClicked() { strip?.close(tag) }
+
+    override func layout() {
+        super.layout()
+        closeButton.frame = NSRect(x: bounds.width - 18, y: (bounds.height - 14) / 2, width: 14, height: 14)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func menu(for event: NSEvent) -> NSMenu? { strip?.menu(forTab: tag) }
+
+    /// A click, or a sideways drag that moves the tab (it follows the mouse, the strip finds its new slot on release).
+    override func mouseDown(with event: NSEvent) {
+        guard let window, event.clickCount == 1, closable else { return super.mouseDown(with: event) }
+        let start = event.locationInWindow
+        let x0 = frame.minX
+        var dragging = false
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if e.type == .leftMouseUp { break }
+            let dx = e.locationInWindow.x - start.x
+            if !dragging, abs(dx) > 6 {
+                dragging = true
+                superview?.addSubview(self, positioned: .above, relativeTo: nil)
+            }
+            if dragging { setFrameOrigin(NSPoint(x: x0 + dx, y: frame.minY)) }
+        }
+        if dragging { strip?.finishDrag(self) } else { sendAction(action, to: target) }
+    }
+
+    // MARK: Drop
+
+    private func operation(_ info: NSDraggingInfo) -> NSDragOperation {
+        guard let folder = strip?.folder(of: tag) else { return [] }
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard PathCrumbs.canDrop(urls, into: folder) else { return [] }
+        return dragOperation(info, into: folder, urls: urls)
+    }
+
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+        layer?.borderWidth = 2
+        layer?.borderColor = Theme.accent.cgColor
+        // Hovering shows the tab, so the drop can go into a folder inside it.
+        springTimer?.invalidate()
+        springTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
+            guard let self, !self.isActiveTab else { return }
+            self.strip?.select(self.tag)
+        }
+        return operation(info)
+    }
+
+    override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { operation(info) }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { endDrag() }
+
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+        defer { endDrag() }
+        guard let folder = strip?.folder(of: tag) else { return false }
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard PathCrumbs.canDrop(urls, into: folder) else { return false }
+        return strip?.drop(on: tag, urls: urls, copy: dragOperation(info, into: folder, urls: urls) == .copy) ?? false
+    }
+
+    private func endDrag() {
+        springTimer?.invalidate()
+        springTimer = nil
+        layer?.borderWidth = 0
     }
 }
 
@@ -278,6 +411,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         pathField.isHidden = true
         crumbs.onEdit = { [weak self] in self?.editPath() }
         crumbs.onGo = { [weak self] p in self?.goFromCrumb(p) }
+        crumbs.menuForFolder = { [weak self] p in
+            guard let self else { return nil }
+            self.window.activate(pane: self.index)
+            return self.window.folderMenu(p, in: self)
+        }
         crumbs.onDrop = { [weak self] urls, folder, copy in
             guard let self else { return false }
             self.window.activate(pane: self.index)
@@ -292,6 +430,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         tabStrip.onSelect = { [weak self] i in self?.showTab(i) }
         tabStrip.onClose = { [weak self] i in self?.closeTab(i) }
         tabStrip.onNew = { [weak self] in self?.newTab() }
+        tabStrip.onMenu = { [weak self] i in self?.tabMenu(i) }
+        tabStrip.onMove = { [weak self] from, to in self?.moveTab(from, to: to) }
+        tabStrip.onDrop = { [weak self] i, urls, copy in
+            guard let self, self.tabs.indices.contains(i) else { return false }
+            self.window.activate(pane: self.index)
+            return self.window.drop(urls: urls, into: self.tabs[i].path, copy: copy)
+        }
         typeBar.onSelect = { [weak self] f in self?.setTypeFilter(f) }
         filterLabel.lineBreakMode = .byTruncatingHead
         filterHint.alignment = .right
@@ -489,6 +634,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
             folderModel.stopWatching()
         }
         activeTab = i
+        tabStrip.paths = tabs.map(\.path)
         tabStrip.titles = tabs.map { $0.folder.name }
         tabStrip.active = i
         typeBar.selected = tab.types
@@ -522,6 +668,51 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         window.stateChanged()
     }
 
+    /// A tab dragged to a new place in the strip. The shown tab stays shown.
+    func moveTab(_ from: Int, to: Int) {
+        guard tabs.indices.contains(from), tabs.indices.contains(to), from != to else { return }
+        let shown = tabs[activeTab]
+        let t = tabs.remove(at: from)
+        tabs.insert(t, at: to)
+        activeTab = tabs.firstIndex { $0 === shown } ?? 0
+        tabStrip.paths = tabs.map(\.path)
+        tabStrip.titles = tabs.map { $0.folder.name }
+        tabStrip.active = activeTab
+        window.stateChanged()
+    }
+
+    func closeOtherTabs(_ keep: Int) {
+        guard tabs.indices.contains(keep), tabs.count > 1 else { return }
+        let kept = tabs[keep]
+        for t in tabs where t !== kept { t.folder.stopWatching() }
+        tabs = [kept]
+        activeTab = -1
+        showTab(0)
+        window.stateChanged()
+    }
+
+    /// The right-click menu of a tab.
+    func tabMenu(_ i: Int) -> NSMenu? {
+        guard tabs.indices.contains(i) else { return nil }
+        let folder = tabs[i].path
+        let menu = window.folderMenu(folder, in: self)
+        menu.autoenablesItems = false
+        menu.insertItem(.separator(), at: 0)
+        let close = ClosureMenuItem(title: "Close Tab") { [weak self] in self?.closeTab(i) }
+        close.isEnabled = tabs.count > 1
+        let others = ClosureMenuItem(title: "Close Other Tabs") { [weak self] in self?.closeOtherTabs(i) }
+        others.isEnabled = tabs.count > 1
+        let dup = ClosureMenuItem(title: "Duplicate Tab") { [weak self] in
+            guard let self else { return }
+            self.showTab(i)
+            self.newTab(path: folder)
+        }
+        // The folder menu's own Open is redundant on a tab: it starts with the tab commands instead.
+        if let open = menu.items.first(where: { $0.title == "Open" }) { menu.removeItem(open) }
+        for it in [dup, others, close] { menu.insertItem(it, at: 0) }
+        return menu
+    }
+
     func cycleTab(_ step: Int) {
         guard tabs.count > 1 else { return }
         showTab((activeTab + step + tabs.count) % tabs.count)
@@ -551,6 +742,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate {
         model.load(sync: !model.loaded)
         model.startWatching()
         updatePathLabel()
+        tabStrip.paths = tabs.map(\.path)
         tabStrip.titles = tabs.map { $0.folder.name }
         countContents()
         updateCount()

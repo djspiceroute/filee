@@ -18,6 +18,8 @@ final class PathCrumbs: NSView {
     var onGo: ((String) -> Void)?
     var onEdit: (() -> Void)?
     var onDrop: ((_ urls: [URL], _ folder: String, _ copy: Bool) -> Bool)?
+    /// Right-click on a folder: its menu (new tab, other pane, copy path, favourites).
+    var menuForFolder: ((String) -> NSMenu?)?
 
     private(set) var path = ""
     private var all: [Crumb] = []
@@ -27,6 +29,8 @@ final class PathCrumbs: NSView {
     private var active = true
     private var arrangedWidth: CGFloat = -1
     private var hover: Int?
+    /// The "›" after crumb i under the mouse: a click lists the folders inside crumb i (Windows Explorer).
+    private var hoverSeparator: Int?
     private var dropIndex: Int?
     private var dragged: [URL] = []
 
@@ -182,6 +186,10 @@ final class PathCrumbs: NSView {
             text.draw(with: NSRect(x: x, y: ((bounds.height - lineH) / 2).rounded(), width: max(0, c.rect.maxX - pad - x), height: lineH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             if !current {
+                if i == hoverSeparator {
+                    Theme.surface2.setFill()
+                    NSBezierPath(roundedRect: separatorRect(i).insetBy(dx: 1, dy: 1), xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
+                }
                 let sep = NSAttributedString(string: "›", attributes: [.font: currentFont, .foregroundColor: Theme.accent])
                 let sw = sep.size().width
                 sep.draw(at: NSPoint(x: c.rect.maxX + (separatorWidth - sw) / 2, y: ((bounds.height - lineH) / 2).rounded()))
@@ -195,6 +203,45 @@ final class PathCrumbs: NSView {
         shown.firstIndex { $0.rect.contains(point) }
     }
 
+    private func separatorRect(_ i: Int) -> NSRect {
+        NSRect(x: shown[i].rect.maxX, y: 0, width: separatorWidth, height: bounds.height)
+    }
+
+    /// The "›" under the point, after a folder with a path (not after "…" or the current folder).
+    private func separator(at point: NSPoint) -> Int? {
+        shown.indices.dropLast().first { separatorRect($0).contains(point) && shown[$0].path != nil }
+    }
+
+    /// The folders inside a crumb's folder, A to Z, without invisible ones; the one on the path is checked.
+    private func showChildren(of i: Int) {
+        guard let folder = shown[i].path else { return }
+        let next = i + 1 < shown.count ? shown[i + 1].path : nil
+        let url = URL(fileURLWithPath: folder)
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
+        let children = ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? [])
+            .filter { u in
+                let v = try? u.resourceValues(forKeys: Set(keys))
+                return v?.isDirectory == true && v?.isPackage != true
+            }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let menu = NSMenu()
+        if children.isEmpty {
+            let none = NSMenuItem(title: "No folders inside", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        for u in children.prefix(300) {
+            let item = NSMenuItem(title: u.lastPathComponent.singleLine, action: #selector(goFolded(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = u.path
+            item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            if u.path == next { item.state = .on }
+            menu.addItem(item)
+        }
+        let r = separatorRect(i)
+        menu.popUp(positioning: nil, at: NSPoint(x: r.minX, y: r.maxY + 2), in: self)
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func updateTrackingAreas() {
@@ -205,7 +252,14 @@ final class PathCrumbs: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let i = index(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        let sep = separator(at: point)
+        if sep != hoverSeparator {
+            hoverSeparator = sep
+            toolTip = sep == nil ? nil : "Folders inside “\(shown[sep!].title)”"
+            needsDisplay = true
+        }
+        let i = index(at: point)
         guard i != hover else { return }
         hover = i
         if let i, let p = shown[i].path {
@@ -218,6 +272,7 @@ final class PathCrumbs: NSView {
 
     override func mouseExited(with event: NSEvent) {
         hover = nil
+        hoverSeparator = nil
         needsDisplay = true
     }
 
@@ -225,7 +280,17 @@ final class PathCrumbs: NSView {
         click(at: convert(event.locationInWindow, from: nil))
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let i = index(at: point), let p = shown[i].path else { return nil }
+        return menuForFolder?(p)
+    }
+
     private func click(at point: NSPoint) {
+        if let s = separator(at: point) {
+            showChildren(of: s)
+            return
+        }
         guard let i = index(at: point), i < shown.count - 1 else {
             onEdit?()
             return
@@ -255,7 +320,10 @@ final class PathCrumbs: NSView {
 
     override func resetCursorRects() {
         guard let last = shown.last else { return }
-        for c in shown.dropLast() { addCursorRect(c.rect, cursor: .pointingHand) }
+        for (i, c) in shown.dropLast().enumerated() {
+            addCursorRect(c.rect, cursor: .pointingHand)
+            if c.path != nil { addCursorRect(separatorRect(i), cursor: .pointingHand) }
+        }
         addCursorRect(NSRect(x: last.rect.minX, y: 0, width: max(0, bounds.width - last.rect.minX), height: bounds.height), cursor: .iBeam)
     }
 

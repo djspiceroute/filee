@@ -1132,6 +1132,42 @@ def suites(fx: dict) -> dict:
             {"op": "wait", "ms": 800},
             {"op": "expect", "label": "the Size Browser stays for the tab; a folder inside the tree needs no walk", "view": "sizes",
              "sizeWalking": False},
+            # FSEvents (SPEC 3.5): a 3 MB file lands in A from outside Filee. After 1 s of quiet A is read again and the
+            # base's total follows, with no new walk: A now outweighs B.
+            {"op": "navigate", "pane": 0, "path": str(Path(A).parent)},
+            {"op": "waitSizeWalk", "label": "back at the base: no walk needed"},
+            {"op": "touch", "path": A + "/grow.bin", "bytes": 3_000_000},
+            {"op": "wait", "ms": 2000},
+            {"op": "waitSizeWalk", "label": "the refresh after the change ends"},
+            {"op": "expect", "label": "a change on disk updates the sizes without a new walk: A goes first",
+             "sizeRows": ["A", "B"], "sizeWalking": False, "sizeRefreshesAtLeast": 1},
+            {"op": "theme", "theme": "light"},
+            {"op": "screenshot", "name": "08b-sizes-refreshed-light"},
+            {"op": "theme", "theme": "dark"},
+            {"op": "screenshot", "name": "08b-sizes-refreshed-dark"},
+            # Skipped folders: A, listed in Settings > Features > "Size Browser also skips" (settings.json), stands in
+            # for Desktop (a test can't touch the real one). The walk skips it and says so.
+            {"op": "settings", "set": {"sizeSkipFolders": [A]}},
+            {"op": "waitSizeWalk", "label": "the walk with A skipped ends"},
+            {"op": "expect", "label": "a skipped folder has no size and is counted in the line above the rows",
+             "sizeSkipped": 1, "sizeRows": ["B"], "sizeStatusContains": ["1 folder skipped"]},
+            {"op": "theme", "theme": "light"},
+            {"op": "screenshot", "name": "08c-sizes-skipped-light"},
+            {"op": "theme", "theme": "dark"},
+            {"op": "screenshot", "name": "08c-sizes-skipped-dark"},
+            {"op": "theme", "theme": "light"},
+            {"op": "select", "pane": 0, "names": ["A"]},
+            {"op": "key", "keys": "right"},
+            {"op": "wait", "ms": 300},
+            {"op": "waitSizeWalk", "label": "entering the skipped folder walks it"},
+            {"op": "expect", "label": "opening a skipped folder sizes it: the walk starts there", "path": A,
+             "sizeSkipped": 0, "sizeRows": ["grow.bin"], "sizeStatusLacks": "skipped"},
+            {"op": "settings", "set": {"sizeSkipFolders": []}},
+            {"op": "waitSizeWalk", "label": "the skip list is cleared"},
+            # Every Size Browser option sits in Settings > Features (DJ, 20th December 2026).
+            {"op": "settings", "set": {"sizeSkipFolders": ["~/Library/Developer"], "sizeRefreshDelay": 2.5}},
+            {"op": "settingsPane", "id": "features", "name": "08d-settings-size-browser"},
+            {"op": "settings", "set": {"sizeSkipFolders": [], "sizeRefreshDelay": 1}},
             {"op": "key", "keys": "cmd+5"},
             {"op": "expect", "label": "cmd+5 goes back to the list", "view": "list"},
         ],
@@ -1503,13 +1539,47 @@ def worst_suite(fx: dict) -> list:
         {"op": "theme", "theme": "dark"},
         {"op": "screenshot", "name": "huge-select-all-dark"},
         {"op": "theme", "theme": "light"},
+        {"op": "measure", "pane": 0, "query": "", "label": "memory after Select All in the list, 50,000 files"},
+        # Size Browser (SPEC 3.5): the walk of the 50,000-file folder never blocks the main thread and ends within
+        # its budget; leaving the view drops the tree, so the memory check below covers the footprint after it.
+        {"op": "key", "keys": "cmd+6"},
+        {"op": "wait", "ms": 200},
+        {"op": "waitSizeWalk", "label": f"the Size Browser walks {HUGE_FILES:,} files within budget", "budgetMs": budget(1000)},
+        {"op": "expect", "label": f"the Size Browser counts {HUGE_FILES:,} files", "view": "sizes",
+         "sizeStatusContains": [f"{HUGE_FILES:,} files"]},
+        {"op": "screenshot", "name": "huge-sizes-light"},
+        {"op": "theme", "theme": "dark"},
+        {"op": "screenshot", "name": "huge-sizes-dark"},
+        {"op": "theme", "theme": "light"},
+        # No filter keystroke here ("query": ""): a filter that hides selected rows deselects them, in every view.
+        {"op": "measure", "pane": 0, "query": "", "label": "memory in the Size Browser, 50,000 files"},
+        {"op": "key", "keys": "cmd+5"},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "leaving the Size Browser drops it and its tree, and keeps the whole selection",
+         "view": "list", "sizeViewsAlive": 0, "statusBar": f"{HUGE_FILES:,} selected"},
+        # A reload with 50,000 rows selected: the selection comes back in 1 pass (row(forItem:) per path took 77 s).
+        # Measured 3.4-3.8 s, nearly all in AppKit's selection of 50,000 rows and what follows it: the guard is for the 77 s.
+        {"op": "measure", "pane": 0, "label": "memory after leaving the Size Browser, 50,000 files", "budgetMs": budget(5000)},
+        {"op": "navigate", "pane": 0, "path": W},
+        {"op": "key", "keys": "cmd+6"},
+        {"op": "wait", "ms": 200},
+        {"op": "waitSizeWalk", "label": "the Size Browser walks the worst-case names, loops and the locked folder", "budgetMs": budget(1000)},
+        {"op": "expect", "label": "the locked folder counts as unreadable; the symlink loops aren't followed",
+         "view": "sizes", "sizeStatusContains": ["unreadable"]},
+        {"op": "screenshot", "name": "w-sizes-light"},
+        {"op": "theme", "theme": "dark"},
+        {"op": "screenshot", "name": "w-sizes-dark"},
+        {"op": "theme", "theme": "light"},
+        {"op": "key", "keys": "cmd+5"},
+        {"op": "wait", "ms": 300},
+        {"op": "measure", "pane": 0, "label": "memory after the worst-case Size Browser"},
         {"op": "measureOpen", "pane": 0, "path": W, "budgetMs": budget(150)},
         {"op": "wait", "ms": 3000},  # the app's own memory relief runs 2 s after a folder change
         {"op": "measure", "pane": 0},
         # SPEC 1.3 sets 125 MB for 2 panes and 4 tabs; this home has 19 tabs and just selected 50,000 files (about 120 MB).
         # 180, not 150: malloc_zone_pressure_relief doesn't always return freed memory (CLAUDE.md's measured fact,
         # 112-190 MB range) — 150 flaked run to run for a known allocator quirk, not a leak.
-        {"op": "expect", "label": "memory under 180 MB after the 50,000-file folder, 19 tabs", "memoryBelowMB": 180},
+        {"op": "expect", "label": "memory under 180 MB after the 50,000-file folder and its size walk, 19 tabs", "memoryBelowMB": 180},
     ]
     # Tab overflow: pane 2 holds 15 tabs, then 40. The chevron lists the hidden tabs; choosing one selects it and scrolls it into view.
     steps += [

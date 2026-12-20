@@ -896,7 +896,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             fileView.select(paths: pendingSelection, scroll: true)
             pendingSelection = []
         }
-        if fileView.selectedItems.isEmpty, reloaded, !m.visible.isEmpty, m.query.isEmpty {
+        if !fileView.hasSelection, reloaded, !m.visible.isEmpty, m.query.isEmpty {
             fileView.selectVisible(0)
         }
         if reloaded { autoThumbnails(m) }
@@ -951,7 +951,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if action != nil { layout() }
         // An empty folder, an unreadable one or a filter with no match changes no selection, so AppKit sends no
         // notice: the status bar kept the last folder's selection ("34 selected").
-        if fileView.selectedItems.isEmpty { window.selectionChanged(in: self) }
+        if !fileView.hasSelection { window.selectionChanged(in: self) }
         updateFilterBar()
         countContents()
         updateCount()
@@ -1226,7 +1226,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let selected = fileView.selectedItems.map(\.path)
         for v in views.values { v.styleChanged() }
         fileView.modelChanged(reloaded: false)
-        if fileView.selectedItems.isEmpty && !selected.isEmpty { fileView.select(paths: selected, scroll: false) }
+        if !fileView.hasSelection && !selected.isEmpty { fileView.select(paths: selected, scroll: false) }
         updatePathLabel()
         crumbs.styleChanged()
         // The tab names, the path and the type filter follow the file list's size.
@@ -1241,6 +1241,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     var selectedItems: [FileItem] { fileView.selectedItems }
+    var hasSelection: Bool { fileView.hasSelection }
     var targetFolder: String { fileView.targetFolder }
 
     // MARK: Filter (decision 17)

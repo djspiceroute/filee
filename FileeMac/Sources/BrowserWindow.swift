@@ -1053,7 +1053,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// Whether a command can run now: the command bar greys out the ones that can't (and the menus, later).
     func canRun(_ id: String) -> Bool {
         guard panes.count == 2 else { return false }
-        let hasSelection = !activePane.selectedItems.isEmpty
+        // Called once per command bar button: building 50,000 selected items for each cost a pass apiece.
+        let hasSelection = activePane.hasSelection
         switch id {
         case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
             return hasSelection

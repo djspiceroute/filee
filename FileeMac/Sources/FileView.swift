@@ -10,6 +10,8 @@ protocol FileView: AnyObject {
     /// Re-reads the pane's folder model. `reloaded`: the content came from disk (keep selection by path).
     func modelChanged(reloaded: Bool)
     var selectedItems: [FileItem] { get }
+    /// Whether anything is selected, without building `selectedItems` (50,000 items after Select All).
+    var hasSelection: Bool { get }
     func select(paths: [String], scroll: Bool)
     /// Selects the row at `index` of the visible list (the filter's best match).
     func selectVisible(_ index: Int)
@@ -29,6 +31,10 @@ protocol FileView: AnyObject {
     /// Expand: every closed folder in view opens, 1 level per call. Collapse: every folder closes.
     /// False when the view has no tree or nothing changed.
     func expandAll(_ expand: Bool) -> Bool
+}
+
+extension FileView {
+    var hasSelection: Bool { !selectedItems.isEmpty }
 }
 
 /// Events from a view to its pane.

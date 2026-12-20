@@ -464,13 +464,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
-    static func memoryFootprint() -> UInt64 {
+    static func memoryFootprint() -> UInt64 { vmInfo()?.phys_footprint ?? 0 }
+
+    /// The highest footprint since launch: freed memory malloc keeps after a peak still counts in the footprint (QA).
+    static func memoryFootprintPeak() -> UInt64 { UInt64(max(0, vmInfo()?.ledger_phys_footprint_peak ?? 0)) }
+
+    private static func vmInfo() -> task_vm_info_data_t? {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let kr = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
         }
-        return kr == KERN_SUCCESS ? info.phys_footprint : 0
+        return kr == KERN_SUCCESS ? info : nil
     }
 
     // MARK: Menus

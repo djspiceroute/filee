@@ -149,6 +149,71 @@ final class CoreTests: XCTestCase {
         XCTAssertLessThan(partial.nodes[0].total.files, 30)
     }
 
+    func testSizeTreeSkipsPrivacyFolders() throws {
+        touch("h/Desktop/x", String(repeating: "a", count: 1000))
+        touch("h/Documents/d", "d")
+        touch("h/Library/Containers/com.example.other/Data/y", String(repeating: "a", count: 2000))
+        touch("h/Library/Containers/own.filee/Data/z", String(repeating: "a", count: 30))
+        touch("h/Library/Group Containers/group.example/w", String(repeating: "a", count: 4000))
+        touch("h/Library/Preferences/p", String(repeating: "a", count: 5))
+        touch("h/Projects/extra/e", String(repeating: "a", count: 7))
+        touch("h/Projects/keep", String(repeating: "a", count: 11))
+        let skip = PrivacyFolders.skipper(home: path("h"), ownContainers: ["own.filee"], extra: [path("h/Projects/extra")])
+        let tree = SizeTree.build(path("h"), skip: skip)
+        XCTAssertTrue(tree.complete)
+        XCTAssertEqual(tree.skipped, 5)
+        XCTAssertEqual(tree.unreadable, 0)
+        XCTAssertEqual(tree.nodes[0].total.bytes, 30 + 5 + 11)
+        guard let desktop = tree.node(at: path("h/Desktop")), let own = tree.node(at: path("h/Library/Containers/own.filee")) else {
+            return XCTFail("folders not in the tree")
+        }
+        XCTAssertEqual(tree.nodes[desktop].state, .skipped)
+        XCTAssertEqual(tree.nodes[own].state, .sized)
+        XCTAssertNil(tree.node(at: path("h/Library/Containers/com.example.other/Data")), "a skipped folder isn't walked")
+        // A walk that starts at a guarded folder reads it: Nic chose it.
+        let inside = SizeTree.build(path("h/Desktop"), skip: skip)
+        XCTAssertEqual(inside.skipped, 0)
+        // Through a symlink to the home folder: the walk's paths are spelled under the link.
+        try FileManager.default.createSymbolicLink(atPath: path("link"), withDestinationPath: path("h"))
+        let linked = PrivacyFolders.skipper(home: path("h"), ownContainers: ["own.filee"], extra: [path("h/Projects/extra")], root: path("link"))
+        let viaLink = SizeTree.build(path("link"), skip: linked)
+        XCTAssertEqual(viaLink.skipped, 5)
+        XCTAssertEqual(viaLink.nodes[0].total.bytes, 30 + 5 + 11)
+        XCTAssertFalse(linked(path("linkx/Desktop")), "a sibling that only starts with the root's name")
+        XCTAssertEqual(inside.nodes[0].total.bytes, 1000)
+    }
+
+    func testSizeTreeRefreshed() throws {
+        touch("r/a", String(repeating: "a", count: 100))
+        touch("r/big/c", String(repeating: "a", count: 5000))
+        touch("r/big/deep/e", "e")
+        touch("r/small/f", String(repeating: "a", count: 10))
+        touch("r/other/g", String(repeating: "a", count: 20))
+        let tree = SizeTree.build(path("r"))
+        touch("r/big/deep/e2", String(repeating: "a", count: 300))
+        touch("r/new/sub/n", String(repeating: "a", count: 40))
+        try fm.removeItem(atPath: path("r/small"))
+        touch("r/other/g", String(repeating: "a", count: 999))  // not reported: keeps its walked size
+        // FSEvents reports the folder whose content changed; "r/new/sub" isn't in the tree, so its nearest folder is read.
+        guard let fresh = tree.refreshed([path("r/big/deep"), path("r"), path("r/new/sub"), "/elsewhere"]) else {
+            return XCTFail("refresh cancelled")
+        }
+        XCTAssertEqual(tree.nodes[0].total.bytes, 5131, "the old tree doesn't change")
+        XCTAssertNil(fresh.node(at: path("r/small")))
+        XCTAssertEqual(fresh.usage(at: path("r/big"))?.bytes, 5301)
+        XCTAssertEqual(fresh.usage(at: path("r/new"))?.bytes, 40)
+        XCTAssertEqual(fresh.usage(at: path("r/new/sub"))?.files, 1)
+        XCTAssertEqual(fresh.usage(at: path("r/other"))?.bytes, 20)
+        XCTAssertEqual(fresh.nodes[0].total.bytes, 100 + 5301 + 40 + 20)
+        XCTAssertEqual(fresh.nodes[0].total.folders, 5)
+        // Every node still comes after its parent (sumTotals depends on it).
+        for (i, n) in fresh.nodes.enumerated() where n.parent >= 0 { XCTAssertLessThan(Int(n.parent), i) }
+        // Reported again, the folder takes its real size; the rest matches a new walk.
+        let again = fresh.refreshed([path("r/other")])
+        XCTAssertEqual(again?.nodes[0].total, DirectoryLister.usage(path("r")))
+        XCTAssertNil(tree.refreshed([path("r")], cancelled: { true }))
+    }
+
     // MARK: Formatting
 
     func testFormatSize() {
@@ -734,6 +799,31 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(d.hideSingleTabBar, false)
         XCTAssertEqual(d.openZipsInFilee, true)
         XCTAssertEqual(try decode(#"{"openZipsInFilee": false}"#).openZipsInFilee, false)
+    }
+
+    func testSizeBrowserSettings() throws {
+        let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
+        let d = try decode("{}")
+        XCTAssertEqual(d.sizeSkipPrivateFolders, true)
+        XCTAssertEqual(d.sizeSkipFolders, [])
+        XCTAssertEqual(d.sizeRefreshDelay, 1)
+        let s = try decode(#"{"sizeSkipPrivateFolders": false, "sizeSkipFolders": ["~/Library/Developer"], "sizeRefreshDelay": 99}"#)
+        XCTAssertEqual(s.sizeSkipPrivateFolders, false)
+        XCTAssertEqual(s.sizeSkipFolders, ["~/Library/Developer"])
+        XCTAssertEqual(s.sizeRefreshDelay, 10)
+        XCTAssertEqual(try decode(#"{"sizeRefreshDelay": 0}"#).sizeRefreshDelay, 0.2)
+        let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s)
+        // The switch off leaves only the listed folders; "~/" means the home folder.
+        let skip = PrivacyFolders.skipper(home: "/Users/x", privacy: false, extra: ["~/Library/Developer"])
+        XCTAssertFalse(skip("/Users/x/Desktop"))
+        XCTAssertFalse(skip("/Users/x/Library/Containers/com.example.other"))
+        XCTAssertTrue(skip("/Users/x/Library/Developer"))
+        let on = PrivacyFolders.skipper(home: "/Users/x")
+        XCTAssertTrue(on("/Users/x/Desktop"))
+        XCTAssertTrue(on("/Users/x/Library/Containers/com.example.other"))
+        XCTAssertFalse(on("/Users/x/Library/Containers"))
+        XCTAssertFalse(on("/Users/x/Projects"))
     }
 
     func testNewSettingsPaneFieldsRoundTrip() throws {

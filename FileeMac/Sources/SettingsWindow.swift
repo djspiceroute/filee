@@ -41,6 +41,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var themePopup: NSPopUpButton?
     private var sizeUnitPopup: NSPopUpButton?
     private var hideTabBarSwitch: NSSwitch?
+    // Features pane, Size Browser
+    private var sizeSkipPrivateSwitch: NSSwitch?
+    private var sizeSkipFoldersField: NSTextField?
+    private var sizeRefreshSlider: NSSlider?
+    private var sizeRefreshValueLabel: NSTextField?
     // Search pane
     private var searchScopePopup: NSPopUpButton?
     private var searchEnginePopup: NSPopUpButton?
@@ -138,6 +143,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if let idx = themeOptions.firstIndex(of: AppDelegate.shared.state.theme) { themePopup?.selectItem(at: idx) }
         sizeUnitPopup?.selectItem(at: Theme.settings.sizeUnitBase1000 ? 1 : 0)
         hideTabBarSwitch?.state = Theme.settings.hideSingleTabBar ? .on : .off
+        sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
+        sizeSkipFoldersField?.stringValue = Self.foldersText(Theme.settings.sizeSkipFolders)
+        sizeRefreshSlider?.doubleValue = Theme.settings.sizeRefreshDelay
+        sizeRefreshValueLabel?.stringValue = Self.secondsText(Theme.settings.sizeRefreshDelay)
         if let idx = searchScopeOptions.firstIndex(of: Theme.settings.searchScope) { searchScopePopup?.selectItem(at: idx) }
         searchEnginePopup?.selectItem(at: Theme.settings.searchEngine == "walk" ? 1 : 0)
         searchLimitPopup?.selectItem(at: searchLimitOptions.lastIndex { $0 <= Theme.settings.searchLimit } ?? 2)
@@ -291,6 +300,25 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 initial: Theme.settings.defaultConflictChoice,
                 store: { self.defaultConflictPopup = $0 },
                 action: #selector(changeDefaultConflictChoice(_:))),
+            labeledSwitch(
+                title: "Size Browser: skip private folders",
+                caption: "Sizing a folder leaves out the ones macOS asks about (Desktop, Documents, Downloads, "
+                    + "iCloud Drive, Mail, other apps' data), so it never asks. Open a skipped folder to size it.",
+                initial: Theme.settings.sizeSkipPrivateFolders,
+                store: { self.sizeSkipPrivateSwitch = $0 },
+                action: #selector(toggleSizeSkipPrivate(_:))),
+            labeledTextField(
+                title: "Size Browser also skips:",
+                initial: Self.foldersText(Theme.settings.sizeSkipFolders),
+                store: { self.sizeSkipFoldersField = $0 },
+                action: #selector(changeSizeSkipFolders(_:)), choose: .addFolder),
+            labeledSlider(
+                title: "Size Browser refresh after (s):",
+                range: 0.2...10,
+                initial: Theme.settings.sizeRefreshDelay,
+                store: { self.sizeRefreshSlider = $0 },
+                valueLabelStore: { self.sizeRefreshValueLabel = $0 },
+                action: #selector(changeSizeRefreshDelay(_:))),
             labeledSwitch(
                 title: "Open zips in Filee",
                 caption: "A double-click extracts the zip next to it. Off: it opens in Archive Utility. Zips with "
@@ -495,7 +523,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     /// 1 labeled text field, title + field, stacked like labeledPicker.
     /// What a field's Choose… button picks, so a path, an app or a font is never typed by hand.
-    enum Choose { case folder, app, font }
+    /// `addFolder`: the chosen folder joins the list in the field ("; " between folders).
+    enum Choose { case folder, addFolder, app, font }
 
     private func labeledTextField(title: String, initial: String,
                                    store: (NSTextField) -> Void, action: Selector, choose: Choose? = nil) -> NSView {
@@ -647,21 +676,25 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func choose(_ kind: Choose, for field: NSTextField) {
         switch kind {
-        case .folder, .app:
+        case .folder, .addFolder, .app:
             let panel = NSOpenPanel()
-            panel.canChooseDirectories = kind == .folder
+            panel.canChooseDirectories = kind != .app
             panel.canChooseFiles = kind == .app
             panel.allowsMultipleSelection = false
             if kind == .app {
                 panel.allowedContentTypes = [.application]
                 panel.directoryURL = URL(fileURLWithPath: "/Applications")
-            } else {
+            } else if kind == .folder {
                 panel.directoryURL = URL(fileURLWithPath: field.stringValue.expandingHome)
             }
             guard let w = window else { return }
             panel.beginSheetModal(for: w) { [weak self, weak field] r in
                 guard r == .OK, let url = panel.url, let field, let self else { return }
-                field.stringValue = kind == .app ? url.deletingPathExtension().lastPathComponent : url.path.abbreviatingHome
+                switch kind {
+                case .app: field.stringValue = url.deletingPathExtension().lastPathComponent
+                case .addFolder: field.stringValue = Self.foldersText(Self.folders(field.stringValue) + [url.path.abbreviatingHome])
+                default: field.stringValue = url.path.abbreviatingHome
+                }
                 if let a = field.action { NSApp.sendAction(a, to: self, from: field) }
             }
         case .font:
@@ -867,6 +900,31 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
+
+    @objc private func toggleSizeSkipPrivate(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.sizeSkipPrivateFolders = sender.state == .on }
+    }
+
+    @objc private func changeSizeSkipFolders(_ sender: NSTextField) {
+        let list = Self.folders(sender.stringValue)
+        sender.stringValue = Self.foldersText(list)
+        AppDelegate.shared.updateSettings { $0.sizeSkipFolders = list }
+    }
+
+    @objc private func changeSizeRefreshDelay(_ sender: NSSlider) {
+        let v = (sender.doubleValue * 10).rounded() / 10
+        sizeRefreshValueLabel?.stringValue = Self.secondsText(v)
+        AppDelegate.shared.updateSettings { $0.sizeRefreshDelay = v }
+    }
+
+    /// The skip list in 1 field: folders apart by ";" (a path can hold a comma; ";" is rare in names).
+    static func folders(_ text: String) -> [String] {
+        text.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func foldersText(_ list: [String]) -> String { list.joined(separator: "; ") }
+
+    static func secondsText(_ v: Double) -> String { String(format: "%.1f", v) }
 
     @objc private func editSettingsFile(_ sender: NSButton) {
         AppDelegate.shared.openConfig(AppDelegate.shared.config.settingsURL)

@@ -58,6 +58,12 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sizeUnitBase1000: Bool
     /// Hide a pane's tab bar while it has a single tab.
     public var hideSingleTabBar: Bool
+    /// Size Browser: skip the folders macOS guards with a privacy prompt (`PrivacyFolders`) when a walk starts above them.
+    public var sizeSkipPrivateFolders: Bool
+    /// Size Browser: more folders every walk leaves out ("~/Library/Developer"), unless the walk starts inside one.
+    public var sizeSkipFolders: [String]
+    /// Size Browser: seconds of quiet after a change on disk before the changed folders are read again (0.2-10).
+    public var sizeRefreshDelay: Double
     /// Disk search (SPEC 7.3) without `in:`: "mac" (every local disk), "home" or "folder" (the folder it starts from).
     public var searchScope: String
     /// "spotlight" (the walk only where Spotlight doesn't look: temporary folders, network shares) or "walk" (always walk
@@ -105,6 +111,9 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = nil
         sizeUnitBase1000 = false
         hideSingleTabBar = false
+        sizeSkipPrivateFolders = true
+        sizeSkipFolders = []
+        sizeRefreshDelay = 1
         searchScope = "mac"
         searchEngine = "spotlight"
         searchLimit = 5000
@@ -141,6 +150,9 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = (try? c.decodeIfPresent(ConflictChoice.self, forKey: .defaultConflictChoice))?.flatMap { $0 } ?? d.defaultConflictChoice
         sizeUnitBase1000 = try c.decodeIfPresent(Bool.self, forKey: .sizeUnitBase1000) ?? d.sizeUnitBase1000
         hideSingleTabBar = try c.decodeIfPresent(Bool.self, forKey: .hideSingleTabBar) ?? d.hideSingleTabBar
+        sizeSkipPrivateFolders = try c.decodeIfPresent(Bool.self, forKey: .sizeSkipPrivateFolders) ?? d.sizeSkipPrivateFolders
+        sizeSkipFolders = try c.decodeIfPresent([String].self, forKey: .sizeSkipFolders) ?? d.sizeSkipFolders
+        sizeRefreshDelay = min(10, max(0.2, try c.decodeIfPresent(Double.self, forKey: .sizeRefreshDelay) ?? d.sizeRefreshDelay))
         let scope = try c.decodeIfPresent(String.self, forKey: .searchScope)
         searchScope = ["mac", "home", "folder"].contains(scope ?? "") ? scope! : d.searchScope
         searchEngine = try c.decodeIfPresent(String.self, forKey: .searchEngine) == "walk" ? "walk" : d.searchEngine

@@ -305,6 +305,9 @@ final class QAHarness {
                     case "defaultConflictChoice": return s.defaultConflictChoice?.rawValue == v as? String
                     case "revealInNewTab": return s.revealInNewTab == v as? Bool
                     case "hideSingleTabBar": return s.hideSingleTabBar == v as? Bool
+                    case "sizeSkipFolders": return s.sizeSkipFolders == v as? [String]
+                    case "sizeSkipPrivateFolders": return s.sizeSkipPrivateFolders == v as? Bool
+                    case "sizeRefreshDelay": return s.sizeRefreshDelay == (v as? NSNumber)?.doubleValue
                     case "searchScope": return s.searchScope == v as? String
                     case "searchEngine": return s.searchEngine == v as? String
                     case "searchLimit": return s.searchLimit == (v as? NSNumber)?.intValue
@@ -344,6 +347,24 @@ final class QAHarness {
         case "expect":
             record(step, ok: check(step), observed(step))
             done()
+
+        case "waitSizeWalk":
+            // Until the Size Browser's walk, and any FSEvents refresh, has ended. "budgetMs": the walk's own time.
+            let start = Date()
+            let budget = step["budgetMs"] as? Double ?? 0
+            func poll() {
+                let v = self.pane(step).fileView as? SizeView
+                if v?.isBusy == false || Date().timeIntervalSince(start) > 30 {
+                    let ms = v?.lastWalkMs ?? -1
+                    let ok = v?.isBusy == false && (budget == 0 || (ms >= 0 && ms <= budget))
+                    self.record(step, ok: ok, ["walk_ms": ms.rounded(), "budget_ms": budget, "refreshes": v?.refreshCount ?? -1,
+                                               "size_status": v?.statusText ?? ""])
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+                }
+            }
+            poll()
 
         case "edit":
             // Edit menu actions, as ⌘D / ⌘X / ⌘F reach them through the menu.
@@ -561,8 +582,9 @@ final class QAHarness {
 
         case "touch":
             // A file that appears in the folder from outside Filee (Dropbox, a script): FSEvents reloads the pane.
+            // "bytes" gives it a size (zeros), as the Size Browser's FSEvents test needs.
             let path = (step["path"] as? String ?? "").expandingHome
-            let ok = FileManager.default.createFile(atPath: path, contents: Data())
+            let ok = FileManager.default.createFile(atPath: path, contents: Data(count: step["bytes"] as? Int ?? 0))
             record(step, ok: ok)
             done()
 
@@ -592,8 +614,11 @@ final class QAHarness {
             let before = Double(AppDelegate.memoryFootprint()) / 1_048_576
             if step["relief"] as? Bool == true { malloc_zone_pressure_relief(nil, 0) }
             let mem = Double(AppDelegate.memoryFootprint()) / 1_048_576
-            record(step, ["path": p.path, "items": p.folderModel.items.count, "list_ms": listMs.rounded(), "lister_ms": p.folderModel.loadMilliseconds, "filter_ms": filterMs.rounded(),
-                          "memory_mb": mem.rounded(), "memory_before_relief_mb": before.rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
+            // "budgetMs": the reload on screen (listing, rows, the selection carried over) must fit in it.
+            let listBudget = step["budgetMs"] as? Double ?? 0
+            record(step, ok: listBudget == 0 || listMs <= listBudget, ["path": p.path, "items": p.folderModel.items.count, "list_ms": listMs.rounded(), "lister_ms": p.folderModel.loadMilliseconds, "filter_ms": filterMs.rounded(),
+                          "memory_mb": mem.rounded(), "memory_before_relief_mb": before.rounded(),
+                          "memory_peak_mb": (Double(AppDelegate.memoryFootprintPeak()) / 1_048_576).rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
             done()
 
         case "dragDivider":
@@ -1032,6 +1057,7 @@ final class QAHarness {
                 "dual": wc.dualPane, "paneSplit": wc.paneSplit, "tabs": p.tabs.count, "activeTab": p.activeTab, "hiddenTabs": p.tabStrip.hiddenTabs.count, "count": p.countLabel.stringValue, "status": wc.toast.text,
                 "statusBar": wc.statusBar.left.stringValue, "message": p.messageLabel.isHidden ? "" : p.messageLabel.stringValue,
                 "favourites": wc.sidebar.favouritesOutline, "info": InfoPanel.shared.shownText,
+                "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? "", "sizeViewsAlive": SizeView.alive,
                 "tint": p.container.tint?.base.hex ?? "", "tintSource": p.container.tint?.source ?? "",
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles]
     }
@@ -1073,6 +1099,11 @@ final class QAHarness {
         if let v = step["view"] as? String { ok = ok && p.tab.view.rawValue == v }
         if let r = step["sizeRows"] as? [String] { ok = ok && Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(r.count)) == r }
         if let w = step["sizeWalking"] as? Bool { ok = ok && (p.fileView as? SizeView)?.isWalking == w }
+        if let n = step["sizeViewsAlive"] as? Int { ok = ok && SizeView.alive == n }
+        if let n = step["sizeSkipped"] as? Int { ok = ok && (p.fileView as? SizeView)?.skippedCount == n }
+        if let n = step["sizeRefreshesAtLeast"] as? Int { ok = ok && ((p.fileView as? SizeView)?.refreshCount ?? -1) >= n }
+        if let t = step["sizeStatusContains"] as? [String] { ok = ok && t.allSatisfy { ((p.fileView as? SizeView)?.statusText ?? "").contains($0) } }
+        if let t = step["sizeStatusLacks"] as? String { ok = ok && !((p.fileView as? SizeView)?.statusText ?? "").contains(t) }
         if let a = step["activePane"] as? Int { ok = ok && wc.activePaneIndex == a }
         // Location colours: the pane's colour (hex of the place colour), where it came from, and what shows it.
         if let t = step["tint"] as? String {

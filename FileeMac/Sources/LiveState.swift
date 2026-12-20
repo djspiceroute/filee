@@ -60,9 +60,9 @@ enum LiveState {
         ]
         if let w = app.activeWindow, !w.panes.isEmpty {
             let pane = w.activePane
-            let sel = pane.fileView == nil ? [] : pane.selectedItems.map(\.path)
+            let sel = pane.fileView == nil ? [] : pane.selectedItems
             state["active_path"] = pane.path
-            state["selection"] = Array(sel.prefix(selectionLimit))
+            state["selection"] = sel.prefix(selectionLimit).map(\.path)
             state["selection_count"] = sel.count
             state["dual_pane"] = w.dualPane
             state["active_pane"] = w.activePaneIndex

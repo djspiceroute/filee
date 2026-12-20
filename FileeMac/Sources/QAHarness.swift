@@ -634,7 +634,8 @@ final class QAHarness {
             // "budgetMs": the reload on screen (listing, rows, the selection carried over) must fit in it.
             let listBudget = step["budgetMs"] as? Double ?? 0
             record(step, ok: listBudget == 0 || listMs <= listBudget, ["path": p.path, "items": p.folderModel.items.count, "list_ms": listMs.rounded(), "lister_ms": p.folderModel.loadMilliseconds, "filter_ms": filterMs.rounded(),
-                          "memory_mb": mem.rounded(), "memory_before_relief_mb": before.rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
+                          "memory_mb": mem.rounded(), "memory_before_relief_mb": before.rounded(),
+                          "memory_peak_mb": (Double(AppDelegate.memoryFootprintPeak()) / 1_048_576).rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
             done()
 
         case "dragDivider":

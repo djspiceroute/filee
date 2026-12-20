@@ -495,6 +495,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     // MARK: FileView
 
     var selectedItems: [FileItem] { table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].item : nil } }
+    var hasSelection: Bool { !table.selectedRowIndexes.isEmpty }
 
     func select(paths: [String], scroll: Bool) {
         let wanted = Set(paths)

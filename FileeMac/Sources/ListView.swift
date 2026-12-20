@@ -543,6 +543,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.selectedRowIndexes.compactMap { (outline.item(atRow: $0) as? ListNode)?.item }
     }
 
+    var hasSelection: Bool { !outline.selectedRowIndexes.isEmpty }
+
     func select(paths: [String], scroll doScroll: Bool) {
         var rows = IndexSet()
         if paths.count <= 64 {

@@ -248,7 +248,11 @@ final class QAHarness {
 
         case "select":
             let p = pane(step)
-            let want = (step["names"] as? [String] ?? []).map { (p.targetFolder as NSString).appendingPathComponent($0) }
+            // Search results come from many folders: a name is looked up among them.
+            let want = (step["names"] as? [String] ?? []).map { name in
+                p.folderModel.isSearch ? (p.folderModel.visible.first { $0.name == name }?.path ?? name)
+                    : (p.targetFolder as NSString).appendingPathComponent(name)
+            }
             p.fileView.select(paths: want, scroll: true)
             p.focusContent()
             record(step, ok: p.selectedItems.count == want.count, ["selected": names(p.selectedItems)])

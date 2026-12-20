@@ -631,7 +631,9 @@ final class QAHarness {
             let before = Double(AppDelegate.memoryFootprint()) / 1_048_576
             if step["relief"] as? Bool == true { malloc_zone_pressure_relief(nil, 0) }
             let mem = Double(AppDelegate.memoryFootprint()) / 1_048_576
-            record(step, ["path": p.path, "items": p.folderModel.items.count, "list_ms": listMs.rounded(), "lister_ms": p.folderModel.loadMilliseconds, "filter_ms": filterMs.rounded(),
+            // "budgetMs": the reload on screen (listing, rows, the selection carried over) must fit in it.
+            let listBudget = step["budgetMs"] as? Double ?? 0
+            record(step, ok: listBudget == 0 || listMs <= listBudget, ["path": p.path, "items": p.folderModel.items.count, "list_ms": listMs.rounded(), "lister_ms": p.folderModel.loadMilliseconds, "filter_ms": filterMs.rounded(),
                           "memory_mb": mem.rounded(), "memory_before_relief_mb": before.rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
             done()
 

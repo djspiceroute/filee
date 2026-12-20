@@ -1229,8 +1229,10 @@ def worst_suite(fx: dict) -> list:
         {"op": "measure", "pane": 0, "label": "memory in the Size Browser, 50,000 files"},
         {"op": "key", "keys": "cmd+5"},
         {"op": "wait", "ms": 500},
-        {"op": "expect", "label": "leaving the Size Browser drops it and its tree", "view": "list", "sizeViewsAlive": 0},
-        {"op": "measure", "pane": 0, "label": "memory after leaving the Size Browser, 50,000 files"},
+        {"op": "expect", "label": "leaving the Size Browser drops it and its tree, and keeps the whole selection",
+         "view": "list", "sizeViewsAlive": 0, "statusBar": f"{HUGE_FILES:,} selected"},
+        # A reload with 50,000 rows selected: the selection comes back in 1 pass (row(forItem:) per path took 77 s).
+        {"op": "measure", "pane": 0, "label": "memory after leaving the Size Browser, 50,000 files", "budgetMs": budget(1500)},
         {"op": "navigate", "pane": 0, "path": W},
         {"op": "key", "keys": "cmd+6"},
         {"op": "wait", "ms": 200},

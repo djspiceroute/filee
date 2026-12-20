@@ -545,15 +545,27 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func select(paths: [String], scroll doScroll: Bool) {
         var rows = IndexSet()
-        var missing: Set<String> = []
-        for p in paths {
-            if let n = nodeCache[p], outline.row(forItem: n) >= 0 { rows.insert(outline.row(forItem: n)) } else { missing.insert(p) }
-        }
-        // Children of expanded folders aren't in the cache: scan the rows only for those. Nothing expanded: no such rows
-        // (a scan of 50,000 rows for the last folder's selection cost 100 ms per folder opened).
-        if !missing.isEmpty, !expandedPaths.isEmpty {
+        if paths.count <= 64 {
+            // A few paths: row(forItem:) for each. It walks the rows, so it's no way to carry 50,000 (77 s in the worst suite).
+            var missing: Set<String> = []
+            for p in paths {
+                if let n = nodeCache[p], case let r = outline.row(forItem: n), r >= 0 { rows.insert(r) } else { missing.insert(p) }
+            }
+            // Children of expanded folders aren't in the cache: scan the rows only for those. Nothing expanded: no such rows
+            // (a scan of 50,000 rows for the last folder's selection cost 100 ms per folder opened).
+            if !missing.isEmpty, !expandedPaths.isEmpty {
+                for r in 0..<outline.numberOfRows {
+                    if let n = outline.item(atRow: r) as? ListNode, missing.contains(n.item.path) { rows.insert(r) }
+                }
+            }
+        } else if expandedPaths.isEmpty {
+            // Nothing expanded: row i is roots[i]. 1 pass over the roots.
+            let wanted = Set(paths)
+            for (i, n) in roots.enumerated() where wanted.contains(n.item.path) { rows.insert(i) }
+        } else {
+            let wanted = Set(paths)
             for r in 0..<outline.numberOfRows {
-                if let n = outline.item(atRow: r) as? ListNode, missing.contains(n.item.path) { rows.insert(r) }
+                if let n = outline.item(atRow: r) as? ListNode, wanted.contains(n.item.path) { rows.insert(r) }
             }
         }
         outline.selectRowIndexes(rows, byExtendingSelection: false)

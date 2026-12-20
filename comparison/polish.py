@@ -115,7 +115,12 @@ def run(apps: list[dict], evidence: Path, judges: list[str]) -> dict:
                 front(app)
                 time.sleep(1)
                 p = ev / f"{mode}.png"
-                if screenshot(app, p):
+                for _ in range(3):  # a window can be redrawing right after the switch
+                    if screenshot(app, p):
+                        break
+                    front(app)
+                    time.sleep(1.5)
+                if p.exists():
                     shots[mode] = p
                     luma[mode] = ax("luma", str(p)).get("luma")
             session.close(app, [demo])

@@ -40,6 +40,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private var themePopup: NSPopUpButton?
     private var sizeUnitPopup: NSPopUpButton?
     private var hideTabBarSwitch: NSSwitch?
+    // Colours pane
+    private var colourThemePopup: NSPopUpButton?
+    private let locationRows = NSStackView()
+    /// The rows scroll once they pass `locationRowsMaxHeight`: many volumes and folders still fit the window.
+    private let locationScroll = NSScrollView()
+    private var locationScrollHeight: NSLayoutConstraint?
+    private let locationRowsMaxHeight: CGFloat = 260
+    private var locationSection: NSView?
 
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300),
@@ -104,6 +112,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         if let idx = themeOptions.firstIndex(of: AppDelegate.shared.state.theme) { themePopup?.selectItem(at: idx) }
         sizeUnitPopup?.selectItem(at: Theme.settings.sizeUnitBase1000 ? 1 : 0)
         hideTabBarSwitch?.state = Theme.settings.hideSingleTabBar ? .on : .off
+        refreshColours()
     }
 
     // MARK: Panes
@@ -132,6 +141,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 store: { self.quitFinderSwitch = $0 },
                 action: #selector(toggleQuitFinderOnLaunch(_:))),
         ])
+        panes["colours"] = buildColoursPane()
         panes["browser"] = paneView(title: "Browser", rows: [
             labeledSwitch(
                 title: "Show hidden files by default",
@@ -580,6 +590,226 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
 
+    // MARK: Colours (SPEC 3, Location colours: the colour theme and the Location colours)
+
+    private let colourThemeOptions = ["accent", "location"]
+
+    private func buildColoursPane() -> NSView {
+        locationRows.orientation = .vertical
+        locationRows.alignment = .leading
+        locationRows.spacing = 6
+        let heading = NSTextField(labelWithString: "Location colours")
+        heading.font = .boldSystemFont(ofSize: 13)
+        let caption = NSTextField(wrappingLabelWithString: "Each pane takes the colour of the place it shows: the bar over it, "
+            + "its tabs and path, its selection. A volume keeps its sidebar colour, your Mac is blue, and a folder you add "
+            + "colours everything inside it. Click a colour to change it.")
+        caption.textColor = .secondaryLabelColor
+        caption.font = .systemFont(ofSize: 11)
+        caption.preferredMaxLayoutWidth = 408
+        let add = NSButton(title: "Add Folder…", target: self, action: #selector(addLocationFolder(_:)))
+        add.bezelStyle = .rounded
+        add.toolTip = "Choose a folder: it and everything inside it get their own colour."
+        let doc = FlippedView()
+        locationRows.translatesAutoresizingMaskIntoConstraints = false
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(locationRows)
+        locationScroll.documentView = doc
+        locationScroll.hasVerticalScroller = true
+        locationScroll.autohidesScrollers = true
+        locationScroll.drawsBackground = false
+        locationScroll.borderType = .noBorder
+        locationScroll.translatesAutoresizingMaskIntoConstraints = false
+        let clip = locationScroll.contentView
+        NSLayoutConstraint.activate([
+            locationRows.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            locationRows.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
+            locationRows.topAnchor.constraint(equalTo: doc.topAnchor),
+            locationRows.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+            doc.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            doc.topAnchor.constraint(equalTo: clip.topAnchor),
+            doc.widthAnchor.constraint(equalTo: clip.widthAnchor),
+            locationScroll.widthAnchor.constraint(equalToConstant: 420),
+        ])
+        locationScrollHeight = locationScroll.heightAnchor.constraint(equalToConstant: 30)
+        locationScrollHeight?.isActive = true
+        let section = NSStackView(views: [heading, caption, locationScroll, add])
+        section.orientation = .vertical
+        section.alignment = .leading
+        section.spacing = 8
+        locationSection = section
+        let pane = paneView(title: "Colours", rows: [
+            labeledPicker(
+                title: "Colour theme:",
+                options: [("accent", "System accent"), ("location", "Location colours")],
+                initial: Theme.settings.colourTheme,
+                store: { self.colourThemePopup = $0 },
+                action: #selector(changeColourTheme(_:))),
+            section,
+        ])
+        refreshColours()
+        return pane
+    }
+
+    /// The places to colour: the mounted volumes (from the sidebar), then every entry in settings.json's locationColours.
+    private var locationEntries: [(key: String, title: String, colour: NSColor, custom: Bool, isVolume: Bool)] {
+        let volumes = AppDelegate.shared.activeWindow?.sidebar?.volumeColours ?? []
+        let overrides = Theme.settings.locationColours
+        var out: [(key: String, title: String, colour: NSColor, custom: Bool, isVolume: Bool)] = []
+        for v in volumes {
+            let tint = Theme.paneTintIgnoringTheme(for: v.root, volumes: volumes)
+            out.append((v.name, v.root == "/" ? "\(v.name) (this Mac)" : v.name, NSColor(tint.base), overrides[v.name] != nil, true))
+        }
+        let names = Set(volumes.map(\.name))
+        for key in overrides.keys.sorted() where !names.contains(key) {
+            guard let c = LocationColours.colour(overrides[key] ?? "") else { continue }
+            out.append((key, key.hasPrefix("/") || key.hasPrefix("~") ? key : "\(key) (not mounted)", NSColor(c), true, false))
+        }
+        return out
+    }
+
+    /// Rebuilds the rows from settings.json and the mounted volumes: on show, and after every change.
+    func refreshColours() {
+        if let idx = colourThemeOptions.firstIndex(of: Theme.settings.colourTheme) { colourThemePopup?.selectItem(at: idx) }
+        locationRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for e in locationEntries {
+            let well = NSColorWell(style: .minimal)
+            well.color = e.colour
+            well.identifier = NSUserInterfaceItemIdentifier(e.key)
+            well.target = self
+            well.action = #selector(locationColourChanged(_:))
+            well.toolTip = "Click to choose the colour for \(e.title)"
+            well.setAccessibilityLabel("Colour for \(e.title)")
+            well.translatesAutoresizingMaskIntoConstraints = false
+            well.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            well.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            let name = NSTextField(labelWithString: e.title)
+            name.lineBreakMode = .byTruncatingHead
+            name.toolTip = e.title
+            name.translatesAutoresizingMaskIntoConstraints = false
+            name.widthAnchor.constraint(equalToConstant: 260).isActive = true
+            var views: [NSView] = [well, name]
+            if e.custom {
+                let key = e.key
+                let b = NSButton(title: e.isVolume ? "Reset" : "Remove", target: nil, action: nil)
+                b.bezelStyle = .rounded
+                b.controlSize = .small
+                b.toolTip = e.isVolume ? "Back to the sidebar's colour for this volume" : "This folder takes its volume's colour again"
+                b.identifier = NSUserInterfaceItemIdentifier(key)
+                b.target = self
+                b.action = #selector(removeLocationColour(_:))
+                views.append(b)
+            }
+            let row = NSStackView(views: views)
+            row.orientation = .horizontal
+            row.spacing = 8
+            locationRows.addArrangedSubview(row)
+        }
+        locationRows.layoutSubtreeIfNeeded()
+        locationScrollHeight?.constant = min(locationRows.fittingSize.height, locationRowsMaxHeight)
+        // The rows only show in the Location theme: dimmed in the accent theme, still there to set up first.
+        locationSection?.alphaValue = Theme.locationTheme ? 1 : 0.55
+        if window?.contentView === panes["colours"] { resizeToFit(panes["colours"]) }
+    }
+
+    @objc private func changeColourTheme(_ sender: NSPopUpButton) {
+        guard colourThemeOptions.indices.contains(sender.indexOfSelectedItem) else { return }
+        AppDelegate.shared.updateSettings { $0.colourTheme = self.colourThemeOptions[sender.indexOfSelectedItem] }
+        refreshColours()
+    }
+
+    /// The colour panel sends a change for every step of a drag: settings.json is written once it rests (0.3 s).
+    private var pendingColours: [String: String] = [:]
+
+    @objc private func locationColourChanged(_ sender: NSColorWell) {
+        guard let key = sender.identifier?.rawValue, let rgb = sender.color.rgb else { return }
+        pendingColours[key] = rgb.hex
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(commitColours), object: nil)
+        perform(#selector(commitColours), with: nil, afterDelay: 0.3)
+    }
+
+    @objc private func commitColours() {
+        let changes = pendingColours
+        pendingColours = [:]
+        guard !changes.isEmpty else { return }
+        // The well still tied to the open colour panel: the rebuilt row's well takes over, so the panel keeps working.
+        let activeKey = wells.first { $0.isActive }?.identifier?.rawValue
+        AppDelegate.shared.updateSettings { s in
+            for (k, v) in changes { s.locationColours[k] = v }
+        }
+        refreshColours()
+        if let activeKey, let well = wells.first(where: { $0.identifier?.rawValue == activeKey }) { well.activate(true) }
+    }
+
+    /// Every colour well in the rows.
+    private var wells: [NSColorWell] {
+        func find(_ v: NSView) -> [NSColorWell] { (v as? NSColorWell).map { [$0] } ?? v.subviews.flatMap(find) }
+        return find(locationRows)
+    }
+
+    @objc private func removeLocationColour(_ sender: NSButton) {
+        guard let key = sender.identifier?.rawValue else { return }
+        AppDelegate.shared.updateSettings { $0.locationColours[key] = nil }
+        refreshColours()
+    }
+
+    @objc private func addLocationFolder(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add"
+        panel.message = "Choose a folder: it and everything inside it take the colour you give it."
+        panel.directoryURL = URL(fileURLWithPath: AppDelegate.shared.activeWindow?.activePane.path ?? NSHomeDirectory())
+        guard let w = window else { return }
+        panel.beginSheetModal(for: w) { [weak self] r in
+            guard r == .OK, let url = panel.url else { return }
+            self?.addLocationColour(path: url.path)
+        }
+    }
+
+    /// A new folder entry, in the 1st tag colour no other entry uses (green first: the mock-up's client folder).
+    func addLocationColour(path: String) {
+        let key = canonicalFolder(path).abbreviatingHome
+        let used = Set(Theme.settings.locationColours.values.map { $0.lowercased() })
+        let pick = ["green", "purple", "teal", "pink", "orange", "red", "yellow", "grey"].first { !used.contains($0) } ?? "green"
+        AppDelegate.shared.updateSettings { s in
+            if s.locationColours[key] == nil { s.locationColours[key] = pick }
+        }
+        refreshColours()
+    }
+
+    // MARK: QA
+
+    /// Puts a pane in this window for a screenshot (QA's settingsPane step). The window isn't ordered in: QA never
+    /// brings anything to the front.
+    func qaShow(pane id: String) -> NSView? {
+        guard let pane = panes[id], let window else { return nil }
+        refreshColours()
+        window.contentView = pane
+        window.toolbar?.selectedItemIdentifier = .init(id)
+        resizeToFit(pane)
+        pane.layoutSubtreeIfNeeded()
+        return pane
+    }
+
+    /// The Colours pane's controls, driven as a click would (QA): the theme popup, then a colour well.
+    func qaPickColourTheme(_ theme: String) -> Bool {
+        guard let popup = colourThemePopup, let i = colourThemeOptions.firstIndex(of: theme) else { return false }
+        popup.selectItem(at: i)
+        changeColourTheme(popup)
+        return Theme.settings.colourTheme == theme
+    }
+
+    func qaSetLocationColour(key: String, hex: String) -> Bool {
+        guard let well = wells.first(where: { $0.identifier?.rawValue == key }) else { return false }
+        well.color = NSColor(hex: hex)
+        locationColourChanged(well)
+        commitColours()
+        return Theme.settings.locationColours[key] == hex.lowercased()
+    }
+
+    var qaLocationTitles: [String] { locationEntries.map(\.title) }
+
     // MARK: NSToolbarDelegate
 
     private let toolbarInfo: [(String, String, String)] = [
@@ -587,6 +817,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         ("browser", "Browser", "safari"),
         ("features", "Features", "wrench.and.screwdriver"),
         ("appearance", "Appearance", "paintbrush"),
+        ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
     ]
 

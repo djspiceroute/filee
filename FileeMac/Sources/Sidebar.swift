@@ -114,6 +114,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     }
 
     private var volumeDetails: [String: VolumeInfo] = [:]
+    /// The volumes in the sidebar with their colours (mount point, name, colour): the panes' Location colours.
+    private(set) var volumeColours: [(root: String, name: String, colour: NSColor)] = []
     /// README screenshots (screenshots.py): these volumes instead of the mounted ones, so no real volume shows.
     var demoVolumes: [(path: String, info: VolumeInfo)]? { didSet { reload() } }
     private var detailsLoading = false
@@ -162,10 +164,14 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             return Row(.volume, known?.name ?? (path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent), path, detail: known?.free ?? "")
         }
         let colours = Icons.volumeColours(volumes.filter { $0.path != "/" }.map(\.name))
+        volumeColours = volumes.map { (root: $0.path, name: $0.name, colour: colours[$0.name] ?? Theme.folderIcon) }
         for v in volumes {
             let info = volumeDetails[v.path]
+            // Location colours: each volume shows the colour its panes take (settings.json can change it).
+            let colour = Theme.paneTint(for: v.path, volumes: volumeColours).map { NSColor($0.base) } ?? colours[v.name] ?? Theme.folderIcon
             v.volumeStyle = Icons.volumeStyle(path: v.path, name: v.name, isLocal: info?.isLocal, isInternal: info?.isInternal,
-                                              color: colours[v.name] ?? Theme.folderIcon)
+                                              color: colour)
+            if v.path == "/", Theme.locationTheme { v.volumeStyle?.color = colour }
         }
         sections[1].rows = volumes
         if demoVolumes == nil { loadVolumeDetails(urls) }
@@ -185,6 +191,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         for s in sections { outline.expandItem(s) }
         expandFavourites(sections[0].rows, collapsed: Set(app.state.collapsedFavourites))
         restoring = false
+        // A volume mounted, renamed or recoloured: the panes on it take its colour.
+        for p in window.panes { p.tintChanged() }
         // A settings change or a new volume keeps the selected row.
         if let kept {
             for i in 0..<outline.numberOfRows {
@@ -225,6 +233,11 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         outline.selectRowIndexes([i], byExtendingSelection: false)
         outline.scrollRowToVisible(i)
         outline.window?.makeFirstResponder(outline)
+    }
+
+    /// A volume row's icon colour by volume name, as hex (QA: the sidebar and the pane agree).
+    func qaVolumeColourHex(_ name: String) -> String? {
+        sections[1].rows.first { $0.name == name }?.volumeStyle?.color.rgb?.hex
     }
 
     /// The selected row, for QA.

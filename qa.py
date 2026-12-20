@@ -1215,6 +1215,7 @@ def worst_suite(fx: dict) -> list:
         {"op": "theme", "theme": "dark"},
         {"op": "screenshot", "name": "huge-select-all-dark"},
         {"op": "theme", "theme": "light"},
+        {"op": "measure", "pane": 0, "query": "", "label": "memory after Select All in the list, 50,000 files"},
         # Size Browser (SPEC 3.5): the walk of the 50,000-file folder never blocks the main thread and ends within
         # its budget; leaving the view drops the tree, so the memory check below covers the footprint after it.
         {"op": "key", "keys": "cmd+6"},

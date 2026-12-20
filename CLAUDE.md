@@ -7,7 +7,7 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 ## Layout
 
 ```
-FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk), FileOps and Transfer (copyfile,
+FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
                   undo records), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys,
                   FavouriteTree (the sidebar's favourites nested by path).
                   Unit tests in FileeCore/Tests.

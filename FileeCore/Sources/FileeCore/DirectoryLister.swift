@@ -43,7 +43,7 @@ public enum DirectoryLister {
         }
     }
 
-    static func normalised(_ path: String) -> String {
+    public static func normalised(_ path: String) -> String {
         var p = path
         while p.count > 1, p.hasSuffix("/") { p.removeLast() }
         return p
@@ -192,32 +192,41 @@ public enum DirectoryLister {
         public init() {}
     }
 
-    private static let fileAllocSize: UInt32 = 0x0000_0004
+    static let fileAllocSize: UInt32 = 0x0000_0004
 
-    /// Logical size, size on disk, files and folders of a folder tree. Asks only for name, type and the 2 sizes,
-    /// so it walks faster than `list`. Doesn't follow symlinks. `cancelled` is checked per folder;
-    /// `progress` gets the totals so far, at most 4 times a second.
-    public static func usage(_ path: String, cancelled: () -> Bool = { false }, progress: ((Usage) -> Void)? = nil) -> Usage {
-        var u = Usage()
-        var reported = ProcessInfo.processInfo.systemUptime
-        var stack = [normalised(path)]
-        let bufferSize = 256 * 1024
-        let buffer = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: 16)
-        defer { buffer.deallocate() }
-        var request = attrlist()
-        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-        request.commonattr = cmnReturnedAttrs | cmnName | cmnError | cmnObjType
-        request.fileattr = fileTotalSize | fileAllocSize
+    /// 1 folder's own content for a size walk: the usage of its files (`folders` counts its direct sub-folders)
+    /// and the names of those sub-folders. Symlinks count as files and are never followed.
+    public struct FolderContent: Sendable {
+        public var own = Usage()
+        public var subfolders: [String] = []
+    }
 
-        while let dir = stack.popLast() {
-            if cancelled() { break }
+    /// Reads folders 1 at a time for size walks (`usage`, `SizeTree`): getattrlistbulk asks only for name, type and
+    /// the 2 sizes, so it reads faster than `list`; FileManager where the file system lacks it.
+    /// Holds a 256 KB buffer: make 1 per walk, on the walking thread.
+    public final class FolderReader {
+        private let bufferSize = 256 * 1024
+        private let buffer: UnsafeMutableRawPointer
+        private var request = attrlist()
+
+        public init() {
+            buffer = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: 16)
+            request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+            request.commonattr = cmnReturnedAttrs | cmnName | cmnError | cmnObjType
+            request.fileattr = fileTotalSize | fileAllocSize
+        }
+
+        deinit { buffer.deallocate() }
+
+        /// nil when the folder can't be opened (permissions, gone).
+        public func read(_ dir: String) -> FolderContent? {
             let fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-            guard fd >= 0 else { continue }
+            guard fd >= 0 else { return nil }
             defer { close(fd) }
-            var supported = true
+            var content = FolderContent()
             while true {
                 let count = getattrlistbulk(fd, &request, buffer, bufferSize, packInvalAttrs)
-                if count < 0 { supported = false; break }
+                if count < 0 { return fallback(dir) }
                 if count == 0 { break }
                 var entry = buffer
                 for _ in 0..<count {
@@ -235,39 +244,64 @@ public enum DirectoryLister {
                     entry += length
                     guard error == 0, returned.commonattr & cmnName != 0 else { continue }
                     if objType == vDir {
-                        u.folders += 1
-                        stack.append(dir == "/" ? "/" + String(cString: namePtr) : dir + "/" + String(cString: namePtr))
+                        content.own.folders += 1
+                        content.subfolders.append(String(cString: namePtr))
                         continue
                     }
-                    u.files += 1
-                    if returned.fileattr & fileTotalSize != 0 { u.bytes += max(0, p.loadUnaligned(as: Int64.self)) }
+                    content.own.files += 1
+                    if returned.fileattr & fileTotalSize != 0 { content.own.bytes += max(0, p.loadUnaligned(as: Int64.self)) }
                     p += 8
-                    if returned.fileattr & fileAllocSize != 0 { u.allocated += max(0, p.loadUnaligned(as: Int64.self)) }
+                    if returned.fileattr & fileAllocSize != 0 { content.own.allocated += max(0, p.loadUnaligned(as: Int64.self)) }
                 }
             }
-            if !supported { addFallbackUsage(dir, into: &u, stack: &stack) }
+            return content
+        }
+
+        /// FileManager for 1 folder, for file systems without getattrlistbulk.
+        private func fallback(_ dir: String) -> FolderContent? {
+            let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileSizeKey, .totalFileAllocatedSizeKey]
+            guard let urls = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: keys) else { return nil }
+            var content = FolderContent()
+            for url in urls {
+                let v = try? url.resourceValues(forKeys: Set(keys))
+                if v?.isDirectory == true, v?.isSymbolicLink != true {
+                    content.own.folders += 1
+                    content.subfolders.append(url.lastPathComponent)
+                    continue
+                }
+                content.own.files += 1
+                content.own.bytes += Int64(v?.totalFileSize ?? 0)
+                content.own.allocated += Int64(v?.totalFileAllocatedSize ?? 0)
+            }
+            return content
+        }
+    }
+
+    /// `parent + "/" + name`, with "/" as a parent.
+    public static func join(_ parent: String, _ name: String) -> String {
+        parent == "/" ? "/" + name : parent + "/" + name
+    }
+
+    /// Logical size, size on disk, files and folders of a folder tree (`FolderReader`, depth first).
+    /// Doesn't follow symlinks. `cancelled` is checked per folder; `progress` gets the totals so far, at most 4 times a second.
+    public static func usage(_ path: String, cancelled: () -> Bool = { false }, progress: ((Usage) -> Void)? = nil) -> Usage {
+        var u = Usage()
+        var reported = ProcessInfo.processInfo.systemUptime
+        var stack = [normalised(path)]
+        let reader = FolderReader()
+        while let dir = stack.popLast() {
+            if cancelled() { break }
+            guard let c = reader.read(dir) else { continue }
+            u.bytes += c.own.bytes
+            u.allocated += c.own.allocated
+            u.files += c.own.files
+            u.folders += c.own.folders
+            for name in c.subfolders { stack.append(join(dir, name)) }
             if let progress, ProcessInfo.processInfo.systemUptime - reported > 0.25 {
                 reported = ProcessInfo.processInfo.systemUptime
                 progress(u)
             }
         }
         return u
-    }
-
-    /// FileManager for 1 folder, for file systems without getattrlistbulk.
-    private static func addFallbackUsage(_ dir: String, into u: inout Usage, stack: inout [String]) {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileSizeKey, .totalFileAllocatedSizeKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: keys) else { return }
-        for url in urls {
-            let v = try? url.resourceValues(forKeys: Set(keys))
-            if v?.isDirectory == true, v?.isSymbolicLink != true {
-                u.folders += 1
-                stack.append(url.path)
-                continue
-            }
-            u.files += 1
-            u.bytes += Int64(v?.totalFileSize ?? 0)
-            u.allocated += Int64(v?.totalFileAllocatedSize ?? 0)
-        }
     }
 }

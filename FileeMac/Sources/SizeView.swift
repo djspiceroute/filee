@@ -81,6 +81,8 @@ final class SizeBarCellView: NSTableCellView {
 /// Size Browser (SPEC 3.5, ⌘6): the folder's items largest first, with their share of the folder.
 /// 1 background walk (SizeTree) sizes every folder under the folder it started from: entering a sub-folder
 /// or coming back up to that folder needs no new walk. The tree goes when this view goes (another view, pane closed).
+/// FSEvents keeps it current: after 1 s of quiet the changed folders are read again and their parents follow.
+/// Privacy-guarded folders under the walk's root (`PrivacyFolders`) are skipped; entering one walks it.
 final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDelegate {
     private enum Column: String, CaseIterable {
         case name, bar, size, percent, items
@@ -118,6 +120,22 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     private var generation = 0
     private var folder = ""
     private var frameObserver: NSObjectProtocol?
+
+    /// FSEvents over the tree's root: changed folders wait here for 1 s of quiet, or for the walk to end.
+    private var watchID: UUID?
+    private var watchedRoot = ""
+    private var canonicalRoot = ""
+    private var pendingChanges = Set<String>()
+    private var pendingAll = false
+    private var quiet: DispatchWorkItem?
+    private var refreshToken: CancelToken?
+    static let quietSeconds = 1.0
+
+    /// For QA: folders skipped like the privacy ones (a test can't touch the real Desktop).
+    static var qaSkipped: [String] = []
+    /// For QA: how long the last walk took, and how many FSEvents refreshes were applied.
+    private(set) var lastWalkMs = 0.0
+    private(set) var refreshCount = 0
 
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
@@ -166,6 +184,9 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
 
     deinit {
         walkToken?.cancel()
+        refreshToken?.cancel()
+        quiet?.cancel()
+        FolderWatch.shared.unsubscribe(watchID)
         if let frameObserver { NotificationCenter.default.removeObserver(frameObserver) }
     }
 
@@ -184,31 +205,106 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     // MARK: Walk
 
     /// Starts a walk unless the folder is inside the tree, or inside the walk that runs.
+    /// A skipped folder is in the tree without sizes: entering it walks it.
     private func ensureWalk(for path: String) {
+        if let t = tree, let n = t.node(at: path), t.nodes[n].state == .skipped { return startWalk(path) }
         if let w = walkingRoot, path == w || path.hasPrefix(w == "/" ? "/" : w + "/") { return }
         if walkingRoot == nil, let t = tree, t.node(at: path) != nil { return }
         startWalk(path)
     }
 
+    /// What a walk leaves out: the privacy folders, Filee's own container excepted.
+    private static func skipper() -> (String) -> Bool {
+        PrivacyFolders.skipper(ownContainers: [Bundle.main.bundleIdentifier ?? ""], extra: qaSkipped)
+    }
+
     private func startWalk(_ path: String) {
         walkToken?.cancel()
+        refreshToken?.cancel()
+        refreshToken = nil
         generation += 1
         let gen = generation
         let token = CancelToken()
         walkToken = token
         walkingRoot = path
         tree = nil
+        watch(path)
+        let skip = Self.skipper()
         let started = Profile.now
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = SizeTree.build(path, cancelled: { token.isCancelled }, progress: { snapshot in
+            let result = SizeTree.build(path, skip: skip, cancelled: { token.isCancelled }, progress: { snapshot in
                 DispatchQueue.main.async { self?.walkUpdated(snapshot, gen: gen, done: false) }
             })
+            let ms = (Profile.now - started) * 1000
             DispatchQueue.main.async {
                 Profile.mark("size walk \(result.nodes.count) folders", started)
+                self?.lastWalkMs = ms
                 self?.walkUpdated(result, gen: gen, done: true)
             }
         }
         refreshRows()
+    }
+
+    /// For QA (a new skip list): walks the tree's root again.
+    func rewalk() {
+        guard let root = walkingRoot ?? tree?.root else { return }
+        startWalk(root)
+    }
+
+    // MARK: Changes on disk
+
+    /// Watches the walk's root for its whole life: changes during the walk wait for its end.
+    private func watch(_ root: String) {
+        pendingChanges.removeAll()
+        pendingAll = false
+        quiet?.cancel()
+        guard root != watchedRoot || watchID == nil else { return }
+        FolderWatch.shared.unsubscribe(watchID)
+        watchedRoot = root
+        canonicalRoot = canonicalPath(root)
+        watchID = FolderWatch.shared.subscribeTree(root) { [weak self] changed, all in self?.diskChanged(changed, all: all) }
+    }
+
+    /// FSEvents reports canonical paths (/private/var); the tree holds the path the pane shows.
+    private func treePath(_ canonical: String) -> String {
+        guard canonicalRoot != watchedRoot, canonical.hasPrefix(canonicalRoot) else { return canonical }
+        return watchedRoot + canonical.dropFirst(canonicalRoot.count)
+    }
+
+    private func diskChanged(_ changed: [String], all: Bool) {
+        if all { pendingAll = true }
+        for c in changed { pendingChanges.insert(treePath(c)) }
+        quiet?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.applyChanges() }
+        quiet = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.quietSeconds, execute: work)
+    }
+
+    /// After 1 s of quiet: reads the changed folders again in the background. A walk or a refresh that still runs
+    /// keeps them for its end.
+    private func applyChanges() {
+        guard walkingRoot == nil, refreshToken == nil, let t = tree else { return }
+        if pendingAll { return startWalk(t.root) }
+        guard !pendingChanges.isEmpty else { return }
+        let changed = Array(pendingChanges)
+        pendingChanges.removeAll()
+        let gen = generation
+        let token = CancelToken()
+        refreshToken = token
+        let skip = Self.skipper()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fresh = t.refreshed(changed, skip: skip, cancelled: { token.isCancelled })
+            DispatchQueue.main.async {
+                guard let self, gen == self.generation else { return }
+                self.refreshToken = nil
+                if let fresh {
+                    self.tree = fresh
+                    self.refreshCount += 1
+                    self.refreshRows()
+                }
+                if !self.pendingChanges.isEmpty || self.pendingAll { self.applyChanges() }
+            }
+        }
     }
 
     private func walkUpdated(_ t: SizeTree, gen: Int, done: Bool) {
@@ -219,6 +315,8 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             walkToken = nil
         }
         refreshRows()
+        // Changes that came during the walk: a folder read before them needs another look.
+        if done, !pendingChanges.isEmpty || pendingAll { applyChanges() }
     }
 
     /// Esc with no filter: stops a running walk and keeps the totals so far.
@@ -249,7 +347,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         if let t = tree, let n = t.node(at: model.path) {
             total = t.nodes[n].total.bytes
             // 1 pass over the folder's children: a lookup per row would scan the siblings each time.
-            for c in t.children(of: n) { sizes[t.nodes[c].name] = t.nodes[c].total }
+            for c in t.children(of: n) where t.nodes[c].state != .skipped { sizes[t.nodes[c].name] = t.nodes[c].total }
         }
         rows = model.visible.map { item in
             if item.kind == .directory {
@@ -275,6 +373,10 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     /// For QA: the rows in order, and whether a walk runs.
     var rowNames: [String] { rows.map(\.item.name) }
     var isWalking: Bool { walkingRoot != nil }
+    /// A walk or an FSEvents refresh runs, or changes wait for one.
+    var isBusy: Bool { walkingRoot != nil || refreshToken != nil || !pendingChanges.isEmpty || pendingAll }
+    var skippedCount: Int { tree?.skipped ?? 0 }
+    var statusText: String { status.stringValue }
 
     private func updateStatus() {
         let unit = Theme.settings.sizeUnitBase1000
@@ -284,6 +386,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             let u = t.nodes[n].total
             text = "\(Format.size(u.bytes, base1000: unit)) in \(Count.of(u.files, "file", "files")), \(Count.of(u.folders, "folder", "folders"))"
             if t.unreadable > 0 { text += " · \(Count.of(t.unreadable, "folder", "folders")) unreadable" }
+            if t.skipped > 0 { text += " · \(Count.of(t.skipped, "private folder", "private folders")) skipped (open one to size it)" }
         } else {
             text = "Sizing…"
         }

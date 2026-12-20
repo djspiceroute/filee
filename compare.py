@@ -180,6 +180,8 @@ def main() -> int:
             results["areas"][area]["measured_at"] = started.isoformat(timespec="seconds")
             common.write_json(results_file, results)
     finally:
+        if not common.sh(["pgrep", "-x", "Finder"]).stdout.strip():
+            common.sh(["open", "-g", "-a", "Finder"])  # Finder quit during the run (it shouldn't): bring it back
         if filee_was_running:
             common.sh(["open", "-g", "-a", filee["path"]])
     export(results, out)

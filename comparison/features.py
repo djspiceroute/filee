@@ -16,7 +16,10 @@ def load() -> list[dict]:
 
 
 def match(features: list[dict], items: list[dict]) -> dict:
-    paths = [(" > ".join(i["path"]), i) for i in items]
+    # The Window menu lists open windows by folder, and Go lists places (Dropbox, iCloud Drive): those titles are
+    # names, not commands, so they prove nothing.
+    paths = [(" > ".join(i["path"]), i) for i in items
+             if not (i["path"][0] == "Window" and ("/" in i["path"][-1] or "filee-compare" in i["path"][-1]))]
     found = {}
     for f in features:
         pats = [re.compile(p, re.I) for p in f["patterns"]]

@@ -60,8 +60,7 @@
         "go to path",
         "go to location",
         "open location",
-        "edit path",
-        "path bar"
+        "edit path"
       ]
     },
     {
@@ -164,7 +163,6 @@
         "disk usage",
         "folder size",
         "calculate (all )?sizes?",
-        "> sizes?$",
         "show sizes"
       ]
     },
@@ -267,10 +265,10 @@
       "weight": 3,
       "patterns": [
         "> cut",
-        "move to",
+        "move to (?!(the )?trash|bin)",
         "move items? here",
         "move here",
-        "> move"
+        "> move$"
       ]
     },
     {
@@ -492,7 +490,6 @@
         "drop stack",
         "shelf",
         "drop zone",
-        "drop ?box",
         "> stack"
       ]
     },

@@ -41,6 +41,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var themePopup: NSPopUpButton?
     private var sizeUnitPopup: NSPopUpButton?
     private var hideTabBarSwitch: NSSwitch?
+    // Search pane
+    private var searchScopePopup: NSPopUpButton?
+    private var searchEnginePopup: NSPopUpButton?
+    private var searchLimitPopup: NSPopUpButton?
+    private let searchScopeOptions = ["mac", "home", "folder"]
+    private let searchEngineOptions = ["spotlight", "walk"]
+    private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
     // Window pane (state.json: the active window's layout)
     private var commandBarSwitch: NSSwitch?
     private var sidebarSwitch: NSSwitch?
@@ -131,6 +138,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if let idx = themeOptions.firstIndex(of: AppDelegate.shared.state.theme) { themePopup?.selectItem(at: idx) }
         sizeUnitPopup?.selectItem(at: Theme.settings.sizeUnitBase1000 ? 1 : 0)
         hideTabBarSwitch?.state = Theme.settings.hideSingleTabBar ? .on : .off
+        if let idx = searchScopeOptions.firstIndex(of: Theme.settings.searchScope) { searchScopePopup?.selectItem(at: idx) }
+        searchEnginePopup?.selectItem(at: Theme.settings.searchEngine == "walk" ? 1 : 0)
+        searchLimitPopup?.selectItem(at: searchLimitOptions.lastIndex { $0 <= Theme.settings.searchLimit } ?? 2)
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
@@ -288,6 +298,30 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 initial: Theme.settings.openZipsInFilee,
                 store: { self.openZipsSwitch = $0 },
                 action: #selector(toggleOpenZipsInFilee(_:))),
+        ])
+        panes["search"] = paneView(title: "Search", rows: [
+            labeledPicker(
+                title: "Search without in: looks in:",
+                options: [("mac", "The whole Mac (local disks)"), ("home", "My home folder"), ("folder", "The folder I search from")],
+                initial: Theme.settings.searchScope,
+                store: { self.searchScopePopup = $0 },
+                action: #selector(changeSearchScope(_:))),
+            labeledPicker(
+                title: "Find files with:",
+                options: [("spotlight", "Spotlight (fast)"), ("walk", "A walk of the folders (finds what Spotlight skips)")],
+                initial: Theme.settings.searchEngine,
+                store: { self.searchEnginePopup = $0 },
+                action: #selector(changeSearchEngine(_:))),
+            labeledPicker(
+                title: "Show at most:",
+                options: searchLimitOptions.map { ($0, "\($0.formatted()) results") },
+                initial: searchLimitOptions.contains(Theme.settings.searchLimit) ? Theme.settings.searchLimit : 5000,
+                store: { self.searchLimitPopup = $0 },
+                action: #selector(changeSearchLimit(_:))),
+            captionRow("Type in the search box (⌥⌘S, or Search in the command bar): words match names, and filters narrow "
+                + "the results: ext:pdf, type:folder, in:~/Projects, size:>10mb, modified:<7d, text:word (inside files, "
+                + "Spotlight only), path:part, re:regex. A walk needs a folder: the whole Mac is always searched with Spotlight. "
+                + "Temporary folders and network shares are always walked."),
         ])
         panes["appearance"] = paneView(title: "Appearance", rows: [
             labeledTextField(
@@ -782,6 +816,54 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         AppDelegate.shared.updateSettings { $0.sizeUnitBase1000 = sender.indexOfSelectedItem == 1 }
     }
 
+    @objc private func changeSearchScope(_ sender: NSPopUpButton) {
+        let v = searchScopeOptions[max(0, sender.indexOfSelectedItem)]
+        AppDelegate.shared.updateSettings { $0.searchScope = v }
+    }
+
+    @objc private func changeSearchEngine(_ sender: NSPopUpButton) {
+        let v = searchEngineOptions[max(0, sender.indexOfSelectedItem)]
+        AppDelegate.shared.updateSettings { $0.searchEngine = v }
+    }
+
+    @objc private func changeSearchLimit(_ sender: NSPopUpButton) {
+        let v = searchLimitOptions[max(0, sender.indexOfSelectedItem)]
+        AppDelegate.shared.updateSettings { $0.searchLimit = v }
+    }
+
+    // MARK: QA
+
+    /// QA: a pane, as a click on its toolbar item picks it. The window stays off screen: QA never takes the front.
+    func qaShowPane(_ id: String) {
+        window?.contentView = panes[id]
+        window?.toolbar?.selectedItemIdentifier = .init(id)
+        resizeToFit(panes[id])
+    }
+
+    /// QA: a Search pane popup set to an item, and its action sent, as a click does.
+    func qaPickSearch(_ control: String, index: Int) -> Bool {
+        let popup: NSPopUpButton?
+        switch control {
+        case "scope": popup = searchScopePopup
+        case "engine": popup = searchEnginePopup
+        case "limit": popup = searchLimitPopup
+        default: popup = nil
+        }
+        guard let popup, index >= 0, index < popup.numberOfItems else { return false }
+        popup.selectItem(at: index)
+        if let action = popup.action { NSApp.sendAction(action, to: popup.target, from: popup) }
+        return true
+    }
+
+    /// A wrapping note under a pane's controls.
+    private func captionRow(_ text: String) -> NSView {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.textColor = .secondaryLabelColor
+        label.font = .systemFont(ofSize: 11)
+        label.preferredMaxLayoutWidth = 432
+        return label
+    }
+
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
@@ -1106,6 +1188,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ("browser", "Browser", "safari"),
         ("sidebar", "Sidebar", "sidebar.left"),
         ("features", "Features", "wrench.and.screwdriver"),
+        ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),

@@ -248,7 +248,11 @@ final class QAHarness {
 
         case "select":
             let p = pane(step)
-            let want = (step["names"] as? [String] ?? []).map { (p.targetFolder as NSString).appendingPathComponent($0) }
+            // Search results come from many folders: a name is looked up among them.
+            let want = (step["names"] as? [String] ?? []).map { name in
+                p.folderModel.isSearch ? (p.folderModel.visible.first { $0.name == name }?.path ?? name)
+                    : (p.targetFolder as NSString).appendingPathComponent(name)
+            }
             p.fileView.select(paths: want, scroll: true)
             p.focusContent()
             record(step, ok: p.selectedItems.count == want.count, ["selected": names(p.selectedItems)])
@@ -301,6 +305,9 @@ final class QAHarness {
                     case "defaultConflictChoice": return s.defaultConflictChoice?.rawValue == v as? String
                     case "revealInNewTab": return s.revealInNewTab == v as? Bool
                     case "hideSingleTabBar": return s.hideSingleTabBar == v as? Bool
+                    case "searchScope": return s.searchScope == v as? String
+                    case "searchEngine": return s.searchEngine == v as? String
+                    case "searchLimit": return s.searchLimit == (v as? NSNumber)?.intValue
                     case "colourTheme": return s.colourTheme == v as? String
                     case "locationColours": return s.locationColours == v as? [String: String]
                     case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
@@ -794,6 +801,71 @@ final class QAHarness {
                 }
             }
 
+        // MARK: Disk search (SPEC 7.3)
+
+        case "search":
+            // A search run as the search box runs it ("walk": true is Search Without Spotlight), then wait for the results.
+            let p = pane(step)
+            wc.activate(pane: p.index)
+            p.search(SearchSpec(text: step["text"] as? String ?? "", base: (step["base"] as? String)?.expandingHome ?? p.path,
+                                walk: step["walk"] as? Bool == true))
+            waitSearch(step, p, done: done)
+
+        case "searchBox":
+            // The search box as typed: ⌥⌘S's field (or the path field with "path": true), the text, then Return.
+            let p = pane(step)
+            wc.activate(pane: p.index)
+            if step["path"] as? Bool == true { p.editPath() } else { p.editSearch(prefill: step["prefill"] as? String) }
+            guard let editor = p.pathField.currentEditor() as? NSTextView else { record(step, ok: false, ["error": "no editor"]); done(); return }
+            if let t = step["text"] as? String { editor.string = t }
+            _ = p.control(p.pathField, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            waitSearch(step, p, done: done)
+
+        case "waitSearch":
+            waitSearch(step, pane(step), done: done)
+
+        case "contextPick":
+            // A right-click menu item on the selection (or the empty area with "empty": true), picked as a click does.
+            let p = pane(step)
+            let menu = wc.contextMenu(for: step["empty"] as? Bool == true ? [] : p.selectedItems, in: p)
+            let titles = menuTitles(menu)
+            let ok = pick(menu, step["pick"] as? String)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                p.folderModel.load(sync: true)
+                self.record(step, ok: ok, ["items": titles, "path": p.path])
+                done()
+            }
+
+        case "folderMenuPick":
+            // The right-click menu of a folder (a crumb, a tab): `folder`, and the item picked.
+            let p = pane(step)
+            let menu = wc.folderMenu((step["folder"] as? String ?? p.path).expandingHome, in: p)
+            let ok = pick(menu, step["pick"] as? String)
+            record(step, ok: ok, ["items": menuTitles(menu)])
+            done()
+
+        case "settingsSearch":
+            // Settings > Search: a popup ("scope", "engine", "limit") set to an item as a click does; "shot" draws the pane.
+            let sw = SettingsWindowController.shared
+            sw.qaShowPane("search")
+            var ok = true
+            if let c = step["control"] as? String { ok = sw.qaPickSearch(c, index: step["index"] as? Int ?? 0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if let name = step["shot"] as? String, let v = sw.window?.contentView {
+                    sw.window?.appearance = NSAppearance(named: .aqua)
+                    v.layoutSubtreeIfNeeded()
+                    self.screenshot(name + "-light", of: v)
+                    sw.window?.appearance = NSAppearance(named: .darkAqua)
+                    v.layoutSubtreeIfNeeded()
+                    self.screenshot(name + "-dark", of: v)
+                    sw.window?.appearance = nil
+                }
+                if step["close"] as? Bool == true { sw.close() }
+                let st = Theme.settings
+                self.record(step, ok: ok, ["searchScope": st.searchScope, "searchEngine": st.searchEngine, "searchLimit": st.searchLimit])
+                done()
+            }
+
         case "settingsPane":
             // A Settings pane, drawn off screen in light and dark: <name>-light.png and <name>-dark.png. The switches
             // animate to their new state: the pane is drawn 0.6 s after the refresh. "zipSwitchOn" checks the
@@ -924,6 +996,27 @@ final class QAHarness {
             record(step, ok: false, ["error": "unknown op"])
             done()
         }
+    }
+
+    /// Until the pane's search has finished (15 s at most), then the results in the report.
+    private func waitSearch(_ step: [String: Any], _ p: PaneController, done: @escaping () -> Void) {
+        let start = Date()
+        let timeout = (step["timeout"] as? Double) ?? 15
+        func poll() {
+            let s = p.folderModel.diskSearch
+            if s?.finished == true || s == nil || Date().timeIntervalSince(start) > timeout {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    let ok = s?.finished ?? !p.folderModel.isSearch
+                    self.record(step, ok: ok || step["mayTimeOut"] as? Bool == true,
+                                ["results": p.folderModel.visible.prefix(50).map(\.name), "count": p.folderModel.visible.count,
+                                 "engine": s?.engine.rawValue ?? "", "ms": s?.milliseconds ?? -1, "path": p.path])
+                    done()
+                }
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+            }
+        }
+        poll()
     }
 
     private func observed(_ step: [String: Any]) -> [String: Any] {
@@ -1061,6 +1154,27 @@ final class QAHarness {
         if let avoid = step["menuExcludes"] as? [String] {
             let titles = menuTitles(wc.contextMenu(for: pane(step).selectedItems, in: pane(step)))
             ok = ok && !avoid.contains(where: { titles.contains($0) })
+        }
+        if let want = step["searchHas"] as? [String] { ok = ok && want.allSatisfy { w in p.folderModel.visible.contains { $0.name == w } } }
+        if let avoid = step["searchLacks"] as? [String] { ok = ok && !avoid.contains { w in p.folderModel.visible.contains { $0.name == w } } }
+        if let want = step["settingsAre"] as? [String: Any] {
+            let st = Theme.settings
+            for (k, v) in want {
+                switch k {
+                case "searchScope": ok = ok && st.searchScope == v as? String
+                case "searchEngine": ok = ok && st.searchEngine == v as? String
+                case "searchLimit": ok = ok && st.searchLimit == (v as? NSNumber)?.intValue
+                default: ok = false
+                }
+            }
+        }
+        if let b = step["isSearch"] as? Bool { ok = ok && p.folderModel.isSearch == b }
+        if let e = step["searchEngine"] as? String { ok = ok && p.folderModel.diskSearch?.engine.rawValue == e }
+        if let t = step["searchText"] as? String { ok = ok && p.folderModel.search?.text == t }
+        if let e = step["searchEditing"] as? Bool { ok = ok && p.editingSearch == e && p.pathField.isEditable == e }
+        if let f = step["fieldContains"] as? String { ok = ok && !p.pathField.isHidden && p.pathField.stringValue.contains(f) }
+        if let c = step["listColumns"] as? [String], let list = p.fileView as? ListView {
+            ok = ok && list.outline.tableColumns.map(\.identifier.rawValue) == c
         }
         if let s = step["countContains"] as? [String] { ok = ok && s.allSatisfy { p.countLabel.stringValue.contains($0) } }
         if let s = step["stack"] as? Int { ok = ok && AppDelegate.shared.state.dropStack.count == s }

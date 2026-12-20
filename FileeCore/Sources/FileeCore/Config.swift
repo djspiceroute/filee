@@ -58,6 +58,13 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sizeUnitBase1000: Bool
     /// Hide a pane's tab bar while it has a single tab.
     public var hideSingleTabBar: Bool
+    /// Disk search (SPEC 7.3) without `in:`: "mac" (every local disk), "home" or "folder" (the folder it starts from).
+    public var searchScope: String
+    /// "spotlight" (the walk only where Spotlight doesn't look: temporary folders, network shares) or "walk" (always walk
+    /// the folders: slower, needs an `in:` folder or a scope other than "mac", finds what Spotlight leaves out).
+    public var searchEngine: String
+    /// Results shown at most (1,000 to 20,000): the count says when there are more.
+    public var searchLimit: Int
     /// "accent" (default): the macOS accent colour everywhere. "location": each pane takes the colour of its folder or
     /// volume (LocationColours). Not state.json's `theme`, which is light or dark.
     public var colourTheme: String
@@ -98,6 +105,9 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = nil
         sizeUnitBase1000 = false
         hideSingleTabBar = false
+        searchScope = "mac"
+        searchEngine = "spotlight"
+        searchLimit = 5000
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
@@ -131,6 +141,10 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = (try? c.decodeIfPresent(ConflictChoice.self, forKey: .defaultConflictChoice))?.flatMap { $0 } ?? d.defaultConflictChoice
         sizeUnitBase1000 = try c.decodeIfPresent(Bool.self, forKey: .sizeUnitBase1000) ?? d.sizeUnitBase1000
         hideSingleTabBar = try c.decodeIfPresent(Bool.self, forKey: .hideSingleTabBar) ?? d.hideSingleTabBar
+        let scope = try c.decodeIfPresent(String.self, forKey: .searchScope)
+        searchScope = ["mac", "home", "folder"].contains(scope ?? "") ? scope! : d.searchScope
+        searchEngine = try c.decodeIfPresent(String.self, forKey: .searchEngine) == "walk" ? "walk" : d.searchEngine
+        searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
@@ -145,6 +159,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // fontName: "System" or any installed font, for the file lists. columns: name, size, modified, kind, added, created, ext, items.
         // jumps: ⌘J then the letter goes to the folder. defaultView: list, columns or thumbnails.
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
+        // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
 

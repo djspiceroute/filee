@@ -241,9 +241,9 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func modelChanged(reloaded: Bool) {
         guard let model = delegate?.folderModel else { return }
         // Thumbnails of the folder we left are dropped: only the folder on screen keeps memory.
-        if model.path != shownFolder {
+        if model.historyKey != shownFolder {
             if !shownFolder.isEmpty { ThumbnailCache.shared.clear() }
-            shownFolder = model.path
+            shownFolder = model.historyKey
         }
         if reloaded { dayStart = startOfDay() }
         let keep = selectedItems.map(\.path)
@@ -378,7 +378,11 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let urls = draggingInfo.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         let ip = proposedIndexPath.pointee as IndexPath
         var folder = targetFolder
-        if dropOperation.pointee == .on, let it = item(at: ip.item), it.isFolder { folder = it.path } else { dropOperation.pointee = .before }
+        if dropOperation.pointee == .on, let it = item(at: ip.item), it.isFolder { folder = it.path } else {
+            // Search results come from many folders: a drop goes only onto a folder among them, never "here".
+            if delegate?.folderModel.isSearch == true { return [] }
+            dropOperation.pointee = .before
+        }
         if urls.contains(where: { $0.path == folder }) { return [] }
         if folder == targetFolder, urls.allSatisfy({ $0.deletingLastPathComponent().path == folder }) { return [] }
         return dragOperation(draggingInfo, into: folder, urls: urls)
@@ -387,7 +391,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo, indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
         let urls = draggingInfo.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         var folder = targetFolder
-        if dropOperation == .on, let it = item(at: indexPath.item), it.isFolder { folder = it.path }
+        if dropOperation == .on, let it = item(at: indexPath.item), it.isFolder { folder = it.path } else if delegate?.folderModel.isSearch == true { return false }
         return delegate?.fileView(drop: urls, into: folder, copy: dragOperation(draggingInfo, into: folder, urls: urls) == .copy) ?? false
     }
 }

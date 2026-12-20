@@ -400,6 +400,107 @@ def ux_suite(fx: dict) -> list:
     return steps
 
 
+def spotlight_on() -> bool:
+    """Spotlight indexes the startup disk (GitHub's Mac runners turn it off): the live Spotlight steps run only then."""
+    r = subprocess.run(["mdutil", "-s", "/"], capture_output=True, text=True)
+    return "Indexing enabled" in r.stdout
+
+
+def search_suite(fx: dict) -> list:
+    """Disk search (SPEC 7.3, phase 2a), driven like clicks and typing, shot in light and dark. The fixtures sit in
+    $TMPDIR, which Spotlight never indexes, so those searches walk the folders; Settings > Search first sets "the folder
+    I search from", so nothing outside the fixtures is ever searched or shown. The live Spotlight check reads only
+    /System/Applications, and only where Spotlight is on."""
+    A, B = fx["A"], fx["B"]
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        # Settings > Search: every option is in the Settings window (DJ, 20th December 2026).
+        {"op": "settingsSearch", "control": "scope", "index": 2, "shot": "search-00-settings"},
+        {"op": "expect", "label": "Settings > Search: searches without in: stay in the folder they start from",
+         "settingsAre": {"searchScope": "folder", "searchEngine": "spotlight", "searchLimit": 5000}},
+        {"op": "settingsSearch", "control": "limit", "index": 0},
+        {"op": "expect", "label": "Settings > Search: the result limit", "settingsAre": {"searchLimit": 1000}},
+        {"op": "settingsSearch", "control": "engine", "index": 1},
+        {"op": "expect", "label": "Settings > Search: always walk the folders", "settingsAre": {"searchEngine": "walk"}},
+        {"op": "settingsSearch", "control": "engine", "index": 0, "close": True},
+
+        # The command bar's Search opens the search box where the path was.
+        {"op": "bar", "id": "searchDisk", "label": "command bar: Search"},
+        {"op": "expect", "label": "Search opens the search box", "searchEditing": True},
+        shots("search-01-box"),
+        {"op": "searchBox", "text": "txt", "label": "typed: txt, Return"},
+        {"op": "expect", "label": "results: every .txt under the folder, in a tab of their own, by a folder walk ($TMPDIR)",
+         "isSearch": True, "searchText": "txt", "searchEngine": "walk", "searchHas": ["alpha.txt", "inner.txt", "deep.txt"],
+         "searchLacks": ["beta.md"], "countContains": ["3 results"], "fieldContains": "txt"},
+        {"op": "expect", "label": "results list: a Where column after the name",
+         "listColumns": ["name", "folder", "size", "modified", "kind"]},
+        shots("search-02-results"),
+
+        # A result in its folder, then Back to the results.
+        {"op": "select", "pane": 0, "names": ["inner.txt"]},
+        {"op": "expect", "label": "right-click on a result: Show in Enclosing Folder", "menuContains": ["Show in Enclosing Folder", "Open"]},
+        {"op": "contextPick", "pick": "Show in Enclosing Folder"},
+        {"op": "expect", "label": "Show in Enclosing Folder: the folder, the file selected", "path": A + "/sub", "selected": ["inner.txt"], "isSearch": False},
+        {"op": "key", "keys": "cmd+["},
+        {"op": "waitSearch"},
+        {"op": "expect", "label": "Back returns to the search, run again", "isSearch": True, "searchText": "txt", "searchHas": ["inner.txt"]},
+        {"op": "key", "keys": "cmd+up"},
+        {"op": "expect", "label": "Up from results: the folder the search started from", "path": A, "isSearch": False},
+
+        # The query language.
+        {"op": "search", "text": "ext:md !beta", "base": A},
+        {"op": "expect", "label": "ext:md !beta", "searchHas": ["notes for the world summit ai in amsterdam with a deliberately very long file name.md"], "searchLacks": ["beta.md", "alpha.txt"]},
+        {"op": "search", "text": "type:folder", "base": A},
+        {"op": "expect", "label": "type:folder", "searchHas": ["sub", "deeper"], "searchLacks": ["alpha.txt"]},
+        {"op": "search", "text": "size:>1mb in:../B", "base": A},
+        {"op": "expect", "label": "size:>1mb in:../B (a relative folder)", "searchHas": ["sized.bin"], "visible": 1},
+        {"op": "search", "text": "re:^IMG0[12]", "base": A},
+        {"op": "expect", "label": "re:^IMG0[12]", "searchHas": ["IMG01.png", "IMG02.png"], "searchLacks": ["IMG03.png"]},
+        {"op": "search", "text": "modified:today ext:png", "base": A},
+        {"op": "expect", "label": "modified:today ext:png", "visible": 3},
+        {"op": "search", "text": "hidden", "base": A},
+        {"op": "expect", "label": "invisible files stay out unless shown", "searchLacks": [".hidden"]},
+        {"op": "search", "text": "zzzqqq", "base": A},
+        {"op": "expect", "label": "nothing found: says so, and offers to edit the search", "messageContains": "Nothing found"},
+        shots("search-03-nothing-found"),
+        {"op": "search", "text": "size:huge", "base": A},
+        {"op": "expect", "label": "a filter it can't read: named, nothing searched", "statusContains": "Not understood", "messageContains": "Type a name"},
+
+        # Views: a list or thumbnails, never 1-folder views.
+        {"op": "search", "text": "png", "base": A},
+        {"op": "key", "keys": "cmd+3"},
+        {"op": "expect", "label": "results as thumbnails", "view": "thumbnails"},
+        shots("search-04-thumbnails"),
+        {"op": "key", "keys": "cmd+4"},
+        {"op": "expect", "label": "Columns isn't for results: says so, stays", "view": "thumbnails", "statusContains": "list or as thumbnails"},
+        {"op": "key", "keys": "cmd+5"},
+
+        # Not a path in the path field (⌘L): a search. A folder's right-click menu: Search in This Folder.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "searchBox", "path": True, "text": "alpha", "label": "⌘L, typed alpha, Return"},
+        {"op": "expect", "label": "the path field searches what isn't a path", "isSearch": True, "searchHas": ["alpha.txt"]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "folderMenuPick", "folder": B, "pick": "Search in This Folder…"},
+        {"op": "expect", "label": "Search in This Folder…: the box, with in: and the folder", "searchEditing": True, "fieldContains": "in:\""},
+        shots("search-05-in-folder"),
+        {"op": "searchBox", "text": "in:\"" + B + "\" sized"},
+        {"op": "expect", "label": "searched in that folder only", "searchHas": ["sized.bin"], "visible": 1},
+    ]
+    if spotlight_on():
+        steps += [
+            # Live Spotlight, read-only, on Apple's own apps.
+            {"op": "search", "text": "^calculator ext:app in:/System/Applications", "base": A, "timeout": 20},
+            {"op": "expect", "label": "Spotlight: Calculator.app in /System/Applications", "searchEngine": "spotlight", "searchHas": ["Calculator.app"]},
+            shots("search-06-spotlight"),
+            {"op": "search", "text": "^calculator ext:app in:/System/Applications", "base": A, "walk": True},
+            {"op": "expect", "label": "Search Without Spotlight finds it too", "searchEngine": "walk", "searchHas": ["Calculator.app"]},
+        ]
+    return steps
 def colours_suite(fx: dict) -> list:
     """The Location colours theme (SPEC 3, Location colours): each pane in the colour of its place, set from the Settings window's Colours
     pane, shot in light and dark. A made-up volume "Backup" is a fixture folder (demoVolumes), so no real disk shows."""
@@ -1051,6 +1152,7 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "memory under 125 MB with 2 panes and 5 tabs", "memoryBelowMB": 125},
         ],
         "ux": ux_suite(fx),
+        "search": search_suite(fx),
         "settings": settings_suite(fx),
         "colours": colours_suite(fx),
         "zip": zip_suite(fx),

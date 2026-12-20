@@ -359,6 +359,18 @@ The engine follows fsearch's architecture, rewritten in Swift, with the security
 
 Results show in the active pane as a virtual folder (decision 34). Every file action works on them. The query language follows fsearch: fuzzy by default, `'exact`, `^prefix`, `suffix$`, `!exclude`, and the filters `ext:` `type:` `in:` `size:` `mtime:` `re:` `path:`.
 
+### 7.4 Phase 2a: Spotlight first (DJ, 20th December 2026)
+
+Before any index of Filee's own, disk search asks Spotlight (`NSMetadataQuery`, live). The own index of 7.1 and 7.2 (helper, XPC, CLI) waits until Spotlight proves too slow or too blind.
+
+- Where: the search box takes the path's place in the pane. Mouse: Search in the command bar, Go > Search the Mac…, a folder's right-click Search in This Folder…, a click on the search shown in the path. Keys: ⌥⌘S (⌘F and ⇧⌘F are taken, section 4), or ⌘L and words that aren't a path.
+- Results are a tab of their own (decision 34): list or thumbnails, a Where column after the name, the filter, the type filter and every file command work on them. Back and Forward keep searches in the history, Up returns to the folder the search started from, a result's right-click Show in Enclosing Folder opens its folder with it selected. Drops go only onto a folder among the results.
+- Query language (`SearchQuery`, FileeCore): words match names (contains, case and accents ignored; every word must match), `"phrase"`, `'exact`, `^start`, `end$`, `*` and `?`, `!not`; filters `ext:` `type:` `in:` `size:` `modified:` `text:` (content, Spotlight only) `path:` `re:`. Fuzzy matching (7.3) waits for the own index: Spotlight can't. A filter it can't read is named, never guessed.
+- Engines: Spotlight, or a breadth-first walk of the folders (`SearchWalker`: no packages, symlinks or other volumes) where Spotlight doesn't look: temporary folders, network shares, by choice in Settings, or Search Without Spotlight when Spotlight found nothing in a folder. The whole Mac is always Spotlight.
+- Settings > Search (every option in the Settings window, DJ): where a search without `in:` looks (the whole Mac, home, the folder it starts from), the engine, the result limit (1,000 to 20,000, default 5,000; the count says "first 5,000 of 12,345").
+- Speed: the 5 ms name-query budget of 1.3 is for the own index. Spotlight's first results take tens to hundreds of ms; the search suite records it (`ms`).
+- QA: `qa.py --only search` (Light and Dark shots). Fixtures sit in `$TMPDIR`, so they test the walk; the live Spotlight steps read only `/System/Applications` and run only where Spotlight is on (not on GitHub's runners).
+
 ---
 
 ## 8. Configuration
@@ -440,4 +452,4 @@ Not covered by automated QA, to check by hand: drag and drop, Quick Look, the co
 ### 12.3 Not built yet
 
 - Phase 1.5: Size Browser view (first version: section 3.5; disk-change updates and the worst-case budget check not built), default file viewer switch.
-- Phases 2 and 3: search.
+- Phase 2a (Spotlight search, 7.4) built. Phases 2 and 3: Filee's own name and content index, helper, CLI search.

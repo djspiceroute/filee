@@ -173,6 +173,13 @@ final class CoreTests: XCTestCase {
         // A walk that starts at a guarded folder reads it: Nic chose it.
         let inside = SizeTree.build(path("h/Desktop"), skip: skip)
         XCTAssertEqual(inside.skipped, 0)
+        // Through a symlink to the home folder: the walk's paths are spelled under the link.
+        try FileManager.default.createSymbolicLink(atPath: path("link"), withDestinationPath: path("h"))
+        let linked = PrivacyFolders.skipper(home: path("h"), ownContainers: ["own.filee"], extra: [path("h/Projects/extra")], root: path("link"))
+        let viaLink = SizeTree.build(path("link"), skip: linked)
+        XCTAssertEqual(viaLink.skipped, 5)
+        XCTAssertEqual(viaLink.nodes[0].total.bytes, 30 + 5 + 11)
+        XCTAssertFalse(linked(path("linkx/Desktop")), "a sibling that only starts with the root's name")
         XCTAssertEqual(inside.nodes[0].total.bytes, 1000)
     }
 

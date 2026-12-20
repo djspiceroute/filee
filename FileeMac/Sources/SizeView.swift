@@ -212,16 +212,26 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     /// A skipped folder is in the tree without sizes: entering it walks it.
     private func ensureWalk(for path: String) {
         if let t = tree, let n = t.node(at: path), t.nodes[n].state == .skipped { return startWalk(path) }
-        if let w = walkingRoot, path == w || path.hasPrefix(w == "/" ? "/" : w + "/") { return }
+        if let w = walkingRoot, path == w || path.hasPrefix(w == "/" ? "/" : w + "/") {
+            // The walk that runs may not have reached the folder yet: if it or a folder above it is skipped, the
+            // walk won't size it, so it gets its own.
+            let skip = Self.skipper(root: w)
+            var p = path
+            while p.count > w.count {
+                if skip(p) { return startWalk(path) }
+                p = (p as NSString).deletingLastPathComponent
+            }
+            return
+        }
         if walkingRoot == nil, let t = tree, t.node(at: path) != nil { return }
         startWalk(path)
     }
 
     /// What a walk leaves out (Settings > Features > Size Browser): the privacy folders, Filee's own container
     /// excepted, and the folders Nic listed.
-    private static func skipper() -> (String) -> Bool {
+    private static func skipper(root: String) -> (String) -> Bool {
         PrivacyFolders.skipper(privacy: Theme.settings.sizeSkipPrivateFolders, ownContainers: [Bundle.main.bundleIdentifier ?? ""],
-                               extra: Theme.settings.sizeSkipFolders)
+                               extra: Theme.settings.sizeSkipFolders, root: root)
     }
 
     private static var currentSkipKey: String {
@@ -240,7 +250,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         tree = nil
         skipKey = Self.currentSkipKey
         watch(path)
-        let skip = Self.skipper()
+        let skip = Self.skipper(root: path)
         let started = Profile.now
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = SizeTree.build(path, skip: skip, cancelled: { token.isCancelled }, progress: { snapshot in
@@ -302,7 +312,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         let gen = generation
         let token = CancelToken()
         refreshToken = token
-        let skip = Self.skipper()
+        let skip = Self.skipper(root: t.root)
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let fresh = t.refreshed(changed, skip: skip, cancelled: { token.isCancelled })
             DispatchQueue.main.async {

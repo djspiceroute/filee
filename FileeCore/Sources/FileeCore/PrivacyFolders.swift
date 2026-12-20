@@ -21,18 +21,35 @@ public enum PrivacyFolders {
     /// A test for `SizeTree.build(skip:)`. `ownContainers` are the names under the per-app parents that stay in the
     /// walk (Filee's own container). `extra` adds folders (settings `sizeSkipFolders`, "~" allowed).
     /// `privacy` false (settings `sizeSkipPrivateFolders`) leaves only `extra`.
+    /// `root`: the walk's root as the pane spells it. Through a symlink (a link to the home folder) its paths don't
+    /// match the guarded folders' spelling, so each is also tested under the root's resolved path. The listed folders
+    /// count under their resolved path too.
     public static func skipper(home: String = NSHomeDirectory(), privacy: Bool = true, ownContainers: Set<String> = [],
-                               extra: [String] = []) -> (String) -> Bool {
+                               extra: [String] = [], root: String? = nil) -> (String) -> Bool {
         let h = DirectoryLister.normalised(home)
-        var exact = privacy ? Set(homeFolders.map { DirectoryLister.join(h, $0) }) : []
-        for p in extra where !p.isEmpty {
-            exact.insert(DirectoryLister.normalised(p == "~" ? h : p.hasPrefix("~/") ? DirectoryLister.join(h, String(p.dropFirst(2))) : p))
+        func spellings(_ p: String) -> [String] {
+            let c = canonicalPath(p)
+            return c == p ? [p] : [p, c]
         }
-        let parents = privacy ? Set(perAppParents.map { DirectoryLister.join(h, $0) }) : []
-        return { path in
+        var exact = Set<String>()
+        if privacy { for f in homeFolders { exact.formUnion(spellings(DirectoryLister.join(h, f))) } }
+        for p in extra where !p.isEmpty {
+            exact.formUnion(spellings(DirectoryLister.normalised(p == "~" ? h : p.hasPrefix("~/") ? DirectoryLister.join(h, String(p.dropFirst(2))) : p)))
+        }
+        var parents = Set<String>()
+        if privacy { for f in perAppParents { parents.formUnion(spellings(DirectoryLister.join(h, f))) } }
+        let test = { (path: String) -> Bool in
             if exact.contains(path) { return true }
             let parent = (path as NSString).deletingLastPathComponent
             return parents.contains(parent) && !ownContainers.contains((path as NSString).lastPathComponent)
+        }
+        guard let root, root != "/" else { return test }
+        let resolvedRoot = canonicalPath(root)
+        guard resolvedRoot != root else { return test }
+        return { path in
+            if test(path) { return true }
+            guard path.hasPrefix(root), path.count == root.count || path.dropFirst(root.count).first == "/" else { return false }
+            return test(resolvedRoot + path.dropFirst(root.count))
         }
     }
 }

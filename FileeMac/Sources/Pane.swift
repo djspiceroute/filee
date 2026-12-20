@@ -171,7 +171,8 @@ final class TabStrip: FlippedView {
             b.wantsLayer = true
             b.layer?.cornerRadius = Theme.radius()
             let isActive = i == active
-            b.layer?.backgroundColor = (isActive ? Theme.surface2 : NSColor.clear).cgColor
+            // Location colours: the active tab is a plain tab on the tinted row, as a sheet in front of its colour.
+            b.layer?.backgroundColor = (isActive ? (paneTint == nil ? Theme.surface2 : Theme.bg) : NSColor.clear).cgColor
             b.attributedTitle = NSAttributedString(string: t, attributes: [
                 .font: Theme.listFont(bold: isActive),
                 .foregroundColor: isActive ? Theme.fg : Theme.muted,
@@ -343,8 +344,10 @@ final class TabButton: NSButton {
 
 /// 1 pane: tabs, path, the file view, the filter line. Each pane has its own tabs, history and view.
 final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
-    let container = FlippedView()
+    let container = PaneContainerView()
     let accentBar = ColorView(Theme.activeBar)
+    /// Location colours: a wash of the place's colour behind the tabs and the path. Hidden in the accent theme.
+    let headWash = ColorView(.clear)
     let tabStrip = TabStrip()
     let typeBar = TypeFilterBar()
     let pathField = PathField()
@@ -472,7 +475,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageAction.action = #selector(clickMessageAction)
         messageAction.isHidden = true
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
-        for v in [accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction] as [NSView] { container.addSubview(v) }
+        headWash.isHidden = true
+        for v in [headWash, accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction] as [NSView] { container.addSubview(v) }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -601,6 +605,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         countLabel.frame = NSRect(x: b.width - countW - 6, y: accentH + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
         let top = accentH + tabRowH + pathH
+        headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
         let filterH: CGFloat = filterBar.isHidden ? 0 : 34
         filterBar.frame = NSRect(x: 0, y: top, width: b.width, height: filterH)
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
@@ -622,9 +627,23 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         activeChanged()
     }
 
+    /// The pane's Location colours from its folder (settings.json `colourTheme`, SPEC 3, Location colours). Runs on every folder change,
+    /// settings change and volume change; does nothing when the colour stays the same.
+    func tintChanged() {
+        let tint = Theme.paneTint(for: path, volumes: window.sidebar?.volumeColours ?? [])
+        guard tint != container.tint || headWash.isHidden != (tint == nil) else { return }
+        container.tint = tint
+        headWash.isHidden = tint == nil
+        if let tint { headWash.color = tint.head }
+        tabStrip.active = tabStrip.active
+        crumbs.needsDisplay = true
+        activeChanged()
+    }
+
     func activeChanged() {
         let active = isActivePane
-        accentBar.color = active ? Theme.activeBar : Theme.line
+        // Location colours: the bar keeps its colour on the inactive pane too, so both sides say where they are.
+        accentBar.color = container.tint.map { $0.mark } ?? (active ? Theme.activeBar : Theme.line)
         container.alphaValue = active || !window.dualPane ? 1 : 0.85
         tabStrip.activePane = active
         updatePathLabel()
@@ -632,6 +651,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     private func updatePathLabel() {
+        tintChanged()
         backButton.isEnabled = !tab.back.isEmpty
         forwardButton.isEnabled = !tab.forward.isEmpty
         upButton.isEnabled = path != "/"

@@ -162,7 +162,8 @@ final class PathCrumbs: NSView {
             let box = c.rect.insetBy(dx: 0, dy: 1)
             if current, i != dropIndex {
                 // The current folder, as a selected row: the accent in the active pane, grey in the other.
-                (active ? Theme.accentFill : Theme.selectionInactive).setFill()
+                let tint = paneTint
+                (active ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)).setFill()
                 NSBezierPath(roundedRect: box, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
             } else if i == dropIndex {
                 Theme.accentSoft.setFill()

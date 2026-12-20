@@ -363,6 +363,72 @@ def ux_suite(fx: dict) -> list:
     return steps
 
 
+def colours_suite(fx: dict) -> list:
+    """The Location colours theme (SPEC 3, Location colours): each pane in the colour of its place, set from the Settings window's Colours
+    pane, shot in light and dark. A made-up volume "Backup" is a fixture folder (demoVolumes), so no real disk shows."""
+    A, B = fx["A"], fx["B"]
+    backup = str(Path(A).parent / "Backup")
+    acme = str(Path(A).parent / "Clients" / "Acme")
+    clients = str(Path(A).parent / "Clients")
+    for d in (Path(backup) / "2026", Path(acme)):
+        d.mkdir(parents=True, exist_ok=True)
+    (Path(backup) / "2026" / "photos.zip").write_bytes(b"zip")
+    (Path(backup) / "report.pdf").write_bytes(b"%PDF")
+    (Path(acme) / "contract.pdf").write_bytes(b"%PDF")
+    (Path(acme) / "brief.md").write_text("# brief", encoding="utf-8")
+    volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+               {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
+    return [
+        {"op": "demoVolumes", "volumes": volumes},
+        {"op": "navigate", "pane": 1, "path": backup},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "accent theme (default): no pane has a location colour", "noTint": True},
+        {"op": "expect", "label": "accent theme: the other pane neither", "pane": 1, "noTint": True},
+        {"op": "settingsPane", "pane": "colours"},
+        {"op": "expect", "label": "Settings > Colours lists this Mac and the Backup volume",
+         "settingsLocations": ["Macintosh HD (this Mac)", "Backup"]},
+        {"op": "shots", "name": "colours-00-settings-accent", "target": "settings"},
+
+        # The theme popup in Settings > Colours turns it on: both panes take their place's colour at once.
+        {"op": "colourTheme", "theme": "location", "label": "Settings > Colours > Location colours"},
+        {"op": "expect", "label": "the startup disk is blue, and white text reads on its selection",
+         "tint": "#2f6fdb", "tintSource": "startup", "fillContrast": 4.5},
+        {"op": "expect", "label": "the Backup volume's pane takes the volume's sidebar colour", "pane": 1,
+         "tintSource": "Backup", "tintMatchesSidebar": "Backup", "fillContrast": 4.5},
+        {"op": "select", "pane": 1, "names": ["report.pdf"]},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "shots", "name": "colours-01-mac-and-backup"},
+
+        # A colour well in Settings: Backup goes orange, in the pane and in the sidebar.
+        {"op": "locationColour", "key": "Backup", "hex": "#e08a1e", "label": "Settings > Colours: Backup's well to orange"},
+        {"op": "expect", "label": "Backup's pane follows the new colour", "pane": 1, "tint": "#e08a1e", "tintSource": "Backup",
+         "fillContrast": 4.5, "sidebarVolumeColour": {"Backup": "#e08a1e"}},
+        {"op": "shots", "name": "colours-02-backup-orange"},
+
+        # Add Folder…: a client folder gets its own colour (green, the 1st free one), for everything inside it.
+        {"op": "addLocationFolder", "path": clients, "label": "Settings > Colours > Add Folder… (Clients)"},
+        {"op": "navigate", "pane": 0, "path": acme},
+        {"op": "select", "pane": 0, "names": ["contract.pdf"]},
+        {"op": "expect", "label": "a folder inside the added one is green", "tint": "#2f8a3a", "fillContrast": 4.5},
+        {"op": "expect", "label": "Settings lists the folder", "settingsLocations": ["Backup", clients]},
+        {"op": "shots", "name": "colours-03-client-folder"},
+        {"op": "key", "keys": "tab"},
+        {"op": "expect", "label": "Tab: the Backup pane is active, both keep their colours", "activePane": 1},
+        {"op": "expect", "label": "the inactive pane keeps green", "pane": 0, "tint": "#2f8a3a"},
+        {"op": "shots", "name": "colours-04-backup-active"},
+        {"op": "settingsPane", "pane": "colours"},
+        {"op": "shots", "name": "colours-05-settings-location", "target": "settings"},
+
+        # Hand-edited settings.json works too: a tag name, and back to the accent theme.
+        {"op": "settings", "set": {"locationColours": {"Backup": "purple", clients: "green"}}},
+        {"op": "expect", "label": "settings.json: Backup as a tag name (purple)", "pane": 1, "tint": "#8e44ad"},
+        {"op": "settings", "set": {"colourTheme": "accent"}},
+        {"op": "expect", "label": "back to the accent theme: no colours", "noTint": True},
+        {"op": "expect", "label": "back to the accent theme: the other pane neither", "pane": 1, "noTint": True},
+        {"op": "shots", "name": "colours-06-accent-again"},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -948,6 +1014,7 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "memory under 125 MB with 2 panes and 5 tabs", "memoryBelowMB": 125},
         ],
         "ux": ux_suite(fx),
+        "colours": colours_suite(fx),
     }
 
 

@@ -235,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// by the time it notices that write; calling it there too would be redundant, not wrong.
     private func applySettingsRefresh() {
         WindowCorners.refresh()
+        Icons.symbolSettingsChanged()
         for w in windows {
             for p in w.panes { p.styleChanged() }
             w.sidebar.reload()
@@ -252,6 +253,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showSettingsWindow() { SettingsWindowController.shared.show() }
+
+    /// The credits under the version in About Filee: the icon set's licence (MIT asks for the notice to travel with it).
+    static let aboutCredits: NSAttributedString = {
+        let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
+            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt."
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        return NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 11),
+                                                             .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para])
+    }()
+
+    @objc func showAbout(_ sender: Any?) {
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: Self.aboutCredits])
+    }
 
     func setQuitFinderOnLaunch(_ on: Bool) { updateSettings { $0.quitFinderOnLaunch = on } }
 
@@ -500,7 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sep = { NSMenuItem.separator() }
 
         menu("Filee", [
-            NSMenuItem(title: "About Filee", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""),
+            NSMenuItem(title: "About Filee", action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: ""),
             sep(),
             cmd("Settings…", "openSettings"),
             cmd("Edit settings.json…", "editSettingsFile"),

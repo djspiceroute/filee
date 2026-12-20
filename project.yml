@@ -26,7 +26,8 @@ targets:
       - path: FileeMac/Sources
       - path: FileeMac/Resources/AppIcon.icns
         buildPhase: resources
-      - path: FileeMac/Resources/Logo.png
+      - path: FileeMac/Resources/Icons
+        type: folder
         buildPhase: resources
       - path: FileeMac/Resources/Templates
         type: folder

@@ -1,0 +1,214 @@
+{
+ "arrow.down.circle": {
+  "icon": "arrow-circle-down"
+ },
+ "arrow.down.doc": {
+  "icon": "file-arrow-down"
+ },
+ "arrow.right": {
+  "icon": "arrow-right"
+ },
+ "arrow.right.doc.on.clipboard": {
+  "feature": true,
+  "icon": "filee-copy-other"
+ },
+ "arrow.right.square": {
+  "icon": "arrow-square-right"
+ },
+ "arrow.up.arrow.down": {
+  "icon": "arrows-down-up"
+ },
+ "arrow.uturn.backward": {
+  "icon": "arrow-u-up-left"
+ },
+ "arrow.uturn.forward": {
+  "icon": "arrow-u-up-right"
+ },
+ "bolt": {
+  "icon": "lightning"
+ },
+ "character.cursor.ibeam": {
+  "icon": "cursor-text"
+ },
+ "chevron.down": {
+  "icon": "caret-down"
+ },
+ "chevron.left": {
+  "icon": "caret-left"
+ },
+ "chevron.right": {
+  "icon": "caret-right"
+ },
+ "chevron.up": {
+  "icon": "caret-up"
+ },
+ "circle.lefthalf.filled": {
+  "icon": "circle-half",
+  "weight": "fill"
+ },
+ "clock": {
+  "icon": "clock"
+ },
+ "clock.arrow.circlepath": {
+  "icon": "clock-counter-clockwise"
+ },
+ "doc": {
+  "icon": "file"
+ },
+ "doc.on.clipboard": {
+  "icon": "clipboard-text"
+ },
+ "doc.on.doc": {
+  "icon": "copy"
+ },
+ "doc.text": {
+  "icon": "file-text"
+ },
+ "doc.viewfinder": {
+  "icon": "scan"
+ },
+ "eject.fill": {
+  "icon": "eject",
+  "weight": "fill"
+ },
+ "ellipsis": {
+  "icon": "dots-three"
+ },
+ "externaldrive": {
+  "duotone": true,
+  "icon": "hard-drives"
+ },
+ "eye": {
+  "icon": "eye"
+ },
+ "eye.slash": {
+  "icon": "eye-slash"
+ },
+ "filee.mark": {
+  "feature": true,
+  "icon": "filee-mark",
+  "system": "folder"
+ },
+ "filee.sizeBrowser": {
+  "feature": true,
+  "icon": "filee-size-browser",
+  "system": "chart.bar.xaxis"
+ },
+ "film": {
+  "icon": "film-strip"
+ },
+ "folder": {
+  "duotone": true,
+  "icon": "folder"
+ },
+ "gearshape": {
+  "icon": "gear-six"
+ },
+ "house": {
+  "duotone": true,
+  "icon": "house"
+ },
+ "info.circle": {
+  "icon": "info"
+ },
+ "internaldrive": {
+  "duotone": true,
+  "icon": "hard-drive"
+ },
+ "line.3.horizontal.decrease": {
+  "icon": "funnel-simple"
+ },
+ "list.bullet": {
+  "icon": "list-bullets"
+ },
+ "macwindow": {
+  "icon": "app-window"
+ },
+ "magnifyingglass": {
+  "icon": "magnifying-glass"
+ },
+ "moon.fill": {
+  "icon": "moon",
+  "weight": "fill"
+ },
+ "music.note": {
+  "icon": "music-note"
+ },
+ "paintbrush": {
+  "icon": "paint-brush"
+ },
+ "paintpalette": {
+  "feature": true,
+  "icon": "filee-location-colour"
+ },
+ "person.crop.circle": {
+  "icon": "user-circle"
+ },
+ "photo": {
+  "icon": "image"
+ },
+ "photo.fill": {
+  "icon": "image",
+  "weight": "fill"
+ },
+ "play.fill": {
+  "icon": "play",
+  "weight": "fill"
+ },
+ "plus": {
+  "icon": "plus"
+ },
+ "plus.circle": {
+  "icon": "plus-circle"
+ },
+ "rectangle.split.2x1": {
+  "icon": "square-split-horizontal"
+ },
+ "rectangle.split.3x1": {
+  "icon": "columns"
+ },
+ "safari": {
+  "icon": "compass"
+ },
+ "scissors": {
+  "icon": "scissors"
+ },
+ "server.rack": {
+  "duotone": true,
+  "icon": "network"
+ },
+ "sidebar.left": {
+  "icon": "sidebar-simple"
+ },
+ "sidebar.right": {
+  "flip": true,
+  "icon": "sidebar-simple"
+ },
+ "square.grid.2x2": {
+  "icon": "squares-four"
+ },
+ "sun.max.fill": {
+  "icon": "sun",
+  "weight": "fill"
+ },
+ "text.magnifyingglass": {
+  "icon": "binoculars"
+ },
+ "trash": {
+  "icon": "trash"
+ },
+ "tray.and.arrow.down": {
+  "feature": true,
+  "icon": "filee-drop-stack"
+ },
+ "wrench.and.screwdriver": {
+  "icon": "wrench"
+ },
+ "xmark": {
+  "icon": "x"
+ },
+ "xmark.circle.fill": {
+  "icon": "x-circle",
+  "weight": "fill"
+ }
+}

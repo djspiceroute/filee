@@ -567,6 +567,67 @@ def colours_suite(fx: dict) -> list:
     ]
 
 
+def icons_suite(fx: dict) -> list:
+    """Interface icons (SPEC 3, Icons): Phosphor and the Filee symbols, the duotone accents, the weight rule and the SF
+    Symbols fallback, each set from Settings > Appearance and shot in light and dark (the window and 3x close-ups of the
+    command bar, sidebar and title bar). Fake volumes (demoVolumes): no real disk shows."""
+    A, B = fx["A"], fx["B"]
+    backup = str(Path(A).parent / "Backup")
+    Path(backup).mkdir(parents=True, exist_ok=True)
+    volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+               {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
+
+    def close_ups(name: str) -> list:
+        return [{"op": "closeUp", "target": t, "name": f"{name}-{t}"} for t in ("commandBar", "sidebar", "titleBar")]
+
+    return [
+        {"op": "demoVolumes", "volumes": volumes},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "command", "id": "stackAdd"},
+        {"op": "expect", "label": "every icon in icons.json ships (its weights, duotone layers, an SF Symbol) and the title "
+                                  "bar shows the chevrons", "iconsResolve": True},
+        {"op": "expect", "label": "default: Phosphor", "iconSet": "phosphor"},
+        {"op": "expect", "label": "default: Filee's features in duotone with the accent", "featureDuotone": True},
+        {"op": "expect", "label": "weight: Bold at 16 pt, Regular at 24 pt", "iconWeights": {"16": "bold", "12": "bold", "24": "regular"}},
+        {"op": "shots", "name": "icons-01-phosphor"},
+        *close_ups("icons-01-phosphor"),
+        {"op": "settingsShow", "pane": "appearance"},
+        {"op": "expect", "label": "Settings > Appearance shows Phosphor, auto weight, duotone on",
+         "iconControls": ["phosphor", "auto", True]},
+        {"op": "settingsShots", "pane": "appearance", "name": "icons-02-settings"},
+
+        # The duotone switch: the features go back to plain template icons.
+        {"op": "iconSet", "duotone": False, "label": "Settings > Appearance: Duotone accents off"},
+        {"op": "expect", "label": "duotone off: features are plain template icons", "featureDuotone": False},
+        {"op": "expect", "label": "settings.json has duotoneSymbols false", "iconControls": ["phosphor", "auto", False]},
+        *close_ups("icons-03-no-duotone"),
+
+        # The weight, from settings.json: Regular everywhere.
+        {"op": "settings", "set": {"iconWeight": "regular"}},
+        {"op": "expect", "label": "iconWeight regular: Regular at 16 pt too", "iconWeights": {"16": "regular", "24": "regular"}},
+        *close_ups("icons-04-regular"),
+        {"op": "settings", "set": {"iconWeight": "auto"}},
+
+        # The SF Symbols set: Apple's icons everywhere, no duotone.
+        {"op": "iconSet", "set": "system", "label": "Settings > Appearance > Icons: SF Symbols"},
+        {"op": "expect", "label": "SF Symbols set", "iconSet": "system", "featureDuotone": False},
+        {"op": "shots", "name": "icons-05-sf-symbols"},
+        *close_ups("icons-05-sf-symbols"),
+
+        # And back: Phosphor with duotone.
+        {"op": "iconSet", "set": "phosphor", "duotone": True, "label": "back to Phosphor, duotone on"},
+        {"op": "expect", "label": "Phosphor and duotone again", "iconSet": "phosphor", "featureDuotone": True,
+         "iconControls": ["phosphor", "auto", True]},
+        {"op": "command", "id": "viewSizes"},
+        {"op": "wait", "ms": 800},
+        {"op": "shots", "name": "icons-06-size-browser"},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "memory under 125 MB with every icon drawn in both sets", "memoryBelowMB": 125},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -1192,6 +1253,7 @@ def suites(fx: dict) -> dict:
         "settings": settings_suite(fx),
         "colours": colours_suite(fx),
         "zip": zip_suite(fx),
+        "icons": icons_suite(fx),
     }
 
 

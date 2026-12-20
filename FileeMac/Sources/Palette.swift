@@ -248,6 +248,8 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         if copyCommands.contains(id) { return "doc.on.doc" }
         if trashCommands.contains(id) { return "trash" }
         if stackCommands.contains(id) { return "tray.and.arrow.down" }
+        if id == "viewSizes" { return "filee.sizeBrowser" }
+        if id == "copyToOther" { return "arrow.right.doc.on.clipboard" }
         if appCommands.contains(id) { return "gearshape" }
         if navigationCommands.contains(id) { return "arrow.right" }
         return "square.grid.2x2" // View/window and everything else not called out above.
@@ -263,7 +265,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         case .folder: symbol = "folder"
         case .item: symbol = e.detail.isEmpty ? "doc" : "folder"
         }
-        cell.icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        cell.icon.image = Icons.feature(symbol, line: Theme.muted) ?? Icons.symbol(symbol)
         cell.icon.contentTintColor = e.kind == .action ? Theme.accent : Theme.muted
         cell.title.stringValue = e.title
         cell.show(detail: e.detail, asKey: e.kind == .command)

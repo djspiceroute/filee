@@ -79,6 +79,13 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Opening a zip (↩, double-click) extracts it in Filee, after the safety checks (SPEC 5.3). Off: the zip opens
     /// in its default app (Archive Utility). Extract Here always uses Filee; the safety checks can't be turned off.
     public var openZipsInFilee: Bool
+    /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
+    public var iconSet: String
+    /// Phosphor's weight: "auto" (default: Bold at 16 points and below, Regular above), "regular" or "bold".
+    public var iconWeight: String
+    /// Filee's own features (Copy to Other, the drop stack, Size Browser, Location colours) and the sidebar's folders and
+    /// drives in duotone: a soft fill under the line, the accent colour on the features.
+    public var duotoneSymbols: Bool
 
     public init() {
         fontName = "System"
@@ -120,6 +127,9 @@ public struct Settings: Codable, Equatable, Sendable {
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
+        iconSet = "phosphor"
+        iconWeight = "auto"
+        duotoneSymbols = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,6 +170,10 @@ public struct Settings: Codable, Equatable, Sendable {
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
+        iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
+        let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
+        iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
+        duotoneSymbols = try c.decodeIfPresent(Bool.self, forKey: .duotoneSymbols) ?? d.duotoneSymbols
     }
 
     public static var fileText: String {
@@ -174,6 +188,8 @@ public struct Settings: Codable, Equatable, Sendable {
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
+        // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
+        // duotoneSymbols: Filee's own features in duotone with the accent colour.
 
         """ + body + "\n"
     }

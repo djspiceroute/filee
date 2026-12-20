@@ -314,6 +314,9 @@ final class QAHarness {
                     case "colourTheme": return s.colourTheme == v as? String
                     case "locationColours": return s.locationColours == v as? [String: String]
                     case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
+                    case "iconSet": return s.iconSet == v as? String
+                    case "iconWeight": return s.iconWeight == v as? String
+                    case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
                     default: return true
                     }
                 }
@@ -993,6 +996,64 @@ final class QAHarness {
             record(step, ok: ok)
             done()
 
+        case "iconSet":
+            // Settings > Appearance > Icons, picked as a click would; "duotone" turns the duotone switch.
+            let ctl = SettingsWindowController.shared
+            var ok = true
+            if let set = step["set"] as? String { ok = ctl.qaChooseIconSet(set) }
+            if let duo = step["duotone"] as? Bool { ok = ok && ctl.qaSetDuotone(duo) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.record(step, ok: ok)
+                done()
+            }
+
+        case "closeUp":
+            // A close-up at 3x, in light and dark: <name>-light.png and <name>-dark.png. "target": commandBar, sidebar
+            // or titleBar. Drawn with the view's own appearance, so the window's theme doesn't change.
+            let name = step["name"] as? String ?? "closeup-\(index)"
+            let view: NSView? = {
+                switch step["target"] as? String {
+                case "commandBar": return wc.commandBar
+                case "sidebar": return wc.sidebar.scroll
+                case "titleBar": return wc.titleBar
+                default: return nil
+                }
+            }()
+            guard let view else { record(step, ok: false, ["error": "no such view"]); done(); return }
+            let before = view.appearance
+            var wrote = 0
+            for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                view.appearance = NSAppearance(named: look)
+                view.layoutSubtreeIfNeeded()
+                let r = view.bounds
+                guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(r.width * 3), pixelsHigh: Int(r.height * 3),
+                                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { continue }
+                rep.size = r.size
+                view.cacheDisplay(in: r, to: rep)
+                // Views that leave the background to the window draw clear: a window colour under the close-up.
+                guard let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide, pixelsHigh: rep.pixelsHigh,
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                      let context = NSGraphicsContext(bitmapImageRep: flat) else { continue }
+                let pixels = NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    NSColor.windowBackgroundColor.setFill()
+                    pixels.fill()
+                }
+                rep.draw(in: pixels)
+                NSGraphicsContext.restoreGraphicsState()
+                if let png = flat.representation(using: .png, properties: [:]) {
+                    try? png.write(to: out.appendingPathComponent("\(name)-\(suffix).png"))
+                    wrote += 1
+                }
+            }
+            view.appearance = before
+            record(step, ok: wrote == 2)
+            done()
+
         case "colourTheme":
             // The Colours pane's theme popup, picked as a click would.
             let ok = SettingsWindowController.shared.qaPickColourTheme(step["theme"] as? String ?? "accent")
@@ -1044,7 +1105,20 @@ final class QAHarness {
         poll()
     }
 
+    /// icons.json names without their SVGs (the weights each can draw in) or without an SF Symbol.
+    static func missingIcons() -> [String] {
+        Icons.symbolTable.compactMap { name, e -> String? in
+            var files = ["\(e.icon)-regular", "\(e.icon)-bold"]
+            if e.weight == "fill" { files.append("\(e.icon)-fill") }
+            if e.duotone == true || e.feature == true { files += ["\(e.icon)-duotone", "\(e.icon)-duofill"] }
+            var gone = files.filter { Icons.svg($0) == nil }
+            if NSImage(systemSymbolName: e.system ?? name, accessibilityDescription: nil) == nil { gone.append("SF Symbol") }
+            return gone.isEmpty ? nil : name + ": " + gone.joined(separator: ", ")
+        }.sorted()
+    }
+
     private func observed(_ step: [String: Any]) -> [String: Any] {
+        if step["iconsResolve"] != nil { return ["iconsMissing": Self.missingIcons(), "icons": Icons.symbolTable.count] }
         let p = pane(step)
         var widths: [String: Double] = [:]
         if let list = p.fileView as? ListView {
@@ -1349,6 +1423,24 @@ final class QAHarness {
         if let n = step["backCount"] as? Int { ok = ok && p.tab.back.count == n }
         if let n = step["forwardCount"] as? Int { ok = ok && p.tab.forward.count == n }
         if let m = step["memoryBelowMB"] as? Double { ok = ok && Double(AppDelegate.memoryFootprint()) / 1_048_576 < m }
+        if step["iconsResolve"] as? Bool == true {
+            // Every name in icons.json has its SVGs in the app and an SF Symbol for the SF Symbols set; the title bar
+            // shows the chevrons. The report lists what's missing ("iconsMissing").
+            ok = ok && Icons.symbolTable.count >= 60 && Self.missingIcons().isEmpty && Icons.titleBarSymbol != nil
+                && wc.titleBar.logo.image === Icons.titleBarSymbol
+        }
+        if let set = step["iconSet"] as? String { ok = ok && Theme.settings.iconSet == set && Icons.usesPhosphor == (set == "phosphor") }
+        if let on = step["featureDuotone"] as? Bool {
+            // A feature icon is drawn in 2 colours (not a template) only while duotone is on with Phosphor.
+            ok = ok && Icons.feature("arrow.right.doc.on.clipboard")?.isTemplate == !on && Icons.feature("filee.sizeBrowser")?.isTemplate == !on
+        }
+        if let want = step["iconControls"] as? [Any], want.count == 3, let have = SettingsWindowController.shared.qaIconControls {
+            ok = ok && have.0 == want[0] as? String && have.1 == want[1] as? String && have.2 == want[2] as? Bool
+        } else if step["iconControls"] != nil { ok = false }
+        if let want = step["iconWeights"] as? [String: String] {
+            // Point size -> the weight drawn at it ({"16": "bold", "24": "regular"}).
+            ok = ok && want.allSatisfy { k, w in Double(k).map { Icons.weight(for: CGFloat($0)) == w } ?? false }
+        }
         return ok
     }
 

@@ -8,6 +8,14 @@ this file is the human-readable summary of it.
 
 ## 2026-12-20
 
+- New look for icons: the interface uses Phosphor icons (MIT, credited in
+  About Filee) and 5 Filee symbols (Copy to Other, Drop stack, Size Browser,
+  Location colours, the Filee mark) instead of SF Symbols, all through
+  `Icons.symbol`. Filee's own features are duotone with the accent colour.
+  Settings > Appearance: Icons (Phosphor or SF Symbols), Icon weight, Duotone
+  accents. The app icon is now the Path chevrons on indigo, and the title bar
+  shows the chevrons as a symbol (no more red tile). A Size Browser button
+  joins the view buttons. `qa.py --only icons`.
 - Settings window covers the features built since: a new **Window** pane
   (command bar, sidebar and its width, preview pane, single or dual pane,
   Make Panes Equal Width), a new **Sidebar** pane (edit Favourites and Jumps

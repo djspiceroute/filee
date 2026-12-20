@@ -145,12 +145,12 @@ final class TransferPanel: FlippedView {
     }
 }
 
-/// An SF Symbol button that runs a closure.
+/// An icon button (Icons.symbol) that runs a closure.
 final class ClosureButton: NSButton {
     private var handler: () -> Void = {}
 
-    convenience init(symbol: String, tip: String, handler: @escaping () -> Void) {
-        self.init(image: Icons.symbol(symbol) ?? NSImage(), target: nil, action: nil)
+    convenience init(symbol: String, size: CGFloat = 16, tip: String, handler: @escaping () -> Void) {
+        self.init(image: Icons.symbol(symbol, size: size) ?? NSImage(), target: nil, action: nil)
         self.handler = handler
         target = self
         action = #selector(run)

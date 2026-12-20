@@ -147,8 +147,7 @@ final class PathCrumbs: NSView {
 
     private func icon(_ name: String) -> NSImage? {
         if let i = icons[name] { return i }
-        let config = NSImage.SymbolConfiguration(pointSize: (font.pointSize * 0.85).rounded(), weight: .medium).applying(.init(paletteColors: [Theme.muted]))
-        let i = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        let i = Icons.symbol(name, size: (font.pointSize * 1.05).rounded(), style: .tinted(Theme.muted))
         icons[name] = i
         return i
     }
@@ -241,7 +240,7 @@ final class PathCrumbs: NSView {
             let item = NSMenuItem(title: u.lastPathComponent.singleLine, action: #selector(goFolded(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = u.path
-            item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            item.image = Icons.symbol("folder")
             if u.path == next { item.state = .on }
             menu.addItem(item)
         }
@@ -314,7 +313,7 @@ final class PathCrumbs: NSView {
             let item = NSMenuItem(title: c.title, action: #selector(goFolded(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = c.path
-            item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            item.image = Icons.symbol("folder")
             menu.addItem(item)
         }
         menu.popUp(positioning: nil, at: NSPoint(x: rect.minX, y: rect.maxY + 2), in: self)

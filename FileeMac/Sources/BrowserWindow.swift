@@ -1086,6 +1086,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "viewList": return activePane.tab.view == .list
         case "viewColumns": return activePane.tab.view == .columns
         case "viewThumbnails": return activePane.tab.view == .thumbnails
+        case "viewSizes": return activePane.tab.view == .sizes
         case "toggleHidden": return showHidden
         case "toggleDualPane": return dualPane
         case "toggleSidebar": return sidebarVisible
@@ -1225,7 +1226,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // View and sort, as on Explorer's empty-space menu.
             let view = NSMenu()
             view.autoenablesItems = false
-            for (title, id) in [("List", "viewList"), ("Columns", "viewColumns"), ("Thumbnails", "viewThumbnails")] {
+            for (title, id) in [("List", "viewList"), ("Columns", "viewColumns"), ("Thumbnails", "viewThumbnails"), ("Size Browser", "viewSizes")] {
                 add(title, id, to: view)
                 view.items.last?.state = isOn(id) ? .on : .off
             }

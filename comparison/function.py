@@ -270,8 +270,13 @@ def run_app(app: dict, src: dict, session: Session, vol: Path, evidence: Path) -
         if d:
             record("clash_safe", not replaced, f"asked ({', '.join(d['buttons'])}); answered {pressed}" + ("; replaced anyway" if replaced else ""))
         else:
-            record("clash_safe", not replaced, "kept both without asking: " + ", ".join(sorted(after - before)) if not replaced and after - before
-                   else ("replaced silently" if replaced else "nothing happened"))
+            if replaced:
+                record("clash_safe", False, "replaced silently")
+            elif after - before:
+                record("clash_safe", True, "kept both without asking: " + ", ".join(sorted(after - before)))
+            else:  # no dialog seen and nothing changed: the paste may not have run, so no verdict
+                record("clash_safe", None, "no dialog seen and nothing changed")
+                screenshot(app, ev / "name-clash.png")
         res["clash_safe"]["dialog"] = d
 
     # 3. Small files.

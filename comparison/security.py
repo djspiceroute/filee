@@ -148,7 +148,7 @@ def cves(app: dict) -> dict:
         low = desc.lower()
         # Finder: only Apple's own; other names: the app named with macOS or Mac in the text.
         if app["name"] == "Finder":
-            if "finder" not in low or not any(w in low for w in ("macos", "os x", "mac os")):
+            if not re.search(r"\bfinder\b", low) or "apple" not in low or not any(w in low for w in ("macos", "os x", "mac os")):
                 continue
         elif name not in low or not any(w in low for w in ("macos", "mac ", "os x", "apple")):
             continue
@@ -161,7 +161,7 @@ def cves(app: dict) -> dict:
 
 def evaluate(app: dict, sig: dict, perms: dict, parts: dict, upd: dict, net: dict | None, cve: dict) -> dict:
     gk = sig["gatekeeper"].lower()
-    apple = any(a.startswith("Software Signing") or a.startswith("Apple Mac OS Application Signing") for a in sig["authorities"])
+    apple = any("Software Signing" in a or a.startswith("Apple Mac OS Application Signing") for a in sig["authorities"])
     ents = sig["entitlements"]
     risky = [k for k in RISKY_ENTITLEMENTS if ents.get(k)]
     year = int(time.strftime("%Y"))

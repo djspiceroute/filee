@@ -76,8 +76,45 @@ def build_fixtures(base: Path) -> dict:
     (base / "Branded").mkdir(exist_ok=True)
     (base / "Branded" / ".filee-icon.svg").write_text(logo, encoding="utf-8")
     (base / "volume-logo.svg").write_text(logo, encoding="utf-8")
+    build_zip_fixtures(base / "zips")
     return {"A": str(a), "B": str(b), "big": str(big), "pics": str(pics), "branded": str(base / "Branded"),
-            "volumeLogo": str(base / "volume-logo.svg")}
+            "volumeLogo": str(base / "volume-logo.svg"), "zips": str(base / "zips")}
+
+
+def build_zip_fixtures(z: Path):
+    """Malicious and awkward zips for the zip suite (SPEC 5.3), written with zipfile so nothing is ever extracted here."""
+    import zipfile
+    z.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(z / "fine.zip", "w") as f:
+        f.writestr("fine/readme.txt", "fine")
+    with zipfile.ZipFile(z / "traversal.zip", "w") as f:
+        f.writestr("ok.txt", "ok")
+        f.writestr(zipfile.ZipInfo("../../evil.txt"), "pwned")
+    with zipfile.ZipFile(z / "link-escape.zip", "w") as f:
+        link = zipfile.ZipInfo("docs")
+        link.create_system = 3
+        link.external_attr = (0o120755 << 16)
+        f.writestr(link, str(z.parent))
+        f.writestr("docs/evil.txt", "pwned")
+    with zipfile.ZipFile(z / "secret.zip", "w") as f:
+        f.writestr("secret.txt", "scrambled")
+    # zipfile can't encrypt: set the "encrypted" bit in both headers. Filee hands it to Archive Utility (not under QA).
+    data = bytearray((z / "secret.zip").read_bytes())
+    for at in (6, data.rfind(b"PK\x01\x02") + 8):
+        data[at] |= 0x1
+    (z / "secret.zip").write_bytes(bytes(data))
+    # A non-recursive zip bomb in miniature: 2 directory records share 1 entry's data.
+    with zipfile.ZipFile(z / "bomb.zip", "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr("zeros-1.bin", b"\0" * 100_000)
+    data = bytearray((z / "bomb.zip").read_bytes())
+    cd, eocd = data.rfind(b"PK\x01\x02"), data.rfind(b"PK\x05\x06")
+    record = bytearray(data[cd:eocd])
+    record[46:57] = b"zeros-2.bin"
+    out = data[:eocd] + record + data[eocd:]
+    end = len(out) - 22
+    out[end + 8:end + 12] = (2).to_bytes(2, "little") * 2
+    out[end + 12:end + 16] = (eocd - cd + len(record)).to_bytes(4, "little")
+    (z / "bomb.zip").write_bytes(bytes(out))
 
 
 def write_home(home: Path, fx: dict):
@@ -361,6 +398,72 @@ def ux_suite(fx: dict) -> list:
         ]
     steps += [{"op": "window", "width": 1400, "height": 900}]
     return steps
+
+
+def colours_suite(fx: dict) -> list:
+    """The Location colours theme (SPEC 3, Location colours): each pane in the colour of its place, set from the Settings window's Colours
+    pane, shot in light and dark. A made-up volume "Backup" is a fixture folder (demoVolumes), so no real disk shows."""
+    A, B = fx["A"], fx["B"]
+    backup = str(Path(A).parent / "Backup")
+    acme = str(Path(A).parent / "Clients" / "Acme")
+    clients = str(Path(A).parent / "Clients")
+    for d in (Path(backup) / "2026", Path(acme)):
+        d.mkdir(parents=True, exist_ok=True)
+    (Path(backup) / "2026" / "photos.zip").write_bytes(b"zip")
+    (Path(backup) / "report.pdf").write_bytes(b"%PDF")
+    (Path(acme) / "contract.pdf").write_bytes(b"%PDF")
+    (Path(acme) / "brief.md").write_text("# brief", encoding="utf-8")
+    volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+               {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
+    return [
+        {"op": "demoVolumes", "volumes": volumes},
+        {"op": "navigate", "pane": 1, "path": backup},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "accent theme (default): no pane has a location colour", "noTint": True},
+        {"op": "expect", "label": "accent theme: the other pane neither", "pane": 1, "noTint": True},
+        {"op": "settingsPane", "pane": "colours"},
+        {"op": "expect", "label": "Settings > Colours lists this Mac and the Backup volume",
+         "settingsLocations": ["Macintosh HD (this Mac)", "Backup"]},
+        {"op": "shots", "name": "colours-00-settings-accent", "target": "settings"},
+
+        # The theme popup in Settings > Colours turns it on: both panes take their place's colour at once.
+        {"op": "colourTheme", "theme": "location", "label": "Settings > Colours > Location colours"},
+        {"op": "expect", "label": "the startup disk is blue, and white text reads on its selection",
+         "tint": "#2f6fdb", "tintSource": "startup", "fillContrast": 4.5},
+        {"op": "expect", "label": "the Backup volume's pane takes the volume's sidebar colour", "pane": 1,
+         "tintSource": "Backup", "tintMatchesSidebar": "Backup", "fillContrast": 4.5},
+        {"op": "select", "pane": 1, "names": ["report.pdf"]},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "shots", "name": "colours-01-mac-and-backup"},
+
+        # A colour well in Settings: Backup goes orange, in the pane and in the sidebar.
+        {"op": "locationColour", "key": "Backup", "hex": "#e08a1e", "label": "Settings > Colours: Backup's well to orange"},
+        {"op": "expect", "label": "Backup's pane follows the new colour", "pane": 1, "tint": "#e08a1e", "tintSource": "Backup",
+         "fillContrast": 4.5, "sidebarVolumeColour": {"Backup": "#e08a1e"}},
+        {"op": "shots", "name": "colours-02-backup-orange"},
+
+        # Add Folder…: a client folder gets its own colour (green, the 1st free one), for everything inside it.
+        {"op": "addLocationFolder", "path": clients, "label": "Settings > Colours > Add Folder… (Clients)"},
+        {"op": "navigate", "pane": 0, "path": acme},
+        {"op": "select", "pane": 0, "names": ["contract.pdf"]},
+        {"op": "expect", "label": "a folder inside the added one is green", "tint": "#2f8a3a", "fillContrast": 4.5},
+        {"op": "expect", "label": "Settings lists the folder", "settingsLocations": ["Backup", clients]},
+        {"op": "shots", "name": "colours-03-client-folder"},
+        {"op": "key", "keys": "tab"},
+        {"op": "expect", "label": "Tab: the Backup pane is active, both keep their colours", "activePane": 1},
+        {"op": "expect", "label": "the inactive pane keeps green", "pane": 0, "tint": "#2f8a3a"},
+        {"op": "shots", "name": "colours-04-backup-active"},
+        {"op": "settingsPane", "pane": "colours"},
+        {"op": "shots", "name": "colours-05-settings-location", "target": "settings"},
+
+        # Hand-edited settings.json works too: a tag name, and back to the accent theme.
+        {"op": "settings", "set": {"locationColours": {"Backup": "purple", clients: "green"}}},
+        {"op": "expect", "label": "settings.json: Backup as a tag name (purple)", "pane": 1, "tint": "#8e44ad"},
+        {"op": "settings", "set": {"colourTheme": "accent"}},
+        {"op": "expect", "label": "back to the accent theme: no colours", "noTint": True},
+        {"op": "expect", "label": "back to the accent theme: the other pane neither", "pane": 1, "noTint": True},
+        {"op": "shots", "name": "colours-06-accent-again"},
+    ]
 
 
 def suites(fx: dict) -> dict:
@@ -949,6 +1052,8 @@ def suites(fx: dict) -> dict:
         ],
         "ux": ux_suite(fx),
         "settings": settings_suite(fx),
+        "colours": colours_suite(fx),
+        "zip": zip_suite(fx),
     }
 
 
@@ -960,7 +1065,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "appearance", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "finder"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -1018,6 +1123,56 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "settingsSet", "key": "clearRecent"},
         {"op": "expect", "label": "Clear Recent Folders empties Recent", "recent": 0},
+    ]
+    return steps
+
+
+def zip_suite(fx: dict) -> list:
+    """Zips that must not be extracted (SPEC 5.3): each is refused before anything is written, with a message that
+    says why, shot in light and dark. Fixtures from build_zip_fixtures, never real folders."""
+    Z = fx.get("zips", "")
+    parent = str(Path(Z).parent) if Z else ""
+    steps = [{"op": "navigate", "pane": 0, "path": Z}]
+    cases = [
+        ("traversal.zip", "would be extracted outside the folder", "zip-01-traversal", [parent + "/evil.txt", Z + "/traversal"]),
+        ("link-escape.zip", "would be written through a link", "zip-02-link", [parent + "/evil.txt", Z + "/link-escape"]),
+        ("bomb.zip", "zip bomb", "zip-03-bomb", [Z + "/bomb"]),
+    ]
+    for name, message, shot, missing in cases:
+        steps += [
+            {"op": "select", "pane": 0, "names": [name]},
+            {"op": "command", "id": "extract"},
+            {"op": "wait", "ms": 1200},
+            {"op": "expect", "label": f"{name} is refused with a reason", "statusContains": message},
+        ]
+        steps += [{"op": "expect", "label": f"{name}: nothing written at {Path(m).name}", "missing": m} for m in missing]
+        steps.append({"op": "shots", "name": shot})
+    steps += [
+        # Opening (double-click, Return) takes the same checks as Extract Here.
+        {"op": "select", "pane": 0, "names": ["traversal.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "opening traversal.zip is refused too", "statusContains": "outside the folder",
+         "missing": parent + "/evil.txt"},
+        {"op": "select", "pane": 0, "names": ["secret.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "a zip with a password goes to Archive Utility, which asks for it",
+         "statusContains": "has a password", "missing": Z + "/secret"},
+        {"op": "shots", "name": "zip-04-password"},
+        {"op": "select", "pane": 0, "names": ["fine.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "a plain zip still extracts", "exists": Z + "/fine/readme.txt", "statusContains": "Extracted"},
+        {"op": "shots", "name": "zip-05-fine"},
+        # The Settings switch (Features): off, opening a zip leaves it to Archive Utility. Only the setting is checked:
+        # QA never opens another app.
+        {"op": "settings", "set": {"openZipsInFilee": False}},
+        {"op": "settingsPane", "id": "features", "name": "zip-06-settings-off", "zipSwitchOn": False,
+         "label": "Settings > Features shows Open zips in Filee off"},
+        {"op": "settings", "set": {"openZipsInFilee": True}},
+        {"op": "settingsPane", "id": "features", "name": "zip-07-settings-on", "zipSwitchOn": True,
+         "label": "Settings > Features shows Open zips in Filee on"},
     ]
     return steps
 

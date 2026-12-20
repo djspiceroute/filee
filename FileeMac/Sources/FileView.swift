@@ -51,13 +51,15 @@ protocol FileViewDelegate: AnyObject {
     func listing(of folder: String) -> [FileItem]
 }
 
-/// Draws the selection in the accent colour when the pane is active, grey when not.
+/// Draws the selection in the accent colour when the pane is active, grey when not (Location colours: the pane's colour).
 final class FileRowView: NSTableRowView {
     var activePane = true
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        let color = activePane ? Theme.accentFill : Theme.selectionInactive
+        // Location colours: the pane's place colour, solid when active, a tint when not.
+        let tint = paneTint
+        let color = activePane ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)
         color.setFill()
         let r = bounds.insetBy(dx: 4, dy: 1)
         NSBezierPath(roundedRect: r, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()

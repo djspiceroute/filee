@@ -667,6 +667,57 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(odd.cornerRadius, 10)
     }
 
+    func testColourThemeSettings() throws {
+        let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
+        XCTAssertEqual(try decode("{}").colourTheme, "accent")
+        XCTAssertEqual(try decode("{}").locationColours, [:])
+        let s = try decode(##"{"colourTheme": "location", "locationColours": {"Backup": "orange", "~/Clients": "#2f8a3a"}}"##)
+        XCTAssertEqual(s.colourTheme, "location")
+        XCTAssertEqual(s.locationColours["Backup"], "orange")
+        // A typo falls back to the default theme, the rest of the file still loads.
+        XCTAssertEqual(try decode(#"{"colourTheme": "loaction", "cornerRadius": 2}"#).colourTheme, "accent")
+        XCTAssertEqual(try decode(#"{"colourTheme": "loaction", "cornerRadius": 2}"#).cornerRadius, 2)
+    }
+
+    func testLocationColourValues() {
+        XCTAssertEqual(LocationColours.colour("green"), RGB(hex: "#2f8a3a"))
+        XCTAssertEqual(LocationColours.colour(" Orange "), RGB(hex: "#e08a1e"))
+        XCTAssertEqual(LocationColours.colour("#ABCDEF")?.hex, "#abcdef")
+        XCTAssertNil(LocationColours.colour("bleu"))
+        XCTAssertNil(LocationColours.colour("#12345"))
+        // Every fill carries white text at 4.5:1 or more; a colour that already does stays as it is.
+        for (_, hex) in LocationColours.named {
+            XCTAssertGreaterThanOrEqual(RGB(hex: hex)!.fillForWhiteText.contrast(with: .white), 4.5, hex)
+        }
+        let deep = RGB(hex: "#1a4fa8")!
+        XCTAssertEqual(deep.fillForWhiteText, deep)
+        XCTAssertEqual(RGB.white.contrast(with: .black), 21, accuracy: 0.01)
+    }
+
+    func testLocationColourMatch() {
+        let home = "/Users/me"
+        let vols = [(root: "/Volumes/Backup", name: "Backup"), (root: "/Volumes/Back", name: "Back")]
+        func m(_ path: String, _ o: [String: String] = [:]) -> LocationColours.Match {
+            LocationColours.match(path: path, overrides: o, volumes: vols, home: home)
+        }
+        XCTAssertEqual(m("/Users/me/Projects"), .startup)
+        XCTAssertEqual(m("/Volumes/Backup/2026"), .volume(name: "Backup"))
+        XCTAssertEqual(m("/Volumes/Back"), .volume(name: "Back"))
+        XCTAssertEqual(m("/Volumes/Backup", ["Backup": "red"]), .custom(RGB(hex: "#e5484d")!, key: "Backup"))
+        // A folder colours what is inside it, by whole names: ~/Clients2 is not in ~/Clients.
+        let o = ["~/Clients": "green", "~/Clients/Acme": "purple", "Backup": "red", "/Volumes/Backup/Old": "grey"]
+        XCTAssertEqual(m("/Users/me/Clients/Beta", o), .custom(RGB(hex: "#2f8a3a")!, key: "~/Clients"))
+        XCTAssertEqual(m("/Users/me/Clients/Acme/2026", o), .custom(RGB(hex: "#8e44ad")!, key: "~/Clients/Acme"))
+        XCTAssertEqual(m("/Users/me/Clients2", o), .startup)
+        XCTAssertEqual(m("/Volumes/Backup/Old/x", o), .custom(RGB(hex: "#8e8e93")!, key: "/Volumes/Backup/Old"))
+        XCTAssertEqual(m("/Volumes/Backup/New", o), .custom(RGB(hex: "#e5484d")!, key: "Backup"))
+        // A bad colour is skipped, not fatal; "/" and the startup disk's name colour the startup disk.
+        XCTAssertEqual(m("/Users/me/Clients", ["~/Clients": "nope"]), .startup)
+        XCTAssertEqual(m("/tmp", ["/": "teal"]), .custom(RGB(hex: "#16a085")!, key: "/"))
+        XCTAssertEqual(m("/Volumes/Backup", ["/": "teal"]), .volume(name: "Backup"))
+        XCTAssertEqual(m("/tmp", ["Macintosh HD": "pink"]), .custom(RGB(hex: "#d63384")!, key: "Macintosh HD"))
+    }
+
     func testQuitFinderOnLaunchDefaultsFalse() throws {
         let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
         XCTAssertEqual(try decode("{}").quitFinderOnLaunch, false)
@@ -681,6 +732,8 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(d.defaultConflictChoice)
         XCTAssertEqual(d.sizeUnitBase1000, false)
         XCTAssertEqual(d.hideSingleTabBar, false)
+        XCTAssertEqual(d.openZipsInFilee, true)
+        XCTAssertEqual(try decode(#"{"openZipsInFilee": false}"#).openZipsInFilee, false)
     }
 
     func testNewSettingsPaneFieldsRoundTrip() throws {

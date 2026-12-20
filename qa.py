@@ -1226,7 +1226,8 @@ def worst_suite(fx: dict) -> list:
         {"op": "theme", "theme": "dark"},
         {"op": "screenshot", "name": "huge-sizes-dark"},
         {"op": "theme", "theme": "light"},
-        {"op": "measure", "pane": 0, "label": "memory in the Size Browser, 50,000 files"},
+        # No filter keystroke here ("query": ""): a filter that hides selected rows deselects them, in every view.
+        {"op": "measure", "pane": 0, "query": "", "label": "memory in the Size Browser, 50,000 files"},
         {"op": "key", "keys": "cmd+5"},
         {"op": "wait", "ms": 500},
         {"op": "expect", "label": "leaving the Size Browser drops it and its tree, and keeps the whole selection",

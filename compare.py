@@ -123,7 +123,8 @@ def summary(results: dict) -> list[dict]:
             row[area] = s
             if s is not None:
                 scores.append(s)
-        row["overall"] = round(statistics.mean(scores)) if scores else None
+        # A mean over fewer areas isn't comparable with the others' (a missing area can't pull it down): no overall.
+        row["overall"] = round(statistics.mean(scores)) if len(scores) == len(AREAS) else None
         rows.append(row)
     return rows
 

@@ -1167,7 +1167,8 @@ final class QAHarness {
                 "tint": p.container.tint?.base.hex ?? "", "tintSource": p.container.tint?.source ?? "",
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
-                "undoSteps": OperationCenter.shared.undoStack.undo.count]
+                "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10]
     }
 
     private func check(_ step: [String: Any]) -> Bool {

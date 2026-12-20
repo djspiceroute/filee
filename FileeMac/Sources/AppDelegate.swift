@@ -235,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// by the time it notices that write; calling it there too would be redundant, not wrong.
     private func applySettingsRefresh() {
         WindowCorners.refresh()
+        applyFeatureMenus()
         for w in windows {
             for p in w.panes { p.styleChanged() }
             w.sidebar.reload()
@@ -516,10 +517,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu("File", [
             cmd("New Window", "newWindow"), cmd("New Tab", "newTab"), cmd("New Folder", "newFolder"),
             cmd("New Folder with Selection", "newFolderWithSelection"), cmd("New Text File", "newFile"), sep(),
-            cmd("Open", "open"), cmd("Open With…", "openWith"), cmd("Quick Look", "quickLook"), cmd("Get Info", "info"), sep(),
+            cmd("Open", "open"), cmd("Open With…", "openWith"), cmd("Quick Look", "quickLook"), cmd("Get Info", "info"),
+            ShareMenu.item(for: []), sep(),
             cmd("Rename…", "rename"), cmd("Batch Rename…", "batchRename"), cmd("Add Today's Date (YYMMDD-)", "prefixToday"), cmd("Slugify Names", "slugifyNames"), cmd("Duplicate", "duplicate"), cmd("Make Symbolic Link", "makeSymlink"),
             cmd("Compress to Zip", "compress"), cmd("Extract Zip Here", "extract"), sep(),
-            cmd("Move to Trash", "trash"), cmd("Empty Trash…", "emptyTrash"), cmd("Eject", "eject"), sep(),
+            cmd("Move to Trash", "trash"), cmd("Delete Immediately…", "deleteNow"), cmd("Empty Trash…", "emptyTrash"), cmd("Eject", "eject"), sep(),
             cmd("Close Tab", "closeTab"),
         ])
         // Edit: Copy and Paste keep these exact titles, so the global App Shortcuts (⌘D, ⌘F) apply.
@@ -566,7 +568,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Next Tab", "nextTab"), cmd("Previous Tab", "previousTab"),
         ])
         menu("Go", [
-            cmd("Command Palette…", "palette"), cmd("Go to Folder…", "editPath"), sep(),
+            cmd("Command Palette…", "palette"), cmd("Go to Folder…", "editPath"), cmd("Connect to Server…", "connectServer"), sep(),
             cmd("Search the Mac…", "searchDisk"), cmd("Search in This Folder…", "searchHere"), cmd("Show in Enclosing Folder", "showInFolder"), sep(),
             cmd("Back", "back"), cmd("Forward", "forward"), cmd("Enclosing Folder", "up"), sep(),
             cmd("Add or Remove Folder in Favourites", "toggleFavourite"), cmd("Go to Favourites in the Sidebar", "focusFavourites"),
@@ -589,6 +591,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(wTop)
         NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = main
+        // File > Share follows the selection: made again each time the File menu opens.
+        main.item(withTitle: "File")?.submenu?.delegate = FileMenuUpdater.shared
+        applyFeatureMenus()
+    }
+
+    /// Menu items a Settings switch turns off (Settings > Actions) are hidden, not greyed.
+    func applyFeatureMenus() {
+        for top in NSApp.mainMenu?.items ?? [] {
+            for it in top.submenu?.items ?? [] {
+                if it.tag == ShareMenu.tag { it.isHidden = !Theme.settings.shareMenu; continue }
+                guard let id = (it.representedObject as? [String])?.first else { continue }
+                if ["deleteNow", "connectServer"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
+            }
+        }
+    }
+
+    /// Connect to Server's recent list (state.json), newest first, without passwords.
+    func rememberServer(_ url: URL) {
+        state.recentServers = ServerAddress.remember(url, in: state.recentServers)
+        scheduleSave()
     }
 
     /// Shows a binding's key on a menu item (1-chord bindings only).

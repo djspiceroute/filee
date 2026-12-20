@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-20
 
+- File actions: **Delete Immediately** (File menu, right-click, ⌥⌘⌫) asks
+  first with Cancel as the default button and refuses the home folder and
+  volumes; a **Share** menu (AirDrop, Mail, Messages…) in the right-click
+  menu and the File menu; **Go > Connect to Server…** (⇧⌘K) mounts SMB, AFP,
+  NFS and FTP through macOS and keeps 10 recent servers without passwords.
+  A new Settings > Actions pane has a switch for each. New `actions` QA
+  suite, light and dark.
 - Fix: Edit > Undo after a paste did nothing (the menu item stayed grey;
   ⌘Z worked). Undo and Redo now target Filee and Undo names the step
   ("Undo Create 2 Items"). New in the menus: View > Sort By (the Sort

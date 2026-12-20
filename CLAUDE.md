@@ -25,6 +25,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
                   kept in history as SearchSpec.historyKey),
+                  FileActions (Delete Immediately's question, the Share menu, Connect to Server: NetFS mounts; addresses in
+                  FileeCore's ServerAddress),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon (1024 px, full canvas) with the name "Filee" (Lato Black 200, as in Notee's icon).
                   assets/AppIcon-small.svg: without the name, for 16 to 64 px. Both are generated from

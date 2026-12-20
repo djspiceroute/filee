@@ -338,6 +338,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.sidebarVisible = w.sidebarVisible
             state.toolbarVisible = w.toolbarVisible
             state.previewVisible = w.previewVisible
+            state.pathBarVisible = w.pathBarVisible
+            state.transfersVisible = w.transfersVisible
             state.sidebarWidth = Double(w.sidebarWidth)
             state.paneSplit = w.paneSplit
         }
@@ -536,8 +538,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Close Tab", "closeTab"),
         ])
         // Edit: Copy and Paste keep these exact titles, so the global App Shortcuts (⌘D, ⌘F) apply.
-        let undo = NSMenuItem(title: "Undo", action: #selector(BrowserWindowController.undo(_:)), keyEquivalent: "z")
-        let redo = NSMenuItem(title: "Redo", action: #selector(BrowserWindowController.redo(_:)), keyEquivalent: "Z")
+        // Undo and Redo target Filee itself: sent down the responder chain, `undo:` stopped at the window, whose own
+        // (empty) undo manager greyed the item, so a click on Edit > Undo never undid a paste. Text being edited keeps its own.
+        let undo = NSMenuItem(title: "Undo", action: #selector(menuUndo(_:)), keyEquivalent: "z")
+        undo.target = self
+        let redo = NSMenuItem(title: "Redo", action: #selector(menuRedo(_:)), keyEquivalent: "Z")
+        redo.target = self
         menu("Edit", [
             undo, redo, sep(),
             NSMenuItem(title: "Cut", action: #selector(BrowserWindowController.cut(_:)), keyEquivalent: "x"),
@@ -551,11 +557,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Add to Drop Stack", "stackAdd"), cmd("Copy Drop Stack Here", "stackCopyHere"),
             cmd("Move Drop Stack Here", "stackMoveHere"), cmd("Clear Drop Stack", "stackClear"),
         ])
+        // Sort By, built here rather than when it opens, so macOS's menu search (Help) finds it: the Sort button's items.
+        let sortItems = BrowserWindowController.sortTitles.map { cmd($0.1, "sort", args: $0.0.rawValue) }
+            + [sep(), cmd("Ascending", "sort", args: "ascending"), cmd("Descending", "sort", args: "descending")]
+        let sortBy = NSMenuItem(title: "Sort By", action: nil, keyEquivalent: "")
+        sortBy.submenu = NSMenu(title: "Sort By")
+        for i in sortItems { sortBy.submenu?.addItem(i) }
         menu("View", [
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"),
             cmd("Make Panes Equal Width", "equalPanes"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
-            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"), cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
+            sortBy, sep(),
+            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"), cmd("Show or Hide Path Bar", "togglePathBar"),
+            cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
             cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
             cmd("Expand All", "expandAll"), cmd("Collapse All", "collapseAll"), sep(),
@@ -582,6 +596,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         windowMenu.addItem(NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
+        windowMenu.addItem(.separator())
+        // The copy and move progress panel, open any time (Finder's Show Progress).
+        windowMenu.addItem(cmd("Transfers", "toggleTransfers"))
         let wTop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
         wTop.submenu = windowMenu
         main.addItem(wTop)
@@ -620,11 +637,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "openKeybindings", "openActions", "newWindow", "switchPane"]
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(menuUndo(_:)) || item.action == #selector(menuRedo(_:)) {
+            let isUndo = item.action == #selector(menuUndo(_:))
+            if let text = editedText {
+                let m = text.undoManager
+                item.title = (isUndo ? m?.undoMenuItemTitle : m?.redoMenuItemTitle) ?? (isUndo ? "Undo" : "Redo")
+                return (isUndo ? m?.canUndo : m?.canRedo) ?? false
+            }
+            // "Undo Create 3 Items": the step it reverts, as Finder says "Undo Copy". Redo stays plain: its record holds
+            // the undo's inverse ("Move to Trash" for an undone copy), not the step it brings back.
+            let stack = OperationCenter.shared.undoStack
+            let record = isUndo ? stack.undo.last : stack.redo.last
+            item.title = isUndo ? "Undo" + (record.map { " " + $0.title } ?? "") : "Redo"
+            return record != nil && activeWindow != nil
+        }
         guard item.action == #selector(menuCommand(_:)), let info = item.representedObject as? [String] else { return true }
+        if let w = activeWindow {
+            // Check marks: the active pane's sort, and the panels these items open.
+            switch info[0] {
+            case "sort":
+                let m = w.activePane.folderModel
+                let arg = info.count > 1 ? info[1] : ""
+                item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
+            case "togglePathBar", "toggleTransfers", "toggleToolbar", "togglePreview", "toggleSidebar":
+                item.state = w.isOn(info[0]) ? .on : .off
+            default: break
+            }
+        }
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
         return activeWindow != nil
+    }
+
+    /// The text view being edited in the front window (path field, rename, a Settings field), if any.
+    private var editedText: NSTextView? { NSApp.keyWindow?.firstResponder as? NSTextView }
+
+    /// Edit > Undo: text being edited undoes its typing; else Filee's last file operation (a paste, a move, a rename…).
+    @objc func menuUndo(_ sender: Any?) {
+        // The text's own route (the window's `undo:`), which also ends its typing group; the manager itself if none answers.
+        if let text = editedText {
+            if !text.tryToPerform(Selector(("undo:")), with: sender) { text.undoManager?.undo() }
+            return
+        }
+        activeWindow?.perform("undo")
+    }
+
+    @objc func menuRedo(_ sender: Any?) {
+        // The text's own route (the window's `redo:`), which also ends its typing group; the manager itself if none answers.
+        if let text = editedText {
+            if !text.tryToPerform(Selector(("redo:")), with: sender) { text.undoManager?.redo() }
+            return
+        }
+        activeWindow?.perform("redo")
     }
 
     @objc private func menuCommand(_ sender: NSMenuItem) {

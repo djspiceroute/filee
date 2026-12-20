@@ -16,6 +16,13 @@ this file is the human-readable summary of it.
   accents. The app icon is now the Path chevrons on indigo, and the title bar
   shows the chevrons as a symbol (no more red tile). A Size Browser button
   joins the view buttons. `qa.py --only icons`.
+- Fix: Edit > Undo after a paste did nothing (the menu item stayed grey;
+  ⌘Z worked). Undo and Redo now target Filee and Undo names the step
+  ("Undo Create 2 Items"). New in the menus: View > Sort By (the Sort
+  button's items, built at launch so menu search finds them), View > Show
+  or Hide Path Bar (⌥⌘P) and Window > Transfers (⌥⌘L), the last 2 with
+  switches in Settings > Window. New `menus` QA suite drives each through
+  the menu bar and shoots it in light and dark.
 - Settings window covers the features built since: a new **Window** pane
   (command bar, sidebar and its width, preview pane, single or dual pane,
   Make Panes Equal Width), a new **Sidebar** pane (edit Favourites and Jumps

@@ -571,10 +571,23 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         updateFilterBar()
     }
 
+    /// The path row shows when View > Show or Hide Path Bar says so, and always while the path or a search is
+    /// edited (⌘L, ⌥⌘S) or search results show their query there.
+    private var pathRowShown: Bool { window.pathBarVisible || pathField.isEditable || folderModel.isSearch }
+    private var pathRowWasShown = true
+
+    /// After the path row's reasons change (an edit starts or ends, a search opens): lay out again, or keep it hidden.
+    private func syncPathRow() {
+        if pathRowShown != pathRowWasShown { layout() } else if !pathRowShown { crumbs.isHidden = true; pathField.isHidden = true }
+    }
+
     func layout() {
         let b = container.bounds
+        let rowShown = pathRowShown
+        let rowReturns = rowShown && !pathRowWasShown
+        pathRowWasShown = rowShown
         // The path row grows with the file list's font (⌘+), as the tabs do.
-        let tabH = Theme.tabHeight, pathH = max(26, (Theme.listSize * 1.85).rounded()), accentH: CGFloat = 3
+        let tabH = Theme.tabHeight, pathH = rowShown ? max(26, (Theme.listSize * 1.85).rounded()) : 0, accentH: CGFloat = 3
         accentBar.frame = NSRect(x: 0, y: 0, width: b.width, height: accentH)
         // The type filter sits right of the tabs; a narrow pane keeps the room for its tabs.
         // It also steps aside when it would leave the tabs too little room: at the largest zoom it covered every tab but 1.
@@ -591,7 +604,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // Below navMinWidth, Back/Forward/Up step aside and the crumbs/path field take the full row, as before.
         let navMinWidth: CGFloat = 260
         let navH = pathH - 4, navW: CGFloat = 20, navGap: CGFloat = 2
-        let navShown = b.width >= navMinWidth
+        let navShown = rowShown && b.width >= navMinWidth
         for btn in [backButton, forwardButton, upButton] { btn.isHidden = !navShown }
         let navTotal = navShown ? navW * 3 + navGap * 2 + 6 : 0
         if navShown {
@@ -605,6 +618,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         crumbs.frame = NSRect(x: pathX, y: accentH + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
         countLabel.frame = NSRect(x: b.width - countW - 6, y: accentH + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
+        countLabel.isHidden = !rowShown
+        if !rowShown {
+            crumbs.isHidden = true
+            pathField.isHidden = true
+        }
         let top = accentH + tabRowH + pathH
         headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
         let filterH: CGFloat = filterBar.isHidden ? 0 : 34
@@ -615,6 +633,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageLabel.frame = NSRect(x: 30, y: top + filterH + 60, width: max(0, b.width - 60), height: 60)
         let aw = max(120, textWidth(messageAction.title, font: messageAction.font ?? Theme.ui(13)) + 36)
         messageAction.frame = NSRect(x: ((b.width - aw) / 2).rounded(), y: top + filterH + 124, width: aw, height: 28)
+        // Shown again (View > Show Path Bar): the crumbs or the search title come back as they were.
+        if rowReturns { updatePathLabel() }
     }
 
     // MARK: Active state
@@ -652,6 +672,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     private func updatePathLabel() {
+        defer { syncPathRow() }
         tintChanged()
         backButton.isEnabled = !tab.back.isEmpty
         forwardButton.isEnabled = !tab.forward.isEmpty
@@ -1051,6 +1072,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         pathField.isSelectable = true
         pathField.isHidden = false
         crumbs.isHidden = true
+        syncPathRow()
         pathField.font = Theme.listFont()
         pathField.textColor = Theme.fg
         pathField.placeholderString = "Search the Mac: name, ext:pdf, in:~/Folder, size:>10mb, modified:<7d, text:word"
@@ -1340,6 +1362,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         pathField.isSelectable = true
         pathField.isHidden = false
         crumbs.isHidden = true
+        syncPathRow()
         pathField.font = Theme.listFont()
         pathField.textColor = Theme.fg
         pathField.stringValue = path.abbreviatingHome + (path == "/" ? "" : "/")

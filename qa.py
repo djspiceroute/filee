@@ -632,6 +632,126 @@ def icons_suite(fx: dict) -> list:
     ]
 
 
+def menus_suite(fx: dict) -> list:
+    """Paste Undo and the menu quick wins (Keep plan PR 1), all through the main menu as a click reaches it: Edit > Undo
+    and Redo after a paste, View > Sort By, View > Show or Hide Path Bar, Window > Transfers, and their Settings switches.
+    Shots in light and dark (menus-<n>-light.png, -dark.png). Only the fixture folders."""
+    A, B = fx["A"], fx["B"]
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    def menu(path: list, **kw) -> dict:
+        return {"op": "menu", "path": path, **kw}
+
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        menu(["Edit", "Undo"], enabled=False, label="Edit > Undo is greyed while nothing can be undone"),
+
+        # 1. Copy, Paste, then Edit > Undo with the mouse: the pasted copies go, the originals stay.
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "edit", "action": "copy"},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "edit", "action": "paste"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Paste copies the 2 files into B", "exists": [B + "/alpha.txt", B + "/beta.md"]},
+        shots("menus-01-pasted"),
+        menu(["Edit", "Undo"], enabled=True, titlePrefix="Undo Create 2 Items",
+             label="after the paste Edit > Undo is on and says what it undoes"),
+        menu(["Edit", "Undo"], press=True, label="click Edit > Undo"),
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Edit > Undo after a paste removes the copies, the originals stay",
+         "missing": [B + "/alpha.txt", B + "/beta.md"], "exists": [A + "/alpha.txt", A + "/beta.md"]},
+        shots("menus-02-paste-undone"),
+        menu(["Edit", "Redo"], enabled=True, press=True, label="click Edit > Redo"),
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Edit > Redo brings the copies back", "exists": [B + "/alpha.txt", B + "/beta.md"]},
+        menu(["Edit", "Undo"], press=True, label="and Edit > Undo takes them away again"),
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the copies are gone again", "missing": [B + "/alpha.txt", B + "/beta.md"]},
+
+        # Cut, Paste, Edit > Undo: the file moves back.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "edit", "action": "cut"},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "edit", "action": "paste"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Cut and Paste move the file", "exists": B + "/alpha.txt", "missing": A + "/alpha.txt"},
+        menu(["Edit", "Undo"], titlePrefix="Undo Move", press=True, label="click Edit > Undo Move"),
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Edit > Undo after a cut and paste moves the file back",
+         "exists": A + "/alpha.txt", "missing": B + "/alpha.txt"},
+
+        # 2. View > Sort By: in the menu bar from launch (menu search finds it), the Sort button's items, with check marks.
+        {"op": "navigate", "pane": 0, "path": A},
+    ]
+    for title in ["Name", "Kind", "Extension", "Size", "Date Modified", "Date Added", "Date Created", "Item Count",
+                  "Ascending", "Descending"]:
+        steps.append(menu(["View", "Sort By", title], enabled=True, label=f"View > Sort By > {title} is in the menu bar"))
+    steps += [
+        menu(["View", "Sort By", "Name"], checked=True, label="the current sort has the check mark"),
+        menu(["View", "Sort By", "Size"], press=True, label="click View > Sort By > Size"),
+        {"op": "expect", "label": "View > Sort By > Size sorts largest first", "sort": "size", "ascending": False},
+        menu(["View", "Sort By", "Size"], checked=True, label="Size has the check mark now"),
+        menu(["View", "Sort By", "Name"], checked=False, label="and Name has none"),
+        menu(["View", "Sort By", "Descending"], checked=True, label="Descending is checked"),
+        shots("menus-03-sorted-by-size"),
+        menu(["View", "Sort By", "Ascending"], press=True, label="click View > Sort By > Ascending"),
+        {"op": "expect", "label": "the order flips", "sort": "size", "ascending": True},
+        menu(["View", "Sort By", "Name"], press=True, label="click View > Sort By > Name"),
+        {"op": "expect", "label": "back to A to Z", "sort": "name", "ascending": True},
+
+        # 3. View > Show or Hide Path Bar (⌥⌘P), and its Settings switch.
+        {"op": "expect", "label": "the path bar shows at first", "pathBar": True},
+        menu(["View", "Show or Hide Path Bar"], checked=True, label="View > Show or Hide Path Bar is checked"),
+        menu(["View", "Show or Hide Path Bar"], press=True, label="click View > Show or Hide Path Bar"),
+        {"op": "expect", "label": "the path bar goes from both panes", "pathBar": False},
+        {"op": "expect", "label": "in the other pane too", "pane": 1, "pathBar": False},
+        menu(["View", "Show or Hide Path Bar"], checked=False, label="and its check mark goes"),
+        shots("menus-04-no-path-bar"),
+        {"op": "key", "keys": "cmd+l"},
+        {"op": "expect", "label": "⌘L still opens the path for typing", "pathEditing": True},
+        {"op": "key", "keys": "escape"},
+        {"op": "expect", "label": "Escape hides the row again", "pathBar": False},
+        {"op": "key", "keys": "alt+cmd+p"},
+        {"op": "expect", "label": "⌥⌘P shows the path bar again", "pathBar": True},
+        {"op": "settingsSet", "key": "pathBar", "value": False},
+        {"op": "expect", "label": "Settings > Window > Show the path bar off hides it", "pathBar": False},
+        {"op": "settingsSet", "key": "pathBar", "value": True},
+        {"op": "expect", "label": "and on shows it", "pathBar": True},
+
+        # 4. Window > Transfers (⌥⌘L): the progress panel any time, and its Settings switch.
+        {"op": "expect", "label": "no Transfers panel while nothing runs", "transfersShown": False},
+        menu(["Window", "Transfers"], checked=False, label="Window > Transfers is unchecked"),
+        menu(["Window", "Transfers"], press=True, label="click Window > Transfers"),
+        {"op": "expect", "label": "the panel opens and says nothing runs", "transfersShown": True,
+         "transfersEmptyText": "No copies or moves running"},
+        menu(["Window", "Transfers"], checked=True, label="and Window > Transfers is checked"),
+        shots("menus-05-transfers-open"),
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "key", "keys": "f5"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a copy shows its row in the open panel", "exists": B + "/beta.md", "transferRows": 1},
+        {"op": "wait", "ms": 2500},
+        {"op": "expect", "label": "after the row goes the panel stays open", "transferRows": 0, "transfersShown": True,
+         "transfersEmptyText": "No copies or moves running"},
+        {"op": "key", "keys": "alt+cmd+l"},
+        {"op": "expect", "label": "⌥⌘L closes it", "transfersShown": False},
+        {"op": "settingsSet", "key": "transfers", "value": True},
+        {"op": "expect", "label": "Settings > Window > Keep the Transfers panel open shows it", "transfersShown": True},
+        {"op": "settingsSet", "key": "pathBar", "value": False},
+        {"op": "settingsShots", "pane": "window", "name": "menus-06-settings-window"},
+        {"op": "settingsSet", "key": "pathBar", "value": True},
+        {"op": "settingsSet", "key": "transfers", "value": False},
+        {"op": "expect", "label": "and off hides it", "transfersShown": False},
+        {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
+    ]
+    return steps
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -1258,6 +1378,7 @@ def suites(fx: dict) -> dict:
         "colours": colours_suite(fx),
         "zip": zip_suite(fx),
         "icons": icons_suite(fx),
+        "menus": menus_suite(fx),
     }
 
 

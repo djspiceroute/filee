@@ -421,7 +421,7 @@ def colours_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "expect", "label": "accent theme (default): no pane has a location colour", "noTint": True},
         {"op": "expect", "label": "accent theme: the other pane neither", "pane": 1, "noTint": True},
-        {"op": "settingsPane", "pane": "colours"},
+        {"op": "settingsShow", "pane": "colours"},
         {"op": "expect", "label": "Settings > Colours lists this Mac and the Backup volume",
          "settingsLocations": ["Macintosh HD (this Mac)", "Backup"]},
         {"op": "shots", "name": "colours-00-settings-accent", "target": "settings"},
@@ -453,7 +453,7 @@ def colours_suite(fx: dict) -> list:
         {"op": "expect", "label": "Tab: the Backup pane is active, both keep their colours", "activePane": 1},
         {"op": "expect", "label": "the inactive pane keeps green", "pane": 0, "tint": "#2f8a3a"},
         {"op": "shots", "name": "colours-04-backup-active"},
-        {"op": "settingsPane", "pane": "colours"},
+        {"op": "settingsShow", "pane": "colours"},
         {"op": "shots", "name": "colours-05-settings-location", "target": "settings"},
 
         # Hand-edited settings.json works too: a tag name, and back to the accent theme.
@@ -1051,9 +1051,80 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "memory under 125 MB with 2 panes and 5 tabs", "memoryBelowMB": 125},
         ],
         "ux": ux_suite(fx),
+        "settings": settings_suite(fx),
         "colours": colours_suite(fx),
         "zip": zip_suite(fx),
     }
+
+
+def settings_suite(fx: dict) -> list:
+    """Settings window: every pane drawn in light and dark (settings-<pane>-light.png, -dark.png), then each new control
+    driven as a click and checked against the window, settings.json and state.json. Only the fixture folders."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+    ]
+    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "finder"]:
+        steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
+    steps += [
+        # Window: the layout toggles run the window's own commands.
+        {"op": "settingsSet", "key": "commandBar", "value": False},
+        {"op": "expect", "label": "Settings > Window hides the command bar", "toolbar": False},
+        {"op": "shots", "name": "settings-effect-no-command-bar"},
+        {"op": "settingsSet", "key": "commandBar", "value": True},
+        {"op": "expect", "label": "and shows it again", "toolbar": True},
+        {"op": "settingsSet", "key": "sidebar", "value": False},
+        {"op": "expect", "label": "Settings > Window hides the sidebar", "sidebar": False},
+        {"op": "settingsSet", "key": "sidebar", "value": True},
+        {"op": "expect", "label": "and shows it again", "sidebar": True},
+        {"op": "settingsSet", "key": "sidebarWidth", "value": 340},
+        {"op": "expect", "label": "the sidebar width slider sets the width", "sidebarWidth": 340},
+        {"op": "settingsSet", "key": "sidebarWidth", "value": 999},
+        {"op": "expect", "label": "the width stops at 480", "sidebarWidth": 480},
+        {"op": "settingsSet", "key": "sidebarWidth", "value": 260},
+        {"op": "settingsSet", "key": "preview", "value": True},
+        {"op": "expect", "label": "Settings > Window shows the preview pane", "preview": True},
+        {"op": "shots", "name": "settings-effect-preview"},
+        {"op": "settingsSet", "key": "preview", "value": False},
+        {"op": "expect", "label": "and hides it", "preview": False},
+        {"op": "settingsSet", "key": "dualPane", "value": False},
+        {"op": "expect", "label": "Settings > Window: single pane", "dual": False},
+        {"op": "settingsSet", "key": "dualPane", "value": True},
+        {"op": "expect", "label": "and dual pane again", "dual": True},
+        {"op": "dragDivider", "fraction": 0.3},
+        {"op": "settingsSet", "key": "equalPanes"},
+        {"op": "expect", "label": "Make Panes Equal Width in Settings resets the divider", "paneSplit": 0.5},
+        # Browser: list columns, the same list as the header's menu.
+        {"op": "settingsSet", "key": "column.added", "value": True},
+        {"op": "expect", "label": "a column checkbox adds the column", "columns": ["name", "size", "modified", "kind", "added"]},
+        {"op": "shots", "name": "settings-effect-date-added-column"},
+        {"op": "settingsSet", "key": "column.kind", "value": False},
+        {"op": "expect", "label": "and another takes one away", "columns": ["name", "size", "modified", "added"]},
+        {"op": "settingsSet", "key": "column.kind", "value": True},
+        {"op": "settingsSet", "key": "column.added", "value": False},
+        {"op": "expect", "label": "back to the defaults", "columns": ["name", "size", "modified", "kind"]},
+        # Sidebar: favourites and jumps edited in their tables.
+        {"op": "settingsSet", "key": "favourites", "value": [["A", A], ["B", B], ["Pictures", pics]]},
+        {"op": "expect", "label": "a favourite added in Settings", "favourites": ["A", "B", "Pictures"]},
+        {"op": "settingsSet", "key": "favourites", "value": [["Pictures", pics], ["A", A], ["B", B]]},
+        {"op": "expect", "label": "favourites reordered", "favourites": ["Pictures", "A", "B"]},
+        {"op": "settingsSet", "key": "favourites", "value": [["A", A], ["", B]]},
+        {"op": "expect", "label": "a removed favourite goes, an emptied name takes the folder's", "favourites": ["A", "B"]},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["P", pics]]},
+        {"op": "expect", "label": "jumps: letters lower-cased", "jumps": {"k": A, "p": pics}},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["p", pics], ["!!", B]]},
+        {"op": "expect", "label": "jumps: a bad letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["k", pics]]},
+        {"op": "expect", "label": "jumps: a duplicate letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
+        {"op": "settingsShots", "pane": "sidebar", "name": "settings-sidebar-edited"},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["a", B]]},
+        {"op": "navigate", "pane": 0, "path": pics},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "settingsSet", "key": "clearRecent"},
+        {"op": "expect", "label": "Clear Recent Folders empties Recent", "recent": 0},
+    ]
+    return steps
 
 
 def zip_suite(fx: dict) -> list:

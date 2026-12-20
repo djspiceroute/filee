@@ -213,7 +213,15 @@ struct Main {
         proc.arguments = Array(args[(sep + 2)...])
         try proc.run()
         var windowMs: Double? = nil
+        var nudged = false
         while now() - t0 < timeout && watcher?.found == nil {
+            // Stage Manager can leave a launched app in a background stage, its windows off screen: after 2 s with no
+            // window, bring the app forward once. The result says so (nudged), as the time then includes the nudge.
+            if windowMs == nil && !nudged && now() - t0 > 2000,
+               let ra = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first {
+                ra.activate(options: [.activateAllWindows])
+                nudged = true
+            }
             if windowMs == nil {
                 let fresh = appWindows(bundleId).filter { !beforeIds.contains($0.id) }
                 if !fresh.isEmpty {
@@ -238,7 +246,7 @@ struct Main {
         let pid = appWindows(bundleId).first?.pid ?? 0
         func r(_ v: Double?) -> Any { v.map { ($0 * 10).rounded() / 10 } ?? NSNull() }
         let out: [String: Any] = ["content_ms": r(contentMs), "found_ms": r(watcher?.found), "window_ms": r(windowMs),
-                                  "last_negative_ms": r(watcher?.lastNegative), "pid": Int(pid), "frames": watcher?.frames ?? 0, "ocrs": watcher?.ocrs ?? 0]
+                                  "last_negative_ms": r(watcher?.lastNegative), "pid": Int(pid), "nudged": nudged, "frames": watcher?.frames ?? 0, "ocrs": watcher?.ocrs ?? 0]
         print(String(data: try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]), encoding: .utf8)!)
         exit(0)
     }

@@ -53,16 +53,49 @@ final class TransferPanel: FlippedView {
     private(set) var rows: [ObjectIdentifier: Row] = [:]
     private var order: [ObjectIdentifier] = []
     var onHeightChange: (() -> Void)?
+    /// The ✕ of the empty panel: Window > Transfers closes it.
+    var onClose: (() -> Void)?
 
-    var height: CGFloat { order.isEmpty ? 0 : CGFloat(order.count) * Self.rowHeight + 1 }
+    /// Window > Transfers (⌥⌘L): the panel stays open, with 1 line, while nothing runs.
+    var pinned = false {
+        didSet {
+            guard pinned != oldValue else { return }
+            emptyChanged()
+            onHeightChange?()
+        }
+    }
+
+    static let emptyHeight: CGFloat = 36
+
+    var height: CGFloat {
+        if order.isEmpty { return pinned ? Self.emptyHeight + 1 : 0 }
+        return CGFloat(order.count) * Self.rowHeight + 1
+    }
+
+    /// QA: what the empty panel says ("" when it doesn't show).
+    var qaEmptyText: String { emptyLabel.isHidden ? "" : emptyLabel.stringValue }
 
     private let topLine = ColorView(Theme.line)
+    private let emptyLabel = label("No copies or moves running", size: 12, color: Theme.muted)
+    private lazy var closeButton = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers (⌥⌘L)") { [weak self] in
+        self?.onClose?()
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         addSubview(topLine)
+        addSubview(emptyLabel)
+        addSubview(closeButton)
+        emptyChanged()
         appearanceChanged()
+    }
+
+    private func emptyChanged() {
+        let shown = pinned && order.isEmpty
+        emptyLabel.isHidden = !shown
+        closeButton.isHidden = !shown
+        needsLayout = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -74,6 +107,8 @@ final class TransferPanel: FlippedView {
     override func layout() {
         super.layout()
         topLine.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 1)
+        emptyLabel.frame = NSRect(x: 14, y: 1 + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, bounds.width - 60), height: 16)
+        closeButton.frame = NSRect(x: bounds.width - 32, y: 1 + ((Self.emptyHeight - 18) / 2).rounded(), width: 18, height: 18)
         for (i, id) in order.enumerated() {
             rows[id]?.frame = NSRect(x: 0, y: 1 + CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
         }
@@ -90,6 +125,7 @@ final class TransferPanel: FlippedView {
             rows[id] = row
             order.append(id)
             addSubview(row)
+            emptyChanged()
             onHeightChange?()
         }
         guard !row.finished else { return }
@@ -118,6 +154,7 @@ final class TransferPanel: FlippedView {
             row.removeFromSuperview()
             self.rows[id] = nil
             self.order.removeAll { $0 == id }
+            self.emptyChanged()
             self.onHeightChange?()
         }
         if sticky {

@@ -35,6 +35,11 @@ qa.py             End-to-end QA on fixture folders in $TMPDIR/filee-qa.
 benchmark.py      Filee vs Finder, Path Finder and ForkLift (launch, open a 10,000-file folder, memory, app size). A Swift
                   probe (in the script) times the first files on screen with ScreenCaptureKit and Vision OCR. Writes
                   assets/benchmark/ (results.json, the apps' icons, the README chart in light and dark). Quits and reopens a running Filee.
+compare.py        Filee vs Finder, Path Finder, ForkLift, Commander One, Marta, QSpace in 5 areas: performance (reuses
+                  benchmark.py's probe), security (bundle, signature, idle network, NVD), features (every menu item via
+                  Accessibility, comparison/features.json), functionality (Edit > Paste jobs on a disk image, checked on
+                  disk), polish (Light/Dark screenshots, AX labels, toolkit, AI reviews kept apart). comparison/ holds
+                  each area and axprobe.swift. Evidence goes outside the repo (screenshots show sidebars).
 screenshots.py    README screenshots (assets/screenshots/, light and dark) and the header icon. Builds made-up projects in
                   /Users/Shared/Studio, runs the app read-only with the QA ops demoVolumes, capture and renderView (the type filter close-up, drawn at 3x), captures with
                   screencapture, deletes the folder. Run it again after a visible change.

@@ -985,7 +985,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             navigate(to: target.path)
             return
         }
-        if item.ext == "zip" { return extractZips([item.path]) }
+        if item.ext == "zip", Theme.settings.openZipsInFilee { return extractZips([item.path]) }
         NSWorkspace.shared.open(url)
     }
 
@@ -995,8 +995,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             open(items[0])
         } else {
             let files = items.filter { !$0.isFolder }
-            extractZips(files.filter { $0.ext == "zip" }.map(\.path))
-            for it in files where it.ext != "zip" { NSWorkspace.shared.open(it.url) }
+            let inFilee = { (it: FileItem) in it.ext == "zip" && Theme.settings.openZipsInFilee }
+            extractZips(files.filter(inFilee).map(\.path))
+            for it in files where !inFilee(it) { NSWorkspace.shared.open(it.url) }
         }
     }
 

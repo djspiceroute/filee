@@ -266,7 +266,17 @@ Renames run in 2 steps through temporary names, so swaps (`a`→`b`, `b`→`a`) 
 
 ### 5.3 Archives (decision 26)
 
-Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip. Opening a zip (↩, double-click) does the same in Filee, not in Archive Utility: Archive Utility refuses some valid zips, such as a .pptx renamed to .zip ("unsupported format"). When `ditto` fails, Filee tries `/usr/bin/unzip`.
+Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip. Opening a zip (↩, double-click) does the same in Filee, not in Archive Utility: Archive Utility refuses some valid zips, such as a .pptx renamed to .zip ("unsupported format"). When `ditto` fails, Filee tries `/usr/bin/unzip`, through a link with a plain name: unzip reads `[`, `*` and `?` in an archive's name as wildcards (`report[1].zip` would open `report1.zip`). The Settings switch "Open zips in Filee" (Features, `openZipsInFilee`, on by default) turns the double-click extraction off: the zip then opens in its default app. Extract Here always uses Filee.
+
+Before any tool runs, `ZipCheck` reads the zip's central directory (Zip64 and self-extractor stubs included) and refuses, with a message that says why and nothing written:
+
+- a path that leaves the new folder: `..`, a leading `/` or `\`, a NUL byte (backslashes count as separators);
+- an entry under a symbolic link from the same zip, or with the link's own name, compared without case or Unicode normalization as APFS does: it would be written wherever the link points. A link alone is kept as a link;
+- 2 entries that share compressed data (non-recursive zip bombs), an entry whose local header isn't where the directory says;
+- more declared content than the volume's free space, more than 1,000,000 entries;
+- a zip that writes more than it declares (10%, at least 256 MB, of slack): the tool is stopped while it runs (free space, 20 times a second) and the folder's size is checked once it's done. The folder is removed.
+
+A zip with a password (an encrypted entry) goes to Archive Utility, by its bundle id, which asks for the password: Filee can't. These checks have no setting.
 
 ### 5.4 Custom actions (decisions 28, 47, 48)
 

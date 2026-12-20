@@ -172,11 +172,25 @@ func audit(_ bundleId: String) {
          "unlabelled_items": Array(unlabelled.prefix(40))])
 }
 
+func findButton(_ el: AXUIElement, _ title: String, depth: Int = 0) -> AXUIElement? {
+    if depth > 12 { return nil }
+    for c in children(el) {
+        if str(c, kAXRoleAttribute) == "AXButton" && str(c, kAXTitleAttribute).lowercased() == title.lowercased() { return c }
+        if let b = findButton(c, title, depth: depth + 1) { return b }
+    }
+    return nil
+}
+
 func dialogs(_ el: AXUIElement) -> [AXUIElement] {
     var found: [AXUIElement] = []
     for w in (attr(el, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
         let sub = str(w, kAXSubroleAttribute)
-        if sub == "AXDialog" || sub == "AXSystemDialog" || sub == "AXFloatingWindow" { found.append(w) }
+        if sub == "AXDialog" || sub == "AXSystemDialog" || sub == "AXFloatingWindow" { found.append(w); continue }
+        // Finder asks inside its small progress window ("Copy"), a standard window with the buttons in a scroll area.
+        if let f = frame(w), f["w"]! < 640, f["h"]! < 320, findButton(w, "Stop") != nil || findButton(w, "Replace") != nil
+            || findButton(w, "Keep Both") != nil || findButton(w, "Skip") != nil {
+            found.append(w)
+        }
         for c in children(w) where str(c, kAXRoleAttribute) == "AXSheet" { found.append(c) }
     }
     return found
@@ -205,14 +219,6 @@ func dialog(_ bundleId: String) {
     out(["ok": true, "dialogs": found])
 }
 
-func findButton(_ el: AXUIElement, _ title: String, depth: Int = 0) -> AXUIElement? {
-    if depth > 12 { return nil }
-    for c in children(el) {
-        if str(c, kAXRoleAttribute) == "AXButton" && str(c, kAXTitleAttribute).lowercased() == title.lowercased() { return c }
-        if let b = findButton(c, title, depth: depth + 1) { return b }
-    }
-    return nil
-}
 
 func click(_ bundleId: String, _ title: String) {
     let (el, _) = appElement(bundleId)

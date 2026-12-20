@@ -148,7 +148,8 @@ def cves(app: dict) -> dict:
         low = desc.lower()
         # Finder: only Apple's own; other names: the app named with macOS or Mac in the text.
         if app["name"] == "Finder":
-            if not re.search(r"\bfinder\b", low) or "apple" not in low or not any(w in low for w in ("macos", "os x", "mac os")):
+            # Apple writes every fix as "This issue is fixed in macOS ...": other products that run on a Mac don't.
+            if not re.search(r"\bfinder\b", low) or "issue is fixed in" not in low or "macos" not in low:
                 continue
         elif name not in low or not any(w in low for w in ("macos", "mac ", "os x", "apple")):
             continue

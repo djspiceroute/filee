@@ -116,7 +116,7 @@ def mount() -> Path:
             IMAGE.unlink()
         VOL.mkdir(parents=True, exist_ok=True)
         sh(["hdiutil", "create", "-size", "4g", "-fs", "APFS", "-volname", "FileeCompare", "-type", "SPARSE", str(IMAGE)], timeout=120)
-        r = sh(["hdiutil", "attach", str(IMAGE), "-mountpoint", str(VOL), "-nobrowse"], timeout=120)
+        r = sh(["hdiutil", "attach", str(IMAGE), "-mountpoint", str(VOL)], timeout=120)
         if r.returncode != 0:
             raise SystemExit(f"couldn't attach the disk image: {r.stderr}")
     return VOL

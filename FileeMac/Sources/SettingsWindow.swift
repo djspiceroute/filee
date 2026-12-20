@@ -23,6 +23,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private var vimKeysSwitch: NSSwitch?
     private var terminalAppField: NSTextField?
     private var defaultConflictPopup: NSPopUpButton?
+    private var openZipsSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -68,6 +69,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     /// toggle from live OS/settings state (another app, or Terminal, may have changed
     /// it while the window was closed).
     func show() {
+        refresh()
+        window?.center()
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func refresh() {
         defaultBrowserSwitch?.state = FinderIntegration.isDefaultFileViewer() ? .on : .off
         hideDesktopSwitch?.state = FinderIntegration.isDesktopHidden() ? .on : .off
         quitFinderSwitch?.state = Theme.settings.quitFinderOnLaunch ? .on : .off
@@ -79,6 +88,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         vimKeysSwitch?.state = Theme.settings.vimKeys ? .on : .off
         terminalAppField?.stringValue = Theme.settings.terminalApp
         if let idx = defaultConflictOptions.firstIndex(of: Theme.settings.defaultConflictChoice) { defaultConflictPopup?.selectItem(at: idx) }
+        openZipsSwitch?.state = Theme.settings.openZipsInFilee ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -94,10 +104,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         if let idx = themeOptions.firstIndex(of: AppDelegate.shared.state.theme) { themePopup?.selectItem(at: idx) }
         sizeUnitPopup?.selectItem(at: Theme.settings.sizeUnitBase1000 ? 1 : 0)
         hideTabBarSwitch?.state = Theme.settings.hideSingleTabBar ? .on : .off
-        window?.center()
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: Panes
@@ -178,6 +184,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 initial: Theme.settings.defaultConflictChoice,
                 store: { self.defaultConflictPopup = $0 },
                 action: #selector(changeDefaultConflictChoice(_:))),
+            labeledSwitch(
+                title: "Open zips in Filee",
+                caption: "A double-click extracts the zip next to it. Off: it opens in Archive Utility. Zips with "
+                    + "unsafe paths, links or bomb sizes are always refused; zips with a password go to Archive Utility.",
+                initial: Theme.settings.openZipsInFilee,
+                store: { self.openZipsSwitch = $0 },
+                action: #selector(toggleOpenZipsInFilee(_:))),
         ])
         panes["appearance"] = paneView(title: "Appearance", rows: [
             labeledTextField(
@@ -478,6 +491,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         AppDelegate.shared.updateSettings { $0.springLoadedFolders = sender.state == .on }
     }
 
+    @objc private func toggleOpenZipsInFilee(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.openZipsInFilee = sender.state == .on }
+    }
+
     @objc private func toggleVimKeys(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.vimKeys = sender.state == .on }
     }
@@ -605,6 +622,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 
     /// Sizes the window to the pane's own content height, clamped to the screen — General's 1 switch
     /// and Appearance's ~10 controls don't fit the same fixed size.
+    /// QA: whether the Open zips in Filee switch is on, nil before the panes exist.
+    var qaOpenZipsSwitchOn: Bool? { openZipsSwitch.map { $0.state == .on } }
+
+    /// QA: a pane laid out off screen at the window's width, never shown (QA never brings Filee forward).
+    func qaPane(_ id: String) -> NSView? {
+        guard let pane = panes[id], pane.window == nil, let stack = pane.subviews.first as? NSStackView else { return nil }
+        refresh()
+        pane.setFrameSize(NSSize(width: 480, height: stack.fittingSize.height))
+        pane.layoutSubtreeIfNeeded()
+        return pane
+    }
+
     private func resizeToFit(_ pane: NSView?) {
         guard let window, let stack = pane?.subviews.first as? NSStackView else { return }
         let maxH = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? window.contentMaxSize.height

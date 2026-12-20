@@ -58,6 +58,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sizeUnitBase1000: Bool
     /// Hide a pane's tab bar while it has a single tab.
     public var hideSingleTabBar: Bool
+    /// Opening a zip (↩, double-click) extracts it in Filee, after the safety checks (SPEC 5.3). Off: the zip opens
+    /// in its default app (Archive Utility). Extract Here always uses Filee; the safety checks can't be turned off.
+    public var openZipsInFilee: Bool
 
     public init() {
         fontName = "System"
@@ -90,6 +93,7 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = nil
         sizeUnitBase1000 = false
         hideSingleTabBar = false
+        openZipsInFilee = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -120,6 +124,7 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = (try? c.decodeIfPresent(ConflictChoice.self, forKey: .defaultConflictChoice))?.flatMap { $0 } ?? d.defaultConflictChoice
         sizeUnitBase1000 = try c.decodeIfPresent(Bool.self, forKey: .sizeUnitBase1000) ?? d.sizeUnitBase1000
         hideSingleTabBar = try c.decodeIfPresent(Bool.self, forKey: .hideSingleTabBar) ?? d.hideSingleTabBar
+        openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
     }
 
     public static var fileText: String {

@@ -1009,7 +1009,8 @@ final class QAHarness {
 
         case "closeUp":
             // A close-up at 3x, in light and dark: <name>-light.png and <name>-dark.png. "target": commandBar, sidebar
-            // or titleBar. Drawn with the view's own appearance, so the window's theme doesn't change.
+            // or titleBar. The window's theme switches quietly, as for "shots": the bars' layer colours follow it
+            // (a view's own appearance alone left them in the Mac's theme).
             let name = step["name"] as? String ?? "closeup-\(index)"
             let view: NSView? = {
                 switch step["target"] as? String {
@@ -1020,22 +1021,21 @@ final class QAHarness {
                 }
             }()
             guard let view else { record(step, ok: false, ["error": "no such view"]); done(); return }
-            let before = view.appearance
+            let before = AppDelegate.shared.state.theme
             var wrote = 0
-            for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-                view.appearance = NSAppearance(named: look)
+            func shoot(_ suffix: String) {
                 view.layoutSubtreeIfNeeded()
                 let r = view.bounds
                 guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(r.width * 3), pixelsHigh: Int(r.height * 3),
                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { continue }
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                      let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(r.width * 3), pixelsHigh: Int(r.height * 3),
+                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                      let context = NSGraphicsContext(bitmapImageRep: flat) else { return }
                 rep.size = r.size
                 view.cacheDisplay(in: r, to: rep)
                 // Views that leave the background to the window draw clear: a window colour under the close-up.
-                guard let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide, pixelsHigh: rep.pixelsHigh,
-                                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                      let context = NSGraphicsContext(bitmapImageRep: flat) else { continue }
                 let pixels = NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
                 NSGraphicsContext.saveGraphicsState()
                 NSGraphicsContext.current = context
@@ -1050,9 +1050,19 @@ final class QAHarness {
                     wrote += 1
                 }
             }
-            view.appearance = before
-            record(step, ok: wrote == 2)
-            done()
+            AppDelegate.shared.setTheme("light", announce: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                shoot("light")
+                AppDelegate.shared.setTheme("dark", announce: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    shoot("dark")
+                    AppDelegate.shared.setTheme(before, announce: false)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        self.record(step, ok: wrote == 2)
+                        done()
+                    }
+                }
+            }
 
         case "colourTheme":
             // The Colours pane's theme popup, picked as a click would.
@@ -1119,6 +1129,7 @@ final class QAHarness {
 
     private func observed(_ step: [String: Any]) -> [String: Any] {
         if step["iconsResolve"] != nil { return ["iconsMissing": Self.missingIcons(), "icons": Icons.symbolTable.count] }
+        if step["memoryBelowMB"] != nil { return ["memory_mb": (Double(AppDelegate.memoryFootprint()) / 1_048_576).rounded()] }
         let p = pane(step)
         var widths: [String: Double] = [:]
         if let list = p.fileView as? ListView {

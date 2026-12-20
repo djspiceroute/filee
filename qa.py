@@ -592,6 +592,9 @@ def icons_suite(fx: dict) -> list:
         {"op": "expect", "label": "default: Filee's features in duotone with the accent", "featureDuotone": True},
         {"op": "expect", "label": "weight: Bold at 16 pt, Regular at 24 pt", "iconWeights": {"16": "bold", "12": "bold", "24": "regular"}},
         {"op": "shots", "name": "icons-01-phosphor"},
+        # The idle budget (125 MB, CLAUDE.md Facts) with every Phosphor icon drawn, before the Settings window and the
+        # close-ups add their own memory. The budgets suite is the full gate (2 panes, 5 tabs).
+        {"op": "expect", "label": "memory under 125 MB with the Phosphor icons drawn", "memoryBelowMB": 125},
         *close_ups("icons-01-phosphor"),
         {"op": "settingsShow", "pane": "appearance"},
         {"op": "expect", "label": "Settings > Appearance shows Phosphor, auto weight, duotone on",
@@ -624,7 +627,6 @@ def icons_suite(fx: dict) -> list:
         {"op": "wait", "ms": 800},
         {"op": "shots", "name": "icons-06-size-browser"},
         {"op": "command", "id": "viewList"},
-        {"op": "expect", "label": "memory under 125 MB with every icon drawn in both sets", "memoryBelowMB": 125},
     ]
 
 

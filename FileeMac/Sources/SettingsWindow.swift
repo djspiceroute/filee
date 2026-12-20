@@ -960,9 +960,9 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         removeButton.toolTip = "Remove the selected row"
         var buttons = [add, removeButton]
         if reorderable {
-            let up = NSButton(title: "↑", target: self, action: #selector(moveUp(_:)))
+            let up = NSButton(title: "↑", target: self, action: #selector(moveRowUp(_:)))
             up.toolTip = "Move up"
-            let down = NSButton(title: "↓", target: self, action: #selector(moveDown(_:)))
+            let down = NSButton(title: "↓", target: self, action: #selector(moveRowDown(_:)))
             down.toolTip = "Move down"
             moveButtons = [up, down]
             buttons += moveButtons
@@ -1023,8 +1023,8 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         updateButtons()
     }
 
-    @objc private func moveUp(_ sender: NSButton) { move(by: -1) }
-    @objc private func moveDown(_ sender: NSButton) { move(by: 1) }
+    @objc private func moveRowUp(_ sender: NSButton) { move(by: -1) }
+    @objc private func moveRowDown(_ sender: NSButton) { move(by: 1) }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 

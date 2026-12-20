@@ -823,7 +823,7 @@ final class QAHarness {
             func shoot(_ suffix: String) {
                 if let v = ctl.window?.contentView {
                     v.layoutSubtreeIfNeeded()
-                    screenshot(name + suffix, of: v)
+                    screenshot(name + suffix, of: v, background: .windowBackgroundColor)
                 }
             }
             quietTheme("light")
@@ -1170,10 +1170,28 @@ final class QAHarness {
         return map[key] ?? 0
     }
 
-    private func screenshot(_ name: String, of target: NSView? = nil) {
+    /// `background`: a colour painted under the view first, for views that leave the window to draw their
+    /// background (the Settings panes): cacheDisplay leaves those pixels clear, and dark text vanished on them.
+    private func screenshot(_ name: String, of target: NSView? = nil, background: NSColor? = nil) {
         guard let view = target ?? wc.window?.contentView else { return }
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        guard var rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
+        if let background, let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide,
+                pixelsHigh: rep.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+           let context = NSGraphicsContext(bitmapImageRep: flat) {
+            let pixels = NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                background.setFill()
+                pixels.fill()
+            }
+            // draw(in:) copies, clear pixels included: composite over the fill instead.
+            rep.draw(in: pixels, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            rep = flat
+        }
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: out.appendingPathComponent("\(name).png"))
         }

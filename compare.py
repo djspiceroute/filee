@@ -15,7 +15,7 @@ Areas (comparison/<area>.py says how each is measured):
 - functionality: the same copy jobs in each app (Edit > Paste on a disk image), checked on disk
 - polish: Light and Dark screenshots, Dark mode, Accessibility labels, UI toolkit, and AI reviews kept apart
 
-Apps: Filee, Finder, Path Finder, ForkLift, Commander One, Marta and QSpace, the ones installed.
+Apps: Filee, Finder, Path Finder, ForkLift, Commander One, DCommander, Marta and QSpace, the ones installed.
 
 Writes to --out (default ~/Dropbox/Filee/test-evidence/<date>/compare, else .private/compare/<date>): results.json,
 1 CSV per area for the scorecard page, and evidence/<app>/ (menus, security, screenshots, copy results). Screenshots

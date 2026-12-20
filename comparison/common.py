@@ -24,6 +24,7 @@ KNOWN_APPS = [
     ("ForkLift", ["/Applications/ForkLift.app", "/Applications/Setapp/ForkLift.app"]),
     ("Commander One", ["/Applications/Commander One.app", "/Applications/Commander One - file manager.app",
                        "/Applications/Commander One PRO.app", "/Applications/Setapp/Commander One.app"]),
+    ("DCommander", ["/Applications/DCommander.app", "/Applications/Setapp/DCommander.app"]),
     ("Marta", ["/Applications/Marta.app"]),
     ("QSpace", ["/Applications/QSpace Pro.app", "/Applications/QSpace.app", "/Applications/Setapp/QSpace Pro.app"]),
 ]

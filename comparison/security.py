@@ -28,7 +28,7 @@ TELEMETRY = {  # SDK -> names found in frameworks or the main binary
     "Segment": ["Segment", "Analytics.framework"], "Datadog": ["Datadog"],
 }
 CVE_TERMS = {"Finder": "Finder", "Path Finder": "Path Finder", "ForkLift": "ForkLift", "Commander One": "Commander One",
-             "Marta": "Marta file manager", "QSpace": "QSpace", "Filee": "Filee"}
+             "DCommander": "DCommander", "Marta": "Marta file manager", "QSpace": "QSpace", "Filee": "Filee"}
 # Check id, label, weight. The score is the share of applicable weight passed.
 CHECKS = [
     ("signed", "Signed by an identified developer (Developer ID, App Store or Apple)", 15),

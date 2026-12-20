@@ -20,6 +20,16 @@ final class FileActionsTests: XCTestCase {
         XCTAssertEqual(try url("smb://nas/My%20Share").absoluteString, "smb://nas/My%20Share")
     }
 
+    func testParseKeepsEscapedDelimiters() throws {
+        let u = try url("https://host/dav/Team%3FArchive")
+        XCTAssertEqual(u.absoluteString, "https://host/dav/Team%3FArchive")
+        XCTAssertNil(u.query)
+        XCTAssertEqual(ServerAddress.display(u), "https://host/dav/Team%3FArchive")
+        XCTAssertEqual(try url(ServerAddress.display(u)), u)
+        XCTAssertEqual(try url("smb://nas/100% done").absoluteString, "smb://nas/100%25%20done")
+        XCTAssertEqual(try url("smb://nas/Zoë").absoluteString, "smb://nas/Zo%C3%AB")
+    }
+
     func testParseProblems() {
         XCTAssertEqual(ServerAddress.parse("   "), .failure(.empty))
         XCTAssertEqual(ServerAddress.parse("gopher://old.host"), .failure(.unsupported("gopher")))

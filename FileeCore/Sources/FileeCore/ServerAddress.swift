@@ -37,10 +37,8 @@ public enum ServerAddress {
         guard let sep = s.range(of: "://") else { return .failure(.empty) }
         let scheme = s[..<sep.lowerBound].lowercased()
         guard accepted.contains(scheme) else { return .failure(.unsupported(scheme)) }
-        // Decoded first, so an address typed with %20 isn't encoded twice.
-        let raw = String(s[sep.upperBound...])
-        let rest = raw.removingPercentEncoding ?? raw
-        let encoded = rest.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed.subtracting(CharacterSet(charactersIn: "#"))) ?? rest
+        // Characters a URL can't hold are encoded; escapes already there stay as typed (%3F is not a "?").
+        let encoded = encode(String(s[sep.upperBound...]))
         guard let url = URL(string: scheme + "://" + encoded), let host = url.host, !host.isEmpty else { return .failure(.noHost) }
         return .success(url)
     }
@@ -52,8 +50,29 @@ public enum ServerAddress {
     public static func display(_ url: URL) -> String {
         guard var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
         c.password = nil
-        let s = c.string ?? url.absoluteString
-        return s.removingPercentEncoding ?? s
+        // Only spaces are shown decoded: parse() encodes them back the same, where %3F or %2F would change meaning.
+        return (c.string ?? url.absoluteString).replacingOccurrences(of: "%20", with: " ")
+    }
+
+    /// Percent-encodes what isn't allowed in a URL (spaces, non-ASCII, "#"), keeping valid %XX escapes.
+    static func encode(_ text: String) -> String {
+        let allowed = CharacterSet.urlFragmentAllowed.subtracting(CharacterSet(charactersIn: "#%"))
+        let hex = Set("0123456789abcdefABCDEF")
+        let chars = Array(text)
+        var out = ""
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            if ch == "%", i + 2 < chars.count, hex.contains(chars[i + 1]), hex.contains(chars[i + 2]) {
+                out += String(chars[i...i + 2])
+                i += 3
+                continue
+            }
+            let s = String(ch)
+            out += s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+            i += 1
+        }
+        return out
     }
 
     /// The recent list with `url` first: once, without a password, at most `recentLimit` entries.

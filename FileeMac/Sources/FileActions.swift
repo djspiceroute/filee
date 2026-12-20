@@ -71,32 +71,97 @@ final class FileMenuUpdater: NSObject, NSMenuDelegate {
 
 /// Go > Connect to Server… (⇧⌘K): an address field and the recent servers, then macOS mounts the share (NetFS,
 /// with its own sign-in window and Keychain). The volume then shows in the sidebar and opens in the active pane.
-final class ConnectToServer: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+final class ConnectToServer {
     static let shared = ConnectToServer()
 
     /// QA: the address is checked and remembered, and nothing is mounted. `qaLastURL` is what would have been mounted.
     var qaDryRun = false
     private(set) var qaLastURL: String?
-
-    private var alert: NSAlert?
-    private var field: NSTextField?
-    private var recents: [String] = []
+    /// The sheet QA drew last, kept alive while QA looks at it.
+    private var qaSheet: ConnectSheet?
 
     /// The window, built but not shown (QA draws it): the field holds `address`, the list shows the recent servers.
     func make(address: String = "") -> NSAlert {
-        recents = AppDelegate.shared.state.recentServers
-        let alert = NSAlert()
+        let sheet = ConnectSheet(address: address, recents: AppDelegate.shared.state.recentServers)
+        qaSheet = sheet
+        return sheet.alert
+    }
+
+    /// 1 sheet per window: each keeps its own field, so 2 open sheets never read each other's address.
+    func show(in window: BrowserWindowController) {
+        guard let w = window.window else { return }
+        let sheet = ConnectSheet(address: "", recents: AppDelegate.shared.state.recentServers)
+        // The handler holds the sheet (its field and list) until the sheet ends.
+        sheet.alert.beginSheetModal(for: w) { [weak self, weak window] response in
+            guard let self, let window, response == .alertFirstButtonReturn else { return }
+            self.connect(sheet.field.stringValue, in: window)
+        }
+        sheet.alert.window.makeFirstResponder(sheet.field)
+    }
+
+    /// Checks the address, remembers it and asks macOS to mount it. False when the address is refused.
+    @discardableResult
+    func connect(_ text: String, in window: BrowserWindowController) -> Bool {
+        let url: URL
+        switch ServerAddress.parse(text) {
+        case .failure(let problem):
+            window.showMessage("❌ " + (problem.errorDescription ?? "Not a server address"), error: true)
+            return false
+        case .success(let u): url = u
+        }
+        let shown = ServerAddress.display(url)
+        AppDelegate.shared.rememberServer(url)
+        guard ServerAddress.isMountable(url) else {
+            window.showMessage("macOS can't mount SFTP. Filee's own SFTP connections come later: use smb://, afp:// or ftp:// for now", error: true)
+            return false
+        }
+        qaLastURL = shown
+        window.showMessage("Connecting to \(shown)…")
+        if qaDryRun { return true }
+        // macOS's own sign-in window (Keychain, guest, registered user), as Finder's Connect to Server.
+        let open = NSMutableDictionary(dictionary: ["UIOption": "AllowUI"])
+        var request: AsyncRequestID?
+        let status = NetFSMountURLAsync(url as CFURL, nil, nil, nil, open, nil, &request, .main) { [weak window] status, _, mounts in
+            guard let window else { return }
+            let points = (mounts as? [String]) ?? []
+            if status == 0, let point = points.first {
+                window.activePane.navigate(to: point)
+                window.showMessage("✅ Connected to \(shown)")
+            } else if status == ECANCELED || status == -128 /* userCanceledErr */ {
+                window.showMessage("Connect to Server cancelled")
+            } else if status == EEXIST, let point = points.first {
+                window.activePane.navigate(to: point)
+            } else {
+                window.showMessage("❌ Couldn't connect to \(shown) (error \(status))", error: true)
+            }
+        }
+        if status != 0 {
+            window.showMessage("❌ Couldn't connect to \(shown) (error \(status))", error: true)
+            return false
+        }
+        return true
+    }
+}
+
+/// One Connect to Server sheet: its alert, address field and recent list.
+final class ConnectSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    let alert = NSAlert()
+    let field: NSTextField
+    private let recents: [String]
+
+    init(address: String, recents: [String]) {
+        self.recents = recents
+        field = NSTextField(string: address.isEmpty ? (recents.first ?? "") : address)
+        super.init()
         alert.messageText = "Connect to Server"
         alert.informativeText = "SMB, AFP, NFS or FTP. macOS asks for the name and password, and the share then shows in Volumes."
         alert.icon = Icons.symbol("server.rack")
         alert.addButton(withTitle: "Connect")
         alert.addButton(withTitle: "Cancel")
 
-        let field = NSTextField(string: address.isEmpty ? (recents.first ?? "") : address)
         field.placeholderString = "smb://server/share"
         field.translatesAutoresizingMaskIntoConstraints = false
         field.setAccessibilityLabel("Server address")
-        self.field = field
         var views: [NSView] = [field]
         if !recents.isEmpty {
             let label = NSTextField(labelWithString: "Recent")
@@ -132,67 +197,7 @@ final class ConnectToServer: NSObject, NSTableViewDataSource, NSTableViewDelegat
         stack.setFrameSize(stack.fittingSize)
         alert.accessoryView = stack
         alert.window.initialFirstResponder = field
-        self.alert = alert
-        return alert
     }
-
-    func show(in window: BrowserWindowController) {
-        guard let w = window.window else { return }
-        let alert = make()
-        alert.beginSheetModal(for: w) { [weak self, weak window] response in
-            guard let self, let window, response == .alertFirstButtonReturn else { return }
-            self.connect(self.field?.stringValue ?? "", in: window)
-        }
-        alert.window.makeFirstResponder(field)
-    }
-
-    /// Checks the address, remembers it and asks macOS to mount it. False when the address is refused.
-    @discardableResult
-    func connect(_ text: String, in window: BrowserWindowController) -> Bool {
-        let url: URL
-        switch ServerAddress.parse(text) {
-        case .failure(let problem):
-            window.showMessage("❌ " + (problem.errorDescription ?? "Not a server address"), error: true)
-            return false
-        case .success(let u): url = u
-        }
-        let shown = ServerAddress.display(url)
-        AppDelegate.shared.rememberServer(url)
-        guard ServerAddress.isMountable(url) else {
-            window.showMessage("macOS can't mount SFTP. Filee's own SFTP connections come later: use smb://, afp:// or ftp:// for now", error: true)
-            return false
-        }
-        qaLastURL = shown
-        if qaDryRun {
-            window.showMessage("Connecting to \(shown)…")
-            return true
-        }
-        window.showMessage("Connecting to \(shown)…")
-        // macOS's own sign-in window (Keychain, guest, registered user), as Finder's Connect to Server.
-        let open = NSMutableDictionary(dictionary: ["UIOption": "AllowUI"])
-        var request: AsyncRequestID?
-        let status = NetFSMountURLAsync(url as CFURL, nil, nil, nil, open, nil, &request, .main) { [weak window] status, _, mounts in
-            guard let window else { return }
-            let points = (mounts as? [String]) ?? []
-            if status == 0, let point = points.first {
-                window.activePane.navigate(to: point)
-                window.showMessage("✅ Connected to \(shown)")
-            } else if status == ECANCELED || status == -128 /* userCanceledErr */ {
-                window.showMessage("Connect to Server cancelled")
-            } else if status == EEXIST, let point = points.first {
-                window.activePane.navigate(to: point)
-            } else {
-                window.showMessage("❌ Couldn't connect to \(shown) (error \(status))", error: true)
-            }
-        }
-        if status != 0 {
-            window.showMessage("❌ Couldn't connect to \(shown) (error \(status))", error: true)
-            return false
-        }
-        return true
-    }
-
-    // MARK: The recent list
 
     func numberOfRows(in tableView: NSTableView) -> Int { recents.count }
 
@@ -224,12 +229,13 @@ final class ConnectToServer: NSObject, NSTableViewDataSource, NSTableViewDelegat
 
     @objc private func recentClicked(_ sender: NSTableView) {
         guard recents.indices.contains(sender.clickedRow) else { return }
-        field?.stringValue = recents[sender.clickedRow]
+        field.stringValue = recents[sender.clickedRow]
     }
 
     @objc private func recentDoubleClicked(_ sender: NSTableView) {
-        guard recents.indices.contains(sender.clickedRow), let w = alert?.window else { return }
-        field?.stringValue = recents[sender.clickedRow]
+        guard recents.indices.contains(sender.clickedRow) else { return }
+        field.stringValue = recents[sender.clickedRow]
+        let w = alert.window
         w.sheetParent?.endSheet(w, returnCode: .alertFirstButtonReturn)
     }
 }

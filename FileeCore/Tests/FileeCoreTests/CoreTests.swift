@@ -671,7 +671,7 @@ final class CoreTests: XCTestCase {
         let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
         XCTAssertEqual(try decode("{}").colourTheme, "accent")
         XCTAssertEqual(try decode("{}").locationColours, [:])
-        let s = try decode(#"{"colourTheme": "location", "locationColours": {"Backup": "orange", "~/Clients": "#2f8a3a"}}"#)
+        let s = try decode(##"{"colourTheme": "location", "locationColours": {"Backup": "orange", "~/Clients": "#2f8a3a"}}"##)
         XCTAssertEqual(s.colourTheme, "location")
         XCTAssertEqual(s.locationColours["Backup"], "orange")
         // A typo falls back to the default theme, the rest of the file still loads.

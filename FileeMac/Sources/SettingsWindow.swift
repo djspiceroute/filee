@@ -640,6 +640,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             well.heightAnchor.constraint(equalToConstant: 24).isActive = true
             let name = NSTextField(labelWithString: e.title)
             name.lineBreakMode = .byTruncatingHead
+            name.toolTip = e.title
             name.translatesAutoresizingMaskIntoConstraints = false
             name.widthAnchor.constraint(equalToConstant: 260).isActive = true
             var views: [NSView] = [well, name]

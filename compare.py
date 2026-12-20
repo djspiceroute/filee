@@ -207,6 +207,10 @@ def main() -> int:
     filee_was_running = bool(filee and common.running(filee))
     if filee_was_running:
         common.quit_app(filee)
+    if previous.get("apps") and [a["name"] for a in previous["apps"]] != [a["name"] for a in apps]:
+        # Areas are only comparable across the same apps: a different app list would replace this folder's results.
+        print(f"❌ {out} holds results for {', '.join(a['name'] for a in previous['apps'])}: pick another --out for these apps")
+        return 2
     results = {"date": date.today().isoformat(), "machine": common.machine(), "apps": apps, "not_installed": missing,
                "areas": previous.get("areas", {}) if previous.get("apps") and [a["name"] for a in previous["apps"]] == [a["name"] for a in apps] else {}}
     evidence = out / "evidence"

@@ -591,10 +591,12 @@ def icons_suite(fx: dict) -> list:
         {"op": "expect", "label": "default: Phosphor", "iconSet": "phosphor"},
         {"op": "expect", "label": "default: Filee's features in duotone with the accent", "featureDuotone": True},
         {"op": "expect", "label": "weight: Bold at 16 pt, Regular at 24 pt", "iconWeights": {"16": "bold", "12": "bold", "24": "regular"}},
-        {"op": "shots", "name": "icons-01-phosphor"},
-        # The idle budget (125 MB, CLAUDE.md Facts) with every Phosphor icon drawn, before the Settings window and the
-        # close-ups add their own memory. The budgets suite is the full gate (2 panes, 5 tabs).
+        # The idle budget (125 MB, CLAUDE.md Facts) with every Phosphor icon drawn, before any screenshot: the 1st
+        # "shots" step adds about 54 MB with either icon set (full-window bitmaps and 2 theme switches; measured on
+        # DJMac-3, 20th December 2026: 53 MB idle with Phosphor, 56 MB with SF Symbols). The budgets suite is the full gate.
+        {"op": "wait", "ms": 1000},
         {"op": "expect", "label": "memory under 125 MB with the Phosphor icons drawn", "memoryBelowMB": 125},
+        {"op": "shots", "name": "icons-01-phosphor"},
         *close_ups("icons-01-phosphor"),
         {"op": "settingsShow", "pane": "icons"},
         {"op": "expect", "label": "Settings > Icons shows Phosphor, auto weight, duotone on",

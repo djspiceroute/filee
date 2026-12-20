@@ -226,6 +226,10 @@ public struct AppState: Codable, Equatable, Sendable {
     public var toolbarVisible: Bool
     /// The side preview right of the panes.
     public var previewVisible: Bool
+    /// The row above each pane's files: Back, Forward, Up, the clickable path and the item count (View > Show or Hide Path Bar).
+    public var pathBarVisible: Bool
+    /// The copy and move progress panel kept open while nothing runs (Window > Transfers).
+    public var transfersVisible: Bool
     public var sidebarWidth: Double
     /// The left pane's share of the room in dual pane (PaneSplit): 0.5 is equal halves.
     public var paneSplit: Double
@@ -248,6 +252,8 @@ public struct AppState: Codable, Equatable, Sendable {
         sidebarVisible = true
         toolbarVisible = true
         previewVisible = false
+        pathBarVisible = true
+        transfersVisible = false
         sidebarWidth = 260
         paneSplit = PaneSplit.equal
         recent = []
@@ -269,6 +275,8 @@ public struct AppState: Codable, Equatable, Sendable {
         sidebarVisible = try c.decodeIfPresent(Bool.self, forKey: .sidebarVisible) ?? d.sidebarVisible
         toolbarVisible = try c.decodeIfPresent(Bool.self, forKey: .toolbarVisible) ?? d.toolbarVisible
         previewVisible = try c.decodeIfPresent(Bool.self, forKey: .previewVisible) ?? d.previewVisible
+        pathBarVisible = try c.decodeIfPresent(Bool.self, forKey: .pathBarVisible) ?? d.pathBarVisible
+        transfersVisible = try c.decodeIfPresent(Bool.self, forKey: .transfersVisible) ?? d.transfersVisible
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? d.sidebarWidth
         paneSplit = PaneSplit.clamp(try c.decodeIfPresent(Double.self, forKey: .paneSplit) ?? d.paneSplit)
         recent = try c.decodeIfPresent([String].self, forKey: .recent) ?? d.recent

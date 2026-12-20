@@ -60,6 +60,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var commandBarSwitch: NSSwitch?
     private var sidebarSwitch: NSSwitch?
     private var previewSwitch: NSSwitch?
+    private var pathBarSwitch: NSSwitch?
+    private var transfersSwitch: NSSwitch?
     private var dualPaneSwitch: NSSwitch?
     private var sidebarWidthSlider: NSSlider?
     private var sidebarWidthValueLabel: NSTextField?
@@ -169,6 +171,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         commandBarSwitch?.state = w.toolbarVisible ? .on : .off
         sidebarSwitch?.state = w.sidebarVisible ? .on : .off
         previewSwitch?.state = w.previewVisible ? .on : .off
+        pathBarSwitch?.state = w.pathBarVisible ? .on : .off
+        transfersSwitch?.state = w.transfersVisible ? .on : .off
         dualPaneSwitch?.state = w.dualPane ? .on : .off
         sidebarWidthSlider?.doubleValue = Double(w.sidebarWidth)
         sidebarWidthValueLabel?.stringValue = "\(Int(w.sidebarWidth))"
@@ -218,6 +222,20 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 initial: AppDelegate.shared.state.previewVisible,
                 store: { self.previewSwitch = $0 },
                 action: #selector(togglePreview(_:))),
+            labeledSwitch(
+                title: "Show the path bar",
+                caption: "Back, Forward, Up, the clickable path and the item count above each pane's files. "
+                    + "It still opens for ⌘L and for searches. Also View > Show or Hide Path Bar (⌥⌘P).",
+                initial: AppDelegate.shared.state.pathBarVisible,
+                store: { self.pathBarSwitch = $0 },
+                action: #selector(togglePathBar(_:))),
+            labeledSwitch(
+                title: "Keep the Transfers panel open",
+                caption: "The copy and move progress above the status bar, shown even when nothing runs. "
+                    + "Also Window > Transfers (⌥⌘L).",
+                initial: AppDelegate.shared.state.transfersVisible,
+                store: { self.transfersSwitch = $0 },
+                action: #selector(toggleTransfers(_:))),
             labeledSwitch(
                 title: "Dual pane",
                 caption: "2 panes side by side (⌘2), or 1 (⌘1). Drag the line between them to give one more room.",
@@ -993,6 +1011,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         layoutCommand("togglePreview", wanted: sender.state == .on) { $0.previewVisible }
     }
 
+    @objc private func togglePathBar(_ sender: NSSwitch) {
+        layoutCommand("togglePathBar", wanted: sender.state == .on) { $0.pathBarVisible }
+    }
+
+    @objc private func toggleTransfers(_ sender: NSSwitch) {
+        layoutCommand("toggleTransfers", wanted: sender.state == .on) { $0.transfersVisible }
+    }
+
     @objc private func toggleDualPane(_ sender: NSSwitch) {
         layoutCommand(sender.state == .on ? "dualPane" : "singlePane", wanted: sender.state == .on) { $0.dualPane }
     }
@@ -1241,6 +1267,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case "commandBar": return flip(commandBarSwitch)
         case "sidebar": return flip(sidebarSwitch)
         case "preview": return flip(previewSwitch)
+        case "pathBar": return flip(pathBarSwitch)
+        case "transfers": return flip(transfersSwitch)
         case "dualPane": return flip(dualPaneSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)

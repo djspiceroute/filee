@@ -15,6 +15,14 @@ this file is the human-readable summary of it.
   NFS and FTP through macOS and keeps 10 recent servers without passwords.
   A new Settings > Actions pane has a switch for each. New `actions` QA
   suite, light and dark.
+- Fix: Edit > Undo after a paste did nothing (the menu item stayed grey;
+  ⌘Z worked). Undo and Redo now target Filee and Undo names the step
+  ("Undo Create 2 Items"). New in the menus: View > Sort By (the Sort
+  button's items, built at launch so menu search finds them), View > Show
+  or Hide Path Bar (⌥⌘P) and Window > Transfers (⌥⌘L), the last 2 with
+  switches in Settings > Window. New `menus` QA suite drives each through
+  the menu bar and shoots it in light and dark.
+
 - Settings window covers the features built since: a new **Window** pane
   (command bar, sidebar and its width, preview pane, single or dual pane,
   Make Panes Equal Width), a new **Sidebar** pane (edit Favourites and Jumps

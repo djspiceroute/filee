@@ -557,16 +557,20 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             self?.refresh()
         } }
         t.onChange = { [weak self] rows in
-            AppDelegate.shared.updateSettings { s in
-                var jumps: [String: String] = [:]
-                for r in rows {
-                    // 1 letter or digit, lower case: what ⌘J then a key can reach.
-                    let key = r[0].trimmingCharacters(in: .whitespaces).lowercased()
-                    guard key.count == 1, key.first?.isLetter == true || key.first?.isNumber == true, !r[1].isEmpty else { continue }
-                    jumps[key] = r[1]
+            var jumps: [String: String] = [:]
+            for r in rows {
+                // 1 letter or digit, lower case: what ⌘J then a key can reach.
+                let key = r[0].trimmingCharacters(in: .whitespaces).lowercased()
+                guard key.count == 1, key.first?.isLetter == true || key.first?.isNumber == true,
+                      !r[1].isEmpty, jumps[key] == nil else {
+                    // A bad or duplicate letter would drop a jump: keep the saved ones and show them again.
+                    NSSound.beep()
+                    self?.refresh()
+                    return
                 }
-                s.jumps = jumps
+                jumps[key] = r[1]
             }
+            AppDelegate.shared.updateSettings { $0.jumps = jumps }
             self?.refresh()
         }
         jumpsTable = t

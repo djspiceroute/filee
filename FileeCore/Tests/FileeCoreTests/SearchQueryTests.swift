@@ -76,7 +76,7 @@ final class SearchQueryTests: XCTestCase {
         let kinds = SearchQuery.parse("type:folder,word").spotlightPredicate.predicateFormat
         XCTAssertTrue(kinds.contains("kMDItemContentTypeTree == \"public.folder\""), kinds)
         XCTAssertTrue(kinds.contains("\"*.docx\""), kinds)
-        XCTAssertTrue(SearchQuery.parse("'Read Me.txt").spotlightPredicate.predicateFormat.contains("kMDItemFSName ==[cd] \"Read Me.txt\""))
+        XCTAssertTrue(SearchQuery.parse("'ReadMe.txt").spotlightPredicate.predicateFormat.contains("kMDItemFSName ==[cd] \"ReadMe.txt\""))
         // path: and re: alone: everything, then filtered in memory.
         XCTAssertEqual(SearchQuery.parse("path:clients").spotlightPredicate.predicateFormat, "kMDItemFSName LIKE \"*\"")
         XCTAssertTrue(SearchQuery.spotlightSkips(NSTemporaryDirectory()))

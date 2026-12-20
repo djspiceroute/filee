@@ -175,9 +175,14 @@ public final class Transfer: @unchecked Sendable {
             }
 
             let base = bytesBefore
+            progress.currentSource = source
+            progress.currentTarget = target
+            progress.currentFraction = 0
+            let itemBytes = sizes[index]
             let report: (Int64) -> Void = { [weak self] done in
                 var p = progress
                 p.bytesDone = base + done
+                p.currentFraction = itemBytes > 0 ? min(1, Double(done) / Double(itemBytes)) : 0
                 self?.onProgress?(p)
             }
             do {
@@ -220,6 +225,7 @@ public final class Transfer: @unchecked Sendable {
             bytesBefore += sizes[index]
             progress.bytesDone = bytesBefore
             progress.itemsDone += 1
+            progress.currentFraction = 1
             onProgress?(progress)
         }
         let main: UndoRecord? = mode == .copy ? (created.isEmpty ? nil : .created(created))

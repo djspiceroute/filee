@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import FileeCore
 
 extension NSColor {
@@ -115,6 +116,24 @@ enum Theme {
         let name = settings.uiFontName + (bold ? "-Bold" : "-Regular")
         return NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size, weight: weight)
     }
+
+    /// Numbers that line up: the font with tabular (fixed-width) digits, for the Size column.
+    static func tabular(_ font: NSFont) -> NSFont {
+        let d = font.fontDescriptor.addingAttributes([.featureSettings: [[
+            NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
+            NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector,
+        ]]])
+        return NSFont(descriptor: d, size: font.pointSize) ?? font
+    }
+
+    /// Calm motion (settings.json `calmMotion`): off when the switch is off or macOS asks for reduced motion.
+    /// QA's `reduceMotion` op stands in for the system setting.
+    static var motion: Bool {
+        settings.calmMotion && !(qaReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+    static var qaReduceMotion: Bool?
+    /// Every animation is this long, with no bounce.
+    static let motionDuration: TimeInterval = 0.15
 
     static func mono(_ size: CGFloat) -> NSFont { NSFont.monospacedSystemFont(ofSize: size, weight: .regular) }
 }

@@ -57,9 +57,106 @@ protocol FileViewDelegate: AnyObject {
     func listing(of folder: String) -> [FileItem]
 }
 
+/// Each item's copy or move in progress (0-1), by source and target path: its row fills as it copies (calm motion).
+/// Fed by the transfers on the main queue; the views redraw their rows on `changed`.
+enum RowProgress {
+    private(set) static var fractions: [String: Double] = [:]
+    static let changed = Notification.Name("FileeRowProgressChanged")
+
+    static func fraction(of path: String) -> Double? { fractions[path] }
+
+    /// nil clears the path.
+    static func set(_ values: [String: Double?]) {
+        var changedAny = false
+        for (path, f) in values where !path.isEmpty && fractions[path] != f {
+            fractions[path] = f
+            changedAny = true
+        }
+        if changedAny { NotificationCenter.default.post(name: changed, object: nil) }
+    }
+}
+
 /// Draws the selection in the accent colour when the pane is active, grey when not (Location colours: the pane's colour).
+/// With calm motion, the row of an item being copied fills with the copy's progress.
 final class FileRowView: NSTableRowView {
     var activePane = true
+    /// The row's item: finds its copy progress.
+    var path: String? { didSet { updateFill(animated: false) } }
+    private var fill: CALayer?
+    private var fillEdge: CALayer?
+
+    /// The copy fill: an accent tint from the left as far as the copy has gone, with a 2 px edge. 150 ms to each new
+    /// width, none under Reduce Motion or with calm motion off.
+    func updateFill(animated: Bool) {
+        let f = path.flatMap { RowProgress.fraction(of: $0) }
+        guard let f, Theme.motion else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            fill?.isHidden = true
+            fillEdge?.isHidden = true
+            CATransaction.commit()
+            return
+        }
+        wantsLayer = true
+        guard let host = layer else { return }
+        if fill == nil {
+            let a = CALayer(), e = CALayer()
+            host.insertSublayer(a, at: 0)
+            host.insertSublayer(e, above: a)
+            fill = a
+            fillEdge = e
+            colourFill()
+        }
+        let r = bounds.insetBy(dx: 4, dy: 1)
+        let w = (r.width * CGFloat(f)).rounded()
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(Theme.motionDuration)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        let wasHidden = fill?.isHidden ?? true
+        if wasHidden { CATransaction.setDisableActions(true) }
+        fill?.isHidden = false
+        fillEdge?.isHidden = f >= 1
+        fill?.cornerRadius = Theme.radius()
+        fill?.frame = NSRect(x: r.minX, y: r.minY, width: w, height: r.height)
+        fillEdge?.frame = NSRect(x: r.minX + max(0, w - 2), y: r.minY, width: 2, height: r.height)
+        CATransaction.commit()
+    }
+
+    /// Layer colours are fixed CGColors: resolved in this view's appearance, again on a theme switch.
+    private func colourFill() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            fill?.backgroundColor = Theme.accent.withAlphaComponent(0.16).cgColor
+            fillEdge?.backgroundColor = Theme.accent.cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        colourFill()
+    }
+
+    override func layout() {
+        super.layout()
+        if fill != nil { updateFill(animated: false) }
+    }
+
+    /// The fill's width now (QA), nil when no fill shows.
+    var qaFillWidth: CGFloat? { fill.flatMap { $0.isHidden ? nil : $0.frame.width } }
+
+    /// A drag starts: the dragged rows lift away (fade to half) in 150 ms, and come back when it ends.
+    func setLifted(_ lifted: Bool) {
+        let target: CGFloat = lifted ? 0.5 : 1
+        guard Theme.motion else {
+            alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = Theme.motionDuration
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().alphaValue = target
+        }
+    }
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
@@ -122,30 +219,77 @@ final class NameCellView: NSTableCellView {
     }
 }
 
-/// A plain text cell for size, dates and kind.
+/// A plain text cell for size, dates and kind. Sizes with `sizeThreeDigits`: the number right-aligned in tabular
+/// digits, the unit in its own narrower, greyer column after it, so numbers and units each line up.
 final class TextCellView: NSTableCellView {
     let text = NSTextField(labelWithString: "")
+    /// The size's unit ("MB"), hidden for every other column.
+    let unit = NSTextField(labelWithString: "")
     var alignRight = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         text.lineBreakMode = .byTruncatingTail
         text.cell?.usesSingleLineMode = true
+        unit.cell?.usesSingleLineMode = true
+        unit.lineBreakMode = .byClipping
+        unit.isHidden = true
         addSubview(text)
+        addSubview(unit)
         textField = text
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// A size, as number and unit apart. The unit's column is as wide as the widest unit in this font ("MB").
+    func showSize(_ parts: (number: String, unit: String), font: NSFont) {
+        text.font = Theme.tabular(font)
+        text.stringValue = parts.number
+        unit.font = font
+        unit.stringValue = parts.unit
+        unit.isHidden = false
+        alignRight = true
+        needsLayout = true
+    }
+
+    /// Any other text: the unit column goes.
+    func showText(_ s: String, font: NSFont) {
+        text.font = font
+        text.stringValue = s
+        unit.isHidden = true
+        needsLayout = true
+    }
+
+    /// The unit column's width for a font: its widest unit, measured once per font size.
+    static func unitWidth(_ font: NSFont) -> CGFloat {
+        if let w = unitWidths[font.pointSize] { return w }
+        let w = ["B", "KB", "MB", "GB", "TB", "PB"].map { textWidth($0, font: font) }.max() ?? 0
+        unitWidths[font.pointSize] = w
+        return w
+    }
+    private static var unitWidths: [CGFloat: CGFloat] = [:]
+
     override func layout() {
         super.layout()
         let fh = text.intrinsicContentSize.height
-        text.frame = NSRect(x: 4, y: (bounds.height - fh) / 2, width: max(0, bounds.width - 8), height: fh)
+        let y = (bounds.height - fh) / 2
+        if unit.isHidden {
+            text.frame = NSRect(x: 4, y: y, width: max(0, bounds.width - 8), height: fh)
+        } else {
+            let uw = Self.unitWidth(unit.font ?? Theme.listFont())
+            unit.frame = NSRect(x: max(4, bounds.width - 4 - uw), y: y, width: uw, height: fh)
+            text.frame = NSRect(x: 4, y: y, width: max(0, unit.frame.minX - 4 - 4), height: fh)
+            unit.alignment = .left
+        }
         text.alignment = alignRight ? .right : .left
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { text.textColor = backgroundStyle == .emphasized ? Theme.accentFillText.withAlphaComponent(0.85) : Theme.muted }
+        didSet {
+            let on = backgroundStyle == .emphasized
+            text.textColor = on ? Theme.accentFillText.withAlphaComponent(0.85) : Theme.muted
+            unit.textColor = on ? Theme.accentFillText.withAlphaComponent(0.6) : Theme.muted.withAlphaComponent(0.7)
+        }
     }
 }
 
@@ -172,7 +316,15 @@ enum ListColumn: String, CaseIterable {
     var sortKey: SortKey { SortKey(rawValue: rawValue) ?? .name }
     var alignRight: Bool { self == .size || self == .items }
 
+    /// The Size column as number and unit apart (`sizeThreeDigits`); nil for other columns or with the option off.
+    func sizeParts(_ item: FileItem, size: Int64) -> (number: String, unit: String)? {
+        guard self == .size, Theme.settings.sizeThreeDigits else { return nil }
+        let bytes = item.isFolder || item.kind == .directory ? size : item.size
+        return Format.sizeParts(bytes, base1000: Theme.settings.sizeUnitBase1000)
+    }
+
     func text(_ item: FileItem, size: Int64) -> String {
+        if let p = sizeParts(item, size: size) { return p.unit.isEmpty ? p.number : p.number + " " + p.unit }
         switch self {
         case .name: return item.name
         case .size: return item.isFolder || item.kind == .directory ? (size >= 0 ? Format.size(size, base1000: Theme.settings.sizeUnitBase1000) : "--") : Format.size(item.size, base1000: Theme.settings.sizeUnitBase1000)
@@ -205,13 +357,38 @@ final class SpringCue {
 
     func show(in view: NSView, rect: NSRect?, highlight: NSSpringLoadingHighlight) {
         guard let rect, highlight != .none else { return hide() }
+        let appearing = ring.superview !== view || ring.isHidden
         if ring.superview !== view { view.addSubview(ring) }
         ring.frame = rect.insetBy(dx: 2, dy: 0)
         ring.layer?.cornerRadius = Theme.radius(6)
-        ring.layer?.borderColor = Theme.accent.cgColor
-        ring.layer?.backgroundColor = (highlight == .emphasized ? Theme.accent.withAlphaComponent(0.25) : .clear).cgColor
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            ring.layer?.borderColor = Theme.accent.cgColor
+            ring.layer?.backgroundColor = (highlight == .emphasized ? Theme.accent.withAlphaComponent(0.25) : .clear).cgColor
+        }
         ring.isHidden = false
+        guard Theme.motion, let layer = ring.layer else { return }
+        // Calm motion: the ring fades in over 150 ms; just before the folder opens it pulses once (no bounce).
+        if appearing {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = Theme.motionDuration
+            layer.add(fade, forKey: "fade")
+        }
+        if highlight == .emphasized {
+            let pulse = CABasicAnimation(keyPath: "borderWidth")
+            pulse.fromValue = 2
+            pulse.toValue = 4
+            pulse.duration = Theme.motionDuration
+            pulse.autoreverses = true
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(pulse, forKey: "pulse")
+        }
+        qaPulses += highlight == .emphasized ? 1 : 0
     }
+
+    /// QA: how many times a ring pulsed.
+    private(set) var qaPulses = 0
 
     func hide() {
         ring.isHidden = true

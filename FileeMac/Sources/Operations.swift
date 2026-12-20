@@ -58,11 +58,23 @@ final class OperationCenter {
         panel?.update(t, OperationProgress(title: mode == .copy ? "Copying" : "Moving", currentName: "", itemsDone: 0,
                                            itemsTotal: sources.count, bytesDone: 0, bytesTotal: 0)) { t.cancel.cancel() }
         var lastUpdate: TimeInterval = 0
+        // The rows of the item being copied now (source and target) fill with its progress (calm motion).
+        var filling: [String] = []
+        func fill(_ p: OperationProgress?) {
+            var values: [String: Double?] = [:]
+            for path in filling { values[path] = .some(nil) }
+            filling = p.map { [$0.currentSource, $0.currentTarget].filter { !$0.isEmpty } } ?? []
+            if let p { for path in filling { values[path] = p.currentFraction } }
+            RowProgress.set(values)
+        }
         t.onProgress = { p in
             let now = ProcessInfo.processInfo.systemUptime
             guard now - lastUpdate > 0.1 || p.itemsDone == p.itemsTotal else { return }
             lastUpdate = now
-            DispatchQueue.main.async { panel?.update(t, p) { t.cancel.cancel() } }
+            DispatchQueue.main.async {
+                panel?.update(t, p) { t.cancel.cancel() }
+                fill(p)
+            }
         }
         running.append(t)
         LiveState.publish()
@@ -70,6 +82,7 @@ final class OperationCenter {
         queue.async { [weak self] in
             let record = t.run()
             DispatchQueue.main.async {
+                fill(nil)
                 guard let self else { return }
                 self.running.removeAll { $0 === t }
                 LiveState.publish()

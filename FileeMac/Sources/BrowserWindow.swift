@@ -1365,7 +1365,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) { stateChanged() }
     func windowDidMove(_ notification: Notification) { stateChanged() }
+    /// The window takes the keys: the active pane's edge and selection show the accent. QA never activates Filee, so
+    /// its windows count as key unless a step says otherwise (`keyWindow`).
+    var isKey: Bool { qaKey ?? (ProcessInfo.processInfo.environment["FILEE_QA"] != nil || window?.isKeyWindow == true) }
+    var qaKey: Bool? { didSet { for p in panes { p.activeChanged() } } }
+
+    func windowDidResignKey(_ notification: Notification) {
+        for p in panes { p.activeChanged() }
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
+        for p in panes { p.activeChanged() }
         AppDelegate.shared.windowBecameKey(self)
         // Another app may have changed the clipboard: Paste's state, and a cut that no longer holds.
         if !CutState.paths.isEmpty, CutState.validCount == 0 {

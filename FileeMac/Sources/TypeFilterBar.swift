@@ -12,7 +12,7 @@ final class TypeFilterBar: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         for (i, f) in FileTypeFilter.allCases.enumerated() {
-            let b = NSButton(image: Self.image(for: f, size: Theme.tabHeight - 8), target: self, action: #selector(clicked(_:)))
+            let b = NSButton(image: Self.image(for: f, size: (Theme.settings.largeTypeFilter ? max(28, Theme.tabHeight - 2) : Theme.tabHeight - 4) - 4), target: self, action: #selector(clicked(_:)))
             b.tag = i
             b.isBordered = false
             b.bezelStyle = .regularSquare
@@ -31,7 +31,13 @@ final class TypeFilterBar: FlippedView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// Buttons fill the tab strip's height, which follows the file list's font size (⌘+ and ⌘-).
-    private var size: CGFloat { Theme.tabHeight - 4 }
+    /// `largeTypeFilter`: at least 28 px, nearly the row's full height, easier to hit with the mouse.
+    private var size: CGFloat { Theme.settings.largeTypeFilter ? max(28, Theme.tabHeight - 2) : Theme.tabHeight - 4 }
+    /// Room between 2 buttons.
+    private var gap: CGFloat { Theme.settings.largeTypeFilter ? 6 : 4 }
+    /// The button under the pointer (`largeTypeFilter`): a soft grey behind it.
+    private var hovered: Int? { didSet { if hovered != oldValue { refresh() } } }
+    private var tracking: NSTrackingArea?
 
     /// Zoom or settings changed: new icon sizes and corners.
     func styleChanged() {
@@ -51,7 +57,32 @@ final class TypeFilterBar: FlippedView {
         }
     }
 
-    var width: CGFloat { CGFloat(buttons.count) * (size + 4) - 4 }
+    var width: CGFloat { CGFloat(buttons.count) * (size + gap) - gap }
+
+    /// The height of 1 button, for QA.
+    var qaButtonSize: CGFloat { size }
+    var qaHovered: Int? { hovered }
+    /// QA: the pointer over a button (QA drops real mouse input).
+    func qaHover(_ f: FileTypeFilter?) { hovered = f.flatMap { FileTypeFilter.allCases.firstIndex(of: $0) } }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard Theme.settings.largeTypeFilter else {
+            hovered = nil
+            return
+        }
+        let p = convert(event.locationInWindow, from: nil)
+        hovered = buttons.firstIndex { $0.frame.contains(p) }
+    }
+
+    override func mouseExited(with event: NSEvent) { hovered = nil }
     var buttonHeight: CGFloat { buttons.first?.frame.height ?? 0 }
 
     func button(for f: FileTypeFilter) -> NSButton? {
@@ -193,10 +224,11 @@ final class TypeFilterBar: FlippedView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             for (i, b) in buttons.enumerated() {
                 let on = FileTypeFilter.allCases[i] == selected
-                b.layer?.backgroundColor = (on ? Theme.accentSoft : NSColor.clear).cgColor
+                let hover = !on && hovered == i && Theme.settings.largeTypeFilter
+                b.layer?.backgroundColor = (on ? Theme.accentSoft : hover ? Theme.surface2 : NSColor.clear).cgColor
                 b.layer?.borderWidth = on ? 1 : 0
                 b.layer?.borderColor = Theme.accent.cgColor
-                b.alphaValue = on || selected == .all ? 1 : 0.5
+                b.alphaValue = on || hover || selected == .all ? 1 : 0.5
                 b.contentTintColor = on ? Theme.accentText : Theme.muted
             }
         }
@@ -204,9 +236,9 @@ final class TypeFilterBar: FlippedView {
 
     override func layout() {
         super.layout()
-        let s = size
+        let s = size, g = gap
         for (i, b) in buttons.enumerated() {
-            b.frame = NSRect(x: CGFloat(i) * (s + 4), y: ((bounds.height - s) / 2).rounded(), width: s, height: s)
+            b.frame = NSRect(x: CGFloat(i) * (s + g), y: ((bounds.height - s) / 2).rounded(), width: s, height: s)
         }
     }
 }

@@ -567,6 +567,110 @@ def colours_suite(fx: dict) -> list:
     ]
 
 
+def panes_suite(fx: dict) -> list:
+    """Pane polish (SPEC 3, pane polish; DJ's Keep list, PR 4): the active pane's accent edge, sizes in 3 digits with the unit
+    in its own column, bigger type-filter buttons, calm motion and Reduce Motion, and a Settings switch for each. Light and
+    dark shots of every state. Sparse files give the sizes without writing 60 MB."""
+    B = fx["B"]
+    root = Path(fx["A"]).parent / "Panes"
+    for d in ("02 Design", "03 Copy", "04 Build"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    sizes = {"Brand guide.pdf": 8_808_038, "Budget 2027.xlsx": 86_016, "Contract.pdf": 640_000,
+             "Hero loop.mp4": 50_331_648, "README.md": 2_970, "notes.txt": 512}
+    for name, n in sizes.items():
+        with open(root / name, "wb") as f:
+            f.truncate(n)
+    folder = str(root)
+    three = {"Brand guide.pdf": "8.40 MB", "Budget 2027.xlsx": "84.0 KB", "Contract.pdf": "625 KB",
+             "Hero loop.mp4": "48.0 MB", "README.md": "2.90 KB", "notes.txt": "512 B"}
+    on = {"activePaneEdge": True, "sizeThreeDigits": True, "largeTypeFilter": True, "calmMotion": True}
+    return [
+        {"op": "settings", "set": on},
+        {"op": "reduceMotion", "value": False},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": folder},
+        {"op": "select", "pane": 0, "names": ["Contract.pdf"]},
+
+        # 1. The active pane: a 3 px accent edge on its left, none on the other pane.
+        {"op": "expect", "label": "the active pane has the 3 px accent edge on its left", "activeEdge": True, "edgeAccent": True,
+         "selectionEmphasized": True},
+        {"op": "expect", "label": "the other pane has none", "pane": 1, "activeEdge": False},
+        # 6. Sizes: 3 significant digits, numbers and units each in a straight line, tabular digits.
+        {"op": "expect", "label": "sizes in 3 digits, the unit apart, numbers and units lined up", "sizeCells": three},
+        # 10. Bigger type-filter buttons, with a hover.
+        {"op": "hoverType", "type": "images"},
+        {"op": "expect", "label": "type-filter buttons are 28 px; the pointer lights the Images button", "typeButtonSize": 28,
+         "typeHover": "images"},
+        {"op": "shots", "name": "panes-01-edge-sizes-types"},
+        {"op": "hoverType"},
+        {"op": "key", "keys": "tab"},
+        {"op": "expect", "label": "Tab: the edge moves to the other pane", "pane": 1, "activeEdge": True, "edgeAccent": True},
+        {"op": "expect", "label": "and leaves this one", "pane": 0, "activeEdge": False},
+        {"op": "key", "keys": "tab"},
+        # The edge and the selection follow the key window, not only the active pane (Codex's note on FileView).
+        {"op": "keyWindow", "value": False},
+        {"op": "expect", "label": "another window has the keys: the edge goes grey, the selection unemphasized",
+         "activeEdge": True, "edgeAccent": False, "selectionEmphasized": False},
+        {"op": "shots", "name": "panes-02-window-not-key"},
+        {"op": "keyWindow"},
+        {"op": "expect", "label": "the window has the keys again: accent edge and selection", "edgeAccent": True,
+         "selectionEmphasized": True},
+
+        # 2. Calm motion: a copy fills its row, a dragged row lifts, the spring-loading ring pulses.
+        {"op": "expect", "label": "motion is on (the switch on, Reduce Motion off)", "motion": True},
+        {"op": "rowFill", "names": ["04 Build"], "fraction": 0.62},
+        {"op": "expect", "label": "the row being copied fills to 62%", "rowFill": {"04 Build": 0.62, "03 Copy": -1}},
+        {"op": "lift", "names": ["Budget 2027.xlsx"]},
+        {"op": "expect", "label": "the dragged row lifts away (half opacity)", "lifted": {"Budget 2027.xlsx": 0.5, "Contract.pdf": 1}},
+        {"op": "springCue", "name": "02 Design", "emphasized": True},
+        {"op": "expect", "label": "the folder about to spring open pulses once", "springPulses": 1},
+        {"op": "shots", "name": "panes-03-motion"},
+        {"op": "springCue"},
+        {"op": "lift", "end": True},
+        {"op": "rowFill", "names": ["04 Build"], "fraction": 1},
+        {"op": "expect", "label": "a finished copy fills the whole row", "rowFill": {"04 Build": 1}},
+        {"op": "rowFill", "names": ["04 Build"]},
+        {"op": "expect", "label": "the fill goes when the copy ends; the row is back", "rowFill": {"04 Build": -1},
+         "lifted": {"Budget 2027.xlsx": 1}},
+
+        # Reduce Motion (System Settings > Accessibility): no motion at all, the switch notwithstanding.
+        {"op": "reduceMotion", "value": True},
+        {"op": "expect", "label": "Reduce Motion turns motion off", "motion": False},
+        {"op": "rowFill", "names": ["04 Build"], "fraction": 0.62},
+        {"op": "lift", "names": ["Budget 2027.xlsx"]},
+        {"op": "springCue", "name": "02 Design", "emphasized": True},
+        {"op": "expect", "label": "Reduce Motion: no fill, no lift, no pulse", "rowFill": {"04 Build": -1},
+         "lifted": {"Budget 2027.xlsx": 1}, "springPulses": 1},
+        {"op": "shots", "name": "panes-04-reduce-motion"},
+        {"op": "springCue"},
+        {"op": "lift", "end": True},
+        {"op": "rowFill", "names": ["04 Build"]},
+        {"op": "reduceMotion", "value": False},
+
+        # A switch for each in Settings > Panes, driven as a click.
+        {"op": "settingsShots", "pane": "panes", "name": "panes-05-settings"},
+        {"op": "settingsSet", "key": "activePaneEdge", "value": False},
+        {"op": "expect", "label": "Settings > Panes: the edge off", "activeEdge": False},
+        {"op": "settingsSet", "key": "sizeThreeDigits", "value": False},
+        {"op": "expect", "label": "Settings > Panes: sizes back to the short form, in 1 label", "sizeText": {"README.md": "2.9 KB", "Contract.pdf": "625 KB"}},
+        {"op": "settingsSet", "key": "largeTypeFilter", "value": False},
+        {"op": "expect", "label": "Settings > Panes: type-filter buttons back to 26 px", "typeButtonSize": 26},
+        {"op": "settingsSet", "key": "calmMotion", "value": False},
+        {"op": "expect", "label": "Settings > Panes: motion off", "motion": False},
+        {"op": "rowFill", "names": ["04 Build"], "fraction": 0.62},
+        {"op": "expect", "label": "motion off: no copy fill", "rowFill": {"04 Build": -1}},
+        {"op": "rowFill", "names": ["04 Build"]},
+        {"op": "shots", "name": "panes-06-all-off"},
+        {"op": "settingsShots", "pane": "panes", "name": "panes-07-settings-off"},
+        {"op": "settingsSet", "key": "activePaneEdge", "value": True},
+        {"op": "settingsSet", "key": "sizeThreeDigits", "value": True},
+        {"op": "settingsSet", "key": "largeTypeFilter", "value": True},
+        {"op": "settingsSet", "key": "calmMotion", "value": True},
+        {"op": "expect", "label": "all 4 back on from Settings", "activeEdge": True, "sizeCells": three, "typeButtonSize": 28, "motion": True},
+        {"op": "reduceMotion"},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -1191,6 +1295,7 @@ def suites(fx: dict) -> dict:
         "search": search_suite(fx),
         "settings": settings_suite(fx),
         "colours": colours_suite(fx),
+        "panes": panes_suite(fx),
         "zip": zip_suite(fx),
     }
 
@@ -1203,7 +1308,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "panes", "finder"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.

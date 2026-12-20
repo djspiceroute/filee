@@ -144,6 +144,13 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
         let r = n.map { rect(ofRow: row(forItem: $0)) }
         springCue.show(in: self, rect: r, highlight: draggingInfo.springLoadingHighlight)
     }
+
+    /// QA: the spring-loading ring on a row, as a drag hovering it would show it (QA drops real input). nil hides it.
+    func qaSpringCue(row: Int?, emphasized: Bool) {
+        guard let row, row >= 0 else { return springCue.hide() }
+        springCue.show(in: self, rect: rect(ofRow: row), highlight: emphasized ? .emphasized : .standard)
+    }
+    var qaSpringPulses: Int { springCue.qaPulses }
 }
 
 /// The tree list (⌘5): columns size themselves to their content on every load.
@@ -194,6 +201,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         scroll.borderType = .noBorder
         buildColumns()
         styleChanged()
+        NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         // Pane resized: the columns fit again.
         scroll.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak self] _ in
@@ -390,6 +398,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         let rv = FileRowView()
         rv.activePane = outline.activePane
+        rv.path = (item as? ListNode)?.item.path
         return rv
     }
 
@@ -420,9 +429,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             return c
         }()
         cell.alignRight = col.alignRight
-        cell.text.font = Theme.listFont(size: max(9, Theme.listSize - 1))
+        let font = Theme.listFont(size: max(9, Theme.listSize - 1))
+        let size = model?.size(of: it) ?? -1
+        if let parts = col.sizeParts(it, size: size) {
+            cell.showSize(parts, font: font)
+        } else {
+            cell.showText(col.text(it, size: size), font: font)
+        }
         cell.text.textColor = Theme.muted
-        cell.text.stringValue = col.text(it, size: model?.size(of: it) ?? -1)
         return cell
     }
 
@@ -522,6 +536,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 if c == .size, let big = rows.max(by: { model.size(of: $0.0) < model.size(of: $1.0) }) {
                     w = max(w, textWidth(c.text(big.0, size: model.size(of: big.0)), font: small) + 14)
                 }
+                // sizeThreeDigits: tabular digits and a unit column as wide as its widest unit take a little more.
+                if c == .size, Theme.settings.sizeThreeDigits { w += 8 }
             }
             widths[c] = ceil(w)
         }
@@ -727,6 +743,40 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
         (item as? ListNode)?.item.url as NSURL?
+    }
+
+    /// Calm motion: the dragged rows lift away while the drag lasts.
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forItems draggedItems: [Any]) {
+        liftedPaths = Set(draggedItems.compactMap { ($0 as? ListNode)?.item.path })
+        setLifted(true)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        setLifted(false)
+        liftedPaths = []
+    }
+
+    private var liftedPaths: Set<String> = []
+
+    /// QA: the rows that are lifted now.
+    var qaLiftedCount: Int { liftedPaths.count }
+
+    func setLifted(_ lifted: Bool) {
+        outline.enumerateAvailableRowViews { rv, _ in
+            guard let r = rv as? FileRowView, let p = r.path, liftedPaths.contains(p) else { return }
+            r.setLifted(lifted)
+        }
+    }
+
+    /// QA: a drag that starts and ends, without the mouse (QA drops real input).
+    func qaLift(_ paths: [String]) {
+        liftedPaths = Set(paths)
+        setLifted(true)
+    }
+
+    /// The copy fill moved on: the rows on screen redraw it.
+    @objc private func rowProgressChanged() {
+        outline.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.updateFill(animated: true) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {

@@ -25,14 +25,18 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
                   kept in history as SearchSpec.historyKey),
+                  Symbols (Icons.symbol: every interface icon, Phosphor or SF Symbols, SPEC 3 Icons),
                   FileActions (Delete Immediately's question, the Share menu, Connect to Server: NetFS mounts; addresses in
                   FileeCore's ServerAddress),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
-assets/AppIcon.svg The app icon (1024 px, full canvas) with the name "Filee" (Lato Black 200, as in Notee's icon).
-                  assets/AppIcon-small.svg: without the name, for 16 to 64 px. Both are generated from
-                  assets/AppIcon-art.svg by ~/ai/_shared/nicai-design/app_icon.py (command in build.sh step 1).
+assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
+                  assets/AppIcon-small.svg: simpler chevrons for 16 to 64 px. assets/app-icon-variants/: dark and graphite.
                   build.sh rebuilds the .icns when either changes.
-FileeMac/Resources/Logo.png The title bar icon: assets/TitleBarLogo.svg (the rounded red tile) at 128 px (rsvg-convert). The title bar itself is neutral (`Theme.surface`): the theme follows the macOS accent colour (DJ, 15th December 2026).
+FileeMac/Resources/Icons/ The interface icons: Phosphor 2.1.1 (MIT) and the 5 Filee symbols as template SVGs, icons.json (SF Symbols
+                  name -> icon), LICENSE.txt, filee-titlebar.svg (the title bar's chevrons). Refreshed by icons.py: never by hand.
+                  The title bar itself is neutral (`Theme.surface`): the theme follows the macOS accent colour (DJ, 15th December 2026).
+icons.py          Copies the icons icons.json names from @phosphor-icons/core (npm) and the Filee symbols' SVGs, cleaned (black,
+                  no metadata, 16 pt), with each duotone icon's soft layer alone (<icon>-duofill.svg). Also LICENSES/Phosphor-MIT.txt.
 assets/nicai/     NicAI Design kit, vendored by nicai_design.py. Never edit by hand.
 project.yml       XcodeGen project. The .xcodeproj is generated: don't edit it, don't commit it.
 filee.py          The agent CLI (Python standard library, runs on Python 3.9).
@@ -47,7 +51,9 @@ screenshots.py    README screenshots (assets/screenshots/, light and dark) and t
                   scripts, the old history bundle, HANDOVER.md (fsearch research), references/.
 ```
 
-No brand logos ship with the app, except Apple's own app icons (Preview, Photos, QuickTime Player, TextEdit,
+No brand logos ship with the app. Interface icons are Phosphor (MIT, credited in About Filee) and Filee's own symbols, never
+SF Symbols called directly: every icon goes through `Icons.symbol` (or `Icons.feature` for Filee's own features), and a new one
+is added to `icons.json` and copied in with `icons.py`. Brand logos: none, except Apple's own app icons (Preview, Photos, QuickTime Player, TextEdit,
 Pages, Numbers, Keynote) used as safe, recognizable fallbacks for the type-filter bar when no real app is
 installed for a family — see `FileTypeFilter.bundledFallbackIconName`. A folder shows its own icon in the
 sidebar from a `.filee-icon.svg` or `.filee-icon.png` inside it (`Icons.folderIconFiles`); a volume's logo
@@ -77,7 +83,7 @@ cd FileeCore && swift test
 - Nothing personal in tracked files: no client or employer names, no personal folders or scripts as defaults, no brand logos. Those go in `~/.filee/` or `.private/`.
 - Screenshots come from `screenshots.py` only, never from Nic's real Filee: his folders, volumes and favourites must not show. The demo shows fake volumes (`demoVolumes`) for the same reason.
 - Nic's builds sign with his Developer ID (from `.private/signing.env`), hardened runtime, bundle id `com.nicolasdeville.filee`. A stable signature keeps the Files and Folders and Full Disk Access grants across rebuilds. If `build.sh` warns "ad-hoc signature" on Nic's Mac, stop: `.private/signing.env` is missing.
-- App icons always carry Nic's logo (the NicAI edelweiss). Icons follow the NicAI app icon layout (full canvas, name under the art: see the nicai-design skill). Edit `assets/AppIcon-art.svg` and regenerate; the options and their generator are in `output/261010-app-icon-options/`.
+- The app icon is the Path chevrons on indigo (DJ, 20th December 2026, final): no edelweiss, no name, no NicAI layout. Don't redraw it. The title bar shows the same chevrons as a template symbol, not the icon.
 - ⌘H goes to the home folder, not Hide Filee (Nic's choice, 13th October 2026): the Hide menu item has no key.
 - ⌘↓ selects the last item (Nic's choice, 14th October 2026), not Open: ↩ opens.
 - ⌘O opens the path bar, like ⌘L and ⌘G (Nic, 27th October 2026): a folder path opens the folder, a file path selects the file in its folder. ↩ alone opens the selection.
@@ -136,7 +142,7 @@ filee tabs --json                     # every pane's tabs
 - Mounted volume names and free space can take 150 ms on network shares: the sidebar loads them in the background.
 - Layer colours (`layer.backgroundColor`) are fixed CGColors: they don't follow a theme switch. `RootView.viewDidChangeEffectiveAppearance` sets them again through `appearanceChanged()`. A new layer colour must be added there.
 - The window uses a full-size content view, a transparent title bar and an empty unified toolbar (for the height): `TitleBar` sits at y=0 with the title bar's height, and everything else starts below it. QA screenshots (`cacheDisplay`) don't show the traffic lights; to see them, run a QA build with `FILEE_QA_KEEP_OPEN=1` and `screencapture -l <window id>`.
-- Never draw `NSApp.applicationIconImage` or a raw `NSWorkspace` icon in the window: AppKit decodes its 1024 px representations and the footprint grew 35-65 MB (budgets failed). The title bar uses the 128 px `Logo.png`; sidebar icons go through `Icons.small` (a 64 px bitmap).
+- Never draw `NSApp.applicationIconImage` or a raw `NSWorkspace` icon in the window: AppKit decodes its 1024 px representations and the footprint grew 35-65 MB (budgets failed). The title bar uses the chevron symbol (`Icons.titleBarSymbol`, a 1 KB SVG); sidebar icons go through `Icons.small` (a 64 px bitmap).
 - Plain keys go to the sidebar while it has the keyboard: `Keymap.handle` steps aside for `SidebarOutline`, else ↩ would open the pane's selection.
 - The sidebar outline draws its own chevrons and indents (`SidebarOutline`): `frameOfOutlineCell` is zero and every cell gets the full row width.
 - `cacheDisplay` (QA screenshots) draws the inactive pane's 85% alpha as grey. The real window is correct.
@@ -151,6 +157,10 @@ filee tabs --json                     # every pane's tabs
   `effectiveAppearance.performAsCurrentDrawingAppearance` and again in `viewDidChangeEffectiveAppearance` (`TabStrip`).
 - A name can hold a line break: 1-line labels show `name.singleLine` (⏎), never the raw name.
 - `reloadData` in the list loses the selection: `Pane.styleChanged` selects the same paths again (zoom, settings.json).
+- `Icons.symbol` images are proxies (`NSImage(size:flipped:drawingHandler:)`, `cacheMode = .never`) that draw the current icon
+  set at each redraw: a Settings change only redraws the windows (`Icons.symbolSettingsChanged`), no view sets its image again.
+  A duotone feature icon isn't a template (2 colours): `paint` tints each layer through its own bitmap, because `.sourceIn`
+  straight into the view would wipe what's under it. `NSButton.symbolConfiguration` does nothing to these images.
 
 ## Facts
 

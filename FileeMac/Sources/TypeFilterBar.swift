@@ -65,8 +65,7 @@ final class TypeFilterBar: FlippedView {
             guard let image = entry.image else { return badge(for: f, size: size - 2) }
             return NSImage(cgImage: image, size: NSSize(width: size, height: size))
         }
-        let img = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "All files") ?? NSImage()
-        return img.withSymbolConfiguration(.init(pointSize: (size * 0.6).rounded(), weight: .semibold)) ?? img
+        return Icons.symbol("square.grid.2x2", size: (size * 0.75).rounded()) ?? NSImage()
     }
 
     /// Each family's app icon (nil: no app opens it, the badge stands in) and app name, shared by every bar.
@@ -152,10 +151,9 @@ final class TypeFilterBar: FlippedView {
             NSColor(hex: badge.colour).setFill()
             NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
             if let symbol = badge.symbol {
-                let config = NSImage.SymbolConfiguration(pointSize: 10 * k, weight: .bold).applying(.init(paletteColors: [.white]))
-                guard let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return true }
-                img.draw(in: NSRect(x: (r.width - img.size.width) / 2, y: (r.height - img.size.height) / 2,
-                                    width: img.size.width, height: img.size.height))
+                let s = (12 * k).rounded()
+                guard let img = Icons.symbol(symbol, size: s, style: .tinted(.white)) else { return true }
+                img.draw(in: NSRect(x: (r.width - s) / 2, y: (r.height - s) / 2, width: s, height: s))
             } else {
                 let font = NSFont.systemFont(ofSize: (badge.text.count > 1 ? 6.5 : 10.5) * k, weight: .heavy)
                 let text = NSAttributedString(string: badge.text, attributes: [.font: font, .foregroundColor: NSColor.white])

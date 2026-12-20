@@ -37,12 +37,10 @@ if $TEST; then
   (cd FileeCore && swift test 2>&1 | grep -E "Executed .* tests|error:" | tail -3)
 fi
 
-# 1. App icon: the white folder with the NicAI edelweiss (assets/AppIcon-art.svg) on a full-canvas red plate, the name
-#    "Filee" under it (Lato Black, 200 px on 1024, as in Notee's icon). At 16 to 64 px the name can't be read:
-#    assets/AppIcon-small.svg has the folder only. Both SVGs come from the NicAI icon generator:
-#    python3 ~/ai/_shared/nicai-design/app_icon.py --name Filee --plate "gradient:#ea5544,#d63c2c,#b8302a" \
-#      --art assets/AppIcon-art.svg --out /tmp/filee-icon   (then copy AppIcon.svg and AppIcon-small.svg to assets/)
-#    Rebuilt when an SVG changes. The name needs the Lato font installed.
+# 1. App icon: the Path chevrons (DJ's final pick, 20th December 2026): 3 chevrons, faint to solid, on an indigo plate
+#    that fills the whole canvas. assets/AppIcon.svg from 128 px up, assets/AppIcon-small.svg (simpler chevrons) for
+#    16 to 64 px. Don't redraw them; the dark and graphite variants wait in assets/app-icon-variants/.
+#    Rebuilt when an SVG changes.
 if [[ ! -f "$RES/AppIcon.icns" || assets/AppIcon.svg -nt "$RES/AppIcon.icns" || assets/AppIcon-small.svg -nt "$RES/AppIcon.icns" ]]; then
   echo "🎨 App icon"
   ICONSET=build/AppIcon.iconset

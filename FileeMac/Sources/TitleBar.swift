@@ -18,8 +18,10 @@ final class TitleBar: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        // A 128 px render: NSApp.applicationIconImage decodes 1024 px images and costs 35-65 MB.
-        logo.image = NSImage(named: "Logo")
+        // The app icon's chevrons as a template symbol in the text colour (SPEC 3, Title bar). Never
+        // NSApp.applicationIconImage: it decodes 1024 px images and costs 35-65 MB.
+        logo.image = Icons.titleBarSymbol
+        logo.contentTintColor = Theme.fg
         logo.imageScaling = .scaleProportionallyUpOrDown
         name.font = NSFont(name: "Lato-Black", size: 22) ?? Theme.ui(22, weight: .bold)
         name.lineBreakMode = .byClipping
@@ -53,8 +55,8 @@ final class TitleBar: FlippedView {
             layer?.backgroundColor = Theme.surface.cgColor
         }
         // The button shows the theme a click switches to.
-        themeButton.image = NSImage(systemSymbolName: isDark ? "sun.max.fill" : "moon.fill",
-                                    accessibilityDescription: isDark ? "Switch to light theme" : "Switch to dark theme")
+        themeButton.image = Icons.symbol(isDark ? "sun.max.fill" : "moon.fill")
+        themeButton.setAccessibilityLabel(isDark ? "Switch to light theme" : "Switch to dark theme")
     }
 
     override func layout() {

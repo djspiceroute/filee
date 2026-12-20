@@ -251,8 +251,7 @@ final class TabButton: NSButton {
         let show = closable && (isActiveTab || hovering)
         if show, closeButton == nil {
             let b = NSButton()
-            b.image = Icons.symbol("xmark")
-            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+            b.image = Icons.symbol("xmark", size: 10)
             b.isBordered = false
             b.bezelStyle = .regularSquare
             b.contentTintColor = Theme.muted
@@ -465,7 +464,6 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         filterHint.lineBreakMode = .byTruncatingHead
         filterIcon.image = Icons.symbol("line.3.horizontal.decrease")
         filterIcon.contentTintColor = Theme.accent
-        filterIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
         filterClear.target = self
         for v in [filterStripe, filterIcon, filterLabel, filterCaret, filterHint, filterClear] as [NSView] { filterBar.addSubview(v) }
         filterBar.isHidden = true
@@ -527,7 +525,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 self.focusContent()
             }
             it.toolTip = p.abbreviatingHome
-            it.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            it.image = Icons.symbol("folder")
             menu.addItem(it)
         }
         if list.isEmpty {

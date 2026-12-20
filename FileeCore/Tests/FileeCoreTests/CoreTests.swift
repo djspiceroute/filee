@@ -732,6 +732,8 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(d.defaultConflictChoice)
         XCTAssertEqual(d.sizeUnitBase1000, false)
         XCTAssertEqual(d.hideSingleTabBar, false)
+        XCTAssertEqual(d.openZipsInFilee, true)
+        XCTAssertEqual(try decode(#"{"openZipsInFilee": false}"#).openZipsInFilee, false)
     }
 
     func testNewSettingsPaneFieldsRoundTrip() throws {

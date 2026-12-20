@@ -303,6 +303,7 @@ final class QAHarness {
                     case "hideSingleTabBar": return s.hideSingleTabBar == v as? Bool
                     case "colourTheme": return s.colourTheme == v as? String
                     case "locationColours": return s.locationColours == v as? [String: String]
+                    case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
                     default: return true
                     }
                 }
@@ -791,6 +792,43 @@ final class QAHarness {
                     self.record(step, ok: opened, extra)
                     done()
                 }
+            }
+
+        case "settingsPane":
+            // A Settings pane, drawn off screen in light and dark: <name>-light.png and <name>-dark.png. The switches
+            // animate to their new state: the pane is drawn 0.6 s after the refresh. "zipSwitchOn" checks the
+            // Open zips in Filee switch against the setting.
+            let name = step["name"] as? String ?? "settings-\(index)"
+            guard let pane = SettingsWindowController.shared.qaPane(step["id"] as? String ?? "general") else {
+                record(step, ok: false, ["error": "no such pane"])
+                done()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                    guard let appearance = NSAppearance(named: look) else { continue }
+                    pane.appearance = appearance
+                    pane.layoutSubtreeIfNeeded()
+                    guard let rep = pane.bitmapImageRepForCachingDisplay(in: pane.bounds),
+                          let canvas = pane.bitmapImageRepForCachingDisplay(in: pane.bounds) else { continue }
+                    pane.cacheDisplay(in: pane.bounds, to: rep)
+                    // cacheDisplay leaves the window's background out: paint it under the pane.
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: canvas)
+                    appearance.performAsCurrentDrawingAppearance {
+                        NSColor.windowBackgroundColor.setFill()
+                        NSRect(origin: .zero, size: pane.bounds.size).fill()
+                    }
+                    rep.draw(in: NSRect(origin: .zero, size: pane.bounds.size), from: .zero, operation: .sourceOver,
+                             fraction: 1, respectFlipped: true, hints: nil)
+                    NSGraphicsContext.restoreGraphicsState()
+                    try? canvas.representation(using: .png, properties: [:])?.write(to: self.out.appendingPathComponent("\(name)-\(suffix).png"))
+                }
+                pane.appearance = nil
+                let on = SettingsWindowController.shared.qaOpenZipsSwitchOn
+                let ok = (step["zipSwitchOn"] as? Bool).map { $0 == on } ?? true
+                self.record(step, ok: ok, ["zipSwitchOn": on as Any])
+                done()
             }
 
         case "shots":

@@ -76,8 +76,45 @@ def build_fixtures(base: Path) -> dict:
     (base / "Branded").mkdir(exist_ok=True)
     (base / "Branded" / ".filee-icon.svg").write_text(logo, encoding="utf-8")
     (base / "volume-logo.svg").write_text(logo, encoding="utf-8")
+    build_zip_fixtures(base / "zips")
     return {"A": str(a), "B": str(b), "big": str(big), "pics": str(pics), "branded": str(base / "Branded"),
-            "volumeLogo": str(base / "volume-logo.svg")}
+            "volumeLogo": str(base / "volume-logo.svg"), "zips": str(base / "zips")}
+
+
+def build_zip_fixtures(z: Path):
+    """Malicious and awkward zips for the zip suite (SPEC 5.3), written with zipfile so nothing is ever extracted here."""
+    import zipfile
+    z.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(z / "fine.zip", "w") as f:
+        f.writestr("fine/readme.txt", "fine")
+    with zipfile.ZipFile(z / "traversal.zip", "w") as f:
+        f.writestr("ok.txt", "ok")
+        f.writestr(zipfile.ZipInfo("../../evil.txt"), "pwned")
+    with zipfile.ZipFile(z / "link-escape.zip", "w") as f:
+        link = zipfile.ZipInfo("docs")
+        link.create_system = 3
+        link.external_attr = (0o120755 << 16)
+        f.writestr(link, str(z.parent))
+        f.writestr("docs/evil.txt", "pwned")
+    with zipfile.ZipFile(z / "secret.zip", "w") as f:
+        f.writestr("secret.txt", "scrambled")
+    # zipfile can't encrypt: set the "encrypted" bit in both headers. Filee hands it to Archive Utility (not under QA).
+    data = bytearray((z / "secret.zip").read_bytes())
+    for at in (6, data.rfind(b"PK\x01\x02") + 8):
+        data[at] |= 0x1
+    (z / "secret.zip").write_bytes(bytes(data))
+    # A non-recursive zip bomb in miniature: 2 directory records share 1 entry's data.
+    with zipfile.ZipFile(z / "bomb.zip", "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr("zeros-1.bin", b"\0" * 100_000)
+    data = bytearray((z / "bomb.zip").read_bytes())
+    cd, eocd = data.rfind(b"PK\x01\x02"), data.rfind(b"PK\x05\x06")
+    record = bytearray(data[cd:eocd])
+    record[46:57] = b"zeros-2.bin"
+    out = data[:eocd] + record + data[eocd:]
+    end = len(out) - 22
+    out[end + 8:end + 12] = (2).to_bytes(2, "little") * 2
+    out[end + 12:end + 16] = (eocd - cd + len(record)).to_bytes(4, "little")
+    (z / "bomb.zip").write_bytes(bytes(out))
 
 
 def write_home(home: Path, fx: dict):
@@ -1015,7 +1052,58 @@ def suites(fx: dict) -> dict:
         ],
         "ux": ux_suite(fx),
         "colours": colours_suite(fx),
+        "zip": zip_suite(fx),
     }
+
+
+def zip_suite(fx: dict) -> list:
+    """Zips that must not be extracted (SPEC 5.3): each is refused before anything is written, with a message that
+    says why, shot in light and dark. Fixtures from build_zip_fixtures, never real folders."""
+    Z = fx.get("zips", "")
+    parent = str(Path(Z).parent) if Z else ""
+    steps = [{"op": "navigate", "pane": 0, "path": Z}]
+    cases = [
+        ("traversal.zip", "would be extracted outside the folder", "zip-01-traversal", [parent + "/evil.txt", Z + "/traversal"]),
+        ("link-escape.zip", "would be written through a link", "zip-02-link", [parent + "/evil.txt", Z + "/link-escape"]),
+        ("bomb.zip", "zip bomb", "zip-03-bomb", [Z + "/bomb"]),
+    ]
+    for name, message, shot, missing in cases:
+        steps += [
+            {"op": "select", "pane": 0, "names": [name]},
+            {"op": "command", "id": "extract"},
+            {"op": "wait", "ms": 1200},
+            {"op": "expect", "label": f"{name} is refused with a reason", "statusContains": message},
+        ]
+        steps += [{"op": "expect", "label": f"{name}: nothing written at {Path(m).name}", "missing": m} for m in missing]
+        steps.append({"op": "shots", "name": shot})
+    steps += [
+        # Opening (double-click, Return) takes the same checks as Extract Here.
+        {"op": "select", "pane": 0, "names": ["traversal.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "opening traversal.zip is refused too", "statusContains": "outside the folder",
+         "missing": parent + "/evil.txt"},
+        {"op": "select", "pane": 0, "names": ["secret.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "a zip with a password goes to Archive Utility, which asks for it",
+         "statusContains": "has a password", "missing": Z + "/secret"},
+        {"op": "shots", "name": "zip-04-password"},
+        {"op": "select", "pane": 0, "names": ["fine.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "a plain zip still extracts", "exists": Z + "/fine/readme.txt", "statusContains": "Extracted"},
+        {"op": "shots", "name": "zip-05-fine"},
+        # The Settings switch (Features): off, opening a zip leaves it to Archive Utility. Only the setting is checked:
+        # QA never opens another app.
+        {"op": "settings", "set": {"openZipsInFilee": False}},
+        {"op": "settingsPane", "id": "features", "name": "zip-06-settings-off", "zipSwitchOn": False,
+         "label": "Settings > Features shows Open zips in Filee off"},
+        {"op": "settings", "set": {"openZipsInFilee": True}},
+        {"op": "settingsPane", "id": "features", "name": "zip-07-settings-on", "zipSwitchOn": True,
+         "label": "Settings > Features shows Open zips in Filee on"},
+    ]
+    return steps
 
 
 # Worst-case data pass (~/ai/.claude/skills/appee/references/worst-case.md). Every name is invented; the limits are

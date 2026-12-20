@@ -568,7 +568,7 @@ final class QAHarness {
 
         case "screenshot":
             // "target": "info" draws the Get Info panel instead of the window.
-            screenshot(step["name"] as? String ?? "shot-\(index)", of: shotTarget(step))
+            screenshot(step["name"] as? String ?? "shot-\(index)", of: shotTarget(step), background: shotBackground(step))
             record(step)
             done()
 
@@ -839,10 +839,10 @@ final class QAHarness {
             func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
             quietTheme("light")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                self.screenshot(name + "-light", of: self.shotTarget(step))
+                self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step))
                 quietTheme("dark")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    self.screenshot(name + "-dark", of: self.shotTarget(step))
+                    self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step))
                     quietTheme(before)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                         self.record(step)
@@ -889,8 +889,9 @@ final class QAHarness {
                 done()
             }
 
-        case "settingsPane":
+        case "settingsShow":
             // A pane of the Settings window, for a screenshot ("target": "settings"); not ordered in front.
+            // Not "settingsPane": that op (the zip suite's) comes first in this switch and takes "id".
             let ok = SettingsWindowController.shared.qaShow(pane: step["pane"] as? String ?? "general") != nil
             record(step, ok: ok)
             done()
@@ -1267,6 +1268,11 @@ final class QAHarness {
         case "settings": return SettingsWindowController.shared.window?.contentView
         default: return nil
         }
+    }
+
+    /// The Settings window leaves its background to the window: cacheDisplay draws it clear, so it gets a fill.
+    private func shotBackground(_ step: [String: Any]) -> NSColor? {
+        step["target"] as? String == "settings" ? .windowBackgroundColor : nil
     }
 
     /// `background`: a colour painted under the view first, for views that leave the window to draw their

@@ -421,7 +421,7 @@ def colours_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "expect", "label": "accent theme (default): no pane has a location colour", "noTint": True},
         {"op": "expect", "label": "accent theme: the other pane neither", "pane": 1, "noTint": True},
-        {"op": "settingsPane", "pane": "colours"},
+        {"op": "settingsShow", "pane": "colours"},
         {"op": "expect", "label": "Settings > Colours lists this Mac and the Backup volume",
          "settingsLocations": ["Macintosh HD (this Mac)", "Backup"]},
         {"op": "shots", "name": "colours-00-settings-accent", "target": "settings"},
@@ -453,7 +453,7 @@ def colours_suite(fx: dict) -> list:
         {"op": "expect", "label": "Tab: the Backup pane is active, both keep their colours", "activePane": 1},
         {"op": "expect", "label": "the inactive pane keeps green", "pane": 0, "tint": "#2f8a3a"},
         {"op": "shots", "name": "colours-04-backup-active"},
-        {"op": "settingsPane", "pane": "colours"},
+        {"op": "settingsShow", "pane": "colours"},
         {"op": "shots", "name": "colours-05-settings-location", "target": "settings"},
 
         # Hand-edited settings.json works too: a tag name, and back to the accent theme.

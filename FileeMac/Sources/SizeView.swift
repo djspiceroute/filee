@@ -134,10 +134,15 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     /// For QA: how long the last walk took, and how many FSEvents refreshes were applied.
     private(set) var lastWalkMs = 0.0
     private(set) var refreshCount = 0
+    /// For QA: Size Browsers alive. Leaving the view must drop it, and its tree with it (SPEC 3.5).
+    private(set) static var alive = 0
+    /// Selecting the same rows again after a reload: not a new selection for the pane.
+    private var reselecting = false
 
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
         super.init()
+        Self.alive += 1
         table.fileDelegate = delegate
         table.owner = self
         table.dataSource = self
@@ -181,6 +186,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     }
 
     deinit {
+        Self.alive -= 1
         walkToken?.cancel()
         refreshToken?.cancel()
         quiet?.cancel()
@@ -369,7 +375,14 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         if total < 0 { total = rows.reduce(0) { $0 + max(0, $1.bytes) } }
         folderTotal = total
         table.reloadData()
-        if !selected.isEmpty { select(paths: selected, scroll: false) }
+        if !selected.isEmpty {
+            // Every walk update reloads the rows: telling the pane each time would redo the status bar, the preview and
+            // live.json for the same selection (50,000 paths after Select All in the worst suite).
+            reselecting = true
+            select(paths: selected, scroll: false)
+            reselecting = false
+            if selectedItems.count != selected.count { delegate?.fileViewSelectionChanged() }
+        }
         updateStatus()
     }
 
@@ -471,6 +484,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        guard !reselecting else { return }
         delegate?.fileViewSelectionChanged()
     }
 

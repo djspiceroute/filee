@@ -879,7 +879,7 @@ final class QAHarness {
                 "dual": wc.dualPane, "paneSplit": wc.paneSplit, "tabs": p.tabs.count, "activeTab": p.activeTab, "hiddenTabs": p.tabStrip.hiddenTabs.count, "count": p.countLabel.stringValue, "status": wc.toast.text,
                 "statusBar": wc.statusBar.left.stringValue, "message": p.messageLabel.isHidden ? "" : p.messageLabel.stringValue,
                 "favourites": wc.sidebar.favouritesOutline, "info": InfoPanel.shared.shownText,
-                "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? ""]
+                "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? "", "sizeViewsAlive": SizeView.alive]
     }
 
     private func check(_ step: [String: Any]) -> Bool {
@@ -919,6 +919,7 @@ final class QAHarness {
         if let v = step["view"] as? String { ok = ok && p.tab.view.rawValue == v }
         if let r = step["sizeRows"] as? [String] { ok = ok && Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(r.count)) == r }
         if let w = step["sizeWalking"] as? Bool { ok = ok && (p.fileView as? SizeView)?.isWalking == w }
+        if let n = step["sizeViewsAlive"] as? Int { ok = ok && SizeView.alive == n }
         if let n = step["sizeSkipped"] as? Int { ok = ok && (p.fileView as? SizeView)?.skippedCount == n }
         if let n = step["sizeRefreshesAtLeast"] as? Int { ok = ok && ((p.fileView as? SizeView)?.refreshCount ?? -1) >= n }
         if let t = step["sizeStatusContains"] as? [String] { ok = ok && t.allSatisfy { ((p.fileView as? SizeView)?.statusText ?? "").contains($0) } }

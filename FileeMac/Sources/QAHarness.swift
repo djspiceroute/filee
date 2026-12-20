@@ -1384,6 +1384,8 @@ final class QAHarness {
             ok = ok && (p.fileView as? ListView)?.outline.qaSpringPulses == n
         }
         return ok
+    }
+
     /// icons.json names without their SVGs (the weights each can draw in) or without an SF Symbol.
     static func missingIcons() -> [String] {
         Icons.symbolTable.compactMap { name, e -> String? in

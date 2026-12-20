@@ -132,6 +132,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return p
     }
     private(set) var previewVisible = false
+    /// Each pane's path row (Back, Forward, Up, the path, the count): View > Show or Hide Path Bar (⌥⌘P).
+    private(set) var pathBarVisible = true
+    /// The progress panel kept open while nothing runs: Window > Transfers (⌥⌘L).
+    var transfersVisible: Bool { transfers.pinned }
     let statusBar = StatusBar()
     let transfers = TransferPanel()
     let toast = Toast()
@@ -179,6 +183,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         sidebarVisible = state.sidebarVisible
         toolbarVisible = state.toolbarVisible
         previewVisible = state.previewVisible
+        pathBarVisible = state.pathBarVisible
+        transfers.pinned = state.transfersVisible
         sidebarWidth = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, CGFloat(state.sidebarWidth)))
         paneSplit = PaneSplit.clamp(state.paneSplit)
         showHidden = Theme.settings.showHidden
@@ -211,6 +217,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             t = Profile.mark("launch: pane \(i)", t)
         }
         transfers.onHeightChange = { [weak self] in self?.layoutAll() }
+        transfers.onClose = { [weak self] in _ = self?.perform("toggleTransfers") }
         sidebarHandle.onDrag = { [weak self] x in
             guard let self else { return }
             self.sidebarWidth = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, x.rounded()))
@@ -510,6 +517,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleToolbar":
             toolbarVisible.toggle()
             layoutAll()
+            stateChanged()
+        case "togglePathBar":
+            pathBarVisible.toggle()
+            layoutAll()
+            stateChanged()
+        case "toggleTransfers":
+            // Opens the progress panel any time; with copies running it shows them, else 1 line saying none run.
+            transfers.pinned.toggle()
             stateChanged()
         case "sort":
             // args: a SortKey, or "ascending" / "descending".
@@ -1038,10 +1053,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         perform("selectAll")
     }
 
-    @objc func undo(_ sender: Any?) { perform("undo") }
     @objc func cancelCutClicked(_ sender: Any?) { perform("cancelCut") }
     @objc func toggleThemeClicked(_ sender: Any?) { perform("toggleTheme") }
-    @objc func redo(_ sender: Any?) { perform("redo") }
 
     @objc func runCommand(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String] else { return }
@@ -1090,6 +1103,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleDualPane": return dualPane
         case "toggleSidebar": return sidebarVisible
         case "toggleToolbar": return toolbarVisible
+        case "togglePathBar": return pathBarVisible
+        case "toggleTransfers": return transfersVisible
         case "togglePreview": return previewVisible
         case "toggleFilter": return activePane.filterOn
         default: return false

@@ -1019,4 +1019,17 @@ final class CoreTests: XCTestCase {
         state.paneSplit = 0.4
         XCTAssertEqual(try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state)).paneSplit, 0.4)
     }
+
+    func testPathBarAndTransfersState() throws {
+        // View > Show or Hide Path Bar and Window > Transfers: an old state.json shows the path bar and no empty panel.
+        let decode = { (json: String) in try JSONDecoder().decode(AppState.self, from: Data(json.utf8)) }
+        XCTAssertTrue(try decode("{}").pathBarVisible)
+        XCTAssertFalse(try decode("{}").transfersVisible)
+        var state = AppState()
+        state.pathBarVisible = false
+        state.transfersVisible = true
+        let back = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
+        XCTAssertFalse(back.pathBarVisible)
+        XCTAssertTrue(back.transfersVisible)
+    }
 }

@@ -352,6 +352,36 @@ final class QAHarness {
             record(step, ok: check(step), observed(step))
             done()
 
+        case "menu":
+            // A main menu item by its titles ("path": ["View", "Sort By", "Size"]; the last 1 a prefix, so "Undo" finds
+            // "Undo Create 2 Items"). Validated as AppKit does when the menu opens, then checked: "enabled", "checked",
+            // "titlePrefix". "press": true clicks it, the mouse route, through the item's own target and action.
+            let titles = step["path"] as? [String] ?? []
+            var parent: NSMenu? = NSApp.mainMenu
+            var item: NSMenuItem?
+            var index = -1
+            for (n, title) in titles.enumerated() {
+                guard let m = parent else { item = nil; break }
+                m.update()
+                let last = n == titles.count - 1
+                index = m.items.firstIndex { last ? $0.title.hasPrefix(title) : $0.title == title } ?? -1
+                item = index >= 0 ? m.items[index] : nil
+                if !last { parent = item?.submenu }
+            }
+            guard let item, let parent, index >= 0 else {
+                record(step, ok: false, ["error": "no menu item", "path": titles]); done(); return
+            }
+            var ok = true
+            if let v = step["enabled"] as? Bool { ok = ok && item.isEnabled == v }
+            if let v = step["checked"] as? Bool { ok = ok && (item.state == .on) == v }
+            if let v = step["titlePrefix"] as? String { ok = ok && item.title.hasPrefix(v) }
+            let info: [String: Any] = ["title": item.title, "enabled": item.isEnabled, "checked": item.state == .on,
+                                       "key": item.keyEquivalent, "siblings": parent.items.map(\.title)]
+            if step["press"] as? Bool == true {
+                if item.isEnabled { parent.performActionForItem(at: index) } else { ok = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, info); done() }
+
         case "waitSizeWalk":
             // Until the Size Browser's walk, and any FSEvents refresh, has ended. "budgetMs": the walk's own time.
             let start = Date()
@@ -1224,7 +1254,9 @@ final class QAHarness {
                 "favourites": wc.sidebar.favouritesOutline, "info": InfoPanel.shared.shownText,
                 "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? "", "sizeViewsAlive": SizeView.alive,
                 "tint": p.container.tint?.base.hex ?? "", "tintSource": p.container.tint?.source ?? "",
-                "settingsLocations": SettingsWindowController.shared.qaLocationTitles]
+                "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
+                "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
+                "undoSteps": OperationCenter.shared.undoStack.undo.count]
     }
 
     private func check(_ step: [String: Any]) -> Bool {
@@ -1375,6 +1407,11 @@ final class QAHarness {
         }
         if let s = step["countContains"] as? [String] { ok = ok && s.allSatisfy { p.countLabel.stringValue.contains($0) } }
         if let s = step["stack"] as? Int { ok = ok && AppDelegate.shared.state.dropStack.count == s }
+        if let v = step["pathBar"] as? Bool {
+            ok = ok && wc.pathBarVisible == v && p.crumbs.isHidden == !v && p.countLabel.isHidden == !v
+        }
+        if let v = step["transfersShown"] as? Bool { ok = ok && (!wc.transfers.isHidden && wc.transfers.frame.height > 30) == v }
+        if let t = step["transfersEmptyText"] as? String { ok = ok && wc.transfers.qaEmptyText == t }
         if let n = step["transferRows"] as? Int { ok = ok && wc.transfers.rows.count == n && (n == 0 || wc.transfers.frame.height > 50) }
         if step["ejectButtons"] as? Bool == true {
             // Every volume under /Volumes has an eject button, the startup disk has none.

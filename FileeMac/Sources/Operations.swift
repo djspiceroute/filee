@@ -174,7 +174,7 @@ final class OperationCenter {
         let yes: Bool
         if let answer = qaConfirmDelete { yes = answer } else { yes = DeleteNowAlert.make(paths).runModal() == .alertSecondButtonReturn }
         guard yes else { return false }
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var deleted: [String] = []
             var errors: [String] = []
             for p in paths {
@@ -185,7 +185,7 @@ final class OperationCenter {
                     errors.append(error.localizedDescription)
                 }
             }
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 if !errors.isEmpty {
                     self?.window?.showMessage("❌ " + errors.prefix(2).joined(separator: " · "), error: true)
                 } else {

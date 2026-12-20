@@ -36,7 +36,8 @@ enum ShareMenu {
     static func item(for urls: [URL]) -> NSMenuItem {
         let item: NSMenuItem
         if urls.isEmpty {
-            item = NSMenuItem(title: "Share", action: nil, keyEquivalent: "")
+            // The same title as the system's item: it opens a picker.
+            item = NSMenuItem(title: "Share…", action: nil, keyEquivalent: "")
             item.isEnabled = false
         } else {
             item = NSSharingServicePicker(items: urls).standardShareMenuItem

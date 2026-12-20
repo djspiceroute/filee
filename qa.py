@@ -1276,10 +1276,10 @@ def actions_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         # The menu bar: each command where a mouse finds it.
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
-        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash", "Delete Immediately…", "Share"],
-         "enabled": ["Delete Immediately…", "Share"], "label": "File menu: Delete Immediately… and Share, enabled with a selection"},
+        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash", "Delete Immediately…", "Share…"],
+         "enabled": ["Delete Immediately…", "Share…"], "label": "File menu: Delete Immediately… and Share, enabled with a selection"},
         {"op": "mainMenu", "menu": "Go", "has": ["Connect to Server…"], "label": "Go menu: Connect to Server…"},
-        {"op": "contextPick", "pane": 0, "has": ["Move to Trash", "Delete Immediately…", "Share"],
+        {"op": "contextPick", "pane": 0, "has": ["Move to Trash", "Delete Immediately…", "Share…"],
          "label": "right-click on a file: Share and Delete Immediately…"},
         {"op": "contextPick", "pane": 0, "empty": True, "has": ["Connect to Server…"],
          "label": "right-click on the empty area: Connect to Server…"},
@@ -1317,7 +1317,7 @@ def actions_suite(fx: dict) -> list:
 
         # Share: the system's share menu (AirDrop, Mail, Messages…) for the selection.
         {"op": "select", "pane": 0, "names": ["IMG02.png"]},
-        {"op": "contextPick", "pane": 0, "has": ["Share"], "label": "right-click on an image: Share"},
+        {"op": "contextPick", "pane": 0, "has": ["Share…"], "label": "right-click on an image: Share"},
         {"op": "shots", "name": "actions-04-share-selection"},
 
         # Connect to Server: the window, then addresses as typed. Nothing is mounted in QA.
@@ -1347,10 +1347,10 @@ def actions_suite(fx: dict) -> list:
         {"op": "settingsSet", "key": "shareMenu", "value": False},
         {"op": "settingsSet", "key": "connectToServer", "value": False},
         {"op": "select", "pane": 0, "names": ["IMG02.png"]},
-        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share"],
+        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share…"],
          "label": "switches off: File menu without Delete Immediately and Share"},
         {"op": "mainMenu", "menu": "Go", "lacks": ["Connect to Server…"], "label": "and Go without Connect to Server"},
-        {"op": "contextPick", "pane": 0, "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share"],
+        {"op": "contextPick", "pane": 0, "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share…"],
          "label": "and the right-click menu without them"},
         {"op": "contextPick", "pane": 0, "empty": True, "lacks": ["Connect to Server…"]},
         {"op": "noTrash", "confirm": True},
@@ -1364,7 +1364,7 @@ def actions_suite(fx: dict) -> list:
          "label": "Settings > Actions shows them off"},
         {"op": "settings", "set": {"deleteImmediately": True, "shareMenu": True, "connectToServer": True},
          "label": "settings.json turns them on again"},
-        {"op": "mainMenu", "menu": "File", "has": ["Delete Immediately…", "Share"], "label": "and the File menu has them again"},
+        {"op": "mainMenu", "menu": "File", "has": ["Delete Immediately…", "Share…"], "label": "and the File menu has them again"},
         {"op": "mainMenu", "menu": "Go", "has": ["Connect to Server…"]},
     ]
     return steps
@@ -1949,7 +1949,8 @@ def main():
             continue
         fails = [s for s in r["steps"] if not s.get("ok")]
         total_fail += len(fails)
-        checks = [s for s in r["steps"] if s.get("op") == "expect" or s.get("budget_ms")]
+        # A labelled step is a check too (mainMenu, contextPick, alertShot…), as are expect steps and budgets.
+        checks = [s for s in r["steps"] if s.get("op") == "expect" or s.get("budget_ms") or s.get("label") or not s.get("ok")]
         print(f"{'✅' if not fails else '❌'} {name}: {len([c for c in checks if c.get('ok')])}/{len(checks)} checks passed in {r['seconds']}s (launch {r.get('launch_ms')} ms)")
         for f in fails:
             print(f"   ❌ {f.get('op')} {f.get('label', '')}: {json.dumps({k: v for k, v in f.items() if k not in ('op', 'label', 'ok')})}", file=sys.stderr)

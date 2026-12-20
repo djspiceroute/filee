@@ -240,6 +240,39 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Format.size(1536), "1.5 KB")
     }
 
+    func testFormatSizePartsThreeDigits() {
+        // Always 3 significant digits, so the numbers line up (DJ, 20th December 2026).
+        XCTAssertTrue(Format.sizeParts(8_808_038) == ("8.40", "MB"))
+        XCTAssertTrue(Format.sizeParts(86_016) == ("84.0", "KB"))
+        XCTAssertTrue(Format.sizeParts(640_000) == ("625", "KB"))
+        XCTAssertTrue(Format.sizeParts(48 * 1024 * 1024) == ("48.0", "MB"))
+        XCTAssertTrue(Format.sizeParts(2 * 1024 * 1024 * 1024 * 1024) == ("2.00", "TB"))
+        // Bytes: the count. 1,000 and up: kilobytes, never a 4-digit number.
+        XCTAssertTrue(Format.sizeParts(0) == ("0", "B"))
+        XCTAssertTrue(Format.sizeParts(999) == ("999", "B"))
+        XCTAssertTrue(Format.sizeParts(1000) == ("0.98", "KB"))
+        XCTAssertTrue(Format.sizeParts(1000, base1000: true) == ("1.00", "KB"))
+        // Rounding edges: 9.996 is "10.0", 99.96 is "100", 999.6 KB is "0.98 MB".
+        XCTAssertTrue(Format.sizeParts(10_236) == ("10.0", "KB"))
+        XCTAssertTrue(Format.sizeParts(102_360) == ("100", "KB"))
+        XCTAssertTrue(Format.sizeParts(1_023_590) == ("0.98", "MB"))
+        XCTAssertTrue(Format.sizeParts(-1) == ("--", ""))
+        // Every number is at most 4 characters wide.
+        for bytes in stride(from: Int64(1), to: Int64(1) << 50, by: 7_777_777_777) {
+            XCTAssertLessThanOrEqual(Format.sizeParts(bytes).number.count, 4, "\(bytes)")
+        }
+        for bytes in Int64(0)..<20_000 { XCTAssertLessThanOrEqual(Format.sizeParts(bytes).number.count, 4, "\(bytes)") }
+    }
+
+    func testPanePolishSettingsDefaultOnAndDecode() throws {
+        let d = Settings()
+        XCTAssertTrue(d.activePaneEdge && d.sizeThreeDigits && d.largeTypeFilter && d.calmMotion)
+        let off = try JSONDecoder().decode(Settings.self, from: Data(#"{"activePaneEdge": false, "sizeThreeDigits": false, "largeTypeFilter": false, "calmMotion": false}"#.utf8))
+        XCTAssertFalse(off.activePaneEdge || off.sizeThreeDigits || off.largeTypeFilter || off.calmMotion)
+        let empty = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
+        XCTAssertTrue(empty.activePaneEdge && empty.sizeThreeDigits && empty.largeTypeFilter && empty.calmMotion)
+    }
+
     func testFormatDate() {
         let now = Date()
         XCTAssertTrue(Format.date(now.timeIntervalSince1970, now: now).hasPrefix("today "))
@@ -295,9 +328,18 @@ final class CoreTests: XCTestCase {
         try fm.createDirectory(atPath: path("dst"), withIntermediateDirectories: true)
         let t = Transfer(mode: .copy, sources: [path("src/big.bin"), path("src/folder")], into: path("dst"))
         var last: OperationProgress?
-        t.onProgress = { last = $0 }
+        var sources: [String] = []
+        t.onProgress = {
+            last = $0
+            if !$0.currentSource.isEmpty, sources.last != $0.currentSource { sources.append($0.currentSource) }
+            XCTAssertTrue((0...1).contains($0.currentFraction))
+        }
         let record = t.run()
         XCTAssertTrue(t.errors.isEmpty, "\(t.errors)")
+        // Each item's own progress, for the row that fills as it copies.
+        XCTAssertEqual(sources, [path("src/big.bin"), path("src/folder")])
+        XCTAssertEqual(last?.currentTarget, path("dst/folder"))
+        XCTAssertEqual(last?.currentFraction, 1)
         XCTAssertTrue(fm.fileExists(atPath: path("dst/big.bin")))
         XCTAssertTrue(fm.fileExists(atPath: path("dst/folder/x.txt")))
         XCTAssertEqual(last?.itemsDone, 2)

@@ -384,6 +384,10 @@ final class QAHarness {
                     case "colourTheme": return s.colourTheme == v as? String
                     case "locationColours": return s.locationColours == v as? [String: String]
                     case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
+                    case "activePaneEdge": return s.activePaneEdge == v as? Bool
+                    case "sizeThreeDigits": return s.sizeThreeDigits == v as? Bool
+                    case "largeTypeFilter": return s.largeTypeFilter == v as? Bool
+                    case "calmMotion": return s.calmMotion == v as? Bool
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
@@ -1102,6 +1106,73 @@ final class QAHarness {
             record(step, ok: ok)
             done()
 
+        case "keyWindow":
+            // The window as key or not (QA never activates Filee, so its window counts as key by default).
+            wc.qaKey = step["value"] as? Bool
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step)
+                done()
+            }
+
+        case "reduceMotion":
+            // Stands in for System Settings > Accessibility > Display > Reduce motion (true, false; absent: the Mac's own).
+            Theme.qaReduceMotion = step["value"] as? Bool
+            RowProgress.set([:])
+            NotificationCenter.default.post(name: RowProgress.changed, object: nil)
+            record(step, ok: true, ["motion": Theme.motion])
+            done()
+
+        case "rowFill":
+            // A copy halfway through 1 item, for its row's fill: "names" in the pane's folder and "fraction"; no fraction clears.
+            let p = pane(step)
+            let fraction = (step["fraction"] as? NSNumber)?.doubleValue
+            var values: [String: Double?] = [:]
+            for n in step["names"] as? [String] ?? [] { values[(p.targetFolder as NSString).appendingPathComponent(n)] = .some(fraction) }
+            RowProgress.set(values)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.record(step)
+                done()
+            }
+
+        case "lift":
+            // A drag of "names" begins (true) or ends: the rows lift away, as the drag session's own calls do.
+            let p = pane(step)
+            guard let list = p.fileView as? ListView else {
+                record(step, ok: false)
+                return done()
+            }
+            if step["end"] as? Bool == true {
+                list.setLifted(false)
+                list.qaLift([])
+            } else {
+                list.qaLift((step["names"] as? [String] ?? []).map { (p.targetFolder as NSString).appendingPathComponent($0) })
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.record(step)
+                done()
+            }
+
+        case "springCue":
+            // The spring-loading ring on a folder ("name"), "emphasized" just before it opens. No name hides it.
+            let p = pane(step)
+            guard let list = p.fileView as? ListView else {
+                record(step, ok: false)
+                return done()
+            }
+            let row = (step["name"] as? String).flatMap { n in (0..<list.outline.numberOfRows).first { (list.outline.item(atRow: $0) as? ListNode)?.item.name == n } }
+            list.outline.qaSpringCue(row: row, emphasized: step["emphasized"] as? Bool == true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.record(step)
+                done()
+            }
+
+        case "hoverType":
+            // The pointer over a type-filter button ("type", a FileTypeFilter raw value); none: off the bar.
+            let p = pane(step)
+            p.typeBar.qaHover((step["type"] as? String).flatMap(FileTypeFilter.init(rawValue:)))
+            record(step)
+            done()
+
         case "iconSet":
             // Settings > Appearance > Icons, picked as a click would; "duotone" turns the duotone switch.
             let ctl = SettingsWindowController.shared
@@ -1221,6 +1292,100 @@ final class QAHarness {
         poll()
     }
 
+    /// The list's row and cells for a name in the pane's folder.
+    private func listRow(_ p: PaneController, _ name: String) -> (row: FileRowView, index: Int, list: ListView)? {
+        guard let list = p.fileView as? ListView else { return nil }
+        guard let i = (0..<list.outline.numberOfRows).first(where: { (list.outline.item(atRow: $0) as? ListNode)?.item.name == name }),
+              let rv = list.outline.rowView(atRow: i, makeIfNecessary: true) as? FileRowView else { return nil }
+        return (rv, i, list)
+    }
+
+    /// The pane polish options (SPEC 3, pane polish): the active edge, sizes, type-filter buttons, calm motion.
+    private func checkPanePolish(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        func same(_ a: NSColor, _ b: NSColor) -> Bool {
+            var x: NSColor?, y: NSColor?
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance {
+                x = a.usingColorSpace(.sRGB)
+                y = b.usingColorSpace(.sRGB)
+            }
+            return x != nil && x == y
+        }
+        if let v = step["activeEdge"] as? Bool {
+            // Shown: 3 px wide, on the pane's left, from top to bottom, over the rest.
+            p.container.layoutSubtreeIfNeeded()
+            let e = p.activeEdge
+            ok = ok && e.isHidden == !v
+            if v { ok = ok && e.frame.minX == 0 && e.frame.width == 3 && e.frame.height == p.container.bounds.height }
+        }
+        if let v = step["edgeAccent"] as? Bool {
+            // The accent while the window has the keys, grey when not.
+            ok = ok && same(p.activeEdge.color, v ? (p.container.tint?.mark ?? Theme.activeBar) : Theme.line2)
+        }
+        if let v = step["selectionEmphasized"] as? Bool {
+            if let list = p.fileView as? ListView { ok = ok && list.outline.activePane == v } else { ok = false }
+        }
+        if let want = step["sizeCells"] as? [String: String] {
+            // Each row's number and unit, apart; then every number ends, and every unit starts, at the same x.
+            var numberEnds = Set<CGFloat>(), unitStarts = Set<CGFloat>()
+            for (name, text) in want {
+                guard let r = listRow(p, name),
+                      let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == "size" }),
+                      let cell = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? TextCellView else { ok = false; continue }
+                cell.layoutSubtreeIfNeeded()
+                let parts = text.split(separator: " ").map(String.init)
+                ok = ok && cell.text.stringValue == parts.first && (parts.count > 1 ? (!cell.unit.isHidden && cell.unit.stringValue == parts[1]) : cell.unit.isHidden)
+                if parts.count > 1 {
+                    numberEnds.insert(cell.text.frame.maxX)
+                    unitStarts.insert(cell.unit.frame.minX)
+                    // Tabular digits, the unit greyer than the number.
+                    let f = cell.text.font ?? Theme.listFont()
+                    ok = ok && textWidth("1111", font: f) == textWidth("8888", font: f)
+                }
+            }
+            ok = ok && numberEnds.count <= 1 && unitStarts.count <= 1
+        }
+        if let v = step["sizeText"] as? [String: String] {
+            // The option off: 1 label, the old short form.
+            for (name, text) in v {
+                guard let r = listRow(p, name),
+                      let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == "size" }),
+                      let cell = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? TextCellView else { ok = false; continue }
+                ok = ok && cell.text.stringValue == text && cell.unit.isHidden
+            }
+        }
+        if let h = step["typeButtonSize"] as? Double {
+            p.container.layoutSubtreeIfNeeded()
+            ok = ok && Double(p.typeBar.qaButtonSize) == h && Double(p.typeBar.buttonHeight) == h
+        }
+        if let t = step["typeHover"] as? String {
+            ok = ok && p.typeBar.qaHovered == FileTypeFilter.allCases.firstIndex { $0.rawValue == t }
+        }
+        if let m = step["motion"] as? Bool { ok = ok && Theme.motion == m }
+        if let want = step["rowFill"] as? [String: Double] {
+            // The fill's share of the row (-1: no fill shows).
+            for (name, f) in want {
+                guard let rv = listRow(p, name)?.row else { ok = false; continue }
+                rv.layoutSubtreeIfNeeded()
+                if f < 0 { ok = ok && rv.qaFillWidth == nil } else {
+                    let w = rv.qaFillWidth ?? -100
+                    ok = ok && abs(w - (rv.bounds.width - 8) * CGFloat(f)) <= 2
+                }
+            }
+        }
+        if let want = step["lifted"] as? [String: Double] {
+            // Each row's alpha: 0.5 while lifted, 1 when not or without motion.
+            for (name, a) in want {
+                guard let rv = listRow(p, name)?.row else { ok = false; continue }
+                ok = ok && abs(rv.alphaValue - CGFloat(a)) < 0.05
+            }
+        }
+        if let n = step["springPulses"] as? Int {
+            ok = ok && (p.fileView as? ListView)?.outline.qaSpringPulses == n
+        }
+        return ok
+    }
+
     /// icons.json names without their SVGs (the weights each can draw in) or without an SF Symbol.
     static func missingIcons() -> [String] {
         Icons.symbolTable.compactMap { name, e -> String? in
@@ -1261,6 +1426,7 @@ final class QAHarness {
         var ok = true
         if let e = step["exists"] as? String { ok = ok && FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["exists"] as? [String] { ok = ok && e.allSatisfy { FileManager.default.fileExists(atPath: $0.expandingHome) } }
+        ok = ok && checkPanePolish(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         if let s = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == s }
@@ -1271,7 +1437,7 @@ final class QAHarness {
         if let z = step["zoom"] as? Int {
             p.container.layoutSubtreeIfNeeded()
             ok = ok && Theme.zoomSteps == z && p.tabStrip.frame.height == Theme.tabHeight
-                && p.tabStrip.titleFontSize == Theme.listSize && p.typeBar.buttonHeight == Theme.tabHeight - 4
+                && p.tabStrip.titleFontSize == Theme.listSize && p.typeBar.buttonHeight == p.typeBar.qaButtonSize
                 && p.crumbs.fontSize == Theme.listSize
         }
         if let c = step["corners"] as? String, let w = wc.window {

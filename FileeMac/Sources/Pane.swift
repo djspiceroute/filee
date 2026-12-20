@@ -345,6 +345,9 @@ final class TabButton: NSButton {
 final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     let container = PaneContainerView()
     let accentBar = ColorView(Theme.activeBar)
+    /// The active pane's 3 px accent edge on its left (settings.json `activePaneEdge`, 2 panes only). Grey while the
+    /// window isn't key, so only the pane that takes the keys is marked.
+    let activeEdge = ColorView(Theme.activeBar)
     /// Location colours: a wash of the place's colour behind the tabs and the path. Hidden in the accent theme.
     let headWash = ColorView(.clear)
     let tabStrip = TabStrip()
@@ -477,7 +480,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageAction.isHidden = true
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction, activeEdge] as [NSView] { container.addSubview(v) }
+        activeEdge.isHidden = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -633,6 +637,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageLabel.frame = NSRect(x: 30, y: top + filterH + 60, width: max(0, b.width - 60), height: 60)
         let aw = max(120, textWidth(messageAction.title, font: messageAction.font ?? Theme.ui(13)) + 36)
         messageAction.frame = NSRect(x: ((b.width - aw) / 2).rounded(), y: top + filterH + 124, width: aw, height: 28)
+        // Over everything else, from the bar at the top to the bottom: nothing moves when it shows.
+        activeEdge.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)
         // Shown again (View > Show Path Bar): the crumbs or the search title come back as they were.
         if rowReturns { updatePathLabel() }
     }
@@ -667,8 +673,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         accentBar.color = container.tint.map { $0.mark } ?? (active ? Theme.activeBar : Theme.line)
         container.alphaValue = active || !window.dualPane ? 1 : 0.85
         tabStrip.activePane = active
+        // The edge and the accent selection follow the keys: the active pane of the key window only (Codex: the
+        // emphasis came from the active pane alone, so a window in the background still looked focused).
+        let key = window.isKey
+        activeEdge.isHidden = !(Theme.settings.activePaneEdge && active && window.dualPane)
+        activeEdge.color = key ? (container.tint?.mark ?? Theme.activeBar) : Theme.line2
         updatePathLabel()
-        fileView?.activeChanged(active)
+        fileView?.activeChanged(active && key)
     }
 
     private func updatePathLabel() {
@@ -1257,6 +1268,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // hideSingleTabBar: a setting change alone (no tab-count change) doesn't run tabStrip's own
         // `titles` didSet, so re-evaluate it here and re-layout the row it shares with typeBar.
         tabStrip.isHidden = Theme.settings.hideSingleTabBar && tabStrip.titles.count <= 1
+        // activePaneEdge, on or off.
+        activeChanged()
         layout()
     }
 

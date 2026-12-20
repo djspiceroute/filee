@@ -19,6 +19,25 @@ public enum Format {
         return String(format: "%.\(digits)f %@", value, units[i])
     }
 
+    /// The file list's size column (settings.json `sizeThreeDigits`): always 3 significant digits, so every number has the
+    /// same width and the column is a clean edge ("8.40", "84.0", "625"), with the unit apart ("MB"), for its own grey column.
+    /// Below 1,000 bytes: the byte count and "B". A value that would round to 1,000 moves up a unit ("0.98 KB", not "1000 B").
+    public static func sizeParts(_ bytes: Int64, base1000: Bool = false) -> (number: String, unit: String) {
+        if bytes < 0 { return ("--", "") }
+        if bytes < 1000 { return ("\(bytes)", "B") }
+        let base: Double = base1000 ? 1000 : 1024
+        let units = ["KB", "MB", "GB", "TB", "PB", "EB"]
+        var value = Double(bytes) / base
+        var i = 0
+        // 999.5 and up would print as "1000": the next unit instead (0.98 of it in base 2).
+        while value >= 999.5, i < units.count - 1 {
+            value /= base
+            i += 1
+        }
+        let digits = value >= 99.95 ? 0 : (value >= 9.995 ? 1 : 2)
+        return (String(format: "%.\(digits)f", value), units[i])
+    }
+
     private static let timeFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"

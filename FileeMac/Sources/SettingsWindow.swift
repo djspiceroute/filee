@@ -47,6 +47,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var themePopup: NSPopUpButton?
     private var sizeUnitPopup: NSPopUpButton?
     private var hideTabBarSwitch: NSSwitch?
+    private var activePaneEdgeSwitch: NSSwitch?
+    private var sizeThreeDigitsSwitch: NSSwitch?
+    private var largeTypeFilterSwitch: NSSwitch?
+    private var calmMotionSwitch: NSSwitch?
     // Features pane, Size Browser
     private var sizeSkipPrivateSwitch: NSSwitch?
     private var sizeSkipFoldersField: NSTextField?
@@ -159,6 +163,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if let idx = themeOptions.firstIndex(of: AppDelegate.shared.state.theme) { themePopup?.selectItem(at: idx) }
         sizeUnitPopup?.selectItem(at: Theme.settings.sizeUnitBase1000 ? 1 : 0)
         hideTabBarSwitch?.state = Theme.settings.hideSingleTabBar ? .on : .off
+        activePaneEdgeSwitch?.state = Theme.settings.activePaneEdge ? .on : .off
+        sizeThreeDigitsSwitch?.state = Theme.settings.sizeThreeDigits ? .on : .off
+        largeTypeFilterSwitch?.state = Theme.settings.largeTypeFilter ? .on : .off
+        calmMotionSwitch?.state = Theme.settings.calmMotion ? .on : .off
         sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
         sizeSkipFoldersField?.stringValue = Self.foldersText(Theme.settings.sizeSkipFolders)
         sizeRefreshSlider?.doubleValue = Theme.settings.sizeRefreshDelay
@@ -404,6 +412,35 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 + "the results: ext:pdf, type:folder, in:~/Projects, size:>10mb, modified:<7d, text:word (inside files, "
                 + "Spotlight only), path:part, re:regex. A walk needs a folder: the whole Mac is always searched with Spotlight. "
                 + "Temporary folders and network shares are always walked."),
+        ])
+        panes["panes"] = paneView(title: "Panes", rows: [
+            labeledSwitch(
+                title: "Accent edge on the active pane",
+                caption: "A 3 px edge in the accent colour on the left of the pane you're in, with 2 panes. "
+                    + "It turns grey while another window or app has the keys.",
+                initial: Theme.settings.activePaneEdge,
+                store: { self.activePaneEdgeSwitch = $0 },
+                action: #selector(toggleActivePaneEdge(_:))),
+            labeledSwitch(
+                title: "Sizes: always 3 digits",
+                caption: "8.40 MB, 84.0 KB, 625 KB: every size the same width, the unit in its own grey column, "
+                    + "so the Size column lines up. Off: 8.4 MB, 84 KB.",
+                initial: Theme.settings.sizeThreeDigits,
+                store: { self.sizeThreeDigitsSwitch = $0 },
+                action: #selector(toggleSizeThreeDigits(_:))),
+            labeledSwitch(
+                title: "Bigger type-filter buttons",
+                caption: "The buttons right of the tabs grow to 28 px and show a highlight under the pointer.",
+                initial: Theme.settings.largeTypeFilter,
+                store: { self.largeTypeFilterSwitch = $0 },
+                action: #selector(toggleLargeTypeFilter(_:))),
+            labeledSwitch(
+                title: "Motion (follows Reduce Motion)",
+                caption: "Small and quick (150 ms), no bounce: a dragged row lifts, the folder a drag will open pulses, "
+                    + "a row fills as it copies. Always off while Accessibility > Display > Reduce motion is on.",
+                initial: Theme.settings.calmMotion,
+                store: { self.calmMotionSwitch = $0 },
+                action: #selector(toggleCalmMotion(_:))),
         ])
         // Icons: their own pane, so Appearance still fits a small screen (the panes don't scroll).
         panes["icons"] = paneView(title: "Icons", rows: [
@@ -1024,6 +1061,22 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         return label
     }
 
+    @objc private func toggleActivePaneEdge(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.activePaneEdge = sender.state == .on }
+    }
+
+    @objc private func toggleSizeThreeDigits(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.sizeThreeDigits = sender.state == .on }
+    }
+
+    @objc private func toggleLargeTypeFilter(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.largeTypeFilter = sender.state == .on }
+    }
+
+    @objc private func toggleCalmMotion(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.calmMotion = sender.state == .on }
+    }
+
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
@@ -1339,6 +1392,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case "pathBar": return flip(pathBarSwitch)
         case "transfers": return flip(transfersSwitch)
         case "dualPane": return flip(dualPaneSwitch)
+        case "activePaneEdge": return flip(activePaneEdgeSwitch)
+        case "sizeThreeDigits": return flip(sizeThreeDigitsSwitch)
+        case "largeTypeFilter": return flip(largeTypeFilterSwitch)
+        case "calmMotion": return flip(calmMotionSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
         case "connectToServer": return flip(connectServerSwitch)
@@ -1389,6 +1446,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ("actions", "Actions", "bolt"),
         ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
+        ("panes", "Panes", "rectangle.split.2x1"),
         ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),

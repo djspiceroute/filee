@@ -9,6 +9,10 @@ public struct OperationProgress: Sendable {
     public var itemsTotal: Int
     public var bytesDone: Int64
     public var bytesTotal: Int64
+    /// The item being copied or moved now, where it lands, and how much of it is done (0-1): a row fills with it.
+    public var currentSource = ""
+    public var currentTarget = ""
+    public var currentFraction: Double = 0
 
     public init(title: String, currentName: String, itemsDone: Int, itemsTotal: Int, bytesDone: Int64, bytesTotal: Int64) {
         self.title = title

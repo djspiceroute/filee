@@ -79,6 +79,16 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Opening a zip (↩, double-click) extracts it in Filee, after the safety checks (SPEC 5.3). Off: the zip opens
     /// in its default app (Archive Utility). Extract Here always uses Filee; the safety checks can't be turned off.
     public var openZipsInFilee: Bool
+    /// A 3 px accent edge on the left of the active pane (2 panes). Grey while the window isn't the key window.
+    public var activePaneEdge: Bool
+    /// The list's Size column: always 3 significant digits (8.40, 84.0, 625), the unit in its own grey column.
+    /// Off: "8.4 MB" as before. Other places (status bar, Get Info) keep the short form.
+    public var sizeThreeDigits: Bool
+    /// Type-filter buttons 28 px high with a hover highlight, easier to hit with the mouse. Off: the old 26 px.
+    public var largeTypeFilter: Bool
+    /// Calm motion (150 ms, no bounce): a dragged row lifts, the spring-loading ring pulses, a copied row fills with
+    /// the copy's progress. Always off while System Settings > Accessibility > Display > Reduce motion is on.
+    public var calmMotion: Bool
     /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
     public var iconSet: String
     /// Phosphor's weight: "auto" (default: Bold at 16 points and below, Regular above), "regular" or "bold".
@@ -133,6 +143,10 @@ public struct Settings: Codable, Equatable, Sendable {
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
+        activePaneEdge = true
+        sizeThreeDigits = true
+        largeTypeFilter = true
+        calmMotion = true
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
@@ -179,6 +193,10 @@ public struct Settings: Codable, Equatable, Sendable {
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
+        activePaneEdge = try c.decodeIfPresent(Bool.self, forKey: .activePaneEdge) ?? d.activePaneEdge
+        sizeThreeDigits = try c.decodeIfPresent(Bool.self, forKey: .sizeThreeDigits) ?? d.sizeThreeDigits
+        largeTypeFilter = try c.decodeIfPresent(Bool.self, forKey: .largeTypeFilter) ?? d.largeTypeFilter
+        calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
         iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
@@ -199,6 +217,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
+        // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.

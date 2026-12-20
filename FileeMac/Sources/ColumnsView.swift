@@ -109,6 +109,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
         super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         scroll.documentView = strip
         scroll.hasHorizontalScroller = true
         scroll.hasVerticalScroller = false
@@ -285,7 +286,24 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rv = FileRowView()
         rv.activePane = activePane && (tableView as? ColumnTableView)?.column == focused
+        if let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count {
+            rv.path = columns[t.column].items[row].path
+        }
         return rv
+    }
+
+    /// Calm motion: the dragged rows lift away while the drag lasts.
+    func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+        for i in rowIndexes { (tableView.rowView(atRow: i, makeIfNecessary: false) as? FileRowView)?.setLifted(true) }
+    }
+
+    func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        tableView.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.setLifted(false) }
+    }
+
+    /// The copy fill moved on: the rows on screen redraw it.
+    @objc private func rowProgressChanged() {
+        for c in columns { c.table.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.updateFill(animated: true) } }
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {

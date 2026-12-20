@@ -57,13 +57,15 @@ protocol FileViewDelegate: AnyObject {
     func listing(of folder: String) -> [FileItem]
 }
 
-/// Draws the selection in the accent colour when the pane is active, grey when not.
+/// Draws the selection in the accent colour when the pane is active, grey when not (Location colours: the pane's colour).
 final class FileRowView: NSTableRowView {
     var activePane = true
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        let color = activePane ? Theme.accentFill : Theme.selectionInactive
+        // Location colours: the pane's place colour, solid when active, a tint when not.
+        let tint = paneTint
+        let color = activePane ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)
         color.setFill()
         let r = bounds.insetBy(dx: 4, dy: 1)
         NSBezierPath(roundedRect: r, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
@@ -150,6 +152,8 @@ final class TextCellView: NSTableCellView {
 /// Column ids and how each one renders an item.
 enum ListColumn: String, CaseIterable {
     case name, size, modified, kind, added, created, ext, items
+    /// Search results only: the folder that holds each one.
+    case folder
 
     var title: String {
         switch self {
@@ -161,6 +165,7 @@ enum ListColumn: String, CaseIterable {
         case .created: return "Created"
         case .ext: return "Extension"
         case .items: return "Items"
+        case .folder: return "Where"
         }
     }
 
@@ -177,6 +182,7 @@ enum ListColumn: String, CaseIterable {
         case .created: return Format.date(item.created)
         case .ext: return item.ext
         case .items: return item.entryCount >= 0 ? item.entryCount.formatted() : ""
+        case .folder: return item.parent.abbreviatingHome.singleLine
         }
     }
 }

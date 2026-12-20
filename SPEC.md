@@ -122,6 +122,7 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 - **Copy and move progress**: a panel above the status bar, 1 row per running copy or move: item `n of m` and its name, a progress bar in the accent colour, bytes done of total, speed, time left, and a cancel button. The finished row turns green at 100% and goes after 2 s (5 s for an error).
 - **Look** (decision 14, changed by DJ on 15th December 2026): neutral Mac greys and the user's macOS accent colour (System Settings > Appearance, Graphite included), Lato for the interface. A new accent applies at once. Errors are red and never use the accent. The title bar is a flat neutral strip, not red. Light and dark follow macOS until you switch: ⌃⌘L, the moon or sun button at the right of the title bar, the half-circle button at the right of the status bar, or **View > Switch Light or Dark Theme** pins the other theme; **View > Use System Theme** follows macOS again. The choice is kept in `state.json`. The bar over the active pane, the selection in the active pane and the current folder in the path take the accent colour.
 - **App icon**: a white folder with the NicAI edelweiss in red, on the red body (`assets/AppIcon.svg`, Nic's pick on 10th October 2026: concept 7). The red plate fills the whole canvas, like every Nic app icon since 12th October 2026. From 128 px up, the name "Filee" sits under the folder in Lato Black, the same font, size and position as the name in Notee's icon. Every Nic app icon carries his logo.
+- **Location colours** (opt-in, DJ, 20th December 2026): Settings > Colours > Colour theme, or `colourTheme` in `settings.json`: `accent` (default, the look above) or `location`. In `location`, each pane takes the colour of the place it shows, so in dual pane you see which side is which before you copy: a 3 px bar over the pane (on the inactive pane too), a faint wash behind its tabs and path, its selection and its current folder in the path. The active tab is a plain tab on the tinted row. Everything else keeps the accent. A volume keeps its sidebar colour (the sidebar icon and the pane always agree), the startup disk is blue, and `locationColours` maps a folder path (`"~/Clients/Acme"`) or a volume name (`"Backup"`, or the startup disk's name) to a hex or a Finder tag colour name (red, orange, yellow, green, blue, purple, pink, teal, grey). A folder colours everything inside it, the deepest folder wins, and whole names count (`~/Clients2` is not in `~/Clients`); a bad colour is skipped. Selections are darkened until white text reads at 4.5:1. Settings > Colours lists the mounted volumes and every entry, each with a colour well (click to change, Reset or Remove), and Add Folder… gives a folder the first free tag colour. Not done yet: colours from Finder tags.
 - **Corners**: 2 keys in `settings.json`, live. `windowCorners`: `rounded` (default, the macOS window) or `square`. `cornerRadius`: the radius of the highlights inside the window (file and sidebar selection, current folder in the path, tab, type filter buttons, key caps, progress bars, thumbnails), 0 (square) to 10, default 4; messages get 3 times it. The sidebar draws its own selection, like the file list: the accent colour while it has the keyboard, grey when not. Square windows use a private AppKit method (`_cornerMask`, see `CLAUDE.md`); if a macOS update drops it, the windows stay rounded and nothing else changes. A change of either key, or a zoom, keeps the selections.
 - **Font** (decision 10): the file list font and size live in `settings.json`. Default: SF Pro 13 pt. Folders bold, aliases and symlinks italic, extensions always shown (as in Path Finder today).
 - Window frame, panes, tabs and views come back at launch.
@@ -268,7 +269,17 @@ Renames run in 2 steps through temporary names, so swaps (`a`→`b`, `b`→`a`) 
 
 ### 5.3 Archives (decision 26)
 
-Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip. Opening a zip (↩, double-click) does the same in Filee, not in Archive Utility: Archive Utility refuses some valid zips, such as a .pptx renamed to .zip ("unsupported format"). When `ditto` fails, Filee tries `/usr/bin/unzip`.
+Zip only, through `ditto`. ⌃⌘C compresses the selection to `<name>.zip` (1 item) or `Archive.zip` (several), next to the items. "Extract here" (palette, context menu) unpacks into a folder named after the zip. Opening a zip (↩, double-click) does the same in Filee, not in Archive Utility: Archive Utility refuses some valid zips, such as a .pptx renamed to .zip ("unsupported format"). When `ditto` fails, Filee tries `/usr/bin/unzip`, through a link with a plain name: unzip reads `[`, `*` and `?` in an archive's name as wildcards (`report[1].zip` would open `report1.zip`). The Settings switch "Open zips in Filee" (Features, `openZipsInFilee`, on by default) turns the double-click extraction off: the zip then opens in its default app. Extract Here always uses Filee.
+
+Before any tool runs, `ZipCheck` reads the zip's central directory (Zip64 and self-extractor stubs included) and refuses, with a message that says why and nothing written:
+
+- a path that leaves the new folder: `..`, a leading `/` or `\`, a NUL byte (backslashes count as separators);
+- an entry under a symbolic link from the same zip, or with the link's own name, compared without case or Unicode normalization as APFS does: it would be written wherever the link points. A link alone is kept as a link;
+- 2 entries that share compressed data (non-recursive zip bombs), an entry whose local header isn't where the directory says;
+- more declared content than the volume's free space, more than 1,000,000 entries;
+- a zip that writes more than it declares (10%, at least 256 MB, of slack): the tool is stopped while it runs (free space, 20 times a second) and the folder's size is checked once it's done. The folder is removed.
+
+A zip with a password (an encrypted entry) goes to Archive Utility, by its bundle id, which asks for the password: Filee can't. These checks have no setting.
 
 ### 5.4 Custom actions (decisions 28, 47, 48)
 
@@ -350,6 +361,18 @@ The engine follows fsearch's architecture, rewritten in Swift, with the security
 
 Results show in the active pane as a virtual folder (decision 34). Every file action works on them. The query language follows fsearch: fuzzy by default, `'exact`, `^prefix`, `suffix$`, `!exclude`, and the filters `ext:` `type:` `in:` `size:` `mtime:` `re:` `path:`.
 
+### 7.4 Phase 2a: Spotlight first (DJ, 20th December 2026)
+
+Before any index of Filee's own, disk search asks Spotlight (`NSMetadataQuery`, live). The own index of 7.1 and 7.2 (helper, XPC, CLI) waits until Spotlight proves too slow or too blind.
+
+- Where: the search box takes the path's place in the pane. Mouse: Search in the command bar, Go > Search the Mac…, a folder's right-click Search in This Folder…, a click on the search shown in the path. Keys: ⌥⌘S (⌘F and ⇧⌘F are taken, section 4), or ⌘L and words that aren't a path.
+- Results are a tab of their own (decision 34): list or thumbnails, a Where column after the name, the filter, the type filter and every file command work on them. Back and Forward keep searches in the history, Up returns to the folder the search started from, a result's right-click Show in Enclosing Folder opens its folder with it selected. Drops go only onto a folder among the results.
+- Query language (`SearchQuery`, FileeCore): words match names (contains, case and accents ignored; every word must match), `"phrase"`, `'exact`, `^start`, `end$`, `*` and `?`, `!not`; filters `ext:` `type:` `in:` `size:` `modified:` `text:` (content, Spotlight only) `path:` `re:`. Fuzzy matching (7.3) waits for the own index: Spotlight can't. A filter it can't read is named, never guessed.
+- Engines: Spotlight, or a breadth-first walk of the folders (`SearchWalker`: no packages, symlinks or other volumes) where Spotlight doesn't look: temporary folders, network shares, by choice in Settings, or Search Without Spotlight when Spotlight found nothing in a folder. The whole Mac is always Spotlight.
+- Settings > Search (every option in the Settings window, DJ): where a search without `in:` looks (the whole Mac, home, the folder it starts from), the engine, the result limit (1,000 to 20,000, default 5,000; the count says "first 5,000 of 12,345").
+- Speed: the 5 ms name-query budget of 1.3 is for the own index. Spotlight's first results take tens to hundreds of ms; the search suite records it (`ms`).
+- QA: `qa.py --only search` (Light and Dark shots). Fixtures sit in `$TMPDIR`, so they test the walk; the live Spotlight steps read only `/System/Applications` and run only where Spotlight is on (not on GitHub's runners).
+
 ---
 
 ## 8. Configuration
@@ -358,11 +381,13 @@ Results show in the active pane as a virtual folder (decision 34). Every file ac
 
 | File               | Content                                                            | Reload |
 | -                  | -                                                                  | -      |
-| `settings.json`    | Fonts, favourites, jumps, show invisibles, vim keys, default view, corners, Size Browser skips and refresh delay | Live   |
+| `settings.json`    | Fonts, favourites, jumps, show invisibles, vim keys, default view, corners, colour theme, Size Browser skips and refresh delay | Live   |
 | `keybindings.json` | Key overrides, VS Code format                                      | Live   |
 | `actions.json`     | Custom actions                                                     | Live   |
 | `state.json`       | Window frame, panes, pane split, tabs, views per folder, recent folders, stack | -      |
 | `logs/actions.log` | Output of background actions                                       | -      |
+
+**Settings window** (⌘,, DJ, 20th December 2026): every option above that a person changes has a control, mouse-first. Panes: General (default file browser, Edit settings.json…, Show Settings Folder), Window (command bar, sidebar and its width, preview, single or dual pane, Make Panes Equal Width: the front window's layout, through the same commands as the View menu, kept in `state.json`), Browser (invisible files, default view, new tab folder, reveal, spring-loaded folders, list columns), Sidebar (Favourites and Jumps as editable tables with + and −, Favourites reorderable; Clear Recent Folders, Clear Drop Stack), Features (vim keys, terminal app, keybindings.json and actions.json, conflict policy), Appearance (fonts and sizes, thumbnails, New today, corners, theme, Accent Colour… opens System Settings > Appearance, size unit, single tab bar), Finder. `volumeIcons` stays in `settings.json`. The controls show the live values each time the window comes forward. QA suite `settings` draws every pane in light and dark and drives each control.
 
 ---
 
@@ -429,4 +454,4 @@ Not covered by automated QA, to check by hand: drag and drop, Quick Look, the co
 ### 12.3 Not built yet
 
 - Phase 1.5: Size Browser view (first version: section 3.5; disk-change updates and the worst-case budget check not built), default file viewer switch.
-- Phases 2 and 3: search.
+- Phase 2a (Spotlight search, 7.4) built. Phases 2 and 3: Filee's own name and content index, helper, CLI search.

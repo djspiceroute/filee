@@ -447,6 +447,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "forward": pane.goForward()
         case "switchPane": switchPane()
         case "editPath": pane.editPath()
+        case "searchDisk": pane.editSearch()
+        case "searchHere": pane.editSearch(prefill: Self.searchPrefill(pane.targetFolder))
+        case "showInFolder":
+            // A search result in its own folder, selected (with the other selected results from that folder).
+            guard let first = pane.selectedItems.first else { beepVoid(); return true }
+            pane.navigate(to: first.parent, select: pane.selectedItems.filter { $0.parent == first.parent }.map(\.path))
         case "palette":
             // ⌘K again closes it.
             if palette?.isVisible == true { palette?.close() } else { showPalette() }
@@ -541,7 +547,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             showHidden.toggle()
             for p in panes {
                 p.folderModel.showHidden = showHidden
-                p.folderModel.resort()
+                // A search left invisible files out of its results: it runs again.
+                if p.folderModel.isSearch { p.folderModel.refresh() } else { p.folderModel.resort() }
             }
             showMessage(showHidden ? "Showing invisible files" : "Hiding invisible files")
         case "reload":
@@ -704,6 +711,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         paneSplit = r
         layoutAll()
         if save { stateChanged() }
+    }
+
+    /// The sidebar's width, as a drag of its edge sets it (Settings > Window).
+    func setSidebarWidth(_ width: CGFloat) {
+        let w = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, width.rounded()))
+        guard w != sidebarWidth else { return }
+        sidebarWidth = w
+        layoutAll()
+        stateChanged()
     }
 
     func setDual(_ dual: Bool) {
@@ -1049,7 +1065,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "redo": return !OperationCenter.shared.undoStack.redo.isEmpty
         case "back": return !activePane.tab.back.isEmpty
         case "forward": return !activePane.tab.forward.isEmpty
-        case "up": return activePane.path != "/"
+        case "up": return activePane.path != "/" || activePane.folderModel.isSearch
+        case "showInFolder": return hasSelection && activePane.folderModel.isSearch
         case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
         default: return true
         }
@@ -1147,6 +1164,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// The menu of a folder outside the file list: a path crumb, a tab. Explorer-style: open it anywhere, copy its path.
+    /// The search box's text for 1 folder: `in:"~/Projects" `, the caret after it, ready for the words.
+    static func searchPrefill(_ folder: String) -> String { "in:\"" + folder.abbreviatingHome + "\" " }
+
     func folderMenu(_ folder: String, in pane: PaneController) -> NSMenu {
         let menu = NSMenu()
         func add(_ title: String, _ run: @escaping () -> Void) { menu.addItem(ClosureMenuItem(title: title, handler: run)) }
@@ -1158,6 +1178,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if !self.dualPane { self.setDual(true) }
             other.navigate(to: folder)
         }
+        add("Search in This Folder…") { [weak pane] in pane?.editSearch(prefill: Self.searchPrefill(folder)) }
         menu.addItem(.separator())
         add("Copy Path") { [weak self] in self?.copyText(folder, what: "path") }
         add("Copy Path with ~") { [weak self] in self?.copyText(folder.abbreviatingHome, what: "path") }
@@ -1213,6 +1234,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
             add("Reload", "reload")
             menu.addItem(.separator())
+            add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
+            if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }
+            menu.addItem(.separator())
             if !AppDelegate.shared.state.dropStack.isEmpty {
                 add("Copy Drop Stack Here", "stackCopyHere")
                 add("Move Drop Stack Here", "stackMoveHere")
@@ -1228,6 +1252,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             return menu
         }
         add("Open", "open")
+        if pane.folderModel.isSearch { add("Show in Enclosing Folder", "showInFolder") }
         if items.count == 1, items[0].isFolder {
             // A folder opens anywhere: a new tab, the other pane, Favourites.
             add("Open in New Tab", "openInNewTab")

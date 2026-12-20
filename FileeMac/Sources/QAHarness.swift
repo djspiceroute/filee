@@ -248,7 +248,11 @@ final class QAHarness {
 
         case "select":
             let p = pane(step)
-            let want = (step["names"] as? [String] ?? []).map { (p.targetFolder as NSString).appendingPathComponent($0) }
+            // Search results come from many folders: a name is looked up among them.
+            let want = (step["names"] as? [String] ?? []).map { name in
+                p.folderModel.isSearch ? (p.folderModel.visible.first { $0.name == name }?.path ?? name)
+                    : (p.targetFolder as NSString).appendingPathComponent(name)
+            }
             p.fileView.select(paths: want, scroll: true)
             p.focusContent()
             record(step, ok: p.selectedItems.count == want.count, ["selected": names(p.selectedItems)])
@@ -304,6 +308,12 @@ final class QAHarness {
                     case "sizeSkipFolders": return s.sizeSkipFolders == v as? [String]
                     case "sizeSkipPrivateFolders": return s.sizeSkipPrivateFolders == v as? Bool
                     case "sizeRefreshDelay": return s.sizeRefreshDelay == (v as? NSNumber)?.doubleValue
+                    case "searchScope": return s.searchScope == v as? String
+                    case "searchEngine": return s.searchEngine == v as? String
+                    case "searchLimit": return s.searchLimit == (v as? NSNumber)?.intValue
+                    case "colourTheme": return s.colourTheme == v as? String
+                    case "locationColours": return s.locationColours == v as? [String: String]
+                    case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
                     default: return true
                     }
                 }
@@ -336,32 +346,6 @@ final class QAHarness {
 
         case "expect":
             record(step, ok: check(step), observed(step))
-            done()
-
-        case "settingsPane":
-            // Draws 1 pane of the Settings window without showing it (QA never brings Filee to the front).
-            if let v = SettingsWindowController.shared.qaPane(step["pane"] as? String ?? "general"),
-               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
-                // In the window's theme, on the window background (the pane alone draws none).
-                let appearance = wc.window?.effectiveAppearance ?? NSAppearance.currentDrawing()
-                v.appearance = appearance
-                v.cacheDisplay(in: v.bounds, to: rep)
-                v.appearance = nil
-                let image = NSImage(size: v.bounds.size)
-                image.lockFocus()
-                appearance.performAsCurrentDrawingAppearance {
-                    NSColor.windowBackgroundColor.setFill()
-                    NSRect(origin: .zero, size: v.bounds.size).fill()
-                }
-                rep.draw(in: NSRect(origin: .zero, size: v.bounds.size))
-                image.unlockFocus()
-                if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                    try? png.write(to: out.appendingPathComponent("\(step["name"] as? String ?? "settings-\(index)").png"))
-                }
-                record(step)
-            } else {
-                record(step, ok: false)
-            }
             done()
 
         case "waitSizeWalk":
@@ -613,8 +597,7 @@ final class QAHarness {
 
         case "screenshot":
             // "target": "info" draws the Get Info panel instead of the window.
-            let target: NSView? = step["target"] as? String == "info" ? InfoPanel.shared.qaContentView : nil
-            screenshot(step["name"] as? String ?? "shot-\(index)", of: target)
+            screenshot(step["name"] as? String ?? "shot-\(index)", of: shotTarget(step), background: shotBackground(step))
             record(step)
             done()
 
@@ -843,6 +826,108 @@ final class QAHarness {
                 }
             }
 
+        // MARK: Disk search (SPEC 7.3)
+
+        case "search":
+            // A search run as the search box runs it ("walk": true is Search Without Spotlight), then wait for the results.
+            let p = pane(step)
+            wc.activate(pane: p.index)
+            p.search(SearchSpec(text: step["text"] as? String ?? "", base: (step["base"] as? String)?.expandingHome ?? p.path,
+                                walk: step["walk"] as? Bool == true))
+            waitSearch(step, p, done: done)
+
+        case "searchBox":
+            // The search box as typed: ⌥⌘S's field (or the path field with "path": true), the text, then Return.
+            let p = pane(step)
+            wc.activate(pane: p.index)
+            if step["path"] as? Bool == true { p.editPath() } else { p.editSearch(prefill: step["prefill"] as? String) }
+            guard let editor = p.pathField.currentEditor() as? NSTextView else { record(step, ok: false, ["error": "no editor"]); done(); return }
+            if let t = step["text"] as? String { editor.string = t }
+            _ = p.control(p.pathField, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            waitSearch(step, p, done: done)
+
+        case "waitSearch":
+            waitSearch(step, pane(step), done: done)
+
+        case "contextPick":
+            // A right-click menu item on the selection (or the empty area with "empty": true), picked as a click does.
+            let p = pane(step)
+            let menu = wc.contextMenu(for: step["empty"] as? Bool == true ? [] : p.selectedItems, in: p)
+            let titles = menuTitles(menu)
+            let ok = pick(menu, step["pick"] as? String)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                p.folderModel.load(sync: true)
+                self.record(step, ok: ok, ["items": titles, "path": p.path])
+                done()
+            }
+
+        case "folderMenuPick":
+            // The right-click menu of a folder (a crumb, a tab): `folder`, and the item picked.
+            let p = pane(step)
+            let menu = wc.folderMenu((step["folder"] as? String ?? p.path).expandingHome, in: p)
+            let ok = pick(menu, step["pick"] as? String)
+            record(step, ok: ok, ["items": menuTitles(menu)])
+            done()
+
+        case "settingsSearch":
+            // Settings > Search: a popup ("scope", "engine", "limit") set to an item as a click does; "shot" draws the pane.
+            let sw = SettingsWindowController.shared
+            sw.qaShowPane("search")
+            var ok = true
+            if let c = step["control"] as? String { ok = sw.qaPickSearch(c, index: step["index"] as? Int ?? 0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if let name = step["shot"] as? String, let v = sw.window?.contentView {
+                    sw.window?.appearance = NSAppearance(named: .aqua)
+                    v.layoutSubtreeIfNeeded()
+                    self.screenshot(name + "-light", of: v)
+                    sw.window?.appearance = NSAppearance(named: .darkAqua)
+                    v.layoutSubtreeIfNeeded()
+                    self.screenshot(name + "-dark", of: v)
+                    sw.window?.appearance = nil
+                }
+                if step["close"] as? Bool == true { sw.close() }
+                let st = Theme.settings
+                self.record(step, ok: ok, ["searchScope": st.searchScope, "searchEngine": st.searchEngine, "searchLimit": st.searchLimit])
+                done()
+            }
+
+        case "settingsPane":
+            // A Settings pane, drawn off screen in light and dark: <name>-light.png and <name>-dark.png. The switches
+            // animate to their new state: the pane is drawn 0.6 s after the refresh. "zipSwitchOn" checks the
+            // Open zips in Filee switch against the setting.
+            let name = step["name"] as? String ?? "settings-\(index)"
+            guard let pane = SettingsWindowController.shared.qaPane(step["id"] as? String ?? "general") else {
+                record(step, ok: false, ["error": "no such pane"])
+                done()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                    guard let appearance = NSAppearance(named: look) else { continue }
+                    pane.appearance = appearance
+                    pane.layoutSubtreeIfNeeded()
+                    guard let rep = pane.bitmapImageRepForCachingDisplay(in: pane.bounds),
+                          let canvas = pane.bitmapImageRepForCachingDisplay(in: pane.bounds) else { continue }
+                    pane.cacheDisplay(in: pane.bounds, to: rep)
+                    // cacheDisplay leaves the window's background out: paint it under the pane.
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: canvas)
+                    appearance.performAsCurrentDrawingAppearance {
+                        NSColor.windowBackgroundColor.setFill()
+                        NSRect(origin: .zero, size: pane.bounds.size).fill()
+                    }
+                    rep.draw(in: NSRect(origin: .zero, size: pane.bounds.size), from: .zero, operation: .sourceOver,
+                             fraction: 1, respectFlipped: true, hints: nil)
+                    NSGraphicsContext.restoreGraphicsState()
+                    try? canvas.representation(using: .png, properties: [:])?.write(to: self.out.appendingPathComponent("\(name)-\(suffix).png"))
+                }
+                pane.appearance = nil
+                let on = SettingsWindowController.shared.qaOpenZipsSwitchOn
+                let ok = (step["zipSwitchOn"] as? Bool).map { $0 == on } ?? true
+                self.record(step, ok: ok, ["zipSwitchOn": on as Any])
+                done()
+            }
+
         case "shots":
             // The window in light, then in dark: <name>-light.png and <name>-dark.png. The theme goes back after.
             // Quietly: setTheme would show "Dark theme" over the message pill the step is there to capture.
@@ -851,10 +936,10 @@ final class QAHarness {
             func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
             quietTheme("light")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                self.screenshot(name + "-light")
+                self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step))
                 quietTheme("dark")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    self.screenshot(name + "-dark")
+                    self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step))
                     quietTheme(before)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                         self.record(step)
@@ -863,10 +948,100 @@ final class QAHarness {
                 }
             }
 
+        case "settingsShots":
+            // Settings window pane "pane" drawn in light, then dark: <name>-light.png and <name>-dark.png.
+            // The window comes up behind, without the focus (QA never activates Filee), and closes after.
+            let name = step["name"] as? String ?? "settings-\(index)"
+            let ctl = SettingsWindowController.shared
+            guard ctl.qaShow(pane: step["pane"] as? String ?? "general") != nil else { record(step, ok: false); done(); return }
+            let before = AppDelegate.shared.state.theme
+            func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
+            func shoot(_ suffix: String) {
+                if let v = ctl.window?.contentView {
+                    v.layoutSubtreeIfNeeded()
+                    screenshot(name + suffix, of: v, background: .windowBackgroundColor)
+                }
+            }
+            quietTheme("light")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                shoot("-light")
+                quietTheme("dark")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    shoot("-dark")
+                    quietTheme(before)
+                    if step["keepOpen"] as? Bool != true { ctl.window?.orderOut(nil) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        self.record(step)
+                        done()
+                    }
+                }
+            }
+
+        case "settingsSet":
+            // A Settings window control set as a click would: "key" (commandBar, sidebar, preview, dualPane,
+            // sidebarWidth, equalPanes, clearRecent, column.<id>, favourites, jumps) and "value".
+            let ok = SettingsWindowController.shared.qaSet(step["key"] as? String ?? "", step["value"] ?? true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.record(step, ok: ok)
+                done()
+            }
+
+        case "settingsShow":
+            // A pane of the Settings window, for a screenshot ("target": "settings"); not ordered in front.
+            // Not "settingsPane": that op (the zip suite's) comes first in this switch and takes "id".
+            let ok = SettingsWindowController.shared.qaShow(pane: step["pane"] as? String ?? "general") != nil
+            record(step, ok: ok)
+            done()
+
+        case "colourTheme":
+            // The Colours pane's theme popup, picked as a click would.
+            let ok = SettingsWindowController.shared.qaPickColourTheme(step["theme"] as? String ?? "accent")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok)
+                done()
+            }
+
+        case "locationColour":
+            // A colour well in the Colours pane: the colour the panel would give it.
+            let ok = SettingsWindowController.shared.qaSetLocationColour(key: step["key"] as? String ?? "", hex: step["hex"] as? String ?? "")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok)
+                done()
+            }
+
+        case "addLocationFolder":
+            // The Add Folder… button after the open panel's choice.
+            SettingsWindowController.shared.addLocationColour(path: (step["path"] as? String ?? "").expandingHome)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: Theme.settings.locationColours[canonicalFolder((step["path"] as? String ?? "").expandingHome).abbreviatingHome] != nil)
+                done()
+            }
+
         default:
             record(step, ok: false, ["error": "unknown op"])
             done()
         }
+    }
+
+    /// Until the pane's search has finished (15 s at most), then the results in the report.
+    private func waitSearch(_ step: [String: Any], _ p: PaneController, done: @escaping () -> Void) {
+        let start = Date()
+        let timeout = (step["timeout"] as? Double) ?? 15
+        func poll() {
+            let s = p.folderModel.diskSearch
+            if s?.finished == true || s == nil || Date().timeIntervalSince(start) > timeout {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    let ok = s?.finished ?? !p.folderModel.isSearch
+                    self.record(step, ok: ok || step["mayTimeOut"] as? Bool == true,
+                                ["results": p.folderModel.visible.prefix(50).map(\.name), "count": p.folderModel.visible.count,
+                                 "engine": s?.engine.rawValue ?? "", "ms": s?.milliseconds ?? -1, "path": p.path])
+                    done()
+                }
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+            }
+        }
+        poll()
     }
 
     private func observed(_ step: [String: Any]) -> [String: Any] {
@@ -882,7 +1057,9 @@ final class QAHarness {
                 "dual": wc.dualPane, "paneSplit": wc.paneSplit, "tabs": p.tabs.count, "activeTab": p.activeTab, "hiddenTabs": p.tabStrip.hiddenTabs.count, "count": p.countLabel.stringValue, "status": wc.toast.text,
                 "statusBar": wc.statusBar.left.stringValue, "message": p.messageLabel.isHidden ? "" : p.messageLabel.stringValue,
                 "favourites": wc.sidebar.favouritesOutline, "info": InfoPanel.shared.shownText,
-                "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? "", "sizeViewsAlive": SizeView.alive]
+                "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? "", "sizeViewsAlive": SizeView.alive,
+                "tint": p.container.tint?.base.hex ?? "", "tintSource": p.container.tint?.source ?? "",
+                "settingsLocations": SettingsWindowController.shared.qaLocationTitles]
     }
 
     private func check(_ step: [String: Any]) -> Bool {
@@ -928,6 +1105,25 @@ final class QAHarness {
         if let t = step["sizeStatusContains"] as? [String] { ok = ok && t.allSatisfy { ((p.fileView as? SizeView)?.statusText ?? "").contains($0) } }
         if let t = step["sizeStatusLacks"] as? String { ok = ok && !((p.fileView as? SizeView)?.statusText ?? "").contains(t) }
         if let a = step["activePane"] as? Int { ok = ok && wc.activePaneIndex == a }
+        // Location colours: the pane's colour (hex of the place colour), where it came from, and what shows it.
+        if let t = step["tint"] as? String {
+            p.container.layoutSubtreeIfNeeded()
+            ok = ok && p.container.tint?.base.hex == t.lowercased() && !p.headWash.isHidden && p.crumbs.paneTint == p.container.tint
+        }
+        if let t = step["tintSource"] as? String { ok = ok && p.container.tint?.source == t }
+        if let n = step["tintMatchesSidebar"] as? String {
+            ok = ok && p.container.tint != nil && wc.sidebar.qaVolumeColourHex(n) == p.container.tint?.base.hex
+        }
+        if step["noTint"] as? Bool == true { ok = ok && p.container.tint == nil && p.headWash.isHidden }
+        if let c = step["fillContrast"] as? Double, let fill = p.container.tint?.fill.rgb {
+            ok = ok && fill.contrast(with: .white) >= c
+        }
+        if let v = step["sidebarVolumeColour"] as? [String: String] {
+            for (name, hex) in v { ok = ok && wc.sidebar.qaVolumeColourHex(name) == hex.lowercased() }
+        }
+        if let rows = step["settingsLocations"] as? [String] {
+            ok = ok && rows.allSatisfy { SettingsWindowController.shared.qaLocationTitles.contains($0) }
+        }
         if let d = step["dual"] as? Bool { ok = ok && wc.dualPane == d }
         if let r = step["paneSplit"] as? NSNumber {
             // The ratio, and the left pane's width from it: both panes and the divider fill the room.
@@ -989,6 +1185,27 @@ final class QAHarness {
         if let avoid = step["menuExcludes"] as? [String] {
             let titles = menuTitles(wc.contextMenu(for: pane(step).selectedItems, in: pane(step)))
             ok = ok && !avoid.contains(where: { titles.contains($0) })
+        }
+        if let want = step["searchHas"] as? [String] { ok = ok && want.allSatisfy { w in p.folderModel.visible.contains { $0.name == w } } }
+        if let avoid = step["searchLacks"] as? [String] { ok = ok && !avoid.contains { w in p.folderModel.visible.contains { $0.name == w } } }
+        if let want = step["settingsAre"] as? [String: Any] {
+            let st = Theme.settings
+            for (k, v) in want {
+                switch k {
+                case "searchScope": ok = ok && st.searchScope == v as? String
+                case "searchEngine": ok = ok && st.searchEngine == v as? String
+                case "searchLimit": ok = ok && st.searchLimit == (v as? NSNumber)?.intValue
+                default: ok = false
+                }
+            }
+        }
+        if let b = step["isSearch"] as? Bool { ok = ok && p.folderModel.isSearch == b }
+        if let e = step["searchEngine"] as? String { ok = ok && p.folderModel.diskSearch?.engine.rawValue == e }
+        if let t = step["searchText"] as? String { ok = ok && p.folderModel.search?.text == t }
+        if let e = step["searchEditing"] as? Bool { ok = ok && p.editingSearch == e && p.pathField.isEditable == e }
+        if let f = step["fieldContains"] as? String { ok = ok && !p.pathField.isHidden && p.pathField.stringValue.contains(f) }
+        if let c = step["listColumns"] as? [String], let list = p.fileView as? ListView {
+            ok = ok && list.outline.tableColumns.map(\.identifier.rawValue) == c
         }
         if let s = step["countContains"] as? [String] { ok = ok && s.allSatisfy { p.countLabel.stringValue.contains($0) } }
         if let s = step["stack"] as? Int { ok = ok && AppDelegate.shared.state.dropStack.count == s }
@@ -1119,6 +1336,12 @@ final class QAHarness {
             }
         }
         if let v = step["preview"] as? Bool { ok = ok && wc.previewVisible == v }
+        if let v = step["toolbar"] as? Bool { ok = ok && wc.toolbarVisible == v && wc.commandBar.isHidden == !v }
+        if let n = step["sidebarWidth"] as? NSNumber { ok = ok && wc.sidebarWidth == CGFloat(n.doubleValue) }
+        if let c = step["columns"] as? [String] { ok = ok && Theme.settings.columns == c }
+        if let f = step["favourites"] as? [String] { ok = ok && Theme.settings.favourites.map(\.name) == f }
+        if let j = step["jumps"] as? [String: String] { ok = ok && Theme.settings.jumps == j }
+        if let n = step["recent"] as? Int { ok = ok && AppDelegate.shared.state.recent.count == n }
         if let want = step["previewContains"] as? [String] { ok = ok && want.allSatisfy { wc.qaPreviewText.contains($0) } }
         if let v = step["editing"] as? Bool { ok = ok && ((wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true) == v }
         if let want = step["tabOrder"] as? [String] { ok = ok && p.tabs.map { ($0.path as NSString).lastPathComponent } == want }
@@ -1183,10 +1406,42 @@ final class QAHarness {
         return map[key] ?? 0
     }
 
-    private func screenshot(_ name: String, of target: NSView? = nil) {
+    /// "target": "info" draws the Get Info panel, "settings" the Settings window, else the browser window.
+    private func shotTarget(_ step: [String: Any]) -> NSView? {
+        switch step["target"] as? String {
+        case "info": return InfoPanel.shared.qaContentView
+        case "settings": return SettingsWindowController.shared.window?.contentView
+        default: return nil
+        }
+    }
+
+    /// The Settings window leaves its background to the window: cacheDisplay draws it clear, so it gets a fill.
+    private func shotBackground(_ step: [String: Any]) -> NSColor? {
+        step["target"] as? String == "settings" ? .windowBackgroundColor : nil
+    }
+
+    /// `background`: a colour painted under the view first, for views that leave the window to draw their
+    /// background (the Settings panes): cacheDisplay leaves those pixels clear, and dark text vanished on them.
+    private func screenshot(_ name: String, of target: NSView? = nil, background: NSColor? = nil) {
         guard let view = target ?? wc.window?.contentView else { return }
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        guard var rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
+        if let background, let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide,
+                pixelsHigh: rep.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+           let context = NSGraphicsContext(bitmapImageRep: flat) {
+            let pixels = NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                background.setFill()
+                pixels.fill()
+            }
+            // draw(in:) copies, clear pixels included: composite over the fill instead.
+            rep.draw(in: pixels, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            rep = flat
+        }
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: out.appendingPathComponent("\(name).png"))
         }

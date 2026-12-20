@@ -351,6 +351,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
+    /// Settings > Sidebar: forgets the recent folders.
+    func clearRecent() {
+        state.recent = []
+        for w in windows { w.sidebar.reload() }
+        scheduleSave()
+    }
+
     func clearStack() {
         state.dropStack = []
         for w in windows { w.sidebar.reload() }
@@ -546,6 +553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         menu("Go", [
             cmd("Command Palette…", "palette"), cmd("Go to Folder…", "editPath"), sep(),
+            cmd("Search the Mac…", "searchDisk"), cmd("Search in This Folder…", "searchHere"), cmd("Show in Enclosing Folder", "showInFolder"), sep(),
             cmd("Back", "back"), cmd("Forward", "forward"), cmd("Enclosing Folder", "up"), sep(),
             cmd("Add or Remove Folder in Favourites", "toggleFavourite"), cmd("Go to Favourites in the Sidebar", "focusFavourites"),
             cmd("Go to Volumes in the Sidebar", "focusVolumes"), sep(),

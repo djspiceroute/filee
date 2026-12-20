@@ -210,8 +210,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     var model: FolderModel? { delegate?.folderModel }
 
     func buildColumns() {
-        var ids = Theme.settings.columns.compactMap { ListColumn(rawValue: $0) }
+        var ids = Theme.settings.columns.compactMap { ListColumn(rawValue: $0) }.filter { $0 != .folder }
         if !ids.contains(.name) { ids.insert(.name, at: 0) }
+        // Results come from many folders: Where follows the name.
+        if model?.isSearch == true { ids.insert(.folder, at: (ids.firstIndex(of: .name) ?? 0) + 1) }
         if ids == columns, !outline.tableColumns.isEmpty { return }
         // The outline column can't be removed: the new ones go in first, then the old ones out.
         let old = outline.tableColumns
@@ -222,7 +224,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             col.minWidth = 40
             col.maxWidth = 4000
             col.resizingMask = .userResizingMask
-            col.sortDescriptorPrototype = NSSortDescriptor(key: c.rawValue, ascending: c == .name)
+            col.sortDescriptorPrototype = c == .folder ? nil : NSSortDescriptor(key: c.rawValue, ascending: c == .name)
             if c.alignRight { col.headerCell.alignment = .right }
             outline.addTableColumn(col)
             if c == .name { outline.outlineTableColumn = col }
@@ -233,7 +235,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     private func headerMenu() -> NSMenu {
         let m = NSMenu()
-        for c in ListColumn.allCases where c != .name {
+        for c in ListColumn.allCases where c != .name && c != .folder {
             let it = NSMenuItem(title: c.title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = c.rawValue
@@ -276,11 +278,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func modelChanged(reloaded: Bool) {
         guard let model else { return }
+        buildColumns()
         // A reload removes the row views, and the rename field with them: AppKit ended the edit inside reloadData,
         // the rename reloaded the list again inside that update, and AppKit threw (crash of 13th October 2026).
         // Same folder: the reload waits for the rename. Another folder: the rename is cancelled.
         if editingNode != nil {
-            if model.path == cachedFolder {
+            if model.historyKey == cachedFolder {
                 deferredReload = true
                 return
             }
@@ -290,12 +293,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         syncSortIndicator(model)
         var t0 = Profile.now
         // Another folder: the old selection can't be in it (a 50,000-row selection cost 130 ms to carry over).
-        let selected = model.path == cachedFolder ? selectedItems.map(\.path) : []
-        if model.path != cachedFolder {
+        let selected = model.historyKey == cachedFolder ? selectedItems.map(\.path) : []
+        if model.historyKey != cachedFolder {
             for n in nodeCache.values { unwatch(n) }
             nodeCache = [:]
             expandedPaths = []
-            cachedFolder = model.path
+            cachedFolder = model.historyKey
         }
         if reloaded { dayStart = startOfDay() }
         roots = model.visible.map { item in
@@ -469,7 +472,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         guard !syncingSort, let sd = outlineView.sortDescriptors.first, let key = sd.key, let model else { return }
         model.sortKey = SortKey(rawValue: key) ?? .name
         model.ascending = sd.ascending
-        AppDelegate.shared.rememberSort(for: model.path, key: model.sortKey, ascending: model.ascending)
+        if !model.isSearch { AppDelegate.shared.rememberSort(for: model.path, key: model.sortKey, ascending: model.ascending) }
         model.resort()
     }
 
@@ -735,6 +738,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         } else if index != NSOutlineViewDropOnItemIndex || target !== (item as? ListNode) {
             outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
         }
+        // Search results come from many folders: a drop goes only onto a folder among them, never "here".
+        if target == nil, model?.isSearch == true { return [] }
         let folder = target?.item.path ?? targetFolder
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         if urls.contains(where: { $0.path == folder || ($0.deletingLastPathComponent().path == folder && info.draggingSource as AnyObject? === outlineView) }) { return [] }
@@ -742,6 +747,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+        if item == nil, model?.isSearch == true { return false }
         let folder = (item as? ListNode)?.item.path ?? targetFolder
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         let op = dragOperation(info, into: folder, urls: urls)

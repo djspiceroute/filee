@@ -76,8 +76,45 @@ def build_fixtures(base: Path) -> dict:
     (base / "Branded").mkdir(exist_ok=True)
     (base / "Branded" / ".filee-icon.svg").write_text(logo, encoding="utf-8")
     (base / "volume-logo.svg").write_text(logo, encoding="utf-8")
+    build_zip_fixtures(base / "zips")
     return {"A": str(a), "B": str(b), "big": str(big), "pics": str(pics), "branded": str(base / "Branded"),
-            "volumeLogo": str(base / "volume-logo.svg")}
+            "volumeLogo": str(base / "volume-logo.svg"), "zips": str(base / "zips")}
+
+
+def build_zip_fixtures(z: Path):
+    """Malicious and awkward zips for the zip suite (SPEC 5.3), written with zipfile so nothing is ever extracted here."""
+    import zipfile
+    z.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(z / "fine.zip", "w") as f:
+        f.writestr("fine/readme.txt", "fine")
+    with zipfile.ZipFile(z / "traversal.zip", "w") as f:
+        f.writestr("ok.txt", "ok")
+        f.writestr(zipfile.ZipInfo("../../evil.txt"), "pwned")
+    with zipfile.ZipFile(z / "link-escape.zip", "w") as f:
+        link = zipfile.ZipInfo("docs")
+        link.create_system = 3
+        link.external_attr = (0o120755 << 16)
+        f.writestr(link, str(z.parent))
+        f.writestr("docs/evil.txt", "pwned")
+    with zipfile.ZipFile(z / "secret.zip", "w") as f:
+        f.writestr("secret.txt", "scrambled")
+    # zipfile can't encrypt: set the "encrypted" bit in both headers. Filee hands it to Archive Utility (not under QA).
+    data = bytearray((z / "secret.zip").read_bytes())
+    for at in (6, data.rfind(b"PK\x01\x02") + 8):
+        data[at] |= 0x1
+    (z / "secret.zip").write_bytes(bytes(data))
+    # A non-recursive zip bomb in miniature: 2 directory records share 1 entry's data.
+    with zipfile.ZipFile(z / "bomb.zip", "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr("zeros-1.bin", b"\0" * 100_000)
+    data = bytearray((z / "bomb.zip").read_bytes())
+    cd, eocd = data.rfind(b"PK\x01\x02"), data.rfind(b"PK\x05\x06")
+    record = bytearray(data[cd:eocd])
+    record[46:57] = b"zeros-2.bin"
+    out = data[:eocd] + record + data[eocd:]
+    end = len(out) - 22
+    out[end + 8:end + 12] = (2).to_bytes(2, "little") * 2
+    out[end + 12:end + 16] = (eocd - cd + len(record)).to_bytes(4, "little")
+    (z / "bomb.zip").write_bytes(bytes(out))
 
 
 def write_home(home: Path, fx: dict):
@@ -361,6 +398,173 @@ def ux_suite(fx: dict) -> list:
         ]
     steps += [{"op": "window", "width": 1400, "height": 900}]
     return steps
+
+
+def spotlight_on() -> bool:
+    """Spotlight indexes the startup disk (GitHub's Mac runners turn it off): the live Spotlight steps run only then."""
+    r = subprocess.run(["mdutil", "-s", "/"], capture_output=True, text=True)
+    return "Indexing enabled" in r.stdout
+
+
+def search_suite(fx: dict) -> list:
+    """Disk search (SPEC 7.3, phase 2a), driven like clicks and typing, shot in light and dark. The fixtures sit in
+    $TMPDIR, which Spotlight never indexes, so those searches walk the folders; Settings > Search first sets "the folder
+    I search from", so nothing outside the fixtures is ever searched or shown. The live Spotlight check reads only
+    /System/Applications, and only where Spotlight is on."""
+    A, B = fx["A"], fx["B"]
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        # Settings > Search: every option is in the Settings window (DJ, 20th December 2026).
+        {"op": "settingsSearch", "control": "scope", "index": 2, "shot": "search-00-settings"},
+        {"op": "expect", "label": "Settings > Search: searches without in: stay in the folder they start from",
+         "settingsAre": {"searchScope": "folder", "searchEngine": "spotlight", "searchLimit": 5000}},
+        {"op": "settingsSearch", "control": "limit", "index": 0},
+        {"op": "expect", "label": "Settings > Search: the result limit", "settingsAre": {"searchLimit": 1000}},
+        {"op": "settingsSearch", "control": "engine", "index": 1},
+        {"op": "expect", "label": "Settings > Search: always walk the folders", "settingsAre": {"searchEngine": "walk"}},
+        {"op": "settingsSearch", "control": "engine", "index": 0, "close": True},
+
+        # The command bar's Search opens the search box where the path was.
+        {"op": "bar", "id": "searchDisk", "label": "command bar: Search"},
+        {"op": "expect", "label": "Search opens the search box", "searchEditing": True},
+        shots("search-01-box"),
+        {"op": "searchBox", "text": "txt", "label": "typed: txt, Return"},
+        {"op": "expect", "label": "results: every .txt under the folder, in a tab of their own, by a folder walk ($TMPDIR)",
+         "isSearch": True, "searchText": "txt", "searchEngine": "walk", "searchHas": ["alpha.txt", "inner.txt", "deep.txt"],
+         "searchLacks": ["beta.md"], "countContains": ["3 results"], "fieldContains": "txt"},
+        {"op": "expect", "label": "results list: a Where column after the name",
+         "listColumns": ["name", "folder", "size", "modified", "kind"]},
+        shots("search-02-results"),
+
+        # A result in its folder, then Back to the results.
+        {"op": "select", "pane": 0, "names": ["inner.txt"]},
+        {"op": "expect", "label": "right-click on a result: Show in Enclosing Folder", "menuContains": ["Show in Enclosing Folder", "Open"]},
+        {"op": "contextPick", "pick": "Show in Enclosing Folder"},
+        {"op": "expect", "label": "Show in Enclosing Folder: the folder, the file selected", "path": A + "/sub", "selected": ["inner.txt"], "isSearch": False},
+        {"op": "key", "keys": "cmd+["},
+        {"op": "waitSearch"},
+        {"op": "expect", "label": "Back returns to the search, run again", "isSearch": True, "searchText": "txt", "searchHas": ["inner.txt"]},
+        {"op": "key", "keys": "cmd+up"},
+        {"op": "expect", "label": "Up from results: the folder the search started from", "path": A, "isSearch": False},
+
+        # The query language.
+        {"op": "search", "text": "ext:md !beta", "base": A},
+        {"op": "expect", "label": "ext:md !beta", "searchHas": ["notes for the world summit ai in amsterdam with a deliberately very long file name.md"], "searchLacks": ["beta.md", "alpha.txt"]},
+        {"op": "search", "text": "type:folder", "base": A},
+        {"op": "expect", "label": "type:folder", "searchHas": ["sub", "deeper"], "searchLacks": ["alpha.txt"]},
+        {"op": "search", "text": "size:>1mb in:../B", "base": A},
+        {"op": "expect", "label": "size:>1mb in:../B (a relative folder)", "searchHas": ["sized.bin"], "visible": 1},
+        {"op": "search", "text": "re:^IMG0[12]", "base": A},
+        {"op": "expect", "label": "re:^IMG0[12]", "searchHas": ["IMG01.png", "IMG02.png"], "searchLacks": ["IMG03.png"]},
+        {"op": "search", "text": "modified:today ext:png", "base": A},
+        {"op": "expect", "label": "modified:today ext:png", "visible": 3},
+        {"op": "search", "text": "hidden", "base": A},
+        {"op": "expect", "label": "invisible files stay out unless shown", "searchLacks": [".hidden"]},
+        {"op": "search", "text": "zzzqqq", "base": A},
+        {"op": "expect", "label": "nothing found: says so, and offers to edit the search", "messageContains": "Nothing found"},
+        shots("search-03-nothing-found"),
+        {"op": "search", "text": "size:huge", "base": A},
+        {"op": "expect", "label": "a filter it can't read: named, nothing searched", "statusContains": "Not understood", "messageContains": "Type a name"},
+
+        # Views: a list or thumbnails, never 1-folder views.
+        {"op": "search", "text": "png", "base": A},
+        {"op": "key", "keys": "cmd+3"},
+        {"op": "expect", "label": "results as thumbnails", "view": "thumbnails"},
+        shots("search-04-thumbnails"),
+        {"op": "key", "keys": "cmd+4"},
+        {"op": "expect", "label": "Columns isn't for results: says so, stays", "view": "thumbnails", "statusContains": "list or as thumbnails"},
+        {"op": "key", "keys": "cmd+5"},
+
+        # Not a path in the path field (⌘L): a search. A folder's right-click menu: Search in This Folder.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "searchBox", "path": True, "text": "alpha", "label": "⌘L, typed alpha, Return"},
+        {"op": "expect", "label": "the path field searches what isn't a path", "isSearch": True, "searchHas": ["alpha.txt"]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "folderMenuPick", "folder": B, "pick": "Search in This Folder…"},
+        {"op": "expect", "label": "Search in This Folder…: the box, with in: and the folder", "searchEditing": True, "fieldContains": "in:\""},
+        shots("search-05-in-folder"),
+        {"op": "searchBox", "text": "in:\"" + B + "\" sized"},
+        {"op": "expect", "label": "searched in that folder only", "searchHas": ["sized.bin"], "visible": 1},
+    ]
+    if spotlight_on():
+        steps += [
+            # Live Spotlight, read-only, on Apple's own apps.
+            {"op": "search", "text": "^calculator ext:app in:/System/Applications", "base": A, "timeout": 20},
+            {"op": "expect", "label": "Spotlight: Calculator.app in /System/Applications", "searchEngine": "spotlight", "searchHas": ["Calculator.app"]},
+            shots("search-06-spotlight"),
+            {"op": "search", "text": "^calculator ext:app in:/System/Applications", "base": A, "walk": True},
+            {"op": "expect", "label": "Search Without Spotlight finds it too", "searchEngine": "walk", "searchHas": ["Calculator.app"]},
+        ]
+    return steps
+def colours_suite(fx: dict) -> list:
+    """The Location colours theme (SPEC 3, Location colours): each pane in the colour of its place, set from the Settings window's Colours
+    pane, shot in light and dark. A made-up volume "Backup" is a fixture folder (demoVolumes), so no real disk shows."""
+    A, B = fx["A"], fx["B"]
+    backup = str(Path(A).parent / "Backup")
+    acme = str(Path(A).parent / "Clients" / "Acme")
+    clients = str(Path(A).parent / "Clients")
+    for d in (Path(backup) / "2026", Path(acme)):
+        d.mkdir(parents=True, exist_ok=True)
+    (Path(backup) / "2026" / "photos.zip").write_bytes(b"zip")
+    (Path(backup) / "report.pdf").write_bytes(b"%PDF")
+    (Path(acme) / "contract.pdf").write_bytes(b"%PDF")
+    (Path(acme) / "brief.md").write_text("# brief", encoding="utf-8")
+    volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+               {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
+    return [
+        {"op": "demoVolumes", "volumes": volumes},
+        {"op": "navigate", "pane": 1, "path": backup},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "accent theme (default): no pane has a location colour", "noTint": True},
+        {"op": "expect", "label": "accent theme: the other pane neither", "pane": 1, "noTint": True},
+        {"op": "settingsShow", "pane": "colours"},
+        {"op": "expect", "label": "Settings > Colours lists this Mac and the Backup volume",
+         "settingsLocations": ["Macintosh HD (this Mac)", "Backup"]},
+        {"op": "shots", "name": "colours-00-settings-accent", "target": "settings"},
+
+        # The theme popup in Settings > Colours turns it on: both panes take their place's colour at once.
+        {"op": "colourTheme", "theme": "location", "label": "Settings > Colours > Location colours"},
+        {"op": "expect", "label": "the startup disk is blue, and white text reads on its selection",
+         "tint": "#2f6fdb", "tintSource": "startup", "fillContrast": 4.5},
+        {"op": "expect", "label": "the Backup volume's pane takes the volume's sidebar colour", "pane": 1,
+         "tintSource": "Backup", "tintMatchesSidebar": "Backup", "fillContrast": 4.5},
+        {"op": "select", "pane": 1, "names": ["report.pdf"]},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "shots", "name": "colours-01-mac-and-backup"},
+
+        # A colour well in Settings: Backup goes orange, in the pane and in the sidebar.
+        {"op": "locationColour", "key": "Backup", "hex": "#e08a1e", "label": "Settings > Colours: Backup's well to orange"},
+        {"op": "expect", "label": "Backup's pane follows the new colour", "pane": 1, "tint": "#e08a1e", "tintSource": "Backup",
+         "fillContrast": 4.5, "sidebarVolumeColour": {"Backup": "#e08a1e"}},
+        {"op": "shots", "name": "colours-02-backup-orange"},
+
+        # Add Folder…: a client folder gets its own colour (green, the 1st free one), for everything inside it.
+        {"op": "addLocationFolder", "path": clients, "label": "Settings > Colours > Add Folder… (Clients)"},
+        {"op": "navigate", "pane": 0, "path": acme},
+        {"op": "select", "pane": 0, "names": ["contract.pdf"]},
+        {"op": "expect", "label": "a folder inside the added one is green", "tint": "#2f8a3a", "fillContrast": 4.5},
+        {"op": "expect", "label": "Settings lists the folder", "settingsLocations": ["Backup", clients]},
+        {"op": "shots", "name": "colours-03-client-folder"},
+        {"op": "key", "keys": "tab"},
+        {"op": "expect", "label": "Tab: the Backup pane is active, both keep their colours", "activePane": 1},
+        {"op": "expect", "label": "the inactive pane keeps green", "pane": 0, "tint": "#2f8a3a"},
+        {"op": "shots", "name": "colours-04-backup-active"},
+        {"op": "settingsShow", "pane": "colours"},
+        {"op": "shots", "name": "colours-05-settings-location", "target": "settings"},
+
+        # Hand-edited settings.json works too: a tag name, and back to the accent theme.
+        {"op": "settings", "set": {"locationColours": {"Backup": "purple", clients: "green"}}},
+        {"op": "expect", "label": "settings.json: Backup as a tag name (purple)", "pane": 1, "tint": "#8e44ad"},
+        {"op": "settings", "set": {"colourTheme": "accent"}},
+        {"op": "expect", "label": "back to the accent theme: no colours", "noTint": True},
+        {"op": "expect", "label": "back to the accent theme: the other pane neither", "pane": 1, "noTint": True},
+        {"op": "shots", "name": "colours-06-accent-again"},
+    ]
 
 
 def suites(fx: dict) -> dict:
@@ -962,11 +1166,7 @@ def suites(fx: dict) -> dict:
             {"op": "waitSizeWalk", "label": "the skip list is cleared"},
             # Every Size Browser option sits in Settings > Features (DJ, 20th December 2026).
             {"op": "settings", "set": {"sizeSkipFolders": ["~/Library/Developer"], "sizeRefreshDelay": 2.5}},
-            {"op": "theme", "theme": "light"},
-            {"op": "settingsPane", "pane": "features", "name": "08d-settings-size-browser-light"},
-            {"op": "theme", "theme": "dark"},
-            {"op": "settingsPane", "pane": "features", "name": "08d-settings-size-browser-dark"},
-            {"op": "theme", "theme": "light"},
+            {"op": "settingsPane", "id": "features", "name": "08d-settings-size-browser"},
             {"op": "settings", "set": {"sizeSkipFolders": [], "sizeRefreshDelay": 1}},
             {"op": "key", "keys": "cmd+5"},
             {"op": "expect", "label": "cmd+5 goes back to the list", "view": "list"},
@@ -988,7 +1188,131 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "memory under 125 MB with 2 panes and 5 tabs", "memoryBelowMB": 125},
         ],
         "ux": ux_suite(fx),
+        "search": search_suite(fx),
+        "settings": settings_suite(fx),
+        "colours": colours_suite(fx),
+        "zip": zip_suite(fx),
     }
+
+
+def settings_suite(fx: dict) -> list:
+    """Settings window: every pane drawn in light and dark (settings-<pane>-light.png, -dark.png), then each new control
+    driven as a click and checked against the window, settings.json and state.json. Only the fixture folders."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+    ]
+    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "finder"]:
+        steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
+    steps += [
+        # Window: the layout toggles run the window's own commands.
+        {"op": "settingsSet", "key": "commandBar", "value": False},
+        {"op": "expect", "label": "Settings > Window hides the command bar", "toolbar": False},
+        {"op": "shots", "name": "settings-effect-no-command-bar"},
+        {"op": "settingsSet", "key": "commandBar", "value": True},
+        {"op": "expect", "label": "and shows it again", "toolbar": True},
+        {"op": "settingsSet", "key": "sidebar", "value": False},
+        {"op": "expect", "label": "Settings > Window hides the sidebar", "sidebar": False},
+        {"op": "settingsSet", "key": "sidebar", "value": True},
+        {"op": "expect", "label": "and shows it again", "sidebar": True},
+        {"op": "settingsSet", "key": "sidebarWidth", "value": 340},
+        {"op": "expect", "label": "the sidebar width slider sets the width", "sidebarWidth": 340},
+        {"op": "settingsSet", "key": "sidebarWidth", "value": 999},
+        {"op": "expect", "label": "the width stops at 480", "sidebarWidth": 480},
+        {"op": "settingsSet", "key": "sidebarWidth", "value": 260},
+        {"op": "settingsSet", "key": "preview", "value": True},
+        {"op": "expect", "label": "Settings > Window shows the preview pane", "preview": True},
+        {"op": "shots", "name": "settings-effect-preview"},
+        {"op": "settingsSet", "key": "preview", "value": False},
+        {"op": "expect", "label": "and hides it", "preview": False},
+        {"op": "settingsSet", "key": "dualPane", "value": False},
+        {"op": "expect", "label": "Settings > Window: single pane", "dual": False},
+        {"op": "settingsSet", "key": "dualPane", "value": True},
+        {"op": "expect", "label": "and dual pane again", "dual": True},
+        {"op": "dragDivider", "fraction": 0.3},
+        {"op": "settingsSet", "key": "equalPanes"},
+        {"op": "expect", "label": "Make Panes Equal Width in Settings resets the divider", "paneSplit": 0.5},
+        # Browser: list columns, the same list as the header's menu.
+        {"op": "settingsSet", "key": "column.added", "value": True},
+        {"op": "expect", "label": "a column checkbox adds the column", "columns": ["name", "size", "modified", "kind", "added"]},
+        {"op": "shots", "name": "settings-effect-date-added-column"},
+        {"op": "settingsSet", "key": "column.kind", "value": False},
+        {"op": "expect", "label": "and another takes one away", "columns": ["name", "size", "modified", "added"]},
+        {"op": "settingsSet", "key": "column.kind", "value": True},
+        {"op": "settingsSet", "key": "column.added", "value": False},
+        {"op": "expect", "label": "back to the defaults", "columns": ["name", "size", "modified", "kind"]},
+        # Sidebar: favourites and jumps edited in their tables.
+        {"op": "settingsSet", "key": "favourites", "value": [["A", A], ["B", B], ["Pictures", pics]]},
+        {"op": "expect", "label": "a favourite added in Settings", "favourites": ["A", "B", "Pictures"]},
+        {"op": "settingsSet", "key": "favourites", "value": [["Pictures", pics], ["A", A], ["B", B]]},
+        {"op": "expect", "label": "favourites reordered", "favourites": ["Pictures", "A", "B"]},
+        {"op": "settingsSet", "key": "favourites", "value": [["A", A], ["", B]]},
+        {"op": "expect", "label": "a removed favourite goes, an emptied name takes the folder's", "favourites": ["A", "B"]},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["P", pics]]},
+        {"op": "expect", "label": "jumps: letters lower-cased", "jumps": {"k": A, "p": pics}},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["p", pics], ["!!", B]]},
+        {"op": "expect", "label": "jumps: a bad letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["k", pics]]},
+        {"op": "expect", "label": "jumps: a duplicate letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
+        {"op": "settingsShots", "pane": "sidebar", "name": "settings-sidebar-edited"},
+        {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["a", B]]},
+        {"op": "navigate", "pane": 0, "path": pics},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "settingsSet", "key": "clearRecent"},
+        {"op": "expect", "label": "Clear Recent Folders empties Recent", "recent": 0},
+    ]
+    return steps
+
+
+def zip_suite(fx: dict) -> list:
+    """Zips that must not be extracted (SPEC 5.3): each is refused before anything is written, with a message that
+    says why, shot in light and dark. Fixtures from build_zip_fixtures, never real folders."""
+    Z = fx.get("zips", "")
+    parent = str(Path(Z).parent) if Z else ""
+    steps = [{"op": "navigate", "pane": 0, "path": Z}]
+    cases = [
+        ("traversal.zip", "would be extracted outside the folder", "zip-01-traversal", [parent + "/evil.txt", Z + "/traversal"]),
+        ("link-escape.zip", "would be written through a link", "zip-02-link", [parent + "/evil.txt", Z + "/link-escape"]),
+        ("bomb.zip", "zip bomb", "zip-03-bomb", [Z + "/bomb"]),
+    ]
+    for name, message, shot, missing in cases:
+        steps += [
+            {"op": "select", "pane": 0, "names": [name]},
+            {"op": "command", "id": "extract"},
+            {"op": "wait", "ms": 1200},
+            {"op": "expect", "label": f"{name} is refused with a reason", "statusContains": message},
+        ]
+        steps += [{"op": "expect", "label": f"{name}: nothing written at {Path(m).name}", "missing": m} for m in missing]
+        steps.append({"op": "shots", "name": shot})
+    steps += [
+        # Opening (double-click, Return) takes the same checks as Extract Here.
+        {"op": "select", "pane": 0, "names": ["traversal.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "opening traversal.zip is refused too", "statusContains": "outside the folder",
+         "missing": parent + "/evil.txt"},
+        {"op": "select", "pane": 0, "names": ["secret.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "a zip with a password goes to Archive Utility, which asks for it",
+         "statusContains": "has a password", "missing": Z + "/secret"},
+        {"op": "shots", "name": "zip-04-password"},
+        {"op": "select", "pane": 0, "names": ["fine.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "a plain zip still extracts", "exists": Z + "/fine/readme.txt", "statusContains": "Extracted"},
+        {"op": "shots", "name": "zip-05-fine"},
+        # The Settings switch (Features): off, opening a zip leaves it to Archive Utility. Only the setting is checked:
+        # QA never opens another app.
+        {"op": "settings", "set": {"openZipsInFilee": False}},
+        {"op": "settingsPane", "id": "features", "name": "zip-06-settings-off", "zipSwitchOn": False,
+         "label": "Settings > Features shows Open zips in Filee off"},
+        {"op": "settings", "set": {"openZipsInFilee": True}},
+        {"op": "settingsPane", "id": "features", "name": "zip-07-settings-on", "zipSwitchOn": True,
+         "label": "Settings > Features shows Open zips in Filee on"},
+    ]
+    return steps
 
 
 # Worst-case data pass (~/ai/.claude/skills/appee/references/worst-case.md). Every name is invented; the limits are

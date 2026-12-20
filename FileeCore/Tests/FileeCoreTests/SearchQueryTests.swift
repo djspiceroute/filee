@@ -73,6 +73,8 @@ final class SearchQueryTests: XCTestCase {
         XCTAssertTrue(f.contains("NOT kMDItemFSName LIKE[cd] \"*draft*\""), f)
         XCTAssertTrue(f.contains("kMDItemFSName LIKE[c] \"*.pdf\""), f)
         XCTAssertTrue(f.contains("kMDItemFSSize >= 1000001"), f)
+        // 1 extension: no OR of 1, which NSMetadataQuery refuses.
+        XCTAssertFalse(SearchQuery.parse("ext:app").spotlightPredicate is NSCompoundPredicate)
         let kinds = SearchQuery.parse("type:folder,word").spotlightPredicate.predicateFormat
         XCTAssertTrue(kinds.contains("kMDItemContentTypeTree == \"public.folder\""), kinds)
         XCTAssertTrue(kinds.contains("\"*.docx\""), kinds)

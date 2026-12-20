@@ -352,7 +352,7 @@ public struct SearchQuery: Equatable, Sendable {
             all.append(n.negated ? NSCompoundPredicate(notPredicateWithSubpredicate: p) : p)
         }
         if !extensions.isEmpty {
-            all.append(NSCompoundPredicate(orPredicateWithSubpredicates: extensions.map { NSPredicate(format: "kMDItemFSName LIKE[c] %@", "*." + Self.escapeLike($0)) }))
+            all.append(Self.any(extensions.map { NSPredicate(format: "kMDItemFSName LIKE[c] %@", "*." + Self.escapeLike($0)) }))
         }
         if !kinds.isEmpty {
             var any: [NSPredicate] = []
@@ -363,7 +363,7 @@ public struct SearchQuery: Equatable, Sendable {
                     any += k.extensions.sorted().map { NSPredicate(format: "kMDItemFSName LIKE[c] %@", "*." + $0) }
                 }
             }
-            all.append(NSCompoundPredicate(orPredicateWithSubpredicates: any))
+            all.append(Self.any(any))
         }
         if let lo = minSize { all.append(NSPredicate(format: "kMDItemFSSize >= %@", NSNumber(value: lo))) }
         if let hi = maxSize { all.append(NSPredicate(format: "kMDItemFSSize <= %@", NSNumber(value: hi))) }
@@ -372,6 +372,11 @@ public struct SearchQuery: Equatable, Sendable {
         for t in text { all.append(NSPredicate(format: "kMDItemTextContent CONTAINS[cd] %@", t)) }
         if all.isEmpty { all.append(NSPredicate(format: "kMDItemFSName LIKE %@", "*")) }
         return all.count == 1 ? all[0] : NSCompoundPredicate(andPredicateWithSubpredicates: all)
+    }
+
+    /// NSMetadataQuery throws on an OR of 1 (crash found by QA, 20th December 2026): 1 predicate goes alone.
+    static func any(_ ps: [NSPredicate]) -> NSPredicate {
+        ps.count == 1 ? ps[0] : NSCompoundPredicate(orPredicateWithSubpredicates: ps)
     }
 
     /// Where Spotlight never looks: temporary folders. A search there walks the folders instead.

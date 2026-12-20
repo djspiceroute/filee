@@ -1025,6 +1025,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// `prefill` replaces the text (with the caret after it); else the current search, all selected.
     func editSearch(prefill: String? = nil) {
         window.activate(pane: index)
+        // Already editing (Search clicked twice, Search in This Folder… over an open box): that edit ends first,
+        // else the field kept no editor and the new text went nowhere.
+        if pathField.currentEditor() != nil { container.window?.makeFirstResponder(nil) }
         editingSearch = true
         pathField.isEditable = true
         pathField.isSelectable = true

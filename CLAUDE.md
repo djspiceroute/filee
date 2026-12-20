@@ -8,7 +8,8 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 
 ```
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk), FileOps and Transfer (copyfile,
-                  undo records), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys,
+                  undo records), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
+                  query language, its Spotlight predicate, LocalMatcher and SearchWalker),
                   FavouriteTree (the sidebar's favourites nested by path).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
@@ -22,6 +23,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Toast (messages), TransferPanel (copy and move progress), TitleBar (logo, name, folder),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
+                  DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
+                  kept in history as SearchSpec.historyKey),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon (1024 px, full canvas) with the name "Filee" (Lato Black 200, as in Notee's icon).
                   assets/AppIcon-small.svg: without the name, for 16 to 64 px. Both are generated from
@@ -55,6 +58,7 @@ comes from `volumeIcons` in `settings.json`.
 ./build.sh --install      # also copy it to /Applications/Filee.app (quits a running Filee first)
 ./build.sh --test         # run the FileeCore unit tests first
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
+python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)
 cd FileeCore && swift test
@@ -117,6 +121,7 @@ filee tabs --json                     # every pane's tabs
 | `FILEE_PROFILE`      | `1` logs the time of each listing, sort, view and launch phase       |
 | `FILEE_DEBUG_KEYS`   | `1` logs how the key map resolves each key press                     |
 | `FILEE_OPEN_TOOL`    | `filee` CLI: the `open` command (QA uses a fake)                     |
+| `FILEE_SEARCH_ENGINE` | `spotlight` or `walk`: forces disk search's engine (the whole Mac is always Spotlight) |
 
 ## AppKit lessons (don't undo these)
 

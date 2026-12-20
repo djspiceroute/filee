@@ -24,6 +24,10 @@ enum CommandCatalog {
         .init(id: "editPath", title: "Go to Folder (Edit Path)", key: "cmd+g", args: nil),
         .init(id: "editPath", title: "Go to Folder (Edit Path)", key: "cmd+o", args: nil),
         .init(id: "palette", title: "Command Palette", key: "cmd+k", args: nil),
+        // Disk search (SPEC 7.3): ⌘F is Paste and ⇧⌘F Favourites on Nic's keys, so ⌥⌘S.
+        .init(id: "searchDisk", title: "Search the Mac…", key: "alt+cmd+s", args: nil),
+        .init(id: "searchHere", title: "Search in This Folder…", key: nil, args: nil),
+        .init(id: "showInFolder", title: "Show in Enclosing Folder", key: nil, args: nil),
         .init(id: "go", title: "Go to Home", key: "cmd+h", args: "~"),
         .init(id: "go", title: "Go to Downloads", key: "alt+cmd+d", args: "~/Downloads"),
         .init(id: "go", title: "Go to Applications", key: nil, args: "/Applications"),

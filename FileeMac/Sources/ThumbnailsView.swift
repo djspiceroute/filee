@@ -239,9 +239,9 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func modelChanged(reloaded: Bool) {
         guard let model = delegate?.folderModel else { return }
         // Thumbnails of the folder we left are dropped: only the folder on screen keeps memory.
-        if model.path != shownFolder {
+        if model.historyKey != shownFolder {
             if !shownFolder.isEmpty { ThumbnailCache.shared.clear() }
-            shownFolder = model.path
+            shownFolder = model.historyKey
         }
         if reloaded { dayStart = startOfDay() }
         let keep = selectedItems.map(\.path)

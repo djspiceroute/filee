@@ -36,17 +36,32 @@ final class FolderModel {
     private var reloadWork: DispatchWorkItem?
     static let queue = DispatchQueue(label: "filee.list", qos: .userInitiated, attributes: .concurrent)
 
-    init(path: String) {
+    /// A disk search's results instead of a folder (SPEC 7.3). `path` is then the folder the search started from.
+    let search: SearchSpec?
+    private(set) var diskSearch: DiskSearch?
+
+    init(path: String, search: SearchSpec? = nil) {
         self.path = path
+        self.search = search
     }
 
-    deinit { FolderWatch.shared.unsubscribe(watchID) }
+    deinit {
+        FolderWatch.shared.unsubscribe(watchID)
+        diskSearch?.stop()
+    }
 
+    var isSearch: Bool { search != nil }
+    /// What Back and Forward keep: the folder, or the search.
+    var historyKey: String { search?.historyKey ?? path }
     var displayPath: String { path.abbreviatingHome }
-    var name: String { path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent }
+    var name: String {
+        if let s = search { return "Search: " + s.text }
+        return path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent
+    }
 
     func startWatching() {
-        guard watchID == nil else { return }
+        // Spotlight's query is live: no FSEvents stream for a search.
+        guard watchID == nil, search == nil else { return }
         watchID = FolderWatch.shared.subscribe(path) { [weak self] in self?.scheduleReload() }
     }
 
@@ -64,7 +79,12 @@ final class FolderModel {
     }
 
     /// Lists the folder in the background. `sync` lists on the calling thread (first paint, QA).
+    /// A search starts once; `refresh()` runs it again.
     func load(sync: Bool = false) {
+        if search != nil {
+            if diskSearch == nil { runSearch() }
+            return
+        }
         generation += 1
         let gen = generation
         let p = path
@@ -99,6 +119,34 @@ final class FolderModel {
             if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
         }
         if sync { work() } else { Self.queue.async(execute: work) }
+    }
+
+    /// ⇧⌘R and the midnight reload: the folder listed again, or the search run again.
+    /// Leaving the tab's results: Spotlight stops (a search left in history runs again on return).
+    func diskSearchStop() {
+        diskSearch?.stop()
+        diskSearch = nil
+    }
+
+    func refresh() {
+        if search != nil { runSearch() } else { load() }
+    }
+
+    private func runSearch() {
+        guard let spec = search else { return }
+        diskSearch?.stop()
+        let s = DiskSearch(spec: spec, showHidden: showHidden)
+        diskSearch = s
+        s.onResults = { [weak self, weak s] in
+            guard let self, let s, s === self.diskSearch else { return }
+            self.items = s.items
+            self.error = s.query.isEmpty ? "Type a name or a filter to search." : nil
+            self.loaded = s.finished || !s.items.isEmpty
+            self.loadMilliseconds = s.milliseconds
+            self.resort(notify: false)
+            self.onChange?(true)
+        }
+        s.start()
     }
 
     func resort(notify: Bool = true) {
@@ -188,13 +236,23 @@ final class TabModel {
 
     /// Replaces the folder. `record` pushes the old one on the back stack.
     func go(to path: String, record: Bool = true) -> FolderModel {
-        if record, path != folder.path {
-            back.append(folder.path)
+        replace(with: FolderModel(path: path), record: record)
+    }
+
+    /// Search results in this tab (SPEC 7.3): Back returns to the folder or search before.
+    func go(toSearch spec: SearchSpec, record: Bool = true) -> FolderModel {
+        replace(with: FolderModel(path: spec.base, search: spec), record: record)
+    }
+
+    private func replace(with model: FolderModel, record: Bool) -> FolderModel {
+        if record, model.historyKey != folder.historyKey {
+            back.append(folder.historyKey)
             if back.count > 100 { back.removeFirst() }
             forward.removeAll()
         }
         folder.stopWatching()
-        folder = FolderModel(path: path)
+        folder.diskSearchStop()
+        folder = model
         return folder
     }
 }

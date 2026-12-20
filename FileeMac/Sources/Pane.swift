@@ -415,7 +415,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         pathField.lineBreakMode = .byTruncatingHead
         pathField.cell?.usesSingleLineMode = true
         pathField.delegate = self
-        pathField.onClick = { [weak self] in self?.editPath() }
+        pathField.onClick = { [weak self] in
+            guard let self else { return }
+            if self.folderModel.isSearch { self.editSearch() } else { self.editPath() }
+        }
         pathField.isHidden = true
         crumbs.onEdit = { [weak self] in self?.editPath() }
         crumbs.onGo = { [weak self] p in self?.goFromCrumb(p) }
@@ -634,9 +637,39 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func updatePathLabel() {
         backButton.isEnabled = !tab.back.isEmpty
         forwardButton.isEnabled = !tab.forward.isEmpty
-        upButton.isEnabled = path != "/"
+        upButton.isEnabled = path != "/" || folderModel.isSearch
+        upButton.toolTip = folderModel.isSearch ? "Back to “\((path as NSString).lastPathComponent)”" : "Enclosing Folder"
         guard !pathField.isEditable else { return }
-        crumbs.show(path: path, active: isActivePane)
+        if let spec = folderModel.search {
+            // Search results: the query where the path was. A click edits it.
+            crumbs.isHidden = true
+            pathField.isHidden = false
+            pathField.attributedStringValue = searchTitle(spec)
+            pathField.toolTip = "Click to change the search"
+        } else {
+            crumbs.isHidden = false
+            pathField.isHidden = true
+            pathField.toolTip = nil
+            crumbs.show(path: path, active: isActivePane)
+        }
+    }
+
+    /// "🔍 invoice ext:pdf  in Whole Mac": the symbol, the query, then where.
+    private func searchTitle(_ spec: SearchSpec) -> NSAttributedString {
+        let font = Theme.listFont()
+        let out = NSMutableAttributedString()
+        if let img = Icons.symbol("magnifyingglass") {
+            let a = NSTextAttachment()
+            a.image = img
+            let h = font.capHeight + 2
+            a.bounds = NSRect(x: 0, y: -1, width: h * img.size.width / max(1, img.size.height), height: h)
+            out.append(NSAttributedString(attachment: a))
+            out.append(NSAttributedString(string: " "))
+        }
+        out.append(NSAttributedString(string: spec.text.singleLine, attributes: [.font: Theme.listFont(bold: true), .foregroundColor: Theme.fg]))
+        let whereText = folderModel.diskSearch.map { "  in " + $0.scopeTitle + ($0.engine == .walk ? " (folder walk)" : "") } ?? ""
+        out.append(NSAttributedString(string: whereText, attributes: [.font: font, .foregroundColor: Theme.muted]))
+        return out
     }
 
     private func countContents() {
@@ -649,7 +682,17 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The selection is in the status bar: this line leaves the path its room.
         var parts: [String] = []
         if m.types != .all { parts.append(m.types.title) }
-        if !m.query.isEmpty {
+        if let s = m.diskSearch {
+            if !m.query.isEmpty {
+                parts.append("\(m.visible.count.formatted()) of \(m.unfilteredCount.formatted())")
+            } else if !s.finished, s.items.isEmpty {
+                parts.append("Searching…")
+            } else if s.truncated {
+                parts.append(s.engine == .spotlight ? "first \(m.visible.count.formatted()) of \(s.found.formatted())" : "first \(m.visible.count.formatted())")
+            } else {
+                parts.append(Count.of(m.visible.count, "result", "results"))
+            }
+        } else if !m.query.isEmpty {
             parts.append("\(m.visible.count.formatted()) of \(m.unfilteredCount.formatted())")
         } else if contents.folders + contents.files == 0 {
             parts.append("0 items")
@@ -670,6 +713,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// Free space on the folder's volume: slow on network shares (10 to 150 ms), so off the main thread.
     private func updateFreeSpace() {
         freeAsk += 1
+        // Results come from many folders, and maybe many disks: no 1 free space to show.
+        if folderModel.isSearch {
+            freeText = ""
+            return
+        }
         let ask = freeAsk, url = URL(fileURLWithPath: path)
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let free = url.volumeFreeSpace
@@ -793,7 +841,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     // MARK: Navigation
 
     private func attach(_ model: FolderModel) {
-        let saved = AppDelegate.shared.folderView(for: model.path)
+        let saved = model.isSearch ? nil : AppDelegate.shared.folderView(for: model.path)
         model.sortKey = saved?.sort ?? .name
         model.ascending = saved?.ascending ?? true
         model.showHidden = window.showHidden
@@ -833,7 +881,29 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         if reloaded { autoThumbnails(m) }
         var action: (String, () -> Void)?
-        if let err = m.error {
+        if let s = m.diskSearch {
+            if let err = m.error {
+                messageLabel.stringValue = err
+                action = ("Edit Search", { [weak self] in self?.editSearch() })
+            } else if m.visible.isEmpty, !m.query.isEmpty {
+                messageLabel.stringValue = "No match for “\(m.query)” in these results"
+                action = ("Clear Filter", { [weak self] in self?.clearFilter() })
+            } else if m.visible.isEmpty, !s.finished {
+                messageLabel.stringValue = "Searching \(s.scopeTitle)…"
+            } else if m.visible.isEmpty {
+                messageLabel.stringValue = "Nothing found for “\(s.spec.text.singleLine)” in \(s.scopeTitle)"
+                if s.engine == .spotlight, !s.scopes.isEmpty, !s.query.needsSpotlight {
+                    // Spotlight leaves out some folders (Privacy in System Settings, other disks): walk them instead.
+                    action = ("Search Without Spotlight", { [weak self] in
+                        guard let self else { return }
+                        self.search(SearchSpec(text: s.spec.text, base: s.spec.base, walk: true))
+                    })
+                } else {
+                    action = ("Edit Search", { [weak self] in self?.editSearch() })
+                }
+            }
+            messageLabel.isHidden = !(m.visible.isEmpty || m.error != nil)
+        } else if let err = m.error {
             messageLabel.stringValue = err
             messageLabel.isHidden = false
             // Most often macOS privacy (Files and Folders, Full Disk Access): the settings are 1 click away.
@@ -874,7 +944,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// Image folders open as thumbnails on the first visit when no view was saved (SPEC 3.1).
     private func autoThumbnails(_ m: FolderModel) {
-        guard autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
+        guard !m.isSearch, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
               m.visible.count >= 4 else { return }
         let images: Set<String> = ["jpg", "jpeg", "png", "heic", "gif", "webp", "tif", "tiff", "bmp", "svg", "avif"]
         let count = m.visible.filter { images.contains($0.ext) }.count
@@ -883,27 +953,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// Goes to a folder in this tab. `select`: paths to select once listed (the folder we came from, on ⌘↑).
     func navigate(to rawPath: String, select: [String] = [], record: Bool = true) {
+        // Back and Forward to a search: it runs again.
+        if let spec = SearchSpec(historyKey: rawPath) {
+            search(spec, record: record)
+            return
+        }
         let p = canonicalFolder(rawPath.expandingHome)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue else {
             window.showMessage("Not a folder: \(rawPath)", error: true)
             return
         }
-        if p == path, select.isEmpty {
+        if p == path, select.isEmpty, !folderModel.isSearch {
             reload()
             return
         }
-        // Back and Forward come back to this selection.
-        if fileView != nil {
-            let sel = fileView.selectedItems.map(\.path)
-            tab.placeSelection[path] = sel.isEmpty ? nil : sel
-            if tab.placeSelection.count > 200 { tab.placeSelection.removeAll() }
-        }
-        folderModel.query = ""
-        if filterArmed {
-            filterArmed = false
-            updateFilterBar()
-        }
+        leavePlace()
         let model = tab.go(to: p, record: record)
         // The Size Browser stays on from folder to folder, as Path Finder's does: ⌘3, ⌘4 or ⌘5 leaves it.
         tab.view = tab.view == .sizes ? .sizes : AppDelegate.shared.view(for: p)
@@ -914,6 +979,67 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         AppDelegate.shared.scheduleMemoryRelief()
         window.stateChanged()
     }
+
+    /// Before the tab shows something else: the selection is kept for Back and Forward, the filter goes.
+    private func leavePlace() {
+        if fileView != nil {
+            let sel = fileView.selectedItems.map(\.path)
+            tab.placeSelection[folderModel.historyKey] = sel.isEmpty ? nil : sel
+            if tab.placeSelection.count > 200 { tab.placeSelection.removeAll() }
+        }
+        folderModel.query = ""
+        if filterArmed {
+            filterArmed = false
+            updateFilterBar()
+        }
+    }
+
+    // MARK: Disk search (SPEC 7.3)
+
+    /// Shows the results of a disk search in this tab, as a folder of their own: every file command works on them.
+    func search(_ spec: SearchSpec, record: Bool = true) {
+        let text = spec.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            editSearch()
+            return
+        }
+        let clean = SearchSpec(text: text, base: spec.base, walk: spec.walk)
+        if folderModel.search == clean {
+            reload()
+            return
+        }
+        leavePlace()
+        let model = tab.go(toSearch: clean, record: record)
+        // Columns and the Size Browser show 1 folder: results show as a list (or thumbnails).
+        if tab.view != .thumbnails { tab.view = .list }
+        attach(model)
+        setView(tab.view, focus: false)
+        loadCurrent(select: tab.placeSelection[model.historyKey] ?? [])
+        if let problems = model.diskSearch?.query.problems, !problems.isEmpty {
+            window.showMessage("Not understood: " + problems.joined(separator: ", "), error: true)
+        }
+        window.stateChanged()
+    }
+
+    /// The path field as a search box: ⌥⌘S, the command bar's Search, a folder's Search in This Folder….
+    /// `prefill` replaces the text (with the caret after it); else the current search, all selected.
+    func editSearch(prefill: String? = nil) {
+        window.activate(pane: index)
+        editingSearch = true
+        pathField.isEditable = true
+        pathField.isSelectable = true
+        pathField.isHidden = false
+        crumbs.isHidden = true
+        pathField.font = Theme.listFont()
+        pathField.textColor = Theme.fg
+        pathField.placeholderString = "Search the Mac: name, ext:pdf, in:~/Folder, size:>10mb, modified:<7d, text:word"
+        pathField.stringValue = prefill ?? folderModel.search?.text ?? ""
+        container.window?.makeFirstResponder(pathField)
+        let length = (pathField.stringValue as NSString).length
+        pathField.currentEditor()?.selectedRange = prefill == nil ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0)
+    }
+
+    private(set) var editingSearch = false
 
     /// A click on a folder in the path: go there and select the folder we came from, as ⌘↑ does.
     private func goFromCrumb(_ folder: String) {
@@ -926,6 +1052,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     func goUp() {
         let current = path
+        // From results, Up goes back to the folder the search started from.
+        if folderModel.isSearch { return navigate(to: current) }
         guard current != "/" else { return }
         navigate(to: (current as NSString).deletingLastPathComponent, select: [current])
     }
@@ -935,7 +1063,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             NSSound.beep()
             return
         }
-        tab.forward.append(path)
+        tab.forward.append(folderModel.historyKey)
         let from = path
         let saved = tab.placeSelection[p] ?? []
         navigate(to: p, select: saved.isEmpty ? [from].filter { ($0 as NSString).deletingLastPathComponent == p } : saved, record: false)
@@ -944,7 +1072,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// Several steps at once, from the history menu: `steps` folders back (or forward). The folders skipped
     /// go on the other stack, as they would 1 step at a time.
     func goHistory(back: Bool, steps: Int) {
-        var current = path
+        var current = folderModel.historyKey
         for _ in 0..<steps {
             if back {
                 guard let p = tab.back.popLast() else { break }
@@ -956,7 +1084,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 current = p
             }
         }
-        guard current != path else { return }
+        guard current != folderModel.historyKey else { return }
         navigate(to: current, select: tab.placeSelection[current] ?? [], record: false)
     }
 
@@ -965,12 +1093,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             NSSound.beep()
             return
         }
-        tab.back.append(path)
+        tab.back.append(folderModel.historyKey)
         navigate(to: p, select: tab.placeSelection[p] ?? [], record: false)
     }
 
     func reload() {
-        folderModel.load()
+        folderModel.refresh()
     }
 
     /// Enter, ⌘O, double-click.
@@ -1047,11 +1175,19 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let m = folderModel
         m.sortKey = key
         m.ascending = ascending
-        AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending)
+        if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending) }
         m.resort()
     }
 
     func changeView(_ mode: ViewMode) {
+        if folderModel.isSearch {
+            guard mode == .list || mode == .thumbnails else {
+                window.showMessage("Search results show as a list or as thumbnails")
+                return
+            }
+            setView(mode)
+            return
+        }
         setView(mode)
         AppDelegate.shared.rememberView(for: path, mode)
         window.stateChanged()
@@ -1189,6 +1325,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     private func endPathEdit() {
+        editingSearch = false
+        pathField.placeholderString = nil
         pathField.isEditable = false
         pathField.isSelectable = false
         pathField.isHidden = true
@@ -1201,13 +1339,23 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         guard control === pathField else { return false }
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
+            if editingSearch {
+                let text = pathField.stringValue
+                endPathEdit()
+                search(SearchSpec(text: text, base: path))
+                return true
+            }
             let text = Self.pastedPath(pathField.stringValue)
             endPathEdit()
             let full = text.expandingHome
             var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: full, isDirectory: &isDir), !isDir.boolValue {
+            let exists = FileManager.default.fileExists(atPath: full, isDirectory: &isDir)
+            if exists, !isDir.boolValue {
                 // A file path: go to its folder and select it.
                 navigate(to: (full as NSString).deletingLastPathComponent, select: [full])
+            } else if !exists, !text.isEmpty, !text.hasPrefix("/"), !text.hasPrefix("~") {
+                // Not a path: words to search for, from this folder ("invoice ext:pdf").
+                search(SearchSpec(text: text, base: path))
             } else {
                 navigate(to: full)
             }
@@ -1216,7 +1364,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             endPathEdit()
             return true
         case #selector(NSResponder.insertTab(_:)):
-            completePath(textView)
+            if !editingSearch { completePath(textView) }
             return true
         default:
             return false

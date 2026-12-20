@@ -144,6 +144,8 @@ final class TextCellView: NSTableCellView {
 /// Column ids and how each one renders an item.
 enum ListColumn: String, CaseIterable {
     case name, size, modified, kind, added, created, ext, items
+    /// Search results only: the folder that holds each one.
+    case folder
 
     var title: String {
         switch self {
@@ -155,6 +157,7 @@ enum ListColumn: String, CaseIterable {
         case .created: return "Created"
         case .ext: return "Extension"
         case .items: return "Items"
+        case .folder: return "Where"
         }
     }
 
@@ -171,6 +174,7 @@ enum ListColumn: String, CaseIterable {
         case .created: return Format.date(item.created)
         case .ext: return item.ext
         case .items: return item.entryCount >= 0 ? item.entryCount.formatted() : ""
+        case .folder: return item.parent.abbreviatingHome.singleLine
         }
     }
 }

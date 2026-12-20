@@ -8,6 +8,21 @@ this file is the human-readable summary of it.
 
 ## 2026-12-20
 
+- New look for icons: the interface uses Phosphor icons (MIT, credited in
+  About Filee) and 5 Filee symbols (Copy to Other, Drop stack, Size Browser,
+  Location colours, the Filee mark) instead of SF Symbols, all through
+  `Icons.symbol`. Filee's own features are duotone with the accent colour.
+  Settings > Icons (a new pane): Phosphor or SF Symbols, Icon weight, Duotone
+  accents. The app icon is now the Path chevrons on indigo, and the title bar
+  shows the chevrons as a symbol (no more red tile). A Size Browser button
+  joins the view buttons. `qa.py --only icons`.
+- File actions: **Delete Immediately** (File menu, right-click, ⌥⌘⌫) asks
+  first with Cancel as the default button and refuses the home folder and
+  volumes; a **Share** menu (AirDrop, Mail, Messages…) in the right-click
+  menu and the File menu; **Go > Connect to Server…** (⇧⌘K) mounts SMB, AFP,
+  NFS and FTP through macOS and keeps 10 recent servers without passwords.
+  A new Settings > Actions pane has a switch for each. New `actions` QA
+  suite, light and dark.
 - Fix: Edit > Undo after a paste did nothing (the menu item stayed grey;
   ⌘Z worked). Undo and Redo now target Filee and Undo names the step
   ("Undo Create 2 Items"). New in the menus: View > Sort By (the Sort
@@ -15,7 +30,6 @@ this file is the human-readable summary of it.
   or Hide Path Bar (⌥⌘P) and Window > Transfers (⌥⌘L), the last 2 with
   switches in Settings > Window. New `menus` QA suite drives each through
   the menu bar and shoots it in light and dark.
-
 - Settings window covers the features built since: a new **Window** pane
   (command bar, sidebar and its width, preview pane, single or dual pane,
   Make Panes Equal Width), a new **Sidebar** pane (edit Favourites and Jumps

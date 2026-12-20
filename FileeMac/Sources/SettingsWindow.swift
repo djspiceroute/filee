@@ -25,6 +25,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var terminalAppField: NSTextField?
     private var defaultConflictPopup: NSPopUpButton?
     private var openZipsSwitch: NSSwitch?
+    private var iconSetPopup: NSPopUpButton?
+    private var iconWeightPopup: NSPopUpButton?
+    private var duotoneSwitch: NSSwitch?
+    private var deleteNowSwitch: NSSwitch?
+    private var shareMenuSwitch: NSSwitch?
+    private var connectServerSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -134,6 +140,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         terminalAppField?.stringValue = Theme.settings.terminalApp
         if let idx = defaultConflictOptions.firstIndex(of: Theme.settings.defaultConflictChoice) { defaultConflictPopup?.selectItem(at: idx) }
         openZipsSwitch?.state = Theme.settings.openZipsInFilee ? .on : .off
+        if let idx = iconSetOptions.firstIndex(of: Theme.settings.iconSet) { iconSetPopup?.selectItem(at: idx) }
+        if let idx = iconWeightOptions.firstIndex(of: Theme.settings.iconWeight) { iconWeightPopup?.selectItem(at: idx) }
+        duotoneSwitch?.state = Theme.settings.duotoneSymbols ? .on : .off
+        iconWeightPopup?.isEnabled = Theme.settings.iconSet != "system"
+        duotoneSwitch?.isEnabled = Theme.settings.iconSet != "system"
+        deleteNowSwitch?.state = Theme.settings.deleteImmediately ? .on : .off
+        shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
+        connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -353,6 +367,28 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 store: { self.openZipsSwitch = $0 },
                 action: #selector(toggleOpenZipsInFilee(_:))),
         ])
+        panes["actions"] = paneView(title: "File Actions", rows: [
+            labeledSwitch(
+                title: "Delete Immediately",
+                caption: "File > Delete Immediately (⌥⌘⌫) and the right-click menu delete for good, skipping the Trash. "
+                    + "Filee always asks first, and Cancel is the default button. Move to Trash stays the normal way.",
+                initial: Theme.settings.deleteImmediately,
+                store: { self.deleteNowSwitch = $0 },
+                action: #selector(toggleDeleteImmediately(_:))),
+            labeledSwitch(
+                title: "Share menu",
+                caption: "Share in the right-click menu and the File menu: AirDrop, Mail, Messages, Notes and more.",
+                initial: Theme.settings.shareMenu,
+                store: { self.shareMenuSwitch = $0 },
+                action: #selector(toggleShareMenu(_:))),
+            labeledSwitch(
+                title: "Connect to Server",
+                caption: "Go > Connect to Server… (⇧⌘K) mounts SMB, AFP, NFS and FTP shares through macOS, which asks "
+                    + "for the name and password. The share then shows in Volumes. SFTP comes later.",
+                initial: Theme.settings.connectToServer,
+                store: { self.connectServerSwitch = $0 },
+                action: #selector(toggleConnectToServer(_:))),
+        ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
                 title: "Search without in: looks in:",
@@ -405,6 +441,28 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 initial: Theme.settings.calmMotion,
                 store: { self.calmMotionSwitch = $0 },
                 action: #selector(toggleCalmMotion(_:))),
+        ])
+        // Icons: their own pane, so Appearance still fits a small screen (the panes don't scroll).
+        panes["icons"] = paneView(title: "Icons", rows: [
+            labeledPicker(
+                title: "Icons:",
+                options: [("phosphor", "Phosphor (Filee's own)"), ("system", "SF Symbols (Apple's)")],
+                initial: Theme.settings.iconSet,
+                store: { self.iconSetPopup = $0 },
+                action: #selector(changeIconSet(_:))),
+            labeledPicker(
+                title: "Icon weight:",
+                options: [("auto", "Bold when small, Regular when large"), ("regular", "Regular"), ("bold", "Bold")],
+                initial: Theme.settings.iconWeight,
+                store: { self.iconWeightPopup = $0 },
+                action: #selector(changeIconWeight(_:))),
+            labeledSwitch(
+                title: "Duotone accents on Filee symbols",
+                caption: "Filee's own features (Copy to Other, Size Browser, the drop stack, Location colours) get a soft "
+                    + "fill in the accent colour; folders and drives in the sidebar a soft fill in their own colour.",
+                initial: Theme.settings.duotoneSymbols,
+                store: { self.duotoneSwitch = $0 },
+                action: #selector(toggleDuotoneSymbols(_:))),
         ])
         panes["appearance"] = paneView(title: "Appearance", rows: [
             labeledTextField(
@@ -823,6 +881,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         AppDelegate.shared.updateSettings { $0.openZipsInFilee = sender.state == .on }
     }
 
+    @objc private func toggleDeleteImmediately(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.deleteImmediately = sender.state == .on }
+    }
+
+    @objc private func toggleShareMenu(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
+    }
+
+    @objc private func toggleConnectToServer(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
+    }
+
     @objc private func toggleVimKeys(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.vimKeys = sender.state == .on }
     }
@@ -880,6 +950,45 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     private let windowCornersOptions = ["rounded", "square"]
+    private let iconSetOptions = ["phosphor", "system"]
+    private let iconWeightOptions = ["auto", "regular", "bold"]
+
+    @objc private func changeIconSet(_ sender: NSPopUpButton) {
+        guard iconSetOptions.indices.contains(sender.indexOfSelectedItem) else { return }
+        AppDelegate.shared.updateSettings { $0.iconSet = self.iconSetOptions[sender.indexOfSelectedItem] }
+        refresh()
+    }
+
+    @objc private func changeIconWeight(_ sender: NSPopUpButton) {
+        guard iconWeightOptions.indices.contains(sender.indexOfSelectedItem) else { return }
+        AppDelegate.shared.updateSettings { $0.iconWeight = self.iconWeightOptions[sender.indexOfSelectedItem] }
+    }
+
+    @objc private func toggleDuotoneSymbols(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.duotoneSymbols = sender.state == .on }
+    }
+
+    /// QA: the icon controls as the window shows them: (icon set, weight, duotone on).
+    var qaIconControls: (String, String, Bool)? {
+        guard let set = iconSetPopup, let weight = iconWeightPopup, let duo = duotoneSwitch else { return nil }
+        return (iconSetOptions[max(0, set.indexOfSelectedItem)], iconWeightOptions[max(0, weight.indexOfSelectedItem)], duo.state == .on)
+    }
+
+    /// QA: picks the icon set in the popup, as a click does.
+    func qaChooseIconSet(_ set: String) -> Bool {
+        guard let popup = iconSetPopup, let i = iconSetOptions.firstIndex(of: set) else { return false }
+        popup.selectItem(at: i)
+        changeIconSet(popup)
+        return Theme.settings.iconSet == set
+    }
+
+    /// QA: turns the duotone switch, as a click does.
+    func qaSetDuotone(_ on: Bool) -> Bool {
+        guard let sw = duotoneSwitch else { return false }
+        sw.state = on ? .on : .off
+        toggleDuotoneSymbols(sw)
+        return Theme.settings.duotoneSymbols == on
+    }
 
     @objc private func changeWindowCorners(_ sender: NSPopUpButton) {
         guard windowCornersOptions.indices.contains(sender.indexOfSelectedItem) else { return }
@@ -1287,6 +1396,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case "sizeThreeDigits": return flip(sizeThreeDigitsSwitch)
         case "largeTypeFilter": return flip(largeTypeFilterSwitch)
         case "calmMotion": return flip(calmMotionSwitch)
+        case "deleteImmediately": return flip(deleteNowSwitch)
+        case "shareMenu": return flip(shareMenuSwitch)
+        case "connectToServer": return flip(connectServerSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -1326,14 +1438,16 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     // MARK: NSToolbarDelegate
 
     private let toolbarInfo: [(String, String, String)] = [
-        ("general", "General", "gearshape"),
+        ("general", "General", "filee.mark"),
         ("window", "Window", "macwindow"),
         ("browser", "Browser", "safari"),
         ("sidebar", "Sidebar", "sidebar.left"),
         ("features", "Features", "wrench.and.screwdriver"),
+        ("actions", "Actions", "bolt"),
         ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
         ("panes", "Panes", "rectangle.split.2x1"),
+        ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
     ]
@@ -1355,7 +1469,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         guard let info = toolbarInfo.first(where: { $0.0 == identifier.rawValue }) else { return nil }
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = info.1
-        item.image = NSImage(systemSymbolName: info.2, accessibilityDescription: info.1)
+        item.image = Icons.feature(info.2, size: 24, line: .labelColor) ?? Icons.symbol(info.2, size: 24)
         item.target = self
         item.action = #selector(selectPane(_:))
         return item
@@ -1372,6 +1486,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     /// and Appearance's ~10 controls don't fit the same fixed size.
     /// QA: whether the Open zips in Filee switch is on, nil before the panes exist.
     var qaOpenZipsSwitchOn: Bool? { openZipsSwitch.map { $0.state == .on } }
+
+    /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
+    var qaActionSwitches: [String: Bool] {
+        var out: [String: Bool] = [:]
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch)] {
+            if let s { out[k] = s.state == .on }
+        }
+        return out
+    }
 
     /// QA: a pane laid out off screen at the window's width, never shown (QA never brings Filee forward).
     func qaPane(_ id: String) -> NSView? {

@@ -843,6 +843,24 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try decode(#"{"openZipsInFilee": false}"#).openZipsInFilee, false)
     }
 
+    func testIconSettings() throws {
+        let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
+        let d = try decode("{}")
+        XCTAssertEqual(d.iconSet, "phosphor")
+        XCTAssertEqual(d.iconWeight, "auto")
+        XCTAssertEqual(d.duotoneSymbols, true)
+        let s = try decode(#"{"iconSet": "system", "iconWeight": "bold", "duotoneSymbols": false}"#)
+        XCTAssertEqual(s.iconSet, "system")
+        XCTAssertEqual(s.iconWeight, "bold")
+        XCTAssertEqual(s.duotoneSymbols, false)
+        // A misspelled value falls back to the default, the rest of the file still loads.
+        let bad = try decode(#"{"iconSet": "lucide", "iconWeight": "thin", "openZipsInFilee": false}"#)
+        XCTAssertEqual(bad.iconSet, "phosphor")
+        XCTAssertEqual(bad.iconWeight, "auto")
+        XCTAssertEqual(bad.openZipsInFilee, false)
+        XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s)), s)
+    }
+
     func testSizeBrowserSettings() throws {
         let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
         let d = try decode("{}")

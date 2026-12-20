@@ -135,7 +135,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         var out: [Entry] = []
         if case .commands = mode {
             var seen = Set<String>()
-            for c in CommandCatalog.all where c.id != "palette" {
+            for c in CommandCatalog.all where c.id != "palette" && !CommandCatalog.isTurnedOff(c.id) {
                 let key = c.id + (c.args ?? "")
                 guard seen.insert(key).inserted else { continue }
                 let b = Keymap.shared.binding(for: c.id, args: c.args)
@@ -234,7 +234,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
     /// A few high-frequency or destructive ones (naming, copying, trash) get their own on top of that.
     private static let namingCommands: Set<String> = ["rename", "batchRename", "prefixToday", "slugifyNames"]
     private static let copyCommands: Set<String> = ["copyToOther", "moveToOther", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "duplicate"]
-    private static let trashCommands: Set<String> = ["trash", "emptyTrash"]
+    private static let trashCommands: Set<String> = ["trash", "emptyTrash", "deleteNow"]
     private static let stackCommands: Set<String> = ["stackAdd", "stackCopyHere", "stackMoveHere", "stackClear"]
     private static let appCommands: Set<String> = ["cancelOperation", "openSettings", "editSettingsFile", "openKeybindings", "openActions", "showMemory", "newWindow"]
     private static let navigationCommands: Set<String> = [
@@ -248,6 +248,8 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         if copyCommands.contains(id) { return "doc.on.doc" }
         if trashCommands.contains(id) { return "trash" }
         if stackCommands.contains(id) { return "tray.and.arrow.down" }
+        if id == "viewSizes" { return "filee.sizeBrowser" }
+        if id == "copyToOther" { return "arrow.right.doc.on.clipboard" }
         if appCommands.contains(id) { return "gearshape" }
         if navigationCommands.contains(id) { return "arrow.right" }
         return "square.grid.2x2" // View/window and everything else not called out above.
@@ -263,7 +265,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         case .folder: symbol = "folder"
         case .item: symbol = e.detail.isEmpty ? "doc" : "folder"
         }
-        cell.icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        cell.icon.image = Icons.feature(symbol, line: Theme.muted) ?? Icons.symbol(symbol)
         cell.icon.contentTintColor = e.kind == .action ? Theme.accent : Theme.muted
         cell.title.stringValue = e.title
         cell.show(detail: e.detail, asKey: e.kind == .command)

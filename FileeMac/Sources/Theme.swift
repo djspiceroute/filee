@@ -276,7 +276,6 @@ func iconButton(_ symbol: String, tip: String, target: AnyObject?, action: Selec
 /// File icons, cached by type: 1 image per extension, per-file icons only for apps and volumes.
 enum Icons {
     private static var cache: [String: NSImage] = [:]
-    private static var symbols: [String: NSImage] = [:]
 
     /// The item's icon. The list and columns get a 64 px bitmap (`small`): raw icons decode their large images, and a
     /// folder with apps, libraries and many file kinds cost 60 MB. `large` (thumbnails, up to 384 px) keeps the raw icon.
@@ -359,14 +358,6 @@ enum Icons {
         let file = icons[name] ?? icons.first(where: { name.lowercased().contains($0.key.lowercased()) && $0.value.contains("/") })?.value
         guard let file, file.contains("/") else { return nil }
         return NSImage(contentsOfFile: file.expandingHome).map { small($0) }
-    }
-
-    /// An SF Symbol, made once and shared by every view that shows it (each copy costs its vector data: memory budget).
-    static func symbol(_ name: String) -> NSImage? {
-        if let img = symbols[name] { return img }
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-        if let img { symbols[name] = img }
-        return img
     }
 
     /// Volume colours: readable on the light and the dark sidebar.

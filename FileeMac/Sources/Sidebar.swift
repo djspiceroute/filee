@@ -294,22 +294,31 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             let v = NSTableCellView()
             v.addSubview(l)
             l.frame = NSRect(x: 10, y: 5, width: 400, height: (f * 1.1).rounded())
+            if stack, let img = Icons.feature("tray.and.arrow.down", size: (f * 0.9).rounded(), line: Theme.muted) {
+                // The drop stack is Filee's own: its symbol before the title (duotone with the accent while that's on).
+                let side = (f * 0.9).rounded()
+                let icon = NSImageView(image: img)
+                icon.contentTintColor = Theme.muted
+                icon.frame = NSRect(x: 10, y: l.frame.midY - side / 2, width: side, height: side)
+                v.addSubview(icon)
+                l.frame.origin.x = 10 + side + 5
+            }
             // Buttons on the right of the title: what the section can do with the mouse.
             var buttons: [ClosureButton] = []
+            let hs = (f * 0.9).rounded()
             if s === sections[0] {
-                buttons.append(ClosureButton(symbol: "plus", tip: "Add the active pane's folder to Favourites (⇧⌘F)") { [weak self] in
+                buttons.append(ClosureButton(symbol: "plus", size: hs, tip: "Add the active pane's folder to Favourites (⇧⌘F)") { [weak self] in
                     guard let self else { return }
                     self.window.toggleFavourite(self.window.activePane.path)
                 })
             } else if stack, !s.rows.isEmpty {
-                buttons.append(ClosureButton(symbol: "doc.on.doc", tip: "Copy the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackCopyHere") })
-                buttons.append(ClosureButton(symbol: "arrow.down.doc", tip: "Move the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackMoveHere") })
-                buttons.append(ClosureButton(symbol: "xmark", tip: "Clear the stack (the files stay where they are)") { [weak self] in _ = self?.window.perform("stackClear") })
+                buttons.append(ClosureButton(symbol: "doc.on.doc", size: hs, tip: "Copy the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackCopyHere") })
+                buttons.append(ClosureButton(symbol: "arrow.down.doc", size: hs, tip: "Move the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackMoveHere") })
+                buttons.append(ClosureButton(symbol: "xmark", size: hs, tip: "Clear the stack (the files stay where they are)") { [weak self] in _ = self?.window.perform("stackClear") })
             }
             let bs = (f * 1.3).rounded()
             var x = outline.bounds.width - 8
             for b in buttons.reversed() {
-                b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: (f * 0.75).rounded(), weight: .semibold)
                 b.contentTintColor = Theme.muted
                 x -= bs
                 b.frame = NSRect(x: x, y: ((SidebarMetrics.headerHeight - bs) / 2).rounded(), width: bs, height: bs)
@@ -359,8 +368,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             // Favourites keep a chevron column, so icons line up whether a row has children or not.
             v.chevronColumn = true
             if !row.children.isEmpty {
-                let b = ClosureButton(symbol: "chevron.right", tip: "Show or hide the favourites inside") { [weak self] in self?.toggle(row) }
-                b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: (f * 0.7).rounded(), weight: .semibold)
+                v.chevronSize = (f * 0.85).rounded()
+                let b = ClosureButton(symbol: "chevron.right", size: v.chevronSize, tip: "Show or hide the favourites inside") { [weak self] in self?.toggle(row) }
                 b.setAccessibilityIdentifier("chevron:" + row.path)
                 v.chevron = b
                 v.setExpanded(outline.isItemExpanded(row))
@@ -373,8 +382,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         }
         // Mounted drives, disk images and shares get an eject button; the startup disk doesn't.
         if Self.isEjectable(row) {
-            let b = ClosureButton(symbol: "eject.fill", tip: "Eject \(row.name) (⌘E)") { [weak self] in self?.window.eject(row.path) }
-            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: (f * 0.8).rounded(), weight: .medium)
+            let b = ClosureButton(symbol: "eject.fill", size: (f * 0.95).rounded(), tip: "Eject \(row.name) (⌘E)") { [weak self] in self?.window.eject(row.path) }
             b.setAccessibilityIdentifier("eject:" + row.path)
             v.eject = b
         }
@@ -592,6 +600,7 @@ final class SidebarCell: NSTableCellView {
     /// Favourites reserve room for a chevron on every row.
     var chevronColumn = false
     var chevron: NSButton? { didSet { if let chevron { addSubview(chevron) } } }
+    var chevronSize: CGFloat = 12
     var detail: NSTextField? { didSet { if let detail { addSubview(detail) } } }
     var eject: NSButton? { didSet { if let eject { addSubview(eject) } } }
 
@@ -627,7 +636,7 @@ final class SidebarCell: NSTableCellView {
     }
 
     func setExpanded(_ expanded: Bool) {
-        chevron?.image = Icons.symbol(expanded ? "chevron.down" : "chevron.right")
+        chevron?.image = Icons.symbol(expanded ? "chevron.down" : "chevron.right", size: chevronSize)
     }
 
     override func layout() {

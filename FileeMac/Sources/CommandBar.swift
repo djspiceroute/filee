@@ -42,7 +42,8 @@ final class CommandBar: FlippedView {
          Item(id: "sortMenu", symbol: "arrow.up.arrow.down", title: "Sort", tip: "Sort this folder", kind: .menu)],
         [Item(id: "viewList", symbol: "list.bullet", title: "", tip: "View as List (⌘5)", kind: .toggle),
          Item(id: "viewColumns", symbol: "rectangle.split.3x1", title: "", tip: "View as Columns (⌘4)", kind: .toggle),
-         Item(id: "viewThumbnails", symbol: "square.grid.2x2", title: "", tip: "View as Thumbnails (⌘3)", kind: .toggle)],
+         Item(id: "viewThumbnails", symbol: "square.grid.2x2", title: "", tip: "View as Thumbnails (⌘3)", kind: .toggle),
+         Item(id: "viewSizes", symbol: "filee.sizeBrowser", title: "", tip: "View as Size Browser: largest first (⌘6)", kind: .toggle)],
         [Item(id: "toggleHidden", symbol: "eye.slash", title: "", tip: "Show or hide invisible files (⇧⌘I)", kind: .toggle, drop: 1),
          Item(id: "toggleDualPane", symbol: "rectangle.split.2x1", title: "", tip: "Single or dual pane (⌘1, ⌘2)", kind: .toggle),
          Item(id: "toggleSidebar", symbol: "sidebar.left", title: "", tip: "Show or hide the sidebar (⌘B)", kind: .toggle),
@@ -60,6 +61,7 @@ final class CommandBar: FlippedView {
     private var rightViews: [[NSButton]] = []
     private let line = ColorView(Theme.line)
     private var items: [String: Item] = [:]
+    static let features: Set<String> = ["copyToOther", "viewSizes"]
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -78,7 +80,8 @@ final class CommandBar: FlippedView {
     }
 
     private func make(_ item: Item) -> NSButton {
-        let image = Icons.symbol(item.symbol) ?? NSImage()
+        // Filee's own features (Copy to Other, Size Browser) are duotone with the accent while that setting is on.
+        let image = (Self.features.contains(item.id) ? Icons.feature(item.symbol) : Icons.symbol(item.symbol)) ?? NSImage()
         let b = CommandBarButton(title: item.title, image: image, target: self, action: #selector(clicked(_:)))
         // Borderless, no layer: the bar draws the hover and the on state behind the buttons (a bezel per button cost 5-7 MB).
         b.isBordered = false

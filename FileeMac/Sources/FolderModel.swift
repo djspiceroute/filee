@@ -82,7 +82,8 @@ final class FolderModel {
     /// A search starts once; `refresh()` runs it again.
     func load(sync: Bool = false) {
         if search != nil {
-            if diskSearch == nil { runSearch() }
+            // Back on the tab: the finished results are shown again (a walk delivers only once).
+            if diskSearch == nil { runSearch() } else { onChange?(true) }
             return
         }
         generation += 1
@@ -130,6 +131,15 @@ final class FolderModel {
 
     func refresh() {
         if search != nil { runSearch() } else { load() }
+    }
+
+    /// After a rename, move, copy or trash in `folders`: a folder walk runs again when it covers them
+    /// (Spotlight's live query updates on its own).
+    func searchTouched(_ folders: Set<String>) {
+        guard let s = diskSearch, s.engine == .walk else { return }
+        let hit = items.contains { folders.contains(($0.path as NSString).deletingLastPathComponent) }
+            || folders.contains { f in s.scopes.contains { f == $0 || f.hasPrefix($0 == "/" ? "/" : $0 + "/") } }
+        if hit { runSearch() }
     }
 
     private func runSearch() {

@@ -36,7 +36,9 @@ final class OperationCenter {
     func touched(_ folders: [String]) {
         let set = Set(folders.map { canonicalFolder($0) })
         for w in AppDelegate.shared.windows {
-            for p in w.panes where set.contains(p.path) { p.reload() }
+            for p in w.panes {
+                if p.folderModel.isSearch { p.folderModel.searchTouched(set) } else if set.contains(p.path) { p.reload() }
+            }
         }
     }
 

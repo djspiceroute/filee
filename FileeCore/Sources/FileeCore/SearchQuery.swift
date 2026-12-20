@@ -265,7 +265,10 @@ public struct SearchQuery: Equatable, Sendable {
         case "t", "tb": mult = 1e12
         default: return nil
         }
-        return Int64(n * mult)
+        // Room for sizeRange's +1/-1: Int64(Double) traps when out of range.
+        let v = n * mult
+        guard v.isFinite, v < Double(Int64.max / 2) else { return nil }
+        return Int64(v)
     }
 
     /// "today", "yesterday", "<7d" (newer than 7 days), ">1y" (older), "7d" (= <7d), "2026-12-01" (that day),
@@ -276,13 +279,13 @@ public struct SearchQuery: Equatable, Sendable {
         let today = cal.startOfDay(for: now).timeIntervalSince1970
         switch s {
         case "today": return (today, nil)
-        case "yesterday": return (today - 86400, today)
+        case "yesterday": return (addDays(-1, to: today), today)
         default: break
         }
         if let dots = s.range(of: "..") {
             let a = day(String(s[..<dots.lowerBound])), b = day(String(s[dots.upperBound...]))
             guard a != nil || b != nil else { return nil }
-            return (a, b.map { $0 + 86400 })
+            return (a, b.map { nextDay($0) })
         }
         var op = ""
         var rest = Substring(s)
@@ -293,9 +296,9 @@ public struct SearchQuery: Equatable, Sendable {
         }
         if let d = day(String(rest)) {
             switch op {
-            case ">": return (d + 86400, nil)
+            case ">": return (nextDay(d), nil)
             case "<": return (nil, d)
-            default: return (d, d + 86400)
+            default: return (d, nextDay(d))
             }
         }
         guard let ago = age(String(rest)) else { return nil }
@@ -316,6 +319,14 @@ public struct SearchQuery: Equatable, Sendable {
         default: return nil
         }
     }
+
+    /// Local midnight `n` calendar days away: a day around a daylight saving change has 23 or 25 hours.
+    static func addDays(_ n: Int, to midnight: Double) -> Double {
+        let d = Date(timeIntervalSince1970: midnight)
+        return (Calendar.current.date(byAdding: .day, value: n, to: d) ?? d.addingTimeInterval(Double(n) * 86400)).timeIntervalSince1970
+    }
+
+    static func nextDay(_ midnight: Double) -> Double { addDays(1, to: midnight) }
 
     /// Local midnight of a "YYYY-MM-DD" day.
     static func day(_ s: String) -> Double? {
@@ -442,12 +453,27 @@ public enum SearchWalker {
         public var folders: Int
     }
 
+    /// Scopes inside another scope go (and repeats): their files would come twice.
+    public static func disjoint(_ scopes: [String]) -> [String] {
+        func norm(_ p: String) -> String { p.count > 1 && p.hasSuffix("/") ? String(p.dropLast()) : p }
+        let all = scopes.map(norm)
+        var out: [String] = []
+        for (i, s) in all.enumerated() {
+            if out.contains(s) { continue }
+            let inside = all.enumerated().contains { j, o in
+                j != i && o != s && (o == "/" || s.hasPrefix(o + "/"))
+            }
+            if !inside { out.append(s) }
+        }
+        return out
+    }
+
     public static func walk(_ query: SearchQuery, scopes: [String], showHidden: Bool, limit: Int,
                             cancelled: () -> Bool = { false }) -> Result {
         let matcher = LocalMatcher(query)
         var out: [FileItem] = []
         var folders = 0
-        for scope in scopes {
+        for scope in disjoint(scopes) {
             var dev: dev_t = 0
             var st = stat()
             if lstat(scope, &st) == 0 { dev = st.st_dev }

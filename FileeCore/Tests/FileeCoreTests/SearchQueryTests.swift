@@ -121,4 +121,34 @@ final class SearchQueryTests: XCTestCase {
         XCTAssertEqual(capped.items.count, 2)
         XCTAssertTrue(capped.truncated)
     }
+
+    func testOversizedSizeIsAProblemNotACrash() {
+        XCTAssertNil(SearchQuery.bytes("10000000tb"))
+        XCTAssertNil(SearchQuery.bytes("1e300"))
+        XCTAssertEqual(SearchQuery.bytes("2tb"), 2_000_000_000_000)
+        XCTAssertFalse(SearchQuery.parse("size:>10000000tb").problems.isEmpty)
+    }
+
+    func testCalendarDaysAcrossDaylightSaving() {
+        let saved = NSTimeZone.default
+        NSTimeZone.default = TimeZone(identifier: "America/New_York")!
+        defer { NSTimeZone.default = saved }
+        let day = SearchQuery.day("2026-11-01")!   // 25 hours: clocks go back
+        let r = SearchQuery.dateRange("2026-11-01", now: Date())!
+        XCTAssertEqual(r.before! - r.after!, 25 * 3600)
+        XCTAssertEqual(r.after, day)
+        XCTAssertEqual(SearchQuery.dateRange("..2026-03-08", now: Date())?.before,
+                       SearchQuery.day("2026-03-09"))   // 23 hours: clocks go forward
+    }
+
+    func testOverlappingScopesWalkOnce() throws {
+        XCTAssertEqual(SearchWalker.disjoint(["/a/b", "/a", "/a/", "/c", "/ab"]), ["/a", "/c", "/ab"])
+        XCTAssertEqual(SearchWalker.disjoint(["/x", "/"]), ["/"])
+        let root = NSTemporaryDirectory() + "filee-scopes-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: root + "/sub", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        FileManager.default.createFile(atPath: root + "/sub/note.txt", contents: Data())
+        let r = SearchWalker.walk(SearchQuery.parse("note"), scopes: [root, root + "/sub"], showHidden: false, limit: 100)
+        XCTAssertEqual(r.items.map(\.name), ["note.txt"])
+    }
 }

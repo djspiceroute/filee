@@ -547,7 +547,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             showHidden.toggle()
             for p in panes {
                 p.folderModel.showHidden = showHidden
-                p.folderModel.resort()
+                // A search left invisible files out of its results: it runs again.
+                if p.folderModel.isSearch { p.folderModel.refresh() } else { p.folderModel.resort() }
             }
             showMessage(showHidden ? "Showing invisible files" : "Hiding invisible files")
         case "reload":

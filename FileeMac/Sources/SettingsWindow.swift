@@ -42,6 +42,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     // Colours pane
     private var colourThemePopup: NSPopUpButton?
     private let locationRows = NSStackView()
+    /// The rows scroll once they pass `locationRowsMaxHeight`: many volumes and folders still fit the window.
+    private let locationScroll = NSScrollView()
+    private var locationScrollHeight: NSLayoutConstraint?
+    private let locationRowsMaxHeight: CGFloat = 260
     private var locationSection: NSView?
 
     private init() {
@@ -588,7 +592,30 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         let add = NSButton(title: "Add Folder…", target: self, action: #selector(addLocationFolder(_:)))
         add.bezelStyle = .rounded
         add.toolTip = "Choose a folder: it and everything inside it get their own colour."
-        let section = NSStackView(views: [heading, caption, locationRows, add])
+        let doc = FlippedView()
+        locationRows.translatesAutoresizingMaskIntoConstraints = false
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(locationRows)
+        locationScroll.documentView = doc
+        locationScroll.hasVerticalScroller = true
+        locationScroll.autohidesScrollers = true
+        locationScroll.drawsBackground = false
+        locationScroll.borderType = .noBorder
+        locationScroll.translatesAutoresizingMaskIntoConstraints = false
+        let clip = locationScroll.contentView
+        NSLayoutConstraint.activate([
+            locationRows.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            locationRows.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
+            locationRows.topAnchor.constraint(equalTo: doc.topAnchor),
+            locationRows.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+            doc.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            doc.topAnchor.constraint(equalTo: clip.topAnchor),
+            doc.widthAnchor.constraint(equalTo: clip.widthAnchor),
+            locationScroll.widthAnchor.constraint(equalToConstant: 420),
+        ])
+        locationScrollHeight = locationScroll.heightAnchor.constraint(equalToConstant: 30)
+        locationScrollHeight?.isActive = true
+        let section = NSStackView(views: [heading, caption, locationScroll, add])
         section.orientation = .vertical
         section.alignment = .leading
         section.spacing = 8
@@ -660,6 +687,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             row.spacing = 8
             locationRows.addArrangedSubview(row)
         }
+        locationRows.layoutSubtreeIfNeeded()
+        locationScrollHeight?.constant = min(locationRows.fittingSize.height, locationRowsMaxHeight)
         // The rows only show in the Location theme: dimmed in the accent theme, still there to set up first.
         locationSection?.alphaValue = Theme.locationTheme ? 1 : 0.55
         if window?.contentView === panes["colours"] { resizeToFit(panes["colours"]) }
@@ -685,10 +714,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         let changes = pendingColours
         pendingColours = [:]
         guard !changes.isEmpty else { return }
+        // The well still tied to the open colour panel: the rebuilt row's well takes over, so the panel keeps working.
+        let activeKey = wells.first { $0.isActive }?.identifier?.rawValue
         AppDelegate.shared.updateSettings { s in
             for (k, v) in changes { s.locationColours[k] = v }
         }
         refreshColours()
+        if let activeKey, let well = wells.first(where: { $0.identifier?.rawValue == activeKey }) { well.activate(true) }
+    }
+
+    /// Every colour well in the rows.
+    private var wells: [NSColorWell] {
+        func find(_ v: NSView) -> [NSColorWell] { (v as? NSColorWell).map { [$0] } ?? v.subviews.flatMap(find) }
+        return find(locationRows)
     }
 
     @objc private func removeLocationColour(_ sender: NSButton) {
@@ -746,11 +784,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     }
 
     func qaSetLocationColour(key: String, hex: String) -> Bool {
-        func find(_ v: NSView) -> NSColorWell? {
-            if let w = v as? NSColorWell, w.identifier?.rawValue == key { return w }
-            return v.subviews.lazy.compactMap(find).first
-        }
-        guard let well = find(locationRows) else { return false }
+        guard let well = wells.first(where: { $0.identifier?.rawValue == key }) else { return false }
         well.color = NSColor(hex: hex)
         locationColourChanged(well)
         commitColours()

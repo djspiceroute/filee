@@ -569,7 +569,7 @@ def colours_suite(fx: dict) -> list:
 
 def icons_suite(fx: dict) -> list:
     """Interface icons (SPEC 3, Icons): Phosphor and the Filee symbols, the duotone accents, the weight rule and the SF
-    Symbols fallback, each set from Settings > Appearance and shot in light and dark (the window and 3x close-ups of the
+    Symbols fallback, each set from Settings > Icons and shot in light and dark (the window and 3x close-ups of the
     command bar, sidebar and title bar). Fake volumes (demoVolumes): no real disk shows."""
     A, B = fx["A"], fx["B"]
     backup = str(Path(A).parent / "Backup")
@@ -596,13 +596,13 @@ def icons_suite(fx: dict) -> list:
         # close-ups add their own memory. The budgets suite is the full gate (2 panes, 5 tabs).
         {"op": "expect", "label": "memory under 125 MB with the Phosphor icons drawn", "memoryBelowMB": 125},
         *close_ups("icons-01-phosphor"),
-        {"op": "settingsShow", "pane": "appearance"},
-        {"op": "expect", "label": "Settings > Appearance shows Phosphor, auto weight, duotone on",
+        {"op": "settingsShow", "pane": "icons"},
+        {"op": "expect", "label": "Settings > Icons shows Phosphor, auto weight, duotone on",
          "iconControls": ["phosphor", "auto", True]},
-        {"op": "settingsShots", "pane": "appearance", "name": "icons-02-settings"},
+        {"op": "settingsShots", "pane": "icons", "name": "icons-02-settings"},
 
         # The duotone switch: the features go back to plain template icons.
-        {"op": "iconSet", "duotone": False, "label": "Settings > Appearance: Duotone accents off"},
+        {"op": "iconSet", "duotone": False, "label": "Settings > Icons: Duotone accents off"},
         {"op": "expect", "label": "duotone off: features are plain template icons", "featureDuotone": False},
         {"op": "expect", "label": "settings.json has duotoneSymbols false", "iconControls": ["phosphor", "auto", False]},
         *close_ups("icons-03-no-duotone"),
@@ -614,7 +614,7 @@ def icons_suite(fx: dict) -> list:
         {"op": "settings", "set": {"iconWeight": "auto"}},
 
         # The SF Symbols set: Apple's icons everywhere, no duotone.
-        {"op": "iconSet", "set": "system", "label": "Settings > Appearance > Icons: SF Symbols"},
+        {"op": "iconSet", "set": "system", "label": "Settings > Icons: SF Symbols"},
         {"op": "expect", "label": "SF Symbols set", "iconSet": "system", "featureDuotone": False},
         {"op": "shots", "name": "icons-05-sf-symbols"},
         *close_ups("icons-05-sf-symbols"),
@@ -1267,7 +1267,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "icons", "finder"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.

@@ -359,6 +359,28 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 + "Spotlight only), path:part, re:regex. A walk needs a folder: the whole Mac is always searched with Spotlight. "
                 + "Temporary folders and network shares are always walked."),
         ])
+        // Icons: their own pane, so Appearance still fits a small screen (the panes don't scroll).
+        panes["icons"] = paneView(title: "Icons", rows: [
+            labeledPicker(
+                title: "Icons:",
+                options: [("phosphor", "Phosphor (Filee's own)"), ("system", "SF Symbols (Apple's)")],
+                initial: Theme.settings.iconSet,
+                store: { self.iconSetPopup = $0 },
+                action: #selector(changeIconSet(_:))),
+            labeledPicker(
+                title: "Icon weight:",
+                options: [("auto", "Bold when small, Regular when large"), ("regular", "Regular"), ("bold", "Bold")],
+                initial: Theme.settings.iconWeight,
+                store: { self.iconWeightPopup = $0 },
+                action: #selector(changeIconWeight(_:))),
+            labeledSwitch(
+                title: "Duotone accents on Filee symbols",
+                caption: "Filee's own features (Copy to Other, Size Browser, the drop stack, Location colours) get a soft "
+                    + "fill in the accent colour; folders and drives in the sidebar a soft fill in their own colour.",
+                initial: Theme.settings.duotoneSymbols,
+                store: { self.duotoneSwitch = $0 },
+                action: #selector(toggleDuotoneSymbols(_:))),
+        ])
         panes["appearance"] = paneView(title: "Appearance", rows: [
             labeledTextField(
                 title: "File list font:",
@@ -419,25 +441,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             captioned(buttonRow(titles: ["Accent Colour…"], actions: [#selector(openAppearanceSettings(_:))]),
                       caption: "The active pane's bar, its selection and the current folder take the macOS accent colour "
                         + "(System Settings > Appearance). A new accent applies at once."),
-            labeledPicker(
-                title: "Icons:",
-                options: [("phosphor", "Phosphor (Filee's own)"), ("system", "SF Symbols (Apple's)")],
-                initial: Theme.settings.iconSet,
-                store: { self.iconSetPopup = $0 },
-                action: #selector(changeIconSet(_:))),
-            labeledPicker(
-                title: "Icon weight:",
-                options: [("auto", "Bold when small, Regular when large"), ("regular", "Regular"), ("bold", "Bold")],
-                initial: Theme.settings.iconWeight,
-                store: { self.iconWeightPopup = $0 },
-                action: #selector(changeIconWeight(_:))),
-            labeledSwitch(
-                title: "Duotone accents on Filee symbols",
-                caption: "Filee's own features (Copy to Other, Size Browser, the drop stack, Location colours) get a soft "
-                    + "fill in the accent colour; folders and drives in the sidebar a soft fill in their own colour.",
-                initial: Theme.settings.duotoneSymbols,
-                store: { self.duotoneSwitch = $0 },
-                action: #selector(toggleDuotoneSymbols(_:))),
             labeledPicker(
                 title: "File size unit:",
                 options: [(false, "Base 2 (1 GB = 1024 MB)"), (true, "Base 10 (1 GB = 1000 MB)")],
@@ -1314,6 +1317,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ("features", "Features", "wrench.and.screwdriver"),
         ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
+        ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
     ]

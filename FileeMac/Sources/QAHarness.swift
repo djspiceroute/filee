@@ -1380,7 +1380,8 @@ final class QAHarness {
                 }
                 ok = ok && bar != nil && bar == accent
                 // The title bar's theme button shows the other theme.
-                let icon = wc.titleBar.themeButton.image?.accessibilityDescription ?? ""
+                // Its label, not the image's description: the image is a shared icon (Icons.symbol).
+                let icon = wc.titleBar.themeButton.accessibilityLabel() ?? ""
                 ok = ok && wc.titleBar.isDark == (t == "dark") && icon.contains(t == "dark" ? "light" : "dark")
             }
         }

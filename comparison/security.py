@@ -135,11 +135,17 @@ def idle_network(app: dict, folder: Path, session: Session, seconds: int = 30) -
 def cves(app: dict) -> dict:
     term = CVE_TERMS.get(app["name"], app["name"])
     url = "https://services.nvd.nist.gov/rest/json/cves/2.0?" + urllib.parse.urlencode({"keywordSearch": term}) + ("&keywordExactMatch" if " " in term else "")
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filee-compare"}), timeout=30) as resp:
-            data = json.load(resp)
-    except Exception as e:
-        return {"ok": False, "error": str(e)[:200], "term": term, "items": []}
+    data, error = None, ""
+    for attempt in range(4):  # NVD often times out or answers 503 for a moment
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filee-compare"}), timeout=60) as resp:
+                data = json.load(resp)
+            break
+        except Exception as e:
+            error = str(e)[:200]
+            time.sleep(10 * (attempt + 1))
+    if data is None:
+        return {"ok": False, "error": error, "term": term, "items": []}
     items = []
     name = app["name"].lower()
     for v in data.get("vulnerabilities", []):

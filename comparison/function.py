@@ -293,7 +293,13 @@ def run_app(app: dict, src: dict, session: Session, vol: Path, evidence: Path) -
     dest = job.folder("big")
     job.paste([src["big"]], dest)
     timings["big_s"] = wait_for(dest, 1, BIG_MB * 1024 * 1024, 300)
-    ok = (dest / "big.bin").exists() and sha(dest / "big.bin") == src["big_sha"]
+    # Some apps make the file at full size first and fill it after: check the contents until they match (60 s).
+    ok = False
+    for _ in range(30):
+        if (dest / "big.bin").exists() and sha(dest / "big.bin") == src["big_sha"]:
+            ok = True
+            break
+        time.sleep(2)
     record("big_file", ok, f"identical, {timings['big_s']} s" if ok else "missing or different")
     if timings["big_s"]:
         timings["big_mb_per_s"] = round(BIG_MB / max(timings["big_s"], 0.05))

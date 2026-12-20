@@ -165,8 +165,8 @@ def evaluate(app: dict, sig: dict, perms: dict, parts: dict, upd: dict, net: dic
     apple = any("Software Signing" in a or a.startswith("Apple Mac OS Application Signing") for a in sig["authorities"])
     ents = sig["entitlements"]
     risky = [k for k in RISKY_ENTITLEMENTS if ents.get(k)]
-    year = int(time.strftime("%Y"))
-    recent = [c for c in cve["items"] if c["published"][:4].isdigit() and int(c["published"][:4]) >= year - 5]
+    cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 5 * 365.25 * 86400))
+    recent = [c for c in cve["items"] if c["published"] >= cutoff]
     checks = {
         "signed": sig["valid"] and (apple or any(a.startswith(("Developer ID Application", "Apple Mac OS")) for a in sig["authorities"])),
         "notarised": apple or app["app_store"] or "notarized" in gk,

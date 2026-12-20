@@ -5,7 +5,7 @@ import Foundation
 public enum ServerAddress {
     /// Schemes macOS can mount, as Finder's Connect to Server does. `cifs` is an old name for SMB.
     public static let mountable: Set<String> = ["smb", "cifs", "afp", "nfs", "ftp", "http", "https"]
-    /// Schemes the field takes. `sftp` is accepted, kept in the recent list, and answered with a message for now.
+    /// Schemes the field takes. `sftp` is recognised and answered with a message for now (not mounted, not remembered).
     public static let accepted: Set<String> = mountable.union(["sftp"])
     /// The recent list's length, as in Finder.
     public static let recentLimit = 10

@@ -110,11 +110,12 @@ final class ConnectToServer {
         case .success(let u): url = u
         }
         let shown = ServerAddress.display(url)
-        AppDelegate.shared.rememberServer(url)
+        // SFTP isn't remembered: the recent list holds only addresses that connect.
         guard ServerAddress.isMountable(url) else {
             window.showMessage("macOS can't mount SFTP. Filee's own SFTP connections come later: use smb://, afp:// or ftp:// for now", error: true)
             return false
         }
+        AppDelegate.shared.rememberServer(url)
         qaLastURL = shown
         window.showMessage("Connecting to \(shown)…")
         if qaDryRun { return true }

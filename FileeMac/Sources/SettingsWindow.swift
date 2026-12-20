@@ -926,15 +926,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     static func secondsText(_ v: Double) -> String { String(format: "%.1f", v) }
 
-    /// For QA: 1 pane, laid out at the window's width, to draw without showing the window.
-    func qaPane(_ id: String) -> NSView? {
-        guard let v = panes[id], let stack = v.subviews.first as? NSStackView else { return nil }
-        refresh()
-        v.setFrameSize(NSSize(width: 480, height: max(150, stack.fittingSize.height)))
-        v.layoutSubtreeIfNeeded()
-        return v
-    }
-
     @objc private func editSettingsFile(_ sender: NSButton) {
         AppDelegate.shared.openConfig(AppDelegate.shared.config.settingsURL)
     }

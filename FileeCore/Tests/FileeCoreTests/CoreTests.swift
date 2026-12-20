@@ -741,6 +741,31 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(d.hideSingleTabBar, false)
     }
 
+    func testSizeBrowserSettings() throws {
+        let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
+        let d = try decode("{}")
+        XCTAssertEqual(d.sizeSkipPrivateFolders, true)
+        XCTAssertEqual(d.sizeSkipFolders, [])
+        XCTAssertEqual(d.sizeRefreshDelay, 1)
+        let s = try decode(#"{"sizeSkipPrivateFolders": false, "sizeSkipFolders": ["~/Library/Developer"], "sizeRefreshDelay": 99}"#)
+        XCTAssertEqual(s.sizeSkipPrivateFolders, false)
+        XCTAssertEqual(s.sizeSkipFolders, ["~/Library/Developer"])
+        XCTAssertEqual(s.sizeRefreshDelay, 10)
+        XCTAssertEqual(try decode(#"{"sizeRefreshDelay": 0}"#).sizeRefreshDelay, 0.2)
+        let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s)
+        // The switch off leaves only the listed folders; "~/" means the home folder.
+        let skip = PrivacyFolders.skipper(home: "/Users/x", privacy: false, extra: ["~/Library/Developer"])
+        XCTAssertFalse(skip("/Users/x/Desktop"))
+        XCTAssertFalse(skip("/Users/x/Library/Containers/com.example.other"))
+        XCTAssertTrue(skip("/Users/x/Library/Developer"))
+        let on = PrivacyFolders.skipper(home: "/Users/x")
+        XCTAssertTrue(on("/Users/x/Desktop"))
+        XCTAssertTrue(on("/Users/x/Library/Containers/com.example.other"))
+        XCTAssertFalse(on("/Users/x/Library/Containers"))
+        XCTAssertFalse(on("/Users/x/Projects"))
+    }
+
     func testNewSettingsPaneFieldsRoundTrip() throws {
         let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
         let s = try decode(#"""

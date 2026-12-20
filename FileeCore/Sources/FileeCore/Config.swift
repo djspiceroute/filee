@@ -58,6 +58,12 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sizeUnitBase1000: Bool
     /// Hide a pane's tab bar while it has a single tab.
     public var hideSingleTabBar: Bool
+    /// Size Browser: skip the folders macOS guards with a privacy prompt (`PrivacyFolders`) when a walk starts above them.
+    public var sizeSkipPrivateFolders: Bool
+    /// Size Browser: more folders every walk leaves out ("~/Library/Developer"), unless the walk starts inside one.
+    public var sizeSkipFolders: [String]
+    /// Size Browser: seconds of quiet after a change on disk before the changed folders are read again (0.2-10).
+    public var sizeRefreshDelay: Double
 
     public init() {
         fontName = "System"
@@ -90,6 +96,9 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = nil
         sizeUnitBase1000 = false
         hideSingleTabBar = false
+        sizeSkipPrivateFolders = true
+        sizeSkipFolders = []
+        sizeRefreshDelay = 1
     }
 
     public init(from decoder: Decoder) throws {
@@ -120,6 +129,9 @@ public struct Settings: Codable, Equatable, Sendable {
         defaultConflictChoice = (try? c.decodeIfPresent(ConflictChoice.self, forKey: .defaultConflictChoice))?.flatMap { $0 } ?? d.defaultConflictChoice
         sizeUnitBase1000 = try c.decodeIfPresent(Bool.self, forKey: .sizeUnitBase1000) ?? d.sizeUnitBase1000
         hideSingleTabBar = try c.decodeIfPresent(Bool.self, forKey: .hideSingleTabBar) ?? d.hideSingleTabBar
+        sizeSkipPrivateFolders = try c.decodeIfPresent(Bool.self, forKey: .sizeSkipPrivateFolders) ?? d.sizeSkipPrivateFolders
+        sizeSkipFolders = try c.decodeIfPresent([String].self, forKey: .sizeSkipFolders) ?? d.sizeSkipFolders
+        sizeRefreshDelay = min(10, max(0.2, try c.decodeIfPresent(Double.self, forKey: .sizeRefreshDelay) ?? d.sizeRefreshDelay))
     }
 
     public static var fileText: String {

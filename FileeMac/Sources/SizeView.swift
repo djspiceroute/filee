@@ -129,10 +129,8 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     private var pendingAll = false
     private var quiet: DispatchWorkItem?
     private var refreshToken: CancelToken?
-    static let quietSeconds = 1.0
-
-    /// For QA: folders skipped like the privacy ones (a test can't touch the real Desktop).
-    static var qaSkipped: [String] = []
+    /// The skip settings the tree was walked with: a change in Settings walks again.
+    private var skipKey = SizeView.currentSkipKey
     /// For QA: how long the last walk took, and how many FSEvents refreshes were applied.
     private(set) var lastWalkMs = 0.0
     private(set) var refreshCount = 0
@@ -213,9 +211,15 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         startWalk(path)
     }
 
-    /// What a walk leaves out: the privacy folders, Filee's own container excepted.
+    /// What a walk leaves out (Settings > Features > Size Browser): the privacy folders, Filee's own container
+    /// excepted, and the folders Nic listed.
     private static func skipper() -> (String) -> Bool {
-        PrivacyFolders.skipper(ownContainers: [Bundle.main.bundleIdentifier ?? ""], extra: qaSkipped)
+        PrivacyFolders.skipper(privacy: Theme.settings.sizeSkipPrivateFolders, ownContainers: [Bundle.main.bundleIdentifier ?? ""],
+                               extra: Theme.settings.sizeSkipFolders)
+    }
+
+    private static var currentSkipKey: String {
+        "\(Theme.settings.sizeSkipPrivateFolders)|" + Theme.settings.sizeSkipFolders.joined(separator: "\u{0}")
     }
 
     private func startWalk(_ path: String) {
@@ -228,6 +232,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         walkToken = token
         walkingRoot = path
         tree = nil
+        skipKey = Self.currentSkipKey
         watch(path)
         let skip = Self.skipper()
         let started = Profile.now
@@ -245,7 +250,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         refreshRows()
     }
 
-    /// For QA (a new skip list): walks the tree's root again.
+    /// A new skip list: walks the tree's root again.
     func rewalk() {
         guard let root = walkingRoot ?? tree?.root else { return }
         startWalk(root)
@@ -277,7 +282,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         quiet?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.applyChanges() }
         quiet = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.quietSeconds, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Theme.settings.sizeRefreshDelay, execute: work)
     }
 
     /// After 1 s of quiet: reads the changed folders again in the background. A walk or a refresh that still runs
@@ -386,7 +391,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             let u = t.nodes[n].total
             text = "\(Format.size(u.bytes, base1000: unit)) in \(Count.of(u.files, "file", "files")), \(Count.of(u.folders, "folder", "folders"))"
             if t.unreadable > 0 { text += " · \(Count.of(t.unreadable, "folder", "folders")) unreadable" }
-            if t.skipped > 0 { text += " · \(Count.of(t.skipped, "private folder", "private folders")) skipped (open one to size it)" }
+            if t.skipped > 0 { text += " · \(Count.of(t.skipped, "folder", "folders")) skipped (open one to size it)" }
         } else {
             text = "Sizing…"
         }
@@ -500,6 +505,8 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     func beginInlineRename() -> Bool { false }
 
     func styleChanged() {
+        // New skip settings: the tree was walked without them.
+        if skipKey != Self.currentSkipKey, walkingRoot != nil || tree != nil { rewalk() }
         table.rowHeight = Theme.rowHeight
         table.backgroundColor = Theme.bg
         scroll.backgroundColor = Theme.bg

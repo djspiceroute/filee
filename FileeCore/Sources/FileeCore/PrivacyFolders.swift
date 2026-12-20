@@ -19,12 +19,16 @@ public enum PrivacyFolders {
     public static let perAppParents = ["Library/Containers", "Library/Group Containers"]
 
     /// A test for `SizeTree.build(skip:)`. `ownContainers` are the names under the per-app parents that stay in the
-    /// walk (Filee's own container). `extra` adds folders (settings, QA).
-    public static func skipper(home: String = NSHomeDirectory(), ownContainers: Set<String> = [], extra: [String] = []) -> (String) -> Bool {
+    /// walk (Filee's own container). `extra` adds folders (settings `sizeSkipFolders`, "~" allowed).
+    /// `privacy` false (settings `sizeSkipPrivateFolders`) leaves only `extra`.
+    public static func skipper(home: String = NSHomeDirectory(), privacy: Bool = true, ownContainers: Set<String> = [],
+                               extra: [String] = []) -> (String) -> Bool {
         let h = DirectoryLister.normalised(home)
-        var exact = Set(homeFolders.map { DirectoryLister.join(h, $0) })
-        for p in extra { exact.insert(DirectoryLister.normalised(p)) }
-        let parents = Set(perAppParents.map { DirectoryLister.join(h, $0) })
+        var exact = privacy ? Set(homeFolders.map { DirectoryLister.join(h, $0) }) : []
+        for p in extra where !p.isEmpty {
+            exact.insert(DirectoryLister.normalised(p == "~" ? h : p.hasPrefix("~/") ? DirectoryLister.join(h, String(p.dropFirst(2))) : p))
+        }
+        let parents = privacy ? Set(perAppParents.map { DirectoryLister.join(h, $0) }) : []
         return { path in
             if exact.contains(path) { return true }
             let parent = (path as NSString).deletingLastPathComponent

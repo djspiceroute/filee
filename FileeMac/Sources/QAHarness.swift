@@ -301,6 +301,9 @@ final class QAHarness {
                     case "defaultConflictChoice": return s.defaultConflictChoice?.rawValue == v as? String
                     case "revealInNewTab": return s.revealInNewTab == v as? Bool
                     case "hideSingleTabBar": return s.hideSingleTabBar == v as? Bool
+                    case "sizeSkipFolders": return s.sizeSkipFolders == v as? [String]
+                    case "sizeSkipPrivateFolders": return s.sizeSkipPrivateFolders == v as? Bool
+                    case "sizeRefreshDelay": return s.sizeRefreshDelay == (v as? NSNumber)?.doubleValue
                     default: return true
                     }
                 }
@@ -335,11 +338,30 @@ final class QAHarness {
             record(step, ok: check(step), observed(step))
             done()
 
-        case "sizeSkip":
-            // Folders the Size Browser skips like the privacy ones (QA can't touch the real Desktop), then a new walk.
-            SizeView.qaSkipped = (step["paths"] as? [String] ?? []).map { $0.expandingHome }
-            (pane(step).fileView as? SizeView)?.rewalk()
-            record(step)
+        case "settingsPane":
+            // Draws 1 pane of the Settings window without showing it (QA never brings Filee to the front).
+            if let v = SettingsWindowController.shared.qaPane(step["pane"] as? String ?? "general"),
+               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                // In the window's theme, on the window background (the pane alone draws none).
+                let appearance = wc.window?.effectiveAppearance ?? NSAppearance.currentDrawing()
+                v.appearance = appearance
+                v.cacheDisplay(in: v.bounds, to: rep)
+                v.appearance = nil
+                let image = NSImage(size: v.bounds.size)
+                image.lockFocus()
+                appearance.performAsCurrentDrawingAppearance {
+                    NSColor.windowBackgroundColor.setFill()
+                    NSRect(origin: .zero, size: v.bounds.size).fill()
+                }
+                rep.draw(in: NSRect(origin: .zero, size: v.bounds.size))
+                image.unlockFocus()
+                if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: out.appendingPathComponent("\(step["name"] as? String ?? "settings-\(index)").png"))
+                }
+                record(step)
+            } else {
+                record(step, ok: false)
+            }
             done()
 
         case "waitSizeWalk":

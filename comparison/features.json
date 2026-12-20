@@ -95,7 +95,7 @@
       "patterns": [
         "path bar",
         "breadcrumb",
-        "show path"
+        "show path\\b(?! finder)"
       ]
     },
     {
@@ -277,7 +277,7 @@
       "area": "Files",
       "weight": 2,
       "patterns": [
-        "duplicate"
+        "duplicate(?! (active |current )?tab| window)"
       ]
     },
     {
@@ -410,7 +410,7 @@
       "weight": 1,
       "patterns": [
         "synchroni[sz]e",
-        "> sync"
+        "> sync(?! browsing)"
       ]
     },
     {
@@ -532,9 +532,10 @@
       "area": "Search",
       "weight": 1,
       "patterns": [
-        "contents",
+        "search (in|inside) contents",
         "find in files",
-        "content search"
+        "content search",
+        "(find|search).*contents"
       ]
     },
     {
@@ -560,7 +561,6 @@
       "patterns": [
         "actions?$",
         "script",
-        "services",
         "custom command",
         "user command",
         "custom action"
@@ -586,10 +586,11 @@
       "weight": 1,
       "patterns": [
         "\\bs3\\b",
-        "google drive",
-        "dropbox",
-        "onedrive",
-        "cloud"
+        "connect to (google drive|dropbox|onedrive|.*cloud)",
+        "cloud (storage|connection|account|service)",
+        "icloud link",
+        "google drive account",
+        "new (dropbox|onedrive|google drive) connection"
       ]
     },
     {

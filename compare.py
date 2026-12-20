@@ -70,6 +70,40 @@ def run_area(area: str, apps: list[dict], args, evidence: Path) -> dict:
     raise ValueError(area)
 
 
+def rescore(results: dict, evidence: Path):
+    """Apply scoring fixes to a finished run without measuring again: security and features are scored from the
+    evidence they saved (codesign, bundle, network, CVEs; the menu dump)."""
+    from comparison import features, security
+    areas = results.get("areas", {})
+    by_name = {a["name"]: a for a in results["apps"]}
+    sec = areas.get("security", {}).get("apps", {})
+    for name, r in sec.items():
+        ev = security.evaluate(by_name[name], r["codesign"], r["permissions_asked"], r["bundle"], r["updates"],
+                               r["idle_network"], r["cves"])
+        r.update(ev)
+    feat = areas.get("features")
+    if feat:
+        fs = features.load()
+        feat["features"] = [{k: f[k] for k in ("id", "name", "area", "weight")} for f in fs]
+        for name, r in feat["apps"].items():
+            menus = evidence / by_name[name]["slug"] / "menus.json"
+            items = (json.loads(menus.read_text(encoding="utf-8")).get("items") or []) if menus.exists() else []
+            if not items:
+                continue
+            r["found"] = features.match(fs, items)
+            got = sum(f["weight"] for f in fs if r["found"][f["id"]])
+            r["score"] = round(100 * got / sum(f["weight"] for f in fs))
+    func = areas.get("functionality", {}).get("apps", {})
+    for r in func.values():
+        u = (r.get("checks") or {}).get("undo")
+        # Older runs failed an Undo that worked when the press answered with a title but not ok.
+        if u and u["ok"] is False and u["detail"].endswith("the pasted folder is gone") and not u["detail"].startswith("None"):
+            u["ok"] = True
+        checks = [c["ok"] for c in (r.get("checks") or {}).values() if c["ok"] is not None]
+        if checks and "score" in r:
+            r["score"] = round(100 * sum(checks) / len(checks))
+
+
 def summary(results: dict) -> list[dict]:
     rows = []
     for app in results["apps"]:
@@ -143,13 +177,17 @@ def main() -> int:
     ap.add_argument("--no-network", action="store_true", help="skip the 30 s idle network check per app")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--export-only", action="store_true")
+    ap.add_argument("--rescore", action="store_true", help="score security and features again from the saved evidence, then export")
     args = ap.parse_args()
     args.judges = [] if args.judges == "none" else [j.strip() for j in args.judges.split(",") if j.strip()]
     out = args.out or default_out()
     out.mkdir(parents=True, exist_ok=True)
     results_file = out / "results.json"
     previous = json.loads(results_file.read_text(encoding="utf-8")) if results_file.exists() else {}
-    if args.export_only:
+    if args.rescore:
+        rescore(previous, out / "evidence")
+        results_file.write_text(json.dumps(previous, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.export_only or args.rescore:
         export(previous, out)
         return 0
 

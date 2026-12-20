@@ -168,13 +168,15 @@ def cves(app: dict) -> dict:
 
 def evaluate(app: dict, sig: dict, perms: dict, parts: dict, upd: dict, net: dict | None, cve: dict) -> dict:
     gk = sig["gatekeeper"].lower()
+    gk_ok = ": accepted" in gk
     apple = any("Software Signing" in a or a.startswith("Apple Mac OS Application Signing") for a in sig["authorities"])
     ents = sig["entitlements"]
     risky = [k for k in RISKY_ENTITLEMENTS if ents.get(k)]
     cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 5 * 365.25 * 86400))
     recent = [c for c in cve["items"] if c["published"] >= cutoff]
     checks = {
-        "signed": sig["valid"] and (apple or any(a.startswith(("Developer ID Application", "Apple Mac OS")) for a in sig["authorities"])),
+        # A strict deep verify can fail on a bundle that Gatekeeper accepts (Setapp apps): Gatekeeper's verdict counts too.
+        "signed": (sig["valid"] or gk_ok) and (apple or any(a.startswith(("Developer ID Application", "Apple Mac OS")) for a in sig["authorities"])),
         "notarised": apple or app["app_store"] or "notarized" in gk,
         "hardened": "runtime" in sig["flags"] or apple,
         "sandbox": bool(ents.get("com.apple.security.app-sandbox")),

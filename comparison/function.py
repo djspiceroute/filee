@@ -315,8 +315,11 @@ def run_app(app: dict, src: dict, session: Session, vol: Path, evidence: Path) -
     if leftover:
         job.dismiss(leftover)
     gone = not (dest / "undo-me").exists()
-    record("undo", arrived and gone and u.get("ok"), f"{u.get('title') or u.get('error')}; " +
-           ("the pasted folder is gone" if gone else "the pasted folder is still there"))
+    if not arrived:  # nothing to undo: no verdict
+        record("undo", None, "the paste didn't arrive in 30 s")
+    else:
+        record("undo", gone and bool(u.get("ok") or u.get("title")), f"{u.get('title') or u.get('error')}; " +
+               ("the pasted folder is gone" if gone else "the pasted folder is still there"))
     session.close(app, [vol / app["slug"] / x for x in ("odd", "small", "big", "undo")])
     return {"checks": res, "timings": timings}
 

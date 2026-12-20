@@ -362,6 +362,8 @@ Results show in the active pane as a virtual folder (decision 34). Every file ac
 | `state.json`       | Window frame, panes, pane split, tabs, views per folder, recent folders, stack | -      |
 | `logs/actions.log` | Output of background actions                                       | -      |
 
+**Settings window** (⌘,, DJ, 20th December 2026): every option above that a person changes has a control, mouse-first. Panes: General (default file browser, Edit settings.json…, Show Settings Folder), Window (command bar, sidebar and its width, preview, single or dual pane, Make Panes Equal Width: the front window's layout, through the same commands as the View menu, kept in `state.json`), Browser (invisible files, default view, new tab folder, reveal, spring-loaded folders, list columns), Sidebar (Favourites and Jumps as editable tables with + and −, Favourites reorderable; Clear Recent Folders, Clear Drop Stack), Features (vim keys, terminal app, keybindings.json and actions.json, conflict policy), Appearance (fonts and sizes, thumbnails, New today, corners, theme, Accent Colour… opens System Settings > Appearance, size unit, single tab bar), Finder. `volumeIcons` stays in `settings.json`. The controls show the live values each time the window comes forward. QA suite `settings` draws every pane in light and dark and drives each control.
+
 ---
 
 ## 9. Quality

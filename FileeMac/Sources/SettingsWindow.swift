@@ -2,11 +2,12 @@ import AppKit
 import FileeCore
 import UniformTypeIdentifiers
 
-/// The Settings window (⌘,): a toolbar of panes, matching Path Finder's own Settings
-/// window (General / Browser / Features / Appearance / Finder). Only General (the
-/// default-file-browser toggle) and Finder (hide desktop, quit Finder on launch) have
-/// real content today; the rest are placeholders so the toolbar's shape is right.
-final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
+/// The Settings window (⌘,): a toolbar of panes (General / Window / Browser / Sidebar / Features /
+/// Appearance / Finder). Every control writes the same key the menus, the command bar and
+/// settings.json use: settings.json keys go through `AppDelegate.updateSettings`, the window layout
+/// (state.json) goes through the active window's own commands, so a menu item and its Settings
+/// control never disagree.
+final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
     static let shared = SettingsWindowController()
 
     private var panes: [String: NSView] = [:]
@@ -39,6 +40,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private var themePopup: NSPopUpButton?
     private var sizeUnitPopup: NSPopUpButton?
     private var hideTabBarSwitch: NSSwitch?
+    // Window pane (state.json: the active window's layout)
+    private var commandBarSwitch: NSSwitch?
+    private var sidebarSwitch: NSSwitch?
+    private var previewSwitch: NSSwitch?
+    private var dualPaneSwitch: NSSwitch?
+    private var sidebarWidthSlider: NSSlider?
+    private var sidebarWidthValueLabel: NSTextField?
+    // Browser pane: list columns
+    private var columnChecks: [ListColumn: NSButton] = [:]
+    // Sidebar pane
+    private var favouritesTable: SettingsListTable?
+    private var jumpsTable: SettingsListTable?
 
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300),
@@ -49,8 +62,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         // Width stays fixed; height is sized per pane in selectPane(_:), from that pane's own content —
         // Appearance (the tallest) needs far more than General's single switch.
         window.contentMinSize = NSSize(width: 480, height: 150)
-        window.contentMaxSize = NSSize(width: 480, height: 800)
+        window.contentMaxSize = NSSize(width: 480, height: 900)
         super.init(window: window)
+        window.delegate = self
         let toolbar = NSToolbar(identifier: "SettingsToolbar")
         toolbar.delegate = self
         toolbar.displayMode = .iconAndLabel
@@ -68,6 +82,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     /// toggle from live OS/settings state (another app, or Terminal, may have changed
     /// it while the window was closed).
     func show() {
+        refresh()
+        window?.center()
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Settings can change behind the window's back (a menu item, the command bar, a drag of the
+    /// sidebar edge, settings.json in an editor): coming back to it shows the live values.
+    func windowDidBecomeKey(_ notification: Notification) { refresh() }
+
+    /// Every control from the live settings, state and OS values.
+    func refresh() {
         defaultBrowserSwitch?.state = FinderIntegration.isDefaultFileViewer() ? .on : .off
         hideDesktopSwitch?.state = FinderIntegration.isDesktopHidden() ? .on : .off
         quitFinderSwitch?.state = Theme.settings.quitFinderOnLaunch ? .on : .off
@@ -94,10 +121,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         if let idx = themeOptions.firstIndex(of: AppDelegate.shared.state.theme) { themePopup?.selectItem(at: idx) }
         sizeUnitPopup?.selectItem(at: Theme.settings.sizeUnitBase1000 ? 1 : 0)
         hideTabBarSwitch?.state = Theme.settings.hideSingleTabBar ? .on : .off
-        window?.center()
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
+        favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
+        jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
+        refreshLayout()
+    }
+
+    /// The Window pane: the active window's layout, as its menus and command bar show it.
+    private func refreshLayout() {
+        guard let w = AppDelegate.shared.activeWindow else { return }
+        commandBarSwitch?.state = w.toolbarVisible ? .on : .off
+        sidebarSwitch?.state = w.sidebarVisible ? .on : .off
+        previewSwitch?.state = w.previewVisible ? .on : .off
+        dualPaneSwitch?.state = w.dualPane ? .on : .off
+        sidebarWidthSlider?.doubleValue = Double(w.sidebarWidth)
+        sidebarWidthValueLabel?.stringValue = "\(Int(w.sidebarWidth))"
     }
 
     // MARK: Panes
@@ -111,6 +149,48 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 initial: FinderIntegration.isDefaultFileViewer(),
                 store: { self.defaultBrowserSwitch = $0 },
                 action: #selector(toggleDefaultBrowser(_:))),
+            captioned(buttonRow(titles: ["Edit settings.json…", "Show Settings Folder"],
+                                actions: [#selector(editSettingsFile(_:)), #selector(revealSettingsFolder(_:))]),
+                      caption: "Every control in this window writes settings.json or state.json in ~/.filee. "
+                        + "Changes made in an editor apply as soon as the file is saved."),
+        ])
+        panes["window"] = paneView(title: "Window Layout", rows: [
+            labeledSwitch(
+                title: "Show the command bar",
+                caption: "The row of buttons under the title bar: file commands, Sort, views, panes, sidebar. "
+                    + "Also View > Show or Hide Toolbar.",
+                initial: AppDelegate.shared.state.toolbarVisible,
+                store: { self.commandBarSwitch = $0 },
+                action: #selector(toggleCommandBar(_:))),
+            labeledSwitch(
+                title: "Show the sidebar",
+                caption: "Favourites, volumes, recent folders and the Drop Stack. Also ⌘B.",
+                initial: AppDelegate.shared.state.sidebarVisible,
+                store: { self.sidebarSwitch = $0 },
+                action: #selector(toggleSidebar(_:))),
+            labeledSlider(
+                title: "Sidebar width:",
+                range: Double(BrowserWindowController.sidebarWidths.lowerBound)...Double(BrowserWindowController.sidebarWidths.upperBound),
+                initial: AppDelegate.shared.state.sidebarWidth,
+                store: { self.sidebarWidthSlider = $0 },
+                valueLabelStore: { self.sidebarWidthValueLabel = $0 },
+                action: #selector(changeSidebarWidth(_:))),
+            labeledSwitch(
+                title: "Show the preview pane",
+                caption: "A live Quick Look of the selected file and its details, right of the panes. "
+                    + "Also View > Show or Hide Preview.",
+                initial: AppDelegate.shared.state.previewVisible,
+                store: { self.previewSwitch = $0 },
+                action: #selector(togglePreview(_:))),
+            labeledSwitch(
+                title: "Dual pane",
+                caption: "2 panes side by side (⌘2), or 1 (⌘1). Drag the line between them to give one more room.",
+                initial: AppDelegate.shared.state.dualPane,
+                store: { self.dualPaneSwitch = $0 },
+                action: #selector(toggleDualPane(_:))),
+            captioned(buttonRow(titles: ["Make Panes Equal Width"], actions: [#selector(equalPanes(_:))]),
+                      caption: "Also a double-click on the line between the panes, or View > Make Panes Equal Width. "
+                        + "These apply to the front window and come back at the next launch."),
         ])
         panes["finder"] = paneView(title: "Finder", rows: [
             labeledSwitch(
@@ -157,6 +237,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 initial: Theme.settings.springLoadedFolders,
                 store: { self.springLoadedSwitch = $0 },
                 action: #selector(toggleSpringLoadedFolders(_:))),
+            columnsRow(),
+        ])
+        panes["sidebar"] = paneView(title: "Sidebar", rows: [
+            captioned(favouritesEditor(),
+                      caption: "Double-click a name or path to change it. The sidebar shows them as a tree by path. "
+                        + "Also the + in the sidebar's Favourites heading, or ⇧⌘F."),
+            captioned(jumpsEditor(),
+                      caption: "⌘J, then the letter, goes to the folder."),
+            captioned(buttonRow(titles: ["Clear Recent Folders", "Clear Drop Stack"],
+                                actions: [#selector(clearRecent(_:)), #selector(clearDropStack(_:))]),
+                      caption: "Volume icons (volumeIcons) are set in settings.json: Edit settings.json… in General."),
         ])
         panes["features"] = paneView(title: "Features", rows: [
             labeledSwitch(
@@ -236,6 +327,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
                 initial: AppDelegate.shared.state.theme,
                 store: { self.themePopup = $0 },
                 action: #selector(changeTheme(_:))),
+            captioned(buttonRow(titles: ["Accent Colour…"], actions: [#selector(openAppearanceSettings(_:))]),
+                      caption: "The active pane's bar, its selection and the current folder take the macOS accent colour "
+                        + "(System Settings > Appearance). A new accent applies at once."),
             labeledPicker(
                 title: "File size unit:",
                 options: [(false, "Base 2 (1 GB = 1024 MB)"), (true, "Base 10 (1 GB = 1000 MB)")],
@@ -388,6 +482,108 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         row.orientation = .horizontal
         row.spacing = 8
         return row
+    }
+
+    /// A control row with a small grey caption under it, like labeledSwitch's.
+    private func captioned(_ view: NSView, caption: String) -> NSView {
+        let captionLabel = NSTextField(wrappingLabelWithString: caption)
+        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.font = .systemFont(ofSize: 11)
+        captionLabel.preferredMaxLayoutWidth = 408
+        let column = NSStackView(views: [view, captionLabel])
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.spacing = 4
+        return column
+    }
+
+    /// The list view's columns (settings.json `columns`), as checkboxes: the same list the header's
+    /// right-click menu shows. Name always shows.
+    private func columnsRow() -> NSView {
+        let title = NSTextField(labelWithString: "List columns:")
+        let grid = NSGridView(numberOfColumns: 4, rows: 0)
+        grid.rowSpacing = 6
+        grid.columnSpacing = 14
+        var row: [NSView] = []
+        for c in ListColumn.allCases where c != .name {
+            let b = NSButton(checkboxWithTitle: c.title, target: self, action: #selector(toggleListColumn(_:)))
+            b.identifier = NSUserInterfaceItemIdentifier("column." + c.rawValue)
+            b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off
+            columnChecks[c] = b
+            row.append(b)
+            if row.count == 4 { grid.addRow(with: row); row = [] }
+        }
+        if !row.isEmpty { grid.addRow(with: row + Array(repeating: NSGridCell.emptyContentView, count: 4 - row.count)) }
+        return captioned(
+            {
+                let v = NSStackView(views: [title, grid])
+                v.orientation = .vertical
+                v.alignment = .leading
+                v.spacing = 6
+                return v
+            }(),
+            caption: "Name always shows. Also a right-click on the list's column headers.")
+    }
+
+    private func favouritesEditor() -> NSView {
+        let t = SettingsListTable(title: "Favourites", columns: [("Name", 130), ("Folder", 260)], reorderable: true)
+        t.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
+        t.onAdd = { [weak self] in self?.chooseFolder { url in
+            let path = url.path.abbreviatingHome
+            AppDelegate.shared.updateSettings { s in
+                guard !s.favourites.contains(where: { $0.path.expandingHome == url.path }) else { return }
+                s.favourites.append(.init(url.lastPathComponent, path))
+            }
+            self?.refresh()
+        } }
+        t.onChange = { [weak self] rows in
+            AppDelegate.shared.updateSettings { s in
+                s.favourites = rows.filter { !$0[1].isEmpty }.map { .init($0[0].isEmpty ? ($0[1] as NSString).lastPathComponent : $0[0], $0[1]) }
+            }
+            self?.refresh()
+        }
+        favouritesTable = t
+        return t
+    }
+
+    private func jumpsEditor() -> NSView {
+        let t = SettingsListTable(title: "Jumps", columns: [("Letter", 60), ("Folder", 330)], reorderable: false)
+        t.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
+        t.onAdd = { [weak self] in self?.chooseFolder { url in
+            AppDelegate.shared.updateSettings { s in
+                let free = "abcdefghijklmnopqrstuvwxyz".map(String.init).first { s.jumps[$0] == nil } ?? "z"
+                s.jumps[free] = url.path.abbreviatingHome
+            }
+            self?.refresh()
+        } }
+        t.onChange = { [weak self] rows in
+            AppDelegate.shared.updateSettings { s in
+                var jumps: [String: String] = [:]
+                for r in rows {
+                    // 1 letter or digit, lower case: what ⌘J then a key can reach.
+                    let key = r[0].trimmingCharacters(in: .whitespaces).lowercased()
+                    guard key.count == 1, key.first?.isLetter == true || key.first?.isNumber == true, !r[1].isEmpty else { continue }
+                    jumps[key] = r[1]
+                }
+                s.jumps = jumps
+            }
+            self?.refresh()
+        }
+        jumpsTable = t
+        return t
+    }
+
+    private func chooseFolder(_ then: @escaping (URL) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory())
+        guard let w = window else { return }
+        panel.beginSheetModal(for: w) { r in
+            guard r == .OK, let url = panel.url else { return }
+            then(url)
+        }
     }
 
     private weak var fontTarget: NSTextField?
@@ -563,11 +759,119 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
 
+    @objc private func editSettingsFile(_ sender: NSButton) {
+        AppDelegate.shared.openConfig(AppDelegate.shared.config.settingsURL)
+    }
+
+    @objc private func revealSettingsFolder(_ sender: NSButton) {
+        NSWorkspace.shared.activateFileViewerSelecting([AppDelegate.shared.config.settingsURL])
+    }
+
+    // Window pane: each runs the window's own command, so the menu's check marks and state.json follow.
+    private func layoutCommand(_ id: String, wanted: Bool, current: (BrowserWindowController) -> Bool) {
+        guard let w = AppDelegate.shared.activeWindow else { return }
+        if current(w) != wanted { _ = w.perform(id) }
+        refreshLayout()
+    }
+
+    @objc private func toggleCommandBar(_ sender: NSSwitch) {
+        layoutCommand("toggleToolbar", wanted: sender.state == .on) { $0.toolbarVisible }
+    }
+
+    @objc private func toggleSidebar(_ sender: NSSwitch) {
+        layoutCommand("toggleSidebar", wanted: sender.state == .on) { $0.sidebarVisible }
+    }
+
+    @objc private func togglePreview(_ sender: NSSwitch) {
+        layoutCommand("togglePreview", wanted: sender.state == .on) { $0.previewVisible }
+    }
+
+    @objc private func toggleDualPane(_ sender: NSSwitch) {
+        layoutCommand(sender.state == .on ? "dualPane" : "singlePane", wanted: sender.state == .on) { $0.dualPane }
+    }
+
+    @objc private func changeSidebarWidth(_ sender: NSSlider) {
+        let value = sender.doubleValue.rounded()
+        sender.doubleValue = value
+        sidebarWidthValueLabel?.stringValue = "\(Int(value))"
+        AppDelegate.shared.activeWindow?.setSidebarWidth(CGFloat(value))
+    }
+
+    @objc private func equalPanes(_ sender: NSButton) {
+        _ = AppDelegate.shared.activeWindow?.perform("equalPanes")
+    }
+
+    @objc private func toggleListColumn(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue.replacingOccurrences(of: "column.", with: "") else { return }
+        var cols = Theme.settings.columns
+        if sender.state == .on { if !cols.contains(id) { cols.append(id) } } else { cols.removeAll { $0 == id } }
+        AppDelegate.shared.saveColumns(cols)
+    }
+
+    @objc private func clearRecent(_ sender: NSButton) {
+        AppDelegate.shared.clearRecent()
+    }
+
+    @objc private func clearDropStack(_ sender: NSButton) {
+        AppDelegate.shared.clearStack()
+    }
+
+    @objc private func openAppearanceSettings(_ sender: NSButton) {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.Appearance-Settings.extension") { NSWorkspace.shared.open(u) }
+    }
+
+    // MARK: QA
+
+    /// QA (qa.py): shows a pane without taking the focus (QA never activates Filee) and returns its view to draw.
+    func qaShow(pane id: String) -> NSView? {
+        guard let pane = panes[id], let window else { return nil }
+        refresh()
+        window.contentView = pane
+        window.toolbar?.selectedItemIdentifier = .init(id)
+        resizeToFit(pane)
+        window.orderFront(nil)
+        pane.layoutSubtreeIfNeeded()
+        return pane
+    }
+
+    /// QA: sets 1 control as a click would, and sends its action. False when the key is unknown.
+    func qaSet(_ key: String, _ value: Any) -> Bool {
+        let on = (value as? Bool) == true
+        func flip(_ s: NSSwitch?) -> Bool {
+            guard let s, let a = s.action else { return false }
+            s.state = on ? .on : .off
+            return NSApp.sendAction(a, to: self, from: s)
+        }
+        switch key {
+        case "commandBar": return flip(commandBarSwitch)
+        case "sidebar": return flip(sidebarSwitch)
+        case "preview": return flip(previewSwitch)
+        case "dualPane": return flip(dualPaneSwitch)
+        case "sidebarWidth":
+            guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
+            s.doubleValue = n.doubleValue
+            return NSApp.sendAction(a, to: self, from: s)
+        case "equalPanes": equalPanes(NSButton()); return true
+        case "clearRecent": clearRecent(NSButton()); return true
+        default:
+            if key.hasPrefix("column."), let c = ListColumn(rawValue: String(key.dropFirst(7))), let b = columnChecks[c] {
+                b.state = on ? .on : .off
+                toggleListColumn(b)
+                return true
+            }
+            if key == "favourites", let rows = value as? [[String]] { favouritesTable?.commit(rows); return true }
+            if key == "jumps", let rows = value as? [[String]] { jumpsTable?.commit(rows); return true }
+            return false
+        }
+    }
+
     // MARK: NSToolbarDelegate
 
     private let toolbarInfo: [(String, String, String)] = [
         ("general", "General", "gearshape"),
+        ("window", "Window", "macwindow"),
         ("browser", "Browser", "safari"),
+        ("sidebar", "Sidebar", "sidebar.left"),
         ("features", "Features", "wrench.and.screwdriver"),
         ("appearance", "Appearance", "paintbrush"),
         ("finder", "Finder", "folder"),
@@ -611,4 +915,134 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         let height = min(max(stack.fittingSize.height, window.contentMinSize.height), min(maxH, window.contentMaxSize.height))
         window.setContentSize(NSSize(width: 480, height: height))
     }
+}
+
+/// An editable 2-column list with + and − buttons (and ↑ ↓ when `reorderable`): Favourites and Jumps.
+/// Every edit hands the whole list to `onChange`; + asks `onAdd` (a folder chooser).
+final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegate {
+    var rows: [[String]] = [] { didSet { if !editing { table.reloadData() } } }
+    var onChange: (([[String]]) -> Void)?
+    var onAdd: (() -> Void)?
+    private let table = NSTableView()
+    private var editing = false
+    private let removeButton: NSButton
+    private var moveButtons: [NSButton] = []
+
+    init(title: String, columns: [(String, CGFloat)], reorderable: Bool) {
+        removeButton = NSButton(title: "−", target: nil, action: nil)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        let heading = NSTextField(labelWithString: title + ":")
+        for (i, (name, width)) in columns.enumerated() {
+            let c = NSTableColumn(identifier: .init("c\(i)"))
+            c.title = name
+            c.width = width
+            c.isEditable = true
+            table.addTableColumn(c)
+        }
+        table.dataSource = self
+        table.delegate = self
+        table.usesAlternatingRowBackgroundColors = true
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.setAccessibilityLabel(title)
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.widthAnchor.constraint(equalToConstant: 432).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: 120).isActive = true
+
+        let add = NSButton(title: "+", target: self, action: #selector(addRow(_:)))
+        add.toolTip = "Add a folder…"
+        removeButton.target = self
+        removeButton.action = #selector(removeRow(_:))
+        removeButton.toolTip = "Remove the selected row"
+        var buttons = [add, removeButton]
+        if reorderable {
+            let up = NSButton(title: "↑", target: self, action: #selector(moveUp(_:)))
+            up.toolTip = "Move up"
+            let down = NSButton(title: "↓", target: self, action: #selector(moveDown(_:)))
+            down.toolTip = "Move down"
+            moveButtons = [up, down]
+            buttons += moveButtons
+        }
+        for b in buttons { b.bezelStyle = .rounded }
+        let bar = NSStackView(views: buttons)
+        bar.spacing = 4
+        let stack = NSStackView(views: [heading, scroll, bar])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        updateButtons()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The new list, as an edit would leave it.
+    func commit(_ new: [[String]]) {
+        rows = new
+        onChange?(new)
+    }
+
+    private func updateButtons() {
+        let r = table.selectedRow
+        removeButton.isEnabled = r >= 0
+        if moveButtons.count == 2 {
+            moveButtons[0].isEnabled = r > 0
+            moveButtons[1].isEnabled = r >= 0 && r < rows.count - 1
+        }
+    }
+
+    @objc private func addRow(_ sender: NSButton) { onAdd?() }
+
+    @objc private func removeRow(_ sender: NSButton) {
+        let r = table.selectedRow
+        guard rows.indices.contains(r) else { return }
+        var new = rows
+        new.remove(at: r)
+        commit(new)
+        updateButtons()
+    }
+
+    private func move(by step: Int) {
+        let r = table.selectedRow, to = r + step
+        guard rows.indices.contains(r), rows.indices.contains(to) else { return }
+        var new = rows
+        new.swapAt(r, to)
+        commit(new)
+        table.selectRowIndexes(IndexSet(integer: to), byExtendingSelection: false)
+        updateButtons()
+    }
+
+    @objc private func moveUp(_ sender: NSButton) { move(by: -1) }
+    @objc private func moveDown(_ sender: NSButton) { move(by: 1) }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? {
+        guard let id = tableColumn?.identifier.rawValue, let i = Int(id.dropFirst()), rows.indices.contains(row) else { return nil }
+        return rows[row].indices.contains(i) ? rows[row][i] : ""
+    }
+
+    func tableView(_ tableView: NSTableView, setObjectValue object: Any?, for tableColumn: NSTableColumn?, row: Int) {
+        guard let id = tableColumn?.identifier.rawValue, let i = Int(id.dropFirst()), rows.indices.contains(row) else { return }
+        var new = rows
+        new[row][i] = (object as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        editing = true
+        commit(new)
+        editing = false
+        // The list the settings kept (a bad jump letter is dropped), after the edit ends.
+        DispatchQueue.main.async { tableView.reloadData() }
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { updateButtons() }
 }

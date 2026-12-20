@@ -812,6 +812,44 @@ final class QAHarness {
                 }
             }
 
+        case "settingsShots":
+            // Settings window pane "pane" drawn in light, then dark: <name>-light.png and <name>-dark.png.
+            // The window comes up behind, without the focus (QA never activates Filee), and closes after.
+            let name = step["name"] as? String ?? "settings-\(index)"
+            let ctl = SettingsWindowController.shared
+            guard ctl.qaShow(pane: step["pane"] as? String ?? "general") != nil else { record(step, ok: false); done(); return }
+            let before = AppDelegate.shared.state.theme
+            func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
+            func shoot(_ suffix: String) {
+                if let v = ctl.window?.contentView {
+                    v.layoutSubtreeIfNeeded()
+                    screenshot(name + suffix, of: v)
+                }
+            }
+            quietTheme("light")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                shoot("-light")
+                quietTheme("dark")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    shoot("-dark")
+                    quietTheme(before)
+                    if step["keepOpen"] as? Bool != true { ctl.window?.orderOut(nil) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        self.record(step)
+                        done()
+                    }
+                }
+            }
+
+        case "settingsSet":
+            // A Settings window control set as a click would: "key" (commandBar, sidebar, preview, dualPane,
+            // sidebarWidth, equalPanes, clearRecent, column.<id>, favourites, jumps) and "value".
+            let ok = SettingsWindowController.shared.qaSet(step["key"] as? String ?? "", step["value"] ?? true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.record(step, ok: ok)
+                done()
+            }
+
         default:
             record(step, ok: false, ["error": "unknown op"])
             done()
@@ -1062,6 +1100,12 @@ final class QAHarness {
             }
         }
         if let v = step["preview"] as? Bool { ok = ok && wc.previewVisible == v }
+        if let v = step["toolbar"] as? Bool { ok = ok && wc.toolbarVisible == v && wc.commandBar.isHidden == !v }
+        if let n = step["sidebarWidth"] as? NSNumber { ok = ok && wc.sidebarWidth == CGFloat(n.doubleValue) }
+        if let c = step["columns"] as? [String] { ok = ok && Theme.settings.columns == c }
+        if let f = step["favourites"] as? [String] { ok = ok && Theme.settings.favourites.map(\.name) == f }
+        if let j = step["jumps"] as? [String: String] { ok = ok && Theme.settings.jumps == j }
+        if let n = step["recent"] as? Int { ok = ok && AppDelegate.shared.state.recent.count == n }
         if let want = step["previewContains"] as? [String] { ok = ok && want.allSatisfy { wc.qaPreviewText.contains($0) } }
         if let v = step["editing"] as? Bool { ok = ok && ((wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true) == v }
         if let want = step["tabOrder"] as? [String] { ok = ok && p.tabs.map { ($0.path as NSString).lastPathComponent } == want }

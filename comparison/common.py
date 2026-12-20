@@ -42,8 +42,18 @@ def slug(name: str) -> str:
     return name.lower().replace(" ", "-")
 
 
+def candidates_for(name: str, known: list[str]) -> list[str]:
+    """The known paths, then any app in /Applications, /Applications/Setapp or ~/Applications whose name starts with
+    the app's (a Setapp or App Store install can be named "QSpace Pro" or "Commander One - file manager")."""
+    found = []
+    for d in [Path("/Applications"), Path("/Applications/Setapp"), Path.home() / "Applications"]:
+        if d.exists():
+            found += sorted(str(p) for p in d.glob("*.app") if p.name.lower().startswith(name.lower()))
+    return known + [f for f in found if f not in known]
+
+
 def app_info(name: str, candidates: list[str]) -> dict | None:
-    for c in candidates:
+    for c in candidates_for(name, candidates):
         path = Path(c)
         if (path / "Contents/Info.plist").exists():
             with open(path / "Contents/Info.plist", "rb") as f:

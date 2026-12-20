@@ -259,6 +259,21 @@ public enum FileOps {
         return result?.path ?? ""
     }
 
+    /// Why Delete Immediately must refuse `path`, or nil when it may go: never "/", the home folder or a
+    /// folder holding it, a volume's root, or a path that isn't absolute. A link is deleted, not what it points to.
+    public static func deleteImmediatelyRefusal(_ path: String, home: String = NSHomeDirectory(),
+                                                volumeRoots: [String] = []) -> String? {
+        let p = (path as NSString).standardizingPath
+        let name = (p as NSString).lastPathComponent
+        guard p.hasPrefix("/"), p != "/" else { return "Filee never deletes the startup disk" }
+        let h = (home as NSString).standardizingPath
+        if p == h || h.hasPrefix(p + "/") { return "“\(name)” holds your home folder: Filee never deletes it" }
+        if volumeRoots.map({ ($0 as NSString).standardizingPath }).contains(p) || p == "/Volumes" {
+            return "“\(name)” is a volume: eject it instead"
+        }
+        return nil
+    }
+
     /// Deletes for good, without the Trash. Only after the user confirmed it.
     public static func delete(_ path: String) throws {
         do {

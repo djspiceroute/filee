@@ -1192,6 +1192,7 @@ def suites(fx: dict) -> dict:
         "settings": settings_suite(fx),
         "colours": colours_suite(fx),
         "zip": zip_suite(fx),
+        "actions": actions_suite(fx),
     }
 
 
@@ -1203,7 +1204,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "colours", "appearance", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "finder"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -1261,6 +1262,110 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "settingsSet", "key": "clearRecent"},
         {"op": "expect", "label": "Clear Recent Folders empties Recent", "recent": 0},
+    ]
+    return steps
+
+
+def actions_suite(fx: dict) -> list:
+    """File actions (SPEC 5.1, 5.5): Delete Immediately, the Share menu and Connect to Server, each reached by mouse
+    (menu bar, right-click), checked, and shot in light and dark. Deletes only fixture files; Connect to Server
+    checks and remembers addresses without mounting anything (QA never touches the network)."""
+    A, B = fx["A"], fx["B"]
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        # The menu bar: each command where a mouse finds it.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash", "Delete Immediately…", "Share"],
+         "enabled": ["Delete Immediately…", "Share"], "label": "File menu: Delete Immediately… and Share, enabled with a selection"},
+        {"op": "mainMenu", "menu": "Go", "has": ["Connect to Server…"], "label": "Go menu: Connect to Server…"},
+        {"op": "contextPick", "pane": 0, "has": ["Move to Trash", "Delete Immediately…", "Share"],
+         "label": "right-click on a file: Share and Delete Immediately…"},
+        {"op": "contextPick", "pane": 0, "empty": True, "has": ["Connect to Server…"],
+         "label": "right-click on the empty area: Connect to Server…"},
+
+        # Delete Immediately: Cancel is the default button, and Cancel keeps the file.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "alertShot", "kind": "deleteNow", "name": "actions-01-delete-one", "defaultButton": "Cancel",
+         "label": "Delete Immediately asks first; Return presses Cancel"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md", "IMG01.png"]},
+        {"op": "alertShot", "kind": "deleteNow", "name": "actions-02-delete-three", "defaultButton": "Cancel",
+         "label": "3 items: the question counts them"},
+        {"op": "noTrash", "confirm": False},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "command", "id": "deleteNow"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "Cancel: alpha.txt stays", "exists": A + "/alpha.txt"},
+        {"op": "noTrash", "confirm": True},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "contextPick", "pane": 0, "pick": "Delete Immediately…", "label": "right-click > Delete Immediately…"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "Delete: alpha.txt is gone, not in the Trash", "missing": A + "/alpha.txt",
+         "statusContains": "for good"},
+        {"op": "shots", "name": "actions-03-deleted"},
+        {"op": "select", "pane": 0, "names": ["beta.md", "IMG01.png"]},
+        {"op": "mainMenu", "menu": "File", "has": ["Delete Immediately…"]},
+        {"op": "command", "id": "deleteNow"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "2 items deleted at once", "missing": [A + "/beta.md", A + "/IMG01.png"]},
+        # A folder goes whole, after the same question.
+        {"op": "select", "pane": 0, "names": ["sub"]},
+        {"op": "command", "id": "deleteNow"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "a folder and what it holds", "missing": A + "/sub"},
+        {"op": "noTrash"},
+
+        # Share: the system's share menu (AirDrop, Mail, Messages…) for the selection.
+        {"op": "select", "pane": 0, "names": ["IMG02.png"]},
+        {"op": "contextPick", "pane": 0, "has": ["Share"], "label": "right-click on an image: Share"},
+        {"op": "shots", "name": "actions-04-share-selection"},
+
+        # Connect to Server: the window, then addresses as typed. Nothing is mounted in QA.
+        {"op": "alertShot", "kind": "connect", "name": "actions-05-connect-empty", "defaultButton": "Connect",
+         "label": "Connect to Server: Connect is the default button"},
+        {"op": "connectServer", "address": "nas.local/Projects", "recentFirst": "smb://nas.local/Projects",
+         "label": "no scheme means SMB, and the address is remembered"},
+        {"op": "connectServer", "address": "smb://ann:secret@studio-nas.local/Team Share",
+         "recentFirst": "smb://ann@studio-nas.local/Team Share", "recentLacks": "secret",
+         "label": "a password is never kept in the recent list"},
+        {"op": "connectServer", "address": "ftp://archive.example.org", "recentFirst": "ftp://archive.example.org",
+         "label": "FTP is handed to macOS"},
+        {"op": "connectServer", "address": "sftp://deploy@web-01", "accepted": False, "recentFirst": "sftp://deploy@web-01",
+         "label": "SFTP: remembered, with a message that it comes later"},
+        {"op": "expect", "label": "the SFTP message says so", "statusContains": "SFTP"},
+        {"op": "connectServer", "address": "gopher://old.host", "accepted": False, "recentFirst": "sftp://deploy@web-01",
+         "label": "an unknown scheme is refused and not remembered"},
+        {"op": "expect", "label": "and says which schemes work", "statusContains": "smb://"},
+        {"op": "alertShot", "kind": "connect", "name": "actions-06-connect-recent", "defaultButton": "Connect",
+         "label": "Connect to Server with the recent servers listed"},
+
+        # Settings > Actions: each switch hides its command everywhere, and brings it back.
+        {"op": "settingsShots", "pane": "actions", "name": "actions-07-settings-on"},
+        {"op": "actionSwitches", "on": {"deleteImmediately": True, "shareMenu": True, "connectToServer": True},
+         "label": "Settings > Actions: the 3 switches on by default"},
+        {"op": "settingsSet", "key": "deleteImmediately", "value": False},
+        {"op": "settingsSet", "key": "shareMenu", "value": False},
+        {"op": "settingsSet", "key": "connectToServer", "value": False},
+        {"op": "select", "pane": 0, "names": ["IMG02.png"]},
+        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share"],
+         "label": "switches off: File menu without Delete Immediately and Share"},
+        {"op": "mainMenu", "menu": "Go", "lacks": ["Connect to Server…"], "label": "and Go without Connect to Server"},
+        {"op": "contextPick", "pane": 0, "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share"],
+         "label": "and the right-click menu without them"},
+        {"op": "contextPick", "pane": 0, "empty": True, "lacks": ["Connect to Server…"]},
+        {"op": "noTrash", "confirm": True},
+        {"op": "command", "id": "deleteNow"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "⌥⌘⌫ with the switch off deletes nothing", "exists": A + "/IMG02.png",
+         "statusContains": "Settings > Actions"},
+        {"op": "noTrash"},
+        {"op": "settingsShots", "pane": "actions", "name": "actions-08-settings-off"},
+        {"op": "actionSwitches", "on": {"deleteImmediately": False, "shareMenu": False, "connectToServer": False},
+         "label": "Settings > Actions shows them off"},
+        {"op": "settings", "set": {"deleteImmediately": True, "shareMenu": True, "connectToServer": True},
+         "label": "settings.json turns them on again"},
+        {"op": "mainMenu", "menu": "File", "has": ["Delete Immediately…", "Share"], "label": "and the File menu has them again"},
+        {"op": "mainMenu", "menu": "Go", "has": ["Connect to Server…"]},
     ]
     return steps
 

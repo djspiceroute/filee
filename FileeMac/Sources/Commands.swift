@@ -106,6 +106,10 @@ enum CommandCatalog {
         .init(id: "duplicate", title: "Duplicate", key: nil, args: nil),
         .init(id: "trash", title: "Move to Trash", key: "cmd+backspace", args: nil),
         .init(id: "emptyTrash", title: "Empty Trash…", key: "shift+cmd+backspace", args: nil),
+        .init(id: "deleteNow", title: "Delete Immediately…", key: "alt+cmd+backspace", args: nil),
+        .init(id: "share", title: "Share…", key: nil, args: nil),
+        // ⌘K is the palette (SPEC 4.3), so Connect to Server takes ⇧⌘K, not Finder's ⌘K.
+        .init(id: "connectServer", title: "Connect to Server…", key: "shift+cmd+k", args: nil),
         .init(id: "undo", title: "Undo", key: "cmd+z", args: nil),
         .init(id: "redo", title: "Redo", key: "shift+cmd+z", args: nil),
         .init(id: "eject", title: "Eject", key: "cmd+e", args: nil),
@@ -134,6 +138,16 @@ enum CommandCatalog {
         .init(id: "showMemory", title: "Show Memory Use", key: nil, args: nil),
         .init(id: "newWindow", title: "New Window", key: "cmd+n", args: nil),
     ]
+
+    /// Commands a Settings switch turned off (Settings > Actions): not in the palette, hidden in the menus.
+    static func isTurnedOff(_ id: String) -> Bool {
+        switch id {
+        case "deleteNow": return !Theme.settings.deleteImmediately
+        case "share": return !Theme.settings.shareMenu
+        case "connectServer": return !Theme.settings.connectToServer
+        default: return false
+        }
+    }
 
     /// Commands that act on text being edited stay with the text: Filee doesn't catch them then.
     static let textCommands: Set<String> = ["selectAll", "undo", "redo", "selectLast"]
@@ -279,7 +293,7 @@ final class Keymap {
                 let first = b.chords[0]
                 if !(first.cmd || first.ctrl) || CommandCatalog.textCommands.contains(b.command) { continue }
                 // ⌘L, ⌘K and the like still work while the path field is open; edits (⌘⌫) stay with the text.
-                if b.command == "trash" || b.command == "copyPath" || b.command == "selectAll" { continue }
+                if b.command == "trash" || b.command == "deleteNow" || b.command == "copyPath" || b.command == "selectAll" { continue }
             }
             pending = []
             if wc.perform(b.command, args: b.args) { return true }

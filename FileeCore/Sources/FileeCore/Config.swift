@@ -79,6 +79,12 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Opening a zip (↩, double-click) extracts it in Filee, after the safety checks (SPEC 5.3). Off: the zip opens
     /// in its default app (Archive Utility). Extract Here always uses Filee; the safety checks can't be turned off.
     public var openZipsInFilee: Bool
+    /// File > Delete Immediately (⌥⌘⌫) and its right-click item. It always asks first, Cancel being the default; off: hidden.
+    public var deleteImmediately: Bool
+    /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
+    public var shareMenu: Bool
+    /// Go > Connect to Server… (⇧⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
+    public var connectToServer: Bool
 
     public init() {
         fontName = "System"
@@ -120,6 +126,9 @@ public struct Settings: Codable, Equatable, Sendable {
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
+        deleteImmediately = true
+        shareMenu = true
+        connectToServer = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,6 +169,9 @@ public struct Settings: Codable, Equatable, Sendable {
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
+        deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
+        shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
+        connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
     }
 
     public static var fileText: String {
@@ -225,6 +237,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var theme: String
     /// Favourites and branches folded in the sidebar tree.
     public var collapsedFavourites: [String]
+    /// Connect to Server's recent addresses, newest first, never with a password (ServerAddress.remember).
+    public var recentServers: [String]
 
     public init() {
         frame = nil
@@ -242,6 +256,7 @@ public struct AppState: Codable, Equatable, Sendable {
         zoomSteps = 0
         theme = "system"
         collapsedFavourites = []
+        recentServers = []
     }
 
     public init(from decoder: Decoder) throws {
@@ -262,6 +277,7 @@ public struct AppState: Codable, Equatable, Sendable {
         zoomSteps = try c.decodeIfPresent(Int.self, forKey: .zoomSteps) ?? d.zoomSteps
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? d.theme
         collapsedFavourites = try c.decodeIfPresent([String].self, forKey: .collapsedFavourites) ?? d.collapsedFavourites
+        recentServers = try c.decodeIfPresent([String].self, forKey: .recentServers) ?? d.recentServers
     }
 }
 

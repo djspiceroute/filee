@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-20
 
+- File actions: **Delete Immediately** (File menu, right-click, ⌥⌘⌫) asks
+  first with Cancel as the default button and refuses the home folder and
+  volumes; a **Share** menu (AirDrop, Mail, Messages…) in the right-click
+  menu and the File menu; **Go > Connect to Server…** (⇧⌘K) mounts SMB, AFP,
+  NFS and FTP through macOS and keeps 10 recent servers without passwords.
+  A new Settings > Actions pane has a switch for each. New `actions` QA
+  suite, light and dark.
 - Settings window covers the features built since: a new **Window** pane
   (command bar, sidebar and its width, preview pane, single or dual pane,
   Make Panes Equal Width), a new **Sidebar** pane (edit Favourites and Jumps

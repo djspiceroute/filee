@@ -572,7 +572,10 @@ def panes_suite(fx: dict) -> list:
     in its own column, bigger type-filter buttons, calm motion and Reduce Motion, and a Settings switch for each. Light and
     dark shots of every state. Sparse files give the sizes without writing 60 MB."""
     B = fx["B"]
-    root = Path(fx["A"]).parent / "Panes"
+    if not fx["A"]:
+        return []  # listing the suite names only: no fixtures to build
+    # Beside the fixtures, not in them: suites() builds every suite's steps, and the Size Browser's suite walks the fixtures.
+    root = Path(fx["A"]).parent.parent / "panes-fixture" / "Panes"
     for d in ("02 Design", "03 Copy", "04 Build"):
         (root / d).mkdir(parents=True, exist_ok=True)
     sizes = {"Brand guide.pdf": 8_808_038, "Budget 2027.xlsx": 86_016, "Contract.pdf": 640_000,

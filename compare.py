@@ -93,15 +93,22 @@ def rescore(results: dict, evidence: Path):
             r["found"] = features.match(fs, items)
             got = sum(f["weight"] for f in fs if r["found"][f["id"]])
             r["score"] = round(100 * got / sum(f["weight"] for f in fs))
+    perf = areas.get("performance")
+    if perf and perf.get("apps"):
+        from comparison import perf as perf_area
+        perf["scores"] = perf_area.scores(perf["apps"])
     func = areas.get("functionality", {}).get("apps", {})
     for r in func.values():
         u = (r.get("checks") or {}).get("undo")
         # Older runs failed an Undo that worked when the press answered with a title but not ok.
         if u and u["ok"] is False and u["detail"].endswith("the pasted folder is gone") and not u["detail"].startswith("None"):
             u["ok"] = True
+        if r.get("checks"):
+            from comparison import function
+            function.no_paste(r)
         checks = [c["ok"] for c in (r.get("checks") or {}).values() if c["ok"] is not None]
-        if checks and "score" in r:
-            r["score"] = round(100 * sum(checks) / len(checks))
+        if "score" in r:
+            r["score"] = round(100 * sum(checks) / len(checks)) if checks else None
 
 
 def summary(results: dict) -> list[dict]:

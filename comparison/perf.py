@@ -133,5 +133,7 @@ def scores(results: dict) -> dict:
             out[n]["by_metric"][key] = round(100 * best / max(v, floor))
     for n, s in out.items():
         vals = list(s["by_metric"].values())
-        s["score"] = round(statistics.mean(vals)) if vals else None
+        # Without a single timing (launch or open), memory, CPU and size alone would flatter the app: no verdict.
+        timed = any(k in s["by_metric"] for k in ("launch_ms", "open_ms", "big_open_ms"))
+        s["score"] = round(statistics.mean(vals)) if vals and timed else None
     return out

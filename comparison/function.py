@@ -324,6 +324,17 @@ def run_app(app: dict, src: dict, session: Session, vol: Path, evidence: Path) -
     return {"checks": res, "timings": timings}
 
 
+def no_paste(r: dict):
+    """When the first paste never arrives, the route (pasteboard, Edit > Paste) failed for that app, and the later jobs
+    fail for the same reason: they say nothing about how the app copies. Every check is then no verdict."""
+    first = r["checks"].get("paste_works")
+    if first and first["ok"] is not True:
+        for k, c in r["checks"].items():
+            c["ok"] = None
+            if k != "paste_works":
+                c["detail"] = "not judged: the first paste never arrived"
+
+
 def run(apps: list[dict], evidence: Path) -> dict:
     print("📁 building the copy fixtures (1 GB once)")
     src = build_sources()
@@ -339,6 +350,7 @@ def run(apps: list[dict], evidence: Path) -> dict:
                 r = run_app(app, src, session, vol, evidence)
             except Exception as e:  # one app's failure doesn't stop the others
                 r = {"checks": {}, "timings": {}, "error": repr(e)}
+            no_paste(r)
             tested = [c for c in r["checks"].values() if c["ok"] is not None]
             r["score"] = round(100 * sum(1 for c in tested if c["ok"]) / len(tested)) if tested else None
             write_json(evidence / app["slug"] / "function.json", r)

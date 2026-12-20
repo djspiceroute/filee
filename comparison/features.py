@@ -15,7 +15,7 @@ def load() -> list[dict]:
     return json.loads((HERE / "features.json").read_text(encoding="utf-8"))["features"]
 
 
-SORT_MENU = re.compile(r"\b(sort|group|arrange)(ed)? by\b", re.I)
+SORT_MENU = re.compile(r"\b((sort|group|arrange|clean up)(ed)? by|show columns)\b", re.I)
 
 
 def match(features: list[dict], items: list[dict]) -> dict:

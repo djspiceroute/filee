@@ -560,7 +560,7 @@
       "weight": 2,
       "patterns": [
         "actions?$",
-        "script",
+        "\\bscripts?\\b",
         "custom command",
         "user command",
         "custom action"

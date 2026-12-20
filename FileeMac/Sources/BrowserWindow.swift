@@ -713,6 +713,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if save { stateChanged() }
     }
 
+    /// The sidebar's width, as a drag of its edge sets it (Settings > Window).
+    func setSidebarWidth(_ width: CGFloat) {
+        let w = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, width.rounded()))
+        guard w != sidebarWidth else { return }
+        sidebarWidth = w
+        layoutAll()
+        stateChanged()
+    }
+
     func setDual(_ dual: Bool) {
         dualPane = dual
         layoutAll()

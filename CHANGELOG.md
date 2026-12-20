@@ -6,6 +6,17 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-20
+
+- Settings window covers the features built since: a new **Window** pane
+  (command bar, sidebar and its width, preview pane, single or dual pane,
+  Make Panes Equal Width), a new **Sidebar** pane (edit Favourites and Jumps
+  in tables, clear Recent folders and the Drop Stack), list column
+  checkboxes in Browser, an Accent Colour button in Appearance, and
+  Edit settings.json / Show Settings Folder in General. Settings refreshes
+  its controls whenever its window comes forward. New `settings` QA suite
+  draws every pane in light and dark and drives each new control.
+
 ## 2026-12-15
 
 - Draggable divider between the 2 panes: each keeps at least 240 px, snaps

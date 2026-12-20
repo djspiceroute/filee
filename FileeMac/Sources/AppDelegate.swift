@@ -351,6 +351,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
+    /// Settings > Sidebar: forgets the recent folders.
+    func clearRecent() {
+        state.recent = []
+        for w in windows { w.sidebar.reload() }
+        scheduleSave()
+    }
+
     func clearStack() {
         state.dropStack = []
         for w in windows { w.sidebar.reload() }

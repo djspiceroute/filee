@@ -119,6 +119,94 @@ enum Theme {
     static func mono(_ size: CGFloat) -> NSFont { NSFont.monospacedSystemFont(ofSize: size, weight: .regular) }
 }
 
+extension NSColor {
+    convenience init(_ c: RGB, alpha: CGFloat = 1) {
+        self.init(srgbRed: CGFloat(c.r), green: CGFloat(c.g), blue: CGFloat(c.b), alpha: alpha)
+    }
+
+    var rgb: RGB? {
+        guard let c = usingColorSpace(.sRGB) else { return nil }
+        return RGB(r: Double(c.redComponent), g: Double(c.greenComponent), b: Double(c.blueComponent))
+    }
+}
+
+/// A pane's colours in the Location colours theme (settings.json `colourTheme: "location"`, SPEC 3, Location colours): the bar over it,
+/// its tab row and path, its selection and current folder, all from the colour of the place it shows.
+/// Nil in the accent theme: every view then keeps its Theme colour.
+struct PaneTint: Equatable {
+    let base: RGB
+    /// Where the colour came from: a settings.json key, a volume name or "startup" (QA reads it).
+    let source: String
+
+    /// The 4 px bar over the pane: the colour itself, a little lighter in dark mode.
+    var mark: NSColor {
+        let b = base
+        return NSColor(name: nil) { a in NSColor(a.isDark ? b.mixed(with: .white, 0.15) : b) }
+    }
+    /// Selected rows and the current folder: dark enough for white text (4.5:1), in both modes.
+    var fill: NSColor { NSColor(base.fillForWhiteText) }
+    var fillText: NSColor { .white }
+    /// The selection while the pane is not active, and drop targets: a tint that keeps the normal text colour.
+    var soft: NSColor {
+        let b = base
+        return NSColor(name: nil) { a in NSColor(b, alpha: a.isDark ? 0.34 : 0.2) }
+    }
+    /// The tab row and the path row: the faintest wash of the colour.
+    var head: NSColor {
+        let b = base
+        return NSColor(name: nil) { a in NSColor(b, alpha: a.isDark ? 0.16 : 0.08) }
+    }
+    /// Accent-like text (the inactive pane's current folder): the colour pushed toward the text colour.
+    var text: NSColor {
+        let b = base
+        return NSColor(name: nil) { a in NSColor(a.isDark ? b.mixed(with: .white, 0.45) : b.mixed(with: .black, 0.35)) }
+    }
+}
+
+extension NSAppearance {
+    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+}
+
+extension Theme {
+    static var locationTheme: Bool { settings.colourTheme == "location" }
+
+    /// The pane colours for a folder, or nil in the accent theme. `volumes`: the sidebar's (mount point, name, colour).
+    static func paneTint(for path: String, volumes: [(root: String, name: String, colour: NSColor)]) -> PaneTint? {
+        locationTheme ? paneTintIgnoringTheme(for: path, volumes: volumes) : nil
+    }
+
+    /// The colours a folder takes in the Location theme, whichever theme is on (the Settings pane shows them).
+    static func paneTintIgnoringTheme(for path: String, volumes: [(root: String, name: String, colour: NSColor)]) -> PaneTint {
+        let startupName = volumes.first { $0.root == "/" }?.name ?? "Macintosh HD"
+        let m = LocationColours.match(path: path, overrides: settings.locationColours,
+                                      volumes: volumes.map { ($0.root, $0.name) }, home: NSHomeDirectory(), startupName: startupName)
+        switch m {
+        case .custom(let c, let key): return PaneTint(base: c, source: key)
+        case .volume(let name):
+            let c = volumes.first { $0.name == name }?.colour.rgb ?? LocationColours.startupDefault
+            return PaneTint(base: c, source: name)
+        case .startup: return PaneTint(base: LocationColours.startupDefault, source: "startup")
+        }
+    }
+}
+
+/// The pane's container: views inside it (rows, the path) read its colours from here.
+final class PaneContainerView: FlippedView {
+    var tint: PaneTint?
+}
+
+extension NSView {
+    /// The Location colours of the pane this view sits in, or nil (accent theme, or not in a pane).
+    var paneTint: PaneTint? {
+        var v: NSView? = self
+        while let cur = v {
+            if let pane = cur as? PaneContainerView { return pane.tint }
+            v = cur.superview
+        }
+        return nil
+    }
+}
+
 /// A plain view with a fill colour that follows the appearance.
 final class ColorView: NSView {
     var color: NSColor { didSet { needsDisplay = true } }

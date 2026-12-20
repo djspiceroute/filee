@@ -10,7 +10,7 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk), FileOps and Transfer (copyfile,
                   undo records), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker),
-                  FavouriteTree (the sidebar's favourites nested by path).
+                  FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Pane (tabs, path field, filter), FolderModel, ListView / ColumnsView / ThumbnailsView,

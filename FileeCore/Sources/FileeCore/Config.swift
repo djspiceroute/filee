@@ -65,6 +65,14 @@ public struct Settings: Codable, Equatable, Sendable {
     public var searchEngine: String
     /// Results shown at most (1,000 to 20,000): the count says when there are more.
     public var searchLimit: Int
+    /// "accent" (default): the macOS accent colour everywhere. "location": each pane takes the colour of its folder or
+    /// volume (LocationColours). Not state.json's `theme`, which is light or dark.
+    public var colourTheme: String
+    /// Location colours: folder path or volume name -> hex or Finder tag colour name ("~/Clients/Acme": "green").
+    public var locationColours: [String: String]
+    /// Opening a zip (↩, double-click) extracts it in Filee, after the safety checks (SPEC 5.3). Off: the zip opens
+    /// in its default app (Archive Utility). Extract Here always uses Filee; the safety checks can't be turned off.
+    public var openZipsInFilee: Bool
 
     public init() {
         fontName = "System"
@@ -100,6 +108,9 @@ public struct Settings: Codable, Equatable, Sendable {
         searchScope = "mac"
         searchEngine = "spotlight"
         searchLimit = 5000
+        colourTheme = "accent"
+        locationColours = [:]
+        openZipsInFilee = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -134,6 +145,9 @@ public struct Settings: Codable, Equatable, Sendable {
         searchScope = ["mac", "home", "folder"].contains(scope ?? "") ? scope! : d.searchScope
         searchEngine = try c.decodeIfPresent(String.self, forKey: .searchEngine) == "walk" ? "walk" : d.searchEngine
         searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
+        colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
+        locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
+        openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
     }
 
     public static var fileText: String {
@@ -146,6 +160,8 @@ public struct Settings: Codable, Equatable, Sendable {
         // jumps: ⌘J then the letter goes to the folder. defaultView: list, columns or thumbnails.
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
+        // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
+        // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
 
         """ + body + "\n"
     }

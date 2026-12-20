@@ -310,20 +310,36 @@ final class OperationCenter {
         queue.async { [weak self] in
             var out: [String] = []
             var errors: [String] = []
+            var locked: [String] = []
             for z in zips {
-                do { out.append(try Archive.extract(z)) } catch { errors.append(error.localizedDescription) }
+                do { out.append(try Archive.extract(z)) }
+                catch ZipProblem.encrypted { locked.append(z) }
+                catch { errors.append("\((z as NSString).lastPathComponent): \(error.localizedDescription)") }
             }
             DispatchQueue.main.async {
                 if !out.isEmpty { self?.undoStack.push(.created(out)) }
-                if errors.isEmpty {
-                    self?.window?.showMessage("✅ Extracted \(Format.items(out.count))")
-                } else {
+                // Filee can't ask for a zip's password: Archive Utility can.
+                if !locked.isEmpty { OperationCenter.openInArchiveUtility(locked) }
+                if !errors.isEmpty {
                     self?.window?.showMessage("❌ " + errors.joined(separator: " · "), error: true)
+                } else if !locked.isEmpty {
+                    let what = locked.count == 1 ? (locked[0] as NSString).lastPathComponent : Format.items(locked.count)
+                    self?.window?.showMessage("🔒 \(what) has a password: opened in Archive Utility")
+                } else {
+                    self?.window?.showMessage("✅ Extracted \(Format.items(out.count))")
                 }
                 self?.touched(zips.map { ($0 as NSString).deletingLastPathComponent })
                 completion(out)
             }
         }
+    }
+
+    /// Archive Utility by bundle id, not the zip's default app: that may be Filee, which would extract it again.
+    /// QA never launches it.
+    static func openInArchiveUtility(_ zips: [String]) {
+        guard ProcessInfo.processInfo.environment["FILEE_QA"] == nil,
+              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.archiveutility") else { return }
+        NSWorkspace.shared.open(zips.map { URL(fileURLWithPath: $0) }, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func convertToJPEG(_ paths: [String], completion: @escaping ([String]) -> Void) {

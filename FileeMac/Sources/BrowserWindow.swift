@@ -639,6 +639,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let next = nextSelection(after: sel, in: pane)
             if ops.trash(sel.map(\.path)), let next { pane.fileView.select(paths: [next], scroll: true) }
         case "emptyTrash": emptyTrash()
+        case "deleteNow":
+            guard Theme.settings.deleteImmediately else { return turnedOff("Delete Immediately") }
+            let sel = pane.selectedItems
+            guard !sel.isEmpty else { return beep() }
+            let next = nextSelection(after: sel, in: pane)
+            ops.deleteImmediately(sel.map(\.path)) { [weak pane] ok in
+                if ok, let next { pane?.fileView.select(paths: [next], scroll: true) }
+            }
+        case "share":
+            guard Theme.settings.shareMenu else { return turnedOff("The Share menu") }
+            let sel = pane.selectedItems
+            guard !sel.isEmpty else { return beep() }
+            showSharePicker(sel, in: pane)
+        case "connectServer":
+            guard Theme.settings.connectToServer else { return turnedOff("Connect to Server") }
+            ConnectToServer.shared.show(in: self)
         case "undo":
             if let paths = ops.undo() { selectInPanes(paths) }
         case "redo":
@@ -717,6 +733,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func beep() -> Bool {
         NSSound.beep()
         return true
+    }
+
+    /// A command whose Settings switch (Settings > Actions) is off: it says where to turn it on.
+    private func turnedOff(_ what: String) -> Bool {
+        showMessage("\(what) is off: turn it on in Settings > Actions")
+        return true
+    }
+
+    /// The share popover (AirDrop, Mail, Messages…) under the first selected item, else in the middle of the pane.
+    private func showSharePicker(_ items: [FileItem], in pane: PaneController) {
+        guard let content = window?.contentView else { return }
+        var rect = pane.fileView.root.convert(pane.fileView.root.bounds, to: content)
+        if let screen = pane.fileView.screenFrame(of: items[0].path), let w = window {
+            let inWindow = w.convertFromScreen(screen)
+            rect = content.convert(inWindow, from: nil)
+        } else {
+            rect = NSRect(x: rect.midX - 1, y: rect.midY - 1, width: 2, height: 2)
+        }
+        ShareMenu.show(items.map(\.url), relativeTo: rect, of: content)
     }
 
     /// Moves the divider between the panes. A drag saves once, at mouse up.
@@ -1071,6 +1106,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         switch id {
         case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
             return hasSelection
+        case "deleteNow": return hasSelection && Theme.settings.deleteImmediately
+        case "share": return hasSelection && Theme.settings.shareMenu
+        case "connectServer": return Theme.settings.connectToServer
         case "pasteHere": return Self.clipboardHasPaste
         case "pasteIntoFolder": return Clipboard.board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         case "cutEmpty", "copyEmpty": return false
@@ -1252,6 +1290,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             menu.addItem(.separator())
             add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
             if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }
+            if Theme.settings.connectToServer { add("Connect to Server…", "connectServer") }
             menu.addItem(.separator())
             if !AppDelegate.shared.state.dropStack.isEmpty {
                 add("Copy Drop Stack Here", "stackCopyHere")
@@ -1304,6 +1343,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add("Duplicate", "duplicate")
         add("Copy to Other Pane", "copyToOther")
         add("Move to Other Pane", "moveToOther")
+        if Theme.settings.shareMenu { menu.addItem(ShareMenu.item(for: items.map(\.url))) }
         add("Add to Drop Stack", "stackAdd")
         add("New Folder with Selection", "newFolderWithSelection")
 
@@ -1340,6 +1380,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         appendActions(to: menu, items: items)
         menu.addItem(.separator())
         add("Move to Trash", "trash")
+        if Theme.settings.deleteImmediately { add("Delete Immediately…", "deleteNow") }
         return menu
     }
 

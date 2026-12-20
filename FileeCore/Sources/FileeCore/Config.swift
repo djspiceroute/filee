@@ -86,6 +86,12 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Filee's own features (Copy to Other, the drop stack, Size Browser, Location colours) and the sidebar's folders and
     /// drives in duotone: a soft fill under the line, the accent colour on the features.
     public var duotoneSymbols: Bool
+    /// File > Delete Immediately (⌥⌘⌫) and its right-click item. It always asks first, Cancel being the default; off: hidden.
+    public var deleteImmediately: Bool
+    /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
+    public var shareMenu: Bool
+    /// Go > Connect to Server… (⇧⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
+    public var connectToServer: Bool
 
     public init() {
         fontName = "System"
@@ -130,6 +136,9 @@ public struct Settings: Codable, Equatable, Sendable {
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
+        deleteImmediately = true
+        shareMenu = true
+        connectToServer = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -174,6 +183,9 @@ public struct Settings: Codable, Equatable, Sendable {
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
         duotoneSymbols = try c.decodeIfPresent(Bool.self, forKey: .duotoneSymbols) ?? d.duotoneSymbols
+        deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
+        shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
+        connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
     }
 
     public static var fileText: String {
@@ -245,6 +257,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var theme: String
     /// Favourites and branches folded in the sidebar tree.
     public var collapsedFavourites: [String]
+    /// Connect to Server's recent addresses, newest first, never with a password (ServerAddress.remember).
+    public var recentServers: [String]
 
     public init() {
         frame = nil
@@ -264,6 +278,7 @@ public struct AppState: Codable, Equatable, Sendable {
         zoomSteps = 0
         theme = "system"
         collapsedFavourites = []
+        recentServers = []
     }
 
     public init(from decoder: Decoder) throws {
@@ -286,6 +301,7 @@ public struct AppState: Codable, Equatable, Sendable {
         zoomSteps = try c.decodeIfPresent(Int.self, forKey: .zoomSteps) ?? d.zoomSteps
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? d.theme
         collapsedFavourites = try c.decodeIfPresent([String].self, forKey: .collapsedFavourites) ?? d.collapsedFavourites
+        recentServers = try c.decodeIfPresent([String].self, forKey: .recentServers) ?? d.recentServers
     }
 }
 

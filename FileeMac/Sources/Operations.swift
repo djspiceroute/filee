@@ -160,6 +160,45 @@ final class OperationCenter {
         return !pairs.isEmpty || deleted > 0
     }
 
+    /// File > Delete Immediately (⌥⌘⌫): deletes for good, after a question whose default button is Cancel.
+    /// Refuses the startup disk, the home folder and volumes before asking. The deletes run off the main queue
+    /// (a big folder takes a while); `done` gets whether anything went.
+    @discardableResult
+    func deleteImmediately(_ paths: [String], done: @escaping (Bool) -> Void = { _ in }) -> Bool {
+        guard !paths.isEmpty, !refuseIfReadOnly() else { return false }
+        let roots = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: []) ?? []).map(\.path)
+        if let refusal = paths.lazy.compactMap({ FileOps.deleteImmediatelyRefusal($0, volumeRoots: roots) }).first {
+            window?.showMessage("❌ " + refusal, error: true)
+            return false
+        }
+        let yes: Bool
+        if let answer = qaConfirmDelete { yes = answer } else { yes = DeleteNowAlert.make(paths).runModal() == .alertSecondButtonReturn }
+        guard yes else { return false }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var deleted: [String] = []
+            var errors: [String] = []
+            for p in paths {
+                do {
+                    try FileOps.delete(p)
+                    deleted.append(p)
+                } catch {
+                    errors.append(error.localizedDescription)
+                }
+            }
+            DispatchQueue.main.async {
+                if !errors.isEmpty {
+                    self?.window?.showMessage("❌ " + errors.prefix(2).joined(separator: " · "), error: true)
+                } else {
+                    self?.window?.showMessage("🗑 Deleted \(Format.items(deleted.count)) for good")
+                }
+                if !deleted.isEmpty { AppDelegate.shared.removeFromStack(deleted) }
+                self?.touched(paths.map { ($0 as NSString).deletingLastPathComponent })
+                done(!deleted.isEmpty)
+            }
+        }
+        return true
+    }
+
     /// Asks before items on a volume without a Trash are deleted: that can't be undone.
     private func confirmDelete(_ paths: [String]) -> Bool {
         if let answer = qaConfirmDelete { return answer }

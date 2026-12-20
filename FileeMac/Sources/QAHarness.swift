@@ -104,6 +104,13 @@ final class QAHarness {
     private func names(_ items: [FileItem]) -> [String] { items.map(\.name) }
 
     /// Every item title in a menu, including submenus (Copy As, Naming, Tools, New, Open With…).
+    /// The titles a person sees: hidden items left out, submenus included.
+    private func visibleTitles(_ menu: NSMenu) -> [String] {
+        menu.items.filter { !$0.isHidden && !$0.isSeparatorItem }.flatMap { item -> [String] in
+            [item.title] + (item.submenu.map(visibleTitles) ?? [])
+        }
+    }
+
     private func menuTitles(_ menu: NSMenu) -> [String] {
         menu.items.flatMap { item -> [String] in
             var titles = [item.title]
@@ -280,6 +287,69 @@ final class QAHarness {
             record(step)
             done()
 
+        case "mainMenu":
+            // A menu of the menu bar ("menu": "File"), updated as when it opens: "has" and "lacks" are visible titles,
+            // "enabled" titles must be enabled. "shot" draws the items as a list in light and dark.
+            guard let menu = NSApp.mainMenu?.item(withTitle: step["menu"] as? String ?? "")?.submenu else {
+                record(step, ok: false, ["error": "no such menu"])
+                done()
+                return
+            }
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.update()
+            let shown = visibleTitles(menu)
+            var ok = (step["has"] as? [String] ?? []).allSatisfy(shown.contains)
+                && !(step["lacks"] as? [String] ?? []).contains(where: shown.contains)
+            for title in step["enabled"] as? [String] ?? [] {
+                ok = ok && menu.items.contains { $0.title == title && !$0.isHidden && $0.isEnabled }
+            }
+            record(step, ok: ok, ["items": shown])
+            done()
+
+        case "alertShot":
+            // A question drawn without being shown (QA never brings Filee forward), in light and dark:
+            // "kind" deleteNow (the selection) or connect. "defaultButton": the title Return presses.
+            let alert: NSAlert
+            switch step["kind"] as? String {
+            case "connect": alert = ConnectToServer.shared.make(address: step["address"] as? String ?? "")
+            default: alert = DeleteNowAlert.make(pane(step).selectedItems.map(\.path))
+            }
+            alert.layout()
+            let name = step["name"] as? String ?? "alert-\(index)"
+            if let v = alert.window.contentView {
+                for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                    alert.window.appearance = NSAppearance(named: look)
+                    v.layoutSubtreeIfNeeded()
+                    v.display()
+                    screenshot("\(name)-\(suffix)", of: v, background: .windowBackgroundColor)
+                }
+            }
+            let def = DeleteNowAlert.defaultButtonTitle(alert)
+            let ok = (step["defaultButton"] as? String).map { $0 == def } ?? true
+            record(step, ok: ok, ["defaultButton": def as Any, "title": alert.messageText, "buttons": alert.buttons.map(\.title)])
+            done()
+
+        case "connectServer":
+            // Connect to Server's address, as typed and Connect pressed: checked and remembered, never mounted.
+            let c = ConnectToServer.shared
+            c.qaDryRun = true
+            let ok = c.connect(step["address"] as? String ?? "", in: wc)
+            let want = step["accepted"] as? Bool ?? true
+            let recent = AppDelegate.shared.state.recentServers
+            var pass = ok == want
+            if let first = step["recentFirst"] as? String { pass = pass && recent.first == first }
+            if let lacks = step["recentLacks"] as? String { pass = pass && !recent.contains { $0.contains(lacks) } }
+            record(step, ok: pass, ["accepted": ok, "recent": recent, "mounted": c.qaLastURL as Any])
+            done()
+
+        case "actionSwitches":
+            // Settings > Actions: the 3 switches as drawn, against "on" (key -> Bool).
+            _ = SettingsWindowController.shared.qaPane("actions")
+            let drawn = SettingsWindowController.shared.qaActionSwitches
+            let want = step["on"] as? [String: Bool] ?? [:]
+            record(step, ok: want.allSatisfy { drawn[$0.key] == $0.value }, ["switches": drawn])
+            done()
+
         case "autoConflict":
             // Overrides OperationCenter.shared.autoConflict for a step (normally fixed for the run by
             // FILEE_QA_CONFLICT) so a test can clear it and exercise the settings-driven fallback, or
@@ -317,6 +387,9 @@ final class QAHarness {
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
+                    case "deleteImmediately": return s.deleteImmediately == v as? Bool
+                    case "shareMenu": return s.shareMenu == v as? Bool
+                    case "connectToServer": return s.connectToServer == v as? Bool
                     default: return true
                     }
                 }
@@ -887,7 +960,10 @@ final class QAHarness {
             let p = pane(step)
             let menu = wc.contextMenu(for: step["empty"] as? Bool == true ? [] : p.selectedItems, in: p)
             let titles = menuTitles(menu)
-            let ok = pick(menu, step["pick"] as? String)
+            let shown = visibleTitles(menu)
+            let has = (step["has"] as? [String] ?? []).allSatisfy(shown.contains)
+            let lacks = !(step["lacks"] as? [String] ?? []).contains(where: shown.contains)
+            let ok = pick(menu, step["pick"] as? String) && has && lacks
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 p.folderModel.load(sync: true)
                 self.record(step, ok: ok, ["items": titles, "path": p.path])
@@ -1176,7 +1252,8 @@ final class QAHarness {
                 "tint": p.container.tint?.base.hex ?? "", "tintSource": p.container.tint?.source ?? "",
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
-                "undoSteps": OperationCenter.shared.undoStack.undo.count]
+                "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10]
     }
 
     private func check(_ step: [String: Any]) -> Bool {

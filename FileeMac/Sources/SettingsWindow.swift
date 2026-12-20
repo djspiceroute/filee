@@ -28,6 +28,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var iconSetPopup: NSPopUpButton?
     private var iconWeightPopup: NSPopUpButton?
     private var duotoneSwitch: NSSwitch?
+    private var deleteNowSwitch: NSSwitch?
+    private var shareMenuSwitch: NSSwitch?
+    private var connectServerSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -138,6 +141,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         duotoneSwitch?.state = Theme.settings.duotoneSymbols ? .on : .off
         iconWeightPopup?.isEnabled = Theme.settings.iconSet != "system"
         duotoneSwitch?.isEnabled = Theme.settings.iconSet != "system"
+        deleteNowSwitch?.state = Theme.settings.deleteImmediately ? .on : .off
+        shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
+        connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -352,6 +358,28 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 initial: Theme.settings.openZipsInFilee,
                 store: { self.openZipsSwitch = $0 },
                 action: #selector(toggleOpenZipsInFilee(_:))),
+        ])
+        panes["actions"] = paneView(title: "File Actions", rows: [
+            labeledSwitch(
+                title: "Delete Immediately",
+                caption: "File > Delete Immediately (⌥⌘⌫) and the right-click menu delete for good, skipping the Trash. "
+                    + "Filee always asks first, and Cancel is the default button. Move to Trash stays the normal way.",
+                initial: Theme.settings.deleteImmediately,
+                store: { self.deleteNowSwitch = $0 },
+                action: #selector(toggleDeleteImmediately(_:))),
+            labeledSwitch(
+                title: "Share menu",
+                caption: "Share in the right-click menu and the File menu: AirDrop, Mail, Messages, Notes and more.",
+                initial: Theme.settings.shareMenu,
+                store: { self.shareMenuSwitch = $0 },
+                action: #selector(toggleShareMenu(_:))),
+            labeledSwitch(
+                title: "Connect to Server",
+                caption: "Go > Connect to Server… (⇧⌘K) mounts SMB, AFP, NFS and FTP shares through macOS, which asks "
+                    + "for the name and password. The share then shows in Volumes. SFTP comes later.",
+                initial: Theme.settings.connectToServer,
+                store: { self.connectServerSwitch = $0 },
+                action: #selector(toggleConnectToServer(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -814,6 +842,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func toggleOpenZipsInFilee(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.openZipsInFilee = sender.state == .on }
+    }
+
+    @objc private func toggleDeleteImmediately(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.deleteImmediately = sender.state == .on }
+    }
+
+    @objc private func toggleShareMenu(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
+    }
+
+    @objc private func toggleConnectToServer(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
 
     @objc private func toggleVimKeys(_ sender: NSSwitch) {
@@ -1299,6 +1339,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case "pathBar": return flip(pathBarSwitch)
         case "transfers": return flip(transfersSwitch)
         case "dualPane": return flip(dualPaneSwitch)
+        case "deleteImmediately": return flip(deleteNowSwitch)
+        case "shareMenu": return flip(shareMenuSwitch)
+        case "connectToServer": return flip(connectServerSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -1343,6 +1386,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ("browser", "Browser", "safari"),
         ("sidebar", "Sidebar", "sidebar.left"),
         ("features", "Features", "wrench.and.screwdriver"),
+        ("actions", "Actions", "bolt"),
         ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
         ("icons", "Icons", "square.grid.2x2"),
@@ -1384,6 +1428,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     /// and Appearance's ~10 controls don't fit the same fixed size.
     /// QA: whether the Open zips in Filee switch is on, nil before the panes exist.
     var qaOpenZipsSwitchOn: Bool? { openZipsSwitch.map { $0.state == .on } }
+
+    /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
+    var qaActionSwitches: [String: Bool] {
+        var out: [String: Bool] = [:]
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch)] {
+            if let s { out[k] = s.state == .on }
+        }
+        return out
+    }
 
     /// QA: a pane laid out off screen at the window's width, never shown (QA never brings Filee forward).
     func qaPane(_ id: String) -> NSView? {

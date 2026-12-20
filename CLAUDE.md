@@ -26,6 +26,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
                   kept in history as SearchSpec.historyKey),
                   Symbols (Icons.symbol: every interface icon, Phosphor or SF Symbols, SPEC 3 Icons),
+                  FileActions (Delete Immediately's question, the Share menu, Connect to Server: NetFS mounts; addresses in
+                  FileeCore's ServerAddress),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/AppIcon-small.svg: simpler chevrons for 16 to 64 px. assets/app-icon-variants/: dark and graphite.

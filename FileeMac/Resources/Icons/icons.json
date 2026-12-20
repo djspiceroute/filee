@@ -134,6 +134,9 @@
  "music.note": {
   "icon": "music-note"
  },
+ "network": {
+  "icon": "network"
+ },
  "paintbrush": {
   "icon": "paint-brush"
  },
@@ -183,6 +186,9 @@
  "sidebar.right": {
   "flip": true,
   "icon": "sidebar-simple"
+ },
+ "square.and.arrow.up": {
+  "icon": "export"
  },
  "square.grid.2x2": {
   "icon": "squares-four"

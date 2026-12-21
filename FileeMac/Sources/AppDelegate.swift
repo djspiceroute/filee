@@ -484,6 +484,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     static func memoryFootprint() -> UInt64 { vmInfo()?.phys_footprint ?? 0 }
 
+    /// Freed memory malloc still keeps (allocated by its zones, not in use), which counts in the footprint until macOS
+    /// takes it back. QA's 2x screenshot bitmaps (about 20 MB each) leave tens of MB of it, taken back late or not at all.
+    static func mallocFreedKept() -> UInt64 {
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        return stats.size_allocated > stats.size_in_use ? UInt64(stats.size_allocated - stats.size_in_use) : 0
+    }
+
+    /// The memory Filee holds: the footprint without malloc's freed-but-kept memory. QA's memory budgets check this,
+    /// so freed memory the system hasn't taken back yet doesn't fail them; a leak still does (its memory is in use).
+    static func memoryHeld() -> UInt64 {
+        let f = memoryFootprint()
+        return f - min(f, mallocFreedKept())
+    }
+
     /// The highest footprint since launch: freed memory malloc keeps after a peak still counts in the footprint (QA).
     static func memoryFootprintPeak() -> UInt64 { UInt64(max(0, vmInfo()?.ledger_phys_footprint_peak ?? 0)) }
 

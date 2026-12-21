@@ -88,7 +88,8 @@ final class MetadataFidelityTests: XCTestCase {
         removexattr(copy + "/report.pdf", "com.apple.metadata:_kMDItemUserTags", XATTR_NOFOLLOW)
         chmod(copy + "/Folder/run.sh", 0o644)
         try fm.removeItem(atPath: copy + "/.hidden-but-flagged.txt")
-        XCTAssertEqual(MetadataSnapshot(fixture).differences(from: MetadataSnapshot(copy)), [
+        // Removing a file moves its folder's date: that line is left out.
+        XCTAssertEqual(MetadataSnapshot(fixture).differences(from: MetadataSnapshot(copy)).filter { !$0.hasPrefix("(top): modified") }, [
             ".hidden-but-flagged.txt: missing",
             "Folder/run.sh: mode 755 -> 644",
             "report.pdf: xattr com.apple.metadata:_kMDItemUserTags missing",

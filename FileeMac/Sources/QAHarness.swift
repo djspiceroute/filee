@@ -1217,8 +1217,13 @@ final class QAHarness {
             let p = pane(step)
             let shown = !p.searchSwitch.isHidden
             if shown { clickSearchSwitch(p, contents: step["contents"] as? Bool ?? true) }
-            record(step, ok: shown && p.pathField.currentEditor() != nil, ["segment": p.searchSwitch.selectedSegment])
-            done()
+            // A turn later: the box must still be edited (it closed on the click once).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let ok = shown && p.editingSearch && p.pathField.currentEditor() != nil
+                self.record(step, ok: ok, ["segment": p.searchSwitch.selectedSegment, "editing": p.editingSearch,
+                                           "firstResponder": String(describing: self.wc.window?.firstResponder.map { type(of: $0) })])
+                done()
+            }
 
         case "selectPattern":
             // Edit > Select by Pattern…: opened if it isn't ("open": "menu" clicks the menu item, else the command),

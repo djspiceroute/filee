@@ -1206,7 +1206,10 @@ def select_suite(fx: dict) -> list:
         {"op": "command", "id": "searchDisk"},
         {"op": "expect", "label": "switch off in Settings: no switch, the box as before", "searchEditing": True,
          "searchSwitchShown": False},
+        {"op": "key", "keys": "escape"},
+        {"op": "wait", "ms": 1500},
         {"op": "settings", "set": {"searchContentsSwitch": True}},
+        {"op": "expect", "label": "switch back on in Settings", "settingsAre": {"searchContentsSwitch": True}},
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "expect", "label": "memory under 125 MB after the sheets and searches", "memoryBelowMB": 125},
     ]

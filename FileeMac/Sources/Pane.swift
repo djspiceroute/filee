@@ -1231,19 +1231,36 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     var searchingContents: Bool { Theme.settings.searchContentsSwitch && searchSwitch.selectedSegment == 1 }
 
     private func searchPlaceholder() {
-        pathField.placeholderString = searchingContents
+        // On the cell: the control's own setter may end an edit in progress (the switch is clicked while typing).
+        (pathField.cell as? NSTextFieldCell)?.placeholderString = searchingContents
             ? "Words inside files (Spotlight's index), plus filters: ext:pdf, in:~/Folder, modified:<7d"
             : "Search the Mac: name, ext:pdf, in:~/Folder, size:>10mb, modified:<7d, text:word"
     }
 
     @objc private func searchSwitchChanged() {
+        // A click on the switch keeps the box open, whatever in here makes the field editor resign (QA, 21st December
+        // 2026: the box closed on the click, and Return then searched names).
+        switchClickedAt = Date()
+        keepSearchOpen = true
+        defer { keepSearchOpen = false }
         searchPlaceholder()
+        pathField.needsDisplay = true
         if searchingContents {
             window.showMessage("Contents: words inside files, from Spotlight's index",
                                detail: "Same as typing text:word. Folders Spotlight doesn't index (network shares, temporary folders) find nothing.")
         }
-        // The box keeps the caret: a click on the switch mustn't end the edit.
-        if pathField.currentEditor() == nil { container.window?.makeFirstResponder(pathField) }
+        refocusSearch()
+    }
+
+    private var keepSearchOpen = false
+    private var switchClickedAt = Date.distantPast
+
+    /// The box edited again, the caret after the text, if the switch's click took the keys.
+    private func refocusSearch() {
+        guard editingSearch, pathField.isEditable, pathField.currentEditor() == nil else { return }
+        container.window?.makeFirstResponder(pathField)
+        let length = (pathField.stringValue as NSString).length
+        pathField.currentEditor()?.selectedRange = NSRange(location: length, length: 0)
     }
 
     /// A click on a folder in the path: go there and select the folder we came from, as ⌘↑ does.
@@ -1614,7 +1631,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        if (obj.object as? NSTextField) === pathField, pathField.isEditable { endPathEdit() }
+        guard (obj.object as? NSTextField) === pathField, pathField.isEditable else { return }
+        if editingSearch, keepSearchOpen || Date().timeIntervalSince(switchClickedAt) < 0.5 {
+            if ProcessInfo.processInfo.environment["FILEE_QA"] != nil {
+                NSLog("QA search box: end of edit after the switch, first responder %@", String(describing: container.window?.firstResponder))
+            }
+            DispatchQueue.main.async { [weak self] in self?.refocusSearch() }
+            return
+        }
+        endPathEdit()
     }
 
     /// Tab completion: the longest common start of the folders that match what is typed.

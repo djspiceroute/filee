@@ -445,6 +445,7 @@ final class OperationCenter {
             undoStack.pushRedo(redo)
             window?.showMessage("↩︎ Undid: \(r.title)")
             touched(foldersOf(r) + foldersOf(redo))
+            if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
             return redo.resultPaths
         } catch {
             window?.showMessage("❌ Undo failed: \(error.localizedDescription)", error: true)
@@ -462,10 +463,20 @@ final class OperationCenter {
             undoStack.pushUndoKeepingRedo(back)
             window?.showMessage("↪︎ Redid: \(back.title)")
             touched(foldersOf(r) + foldersOf(back))
+            if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
             return back.resultPaths
         } catch {
             window?.showMessage("❌ Redo failed: \(error.localizedDescription)", error: true)
             return nil
+        }
+    }
+
+    /// Whether the record changes an item's permissions: Get Info then shows the mode again.
+    private static func changesMode(_ r: UndoRecord) -> Bool {
+        switch r {
+        case .mode: return true
+        case .group(let records): return records.contains(where: changesMode)
+        default: return false
         }
     }
 

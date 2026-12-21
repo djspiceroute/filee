@@ -346,7 +346,8 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     }
 
     /// The mode as it is on disk now: an Undo (⌘Z) or another app may have changed it since the panel opened.
-    private func refreshMode() {
+    /// Operations calls it after an Undo or Redo of a permissions change.
+    func refreshMode() {
         guard let path = single?.path, mode != nil, let now = FileOps.mode(path), now != mode else { return }
         mode = now
         values["Permissions"] = Self.modeText(now, folder: single?.isFolder == true)

@@ -322,6 +322,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: State
 
+    /// The content size a resizable panel was left at (state.json `panelSizes`), clamped to its minimum and to the
+    /// room its content has: the screen less the window's title bar and toolbar, or `room` (a sheet: its window's content).
+    func panelSize(_ id: String, min: NSSize, window: NSWindow, room: NSSize? = nil) -> NSSize? {
+        guard let saved = PanelSize.parse(state.panelSizes[id]) else { return nil }
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        let chrome = NSSize(width: window.frame.width - window.contentRect(forFrameRect: window.frame).width,
+                            height: window.frame.height - window.contentRect(forFrameRect: window.frame).height)
+        let fit = room ?? NSSize(width: screen.width - chrome.width, height: screen.height - chrome.height)
+        let c = PanelSize.clamp(saved, min: (Double(min.width), Double(min.height)),
+                                max: (Double(fit.width), Double(fit.height)))
+        return NSSize(width: c.width, height: c.height)
+    }
+
+    /// Drops a panel's remembered size (QA: the next open uses the panel's own size).
+    func forgetPanelSize(_ id: String) {
+        guard state.panelSizes.removeValue(forKey: id) != nil else { return }
+        scheduleSave()
+    }
+
+    /// Remembers a panel's size after the user resizes it (written with the rest of state.json).
+    func rememberPanelSize(_ id: String, _ size: NSSize) {
+        let text = PanelSize.text(width: Double(size.width), height: Double(size.height))
+        guard state.panelSizes[id] != text else { return }
+        state.panelSizes[id] = text
+        scheduleSave()
+    }
+
     func scheduleSave() {
         LiveState.publish()
         saveWork?.cancel()

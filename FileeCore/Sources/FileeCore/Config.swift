@@ -310,6 +310,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var collapsedFavourites: [String]
     /// Connect to Server's recent addresses, newest first, never with a password (ServerAddress.remember).
     public var recentServers: [String]
+    /// The size each resizable panel was left at, by panel ("settings", "info", "rename"): NSStringFromSize.
+    public var panelSizes: [String: String]
     /// The drive bar: the last folder each volume showed, by mount point (VolumeMemory).
     public var volumeFolders: [String: String]
 
@@ -332,6 +334,7 @@ public struct AppState: Codable, Equatable, Sendable {
         theme = "system"
         collapsedFavourites = []
         recentServers = []
+        panelSizes = [:]
         volumeFolders = [:]
     }
 
@@ -356,6 +359,7 @@ public struct AppState: Codable, Equatable, Sendable {
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? d.theme
         collapsedFavourites = try c.decodeIfPresent([String].self, forKey: .collapsedFavourites) ?? d.collapsedFavourites
         recentServers = try c.decodeIfPresent([String].self, forKey: .recentServers) ?? d.recentServers
+        panelSizes = try c.decodeIfPresent([String: String].self, forKey: .panelSizes) ?? d.panelSizes
         volumeFolders = try c.decodeIfPresent([String: String].self, forKey: .volumeFolders) ?? d.volumeFolders
     }
 }

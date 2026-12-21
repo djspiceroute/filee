@@ -1830,7 +1830,75 @@ def settings_suite(fx: dict) -> list:
         {"op": "settingsSet", "key": "clearRecent"},
         {"op": "expect", "label": "Clear Recent Folders empties Recent", "recent": 0},
     ]
+    steps += resizable_panels_steps(fx)
     return steps
+
+
+def resizable_panels_steps(fx: dict) -> list:
+    """Settings, Get Info and Batch Rename are resizable (DJ, 21st December 2026): each opens whole, scrolls instead of
+    clipping, stops at a minimum, and keeps the size it was left at in state.json (panelSizes). Shot in light and dark."""
+    A = fx["A"]
+    return [
+        # Settings: a list of sections down the left (DJ's pick, option C): every section is listed and every pane
+        # can be reached at the first-open size.
+        {"op": "panelSize", "panel": "settings", "forget": True},
+        {"op": "settingsShow", "pane": "general"},
+        {"op": "settingsFit", "label": "Settings lists every section, every pane whole or scrolling"},
+        {"op": "settingsShots", "pane": "general", "name": "panels-settings-default", "keepOpen": True},
+        # A click on a section's row shows its pane, and the window takes the pane's name.
+        {"op": "settingsFind", "query": "", "click": "appearance", "shown": "appearance",
+         "label": "a click on Appearance in the list shows the Appearance pane"},
+        # The search field narrows the list to the panes that hold the words, and shows the first match.
+        {"op": "settingsFind", "query": "spotlight", "listed": ["navigation", "search"], "shown": "navigation",
+         "label": "searching \"spotlight\" lists Navigation (Tags) and Search, and shows the first"},
+        {"op": "settingsShots", "pane": "search", "name": "panels-settings-search", "keepOpen": True},
+        {"op": "settingsFind", "query": "zip", "listed": ["features"], "shown": "features",
+         "label": "searching \"zip\" finds Open zips in Filee under Features"},
+        {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
+         "label": "a search with no match empties the list and keeps the pane"},
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "browser", "sidebar", "panes",
+                                                       "navigation", "search", "icons", "colours", "features", "actions", "finder"],
+         "label": "clearing the search lists every section again"},
+        # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
+        {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [680, 240],
+         "label": "Settings stops at its minimum, 680 x 240"},
+        {"op": "settingsFit", "label": "at the minimum the list and every pane scroll to their last row"},
+        {"op": "settingsShots", "pane": "appearance", "name": "panels-settings-minimum", "keepOpen": True},
+        # Wider and taller (sizes that fit CI's 1024 x 768 screen: AppKit keeps a window on its screen): the lists stretch, the size is kept, and every pane keeps the user's size.
+        {"op": "panelSize", "panel": "settings", "size": [900, 500], "expect": [900, 500], "saved": "{900, 500}",
+         "label": "Settings resizes and state.json keeps the size"},
+        {"op": "settingsFit", "listsAtLeast": 600, "label": "at 900 wide the Favourites and Jumps lists stretch"},
+        {"op": "settingsShots", "pane": "sidebar", "name": "panels-settings-wide-sidebar", "keepOpen": True},
+        {"op": "settingsShow", "pane": "appearance"},
+        {"op": "panelSize", "panel": "settings", "expect": [900, 500], "label": "another pane keeps the size the user chose"},
+        {"op": "settingsShots", "pane": "colours", "name": "panels-settings-wide-colours"},
+        {"op": "panelSize", "panel": "settings", "forget": True},
+        # Get Info.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["IMG02.png"]},
+        {"op": "key", "keys": "cmd+i"},  # the settings suite hides the top bar earlier
+        {"op": "wait", "ms": 500},
+        {"op": "panelSize", "panel": "info", "size": [600, 520], "expect": [600, 520], "saved": "{600, 520}",
+         "label": "Get Info resizes and state.json keeps the size"},
+        {"op": "shots", "target": "info", "name": "panels-info-wide"},
+        {"op": "panelSize", "panel": "info", "size": [100, 100], "expect": [320, 240], "label": "Get Info stops at 320 x 240"},
+        {"op": "infoClose"},
+        {"op": "panelSize", "panel": "info", "forget": True},
+        # Batch Rename: the fields stay, the list of names grows with the sheet.
+        {"op": "select", "pane": 0, "names": ["IMG01.png", "IMG02.png", "IMG03.png"]},
+        {"op": "key", "keys": "cmd+r"},
+        {"op": "wait", "ms": 400},
+        {"op": "panelSize", "panel": "rename", "size": [960, 560], "expect": [960, 560], "listAtLeast": [910, 340],
+         "label": "Batch Rename resizes and its list of names grows"},
+        {"op": "renameFill", "base": "YYMMDD-world-summit-ai"},
+        {"op": "shots", "target": "rename", "name": "panels-rename-wide"},
+        {"op": "panelSize", "panel": "rename", "size": [500, 300], "expect": [760, 400], "label": "Batch Rename stops at 760 x 400"},
+        {"op": "renameCancel"},
+        {"op": "wait", "ms": 300},
+        {"op": "panelSize", "panel": "rename", "saved": "{760, 400}", "label": "closing Batch Rename keeps its size"},
+        {"op": "panelSize", "panel": "rename", "forget": True},
+        {"op": "expect", "label": "Cancel renamed nothing", "exists": [A + "/IMG01.png", A + "/IMG02.png", A + "/IMG03.png"]},
+    ]
 
 
 def actions_suite(fx: dict) -> list:

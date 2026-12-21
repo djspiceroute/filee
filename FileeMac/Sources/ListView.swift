@@ -333,7 +333,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         }
         var t = Profile.mark("nodes", t0)
         // Changed on disk: the cloud statuses on screen are read again as their rows draw.
-        if reloaded { CloudStatusCache.shared.expire(roots.map(\.item.path)) }
+        if reloaded, CloudStatusCache.shared.hasEntries { CloudStatusCache.shared.expire(roots.map(\.item.path)) }
         outline.reloadData()
         t = Profile.mark("reloadData", t)
         restoringExpansion = true
@@ -781,7 +781,6 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         setLifted(true)
     }
 
-    /// The copy fill moved on: the rows on screen redraw it.
     /// Cloud statuses read in the background: the name cells of those rows on screen draw their badge again.
     @objc private func cloudChanged(_ n: Notification) {
         guard editingNode == nil, let paths = n.userInfo?["paths"] as? Set<String> else { return }
@@ -795,6 +794,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: col)) }
     }
 
+    /// The copy fill moved on: the rows on screen redraw it.
     @objc private func rowProgressChanged() {
         outline.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.updateFill(animated: true) }
     }

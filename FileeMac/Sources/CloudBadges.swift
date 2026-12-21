@@ -155,6 +155,9 @@ final class CloudStatusCache {
         for p in paths { request(p, isDataless: entries[p]?.isDataless ?? false) }
     }
 
+    /// Any status cached: a folder outside the clouds has none, and its reloads skip `expire`.
+    var hasEntries: Bool { !entries.isEmpty }
+
     /// Read again the next time they draw, without a redraw now (the folder is about to reload anyway).
     func expire(_ paths: [String]) {
         guard !entries.isEmpty else { return }

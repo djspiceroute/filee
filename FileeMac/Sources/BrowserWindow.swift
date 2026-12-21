@@ -127,6 +127,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var previewPane: PreviewPane?
     /// QA: the preview's metadata ("" while it shows none).
     var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
+    var qaPreviewPath: String? { previewVisible ? previewPane?.qaPreviewPath : nil }
     private var preview: PreviewPane {
         if let p = previewPane { return p }
         let p = PreviewPane()

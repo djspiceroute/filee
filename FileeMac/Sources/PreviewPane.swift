@@ -34,6 +34,8 @@ final class PreviewPane: FlippedView {
 
     /// QA: the metadata under the preview, and whether a file preview shows.
     var qaText: String { details.isHidden ? "" : details.stringValue }
+    /// QA: the file the Quick Look view is showing, nil when none.
+    var qaPreviewPath: String? { preview?.isHidden == false ? (preview?.previewItem as? NSURL)?.path : nil }
 
     func appearanceChanged() {
         layer?.backgroundColor = Theme.surface.cgColor

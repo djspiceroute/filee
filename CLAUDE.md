@@ -12,7 +12,8 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
                   Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
-                  RecentFolders; FinderTags).
+                  RecentFolders; FinderTags),
+                  MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView / ColumnsView / ThumbnailsView,
@@ -20,7 +21,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
                   TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
                   PreviewPane (the side preview: QLPreviewView and the file's details), 
-                  Corners (FileeWindow and FileePanel: square window corners from settings.json),
+                  Corners (FileeWindow and FileePanel: square window corners from settings.json, gated by macOS version),
+                  MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus),
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   Toast (messages), TransferPanel (copy and move progress),
@@ -133,6 +135,7 @@ filee tabs --json                     # every pane's tabs
 | `FILEE_PROFILE`      | `1` logs the time of each listing, sort, view and launch phase       |
 | `FILEE_DEBUG_KEYS`   | `1` logs how the key map resolves each key press                     |
 | `FILEE_OPEN_TOOL`    | `filee` CLI: the `open` command (QA uses a fake)                     |
+| `FILEE_QA_MACOS`     | Under QA only: the macOS version Filee acts on (`27.4`), to test the per-release fallbacks |
 | `FILEE_SEARCH_ENGINE` | `spotlight` or `walk`: forces disk search's engine (the whole Mac is always Spotlight) |
 
 ## AppKit lessons (don't undo these)
@@ -154,6 +157,14 @@ filee tabs --json                     # every pane's tabs
 - Square windows (`windowCorners`): macOS 26 has no public API. `FileeWindow` and `FileePanel` answer AppKit's private `_cornerMask`
   with a 3 px square image; `_cornerMaskChanged` applies a change live. Overriding `_cornerRadius` on the window does nothing, and
   swapping the theme frame's class crashes (NSDynamicProperties). Every Filee window and panel must use these 2 classes.
+  The override is gated by macOS version (`MacOSCompat.squareCornersAllowed`: 26.0 up to, not including, `squareCornersUntested`,
+  27.4 today): `WindowCorners.install()` adds `_cornerMask` to the 2 classes at launch with `class_addMethod`, only there and
+  only if NSWindow still has the method. Elsewhere there is no override at all (the system's own rounded corners) and Settings greys
+  Square with a line saying why. To allow a new macOS: run `qa.py --only macos27` on it, then move `squareCornersUntested` up.
+  `macos27-fallback` runs the same checks as on an untested release (`FILEE_QA_MACOS=27.4`, read only under QA).
+- macOS 27 hides menu item images unless the app sets `NSMenuItem.preferredImageVisibility`. `MenuImages` sets it on every item as it
+  joins a menu (NSMenu's did-add-item notification): hidden in the menu bar's tree, visible anywhere else (right-click and pop-up
+  menus). It goes through key-value coding, so the build doesn't need the macOS 27 SDK and does nothing on macOS 26.
 - SMB shares report 0 for `volumeAvailableCapacityForImportantUsage` and have no Trash (`trashItem` throws `CocoaError.featureUnsupported`).
   Free space falls back to `volumeAvailableCapacity` (`URL.volumeFreeSpace`); Move to Trash asks before it deletes for good.
 - List and column icons go through `Icons.small` (64 px bitmaps); only thumbnails ask for the raw icon (`large: true`). A folder

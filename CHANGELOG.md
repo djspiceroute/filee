@@ -8,6 +8,15 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- macOS 27.3 fixes. **Square window corners** are gated by macOS version:
+  Filee answers AppKit's private corner question only on a release its
+  corners suite passed on (26.0 to 27.3.x). Anywhere else the windows keep
+  the system's rounded corners and Settings > Appearance greys Square with a
+  line saying why. **Menu icons**: macOS 27 hides menu images by default, so
+  Filee now says it per item: text only in the menu bar, icons in right-click
+  and pop-up menus. **Quick Look Markdown**: a QA check that the side preview
+  shows a .md file and that Quick Look draws it as Markdown on 27.3.
+  `qa.py --only macos27` and `--only macos27-fallback`.
 - **Go > Connect to Server…** is now ⌘K, as in Finder. The command palette
   moved from ⌘K to ⇧⌘P (it was free); ⇧⌘P in the palette closes it again.
 - QA memory budgets now check the memory Filee holds: the footprint without

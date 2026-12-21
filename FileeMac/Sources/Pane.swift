@@ -1116,6 +1116,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let saved = model.isSearch ? nil : AppDelegate.shared.folderView(for: model.path)
         model.sortKey = saved?.sort ?? .name
         model.ascending = saved?.ascending ?? true
+        model.groupBy = AppDelegate.shared.group(for: model.isSearch ? nil : model.path)
         model.showHidden = window.showHidden
         model.types = tab.types
         model.onChange = { [weak self, weak model] reloaded in
@@ -1536,6 +1537,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         m.ascending = ascending
         if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending) }
         m.resort()
+    }
+
+    /// View > Group By (roadmap item 15): this folder's groups, remembered like its sort. A search's aren't kept.
+    func setGroup(_ group: GroupBy) {
+        let m = folderModel
+        if !m.isSearch { AppDelegate.shared.rememberGroup(for: m.path, group) }
+        m.groupBy = group
+        window.refreshCommandBar()
     }
 
     func changeView(_ mode: ViewMode) {

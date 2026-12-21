@@ -93,9 +93,18 @@ final class QAHarness {
 
     /// Runs the item with this title (in submenus too), as a click in the open menu does. Nil title: nothing picked.
     @discardableResult
+    /// "Group By > Size" picks Size inside the Group By submenu only (Sort By has a Size too).
     private func pick(_ menu: NSMenu, _ title: String?) -> Bool {
         guard let title else { return true }
         menu.update()
+        if let r = title.range(of: " > ") {
+            let parent = String(title[..<r.lowerBound]), rest = String(title[r.upperBound...])
+            for item in menu.items {
+                if item.title == parent, let sub = item.submenu, pick(sub, rest) { return true }
+                if let sub = item.submenu, item.title != parent, pick(sub, title) { return true }
+            }
+            return false
+        }
         for (i, item) in menu.items.enumerated() {
             if item.title == title, item.isEnabled, item.submenu == nil {
                 menu.performActionForItem(at: i)
@@ -559,6 +568,7 @@ final class QAHarness {
                     case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
                     case "cloudBadges": return s.cloudBadges == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
+                    case "groupBy": return s.groupBy == v as? String
                     default: return true
                     }
                 }
@@ -1896,6 +1906,47 @@ final class QAHarness {
                 done()
             }
 
+        case "groupHeader":
+            // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
+            // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
+            let p = pane(step)
+            if let i = step["settingsIndex"] as? Int {
+                let ok = SettingsWindowController.shared.qaPickGroupBy(i)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["groupBy": Theme.settings.groupBy]); done() }
+                return
+            }
+            guard let list = p.fileView as? ListView, let title = step["title"] as? String, let row = list.qaHeaderRow(title),
+                  let w = list.outline.window else {
+                record(step, ok: false, ["error": "no such header", "groups": (p.fileView as? ListView)?.qaGroups ?? []]); done(); return
+            }
+            let o = list.outline
+            let r = o.rect(ofRow: row)
+            let at = o.convert(NSPoint(x: r.minX + 40, y: r.midY), to: nil)
+            let before = o.selectedRowIndexes
+            var ok = true
+            var info: [String: Any] = [:]
+            if step["rightClick"] as? Bool == true {
+                let ev = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: 0,
+                                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                let menu = ev.flatMap { o.menu(for: $0) }
+                let shown = menu.map(visibleTitles) ?? []
+                ok = menu != nil && (step["has"] as? [String] ?? []).allSatisfy(shown.contains)
+                    && o.selectedRowIndexes == before
+                if let m = menu { ok = ok && pick(m, step["pick"] as? String) }
+                info["items"] = shown
+            } else {
+                let flags: NSEvent.ModifierFlags = step["option"] as? Bool == true ? [.option] : []
+                let ev = NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: flags, timestamp: 0,
+                                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                if let ev { o.mouseDown(with: ev) } else { ok = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                info["groups"] = list.qaGroups
+                info["selected"] = self.names(p.selectedItems)
+                self.record(step, ok: ok, info)
+                done()
+            }
+
         case "addLocationFolder":
             // The Add Folder… button after the open panel's choice.
             SettingsWindowController.shared.addLocationColour(path: (step["path"] as? String ?? "").expandingHome)
@@ -2055,6 +2106,26 @@ final class QAHarness {
         return ok
     }
 
+    /// Group By (roadmap item 15): the headers as drawn, the folder's Group By, and that a header is never a file target.
+    private func checkGroups(_ step: [String: Any], _ p: PaneController) -> Bool {
+        let list = p.fileView as? ListView
+        var ok = true
+        if let g = step["groups"] as? [String] { ok = ok && list?.qaGroups == g }
+        if let g = step["groupBy"] as? String { ok = ok && p.folderModel.groupBy.rawValue == g }
+        if let g = step["grouped"] as? Bool { ok = ok && (list?.isGrouped ?? false) == g }
+        if step["noHeaderSelected"] as? Bool == true, let o = list?.outline {
+            ok = ok && !o.selectedRowIndexes.contains { o.item(atRow: $0) is GroupHeader }
+        }
+        if let t = step["dropOnHeaderGoesHere"] as? String {
+            // A drop on the header goes to the folder the pane shows, never to a file or a group.
+            ok = ok && list?.qaHeaderRow(t).map { list!.qaDropFolder(onRow: $0) == p.targetFolder } == true
+        }
+        if let g = step["savedGroup"] as? String {
+            ok = ok && AppDelegate.shared.folderView(for: p.path)?.group == g
+        }
+        return ok
+    }
+
     private func checkPanePolish(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
         func same(_ a: NSColor, _ b: NSColor) -> Bool {
@@ -2183,6 +2254,8 @@ final class QAHarness {
                 "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
+                "groups": (p.fileView as? ListView)?.qaGroups ?? [], "groupBy": p.folderModel.groupBy.rawValue,
+                "rows": (p.fileView as? ListView)?.outline.numberOfRows ?? -1,
                 "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10,
                 "memoryHeldMB": (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10]
     }
@@ -2195,6 +2268,7 @@ final class QAHarness {
         ok = ok && checkPanePolish(step, p)
         ok = ok && checkNavigation(step, p)
         ok = ok && checkCloud(step, p)
+        ok = ok && checkGroups(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         if let s = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == s }
@@ -2331,6 +2405,7 @@ final class QAHarness {
                 case "searchLimit": ok = ok && st.searchLimit == (v as? NSNumber)?.intValue
                 case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
                 case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
+                case "groupBy": ok = ok && st.groupBy == v as? String
                 default: ok = false
                 }
             }

@@ -29,6 +29,18 @@ final class FolderModel {
         }
     }
     var query = "" { didSet { if query != oldValue { refilter() } } }
+    /// The list view's groups (roadmap item 15). Only the list draws them; the other views ignore it.
+    var groupBy: GroupBy = .none {
+        didSet { if groupBy != oldValue { onChange?(false) } }
+    }
+    /// Group by Tags: each item's first Finder tag, read once per listing (1 getxattr a file).
+    private var tagCache: [String: String?] = [:]
+    func firstTag(_ item: FileItem) -> String? {
+        if let t = tagCache[item.path] { return t }
+        let t = FileTags.names(item.path).first
+        tagCache[item.path] = t
+        return t
+    }
     /// Folder sizes calculated on request (⌃⌘S), by path.
     var folderSizes: [String: Int64] = [:]
 
@@ -120,6 +132,7 @@ final class FolderModel {
             let apply = {
                 guard let self, gen == self.generation else { return }
                 self.items = result
+                self.tagCache = [:]
                 self.error = err
                 self.refusal = refusal
                 self.loaded = true
@@ -161,6 +174,7 @@ final class FolderModel {
         s.onResults = { [weak self, weak s] in
             guard let self, let s, s === self.diskSearch else { return }
             self.items = s.items
+            self.tagCache = [:]
             self.error = s.query.isEmpty ? "Type a name or a filter to search." : nil
             self.loaded = s.finished || !s.items.isEmpty
             self.loadMilliseconds = s.milliseconds

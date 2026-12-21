@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **View > Group By** (roadmap item 15): the list's rows under collapsible
+  headers by Kind, Date Modified, Size or Tags. A click on a header folds
+  its group (⌥-click: every group); its right-click has Collapse All Groups
+  and Expand All Groups. Headers are never files: arrow keys and Select All
+  pass over them, and a drop on one goes to the folder. Also in the Sort ▾
+  button's menu and the empty-space right-click. Each folder remembers its
+  own; Settings > Browser sets the default. `qa.py --only groups`.
 - **Tabs shrink before they hide.** A pane's tabs now share the strip's
   room exactly (margins, gaps and the + counted) before any goes behind the
   » chevron. Since the larger type filter (PR 22) narrowed the strip, 4 tabs

@@ -253,7 +253,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WindowCorners.refresh()
         Icons.symbolSettingsChanged()
         applyFeatureMenus()
+        // The transfer queue on or off, History on or off (SPEC 5.7).
+        OperationCenter.shared.pumpQueue()
         for w in windows {
+            w.transfers.historyChanged()
             for p in w.panes {
                 // groupBy: folders without their own Group By follow the new default.
                 p.folderModel.groupBy = group(for: p.folderModel.isSearch ? nil : p.folderModel.path)
@@ -750,6 +753,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowMenu.addItem(.separator())
         // The copy and move progress panel, open any time (Finder's Show Progress).
         windowMenu.addItem(cmd("Transfers", "toggleTransfers"))
+        // The queue (SPEC 5.7): History, and Pause All / Resume All for every copy and move.
+        windowMenu.addItem(cmd("Transfer History", "transferHistory"))
+        windowMenu.addItem(cmd("Pause All Transfers", "pauseAllTransfers"))
+        windowMenu.addItem(cmd("Resume All Transfers", "resumeAllTransfers"))
         let wTop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
         wTop.submenu = windowMenu
         main.addItem(wTop)
@@ -850,7 +857,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return Self.commandsWhileEditing.contains(info[0])
         }
         // Cloud commands: only for a selection in a cloud folder.
-        if ["cloudDownload", "cloudRemoveDownload", "groupBy", "collapseGroups", "expandGroups"].contains(info[0]) {
+        if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
+            "groupBy", "collapseGroups", "expandGroups"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
         return activeWindow != nil

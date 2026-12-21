@@ -130,6 +130,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var transferRecovery: Bool
     /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
     public var safeQuit: Bool
+    /// The transfer queue (SPEC 5.7): 1 copy or move per disk at a time, the others wait in order. Off: all at once.
+    public var transferQueue: Bool
+    /// Window > Transfers keeps the last 100 transfers in a History tab, with Retry (`run/transfer-history.json`).
+    public var transferHistory: Bool
     /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
@@ -207,6 +211,8 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = true
         transferRecovery = true
         safeQuit = true
+        transferQueue = true
+        transferHistory = true
         driveBar = true
         pathFolderMenus = true
         sidebarLocations = true
@@ -277,6 +283,8 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
         transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
         safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
+        transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
+        transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
         pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations
@@ -442,6 +450,7 @@ public final class ConfigStore: @unchecked Sendable {
     public var logsURL: URL { home.appendingPathComponent("logs") }
     /// Running copies and moves, for recovery after a crash (SPEC 5.6).
     public var journalURL: URL { home.appendingPathComponent("run/journal") }
+    public var transferHistoryURL: URL { home.appendingPathComponent("run/transfer-history.json") }
 
     public init(home: URL? = nil) {
         if let home {

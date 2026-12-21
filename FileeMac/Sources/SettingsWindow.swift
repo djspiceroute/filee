@@ -46,6 +46,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var connectServerSwitch: NSSwitch?
     private var transferRecoverySwitch: NSSwitch?
     private var safeQuitSwitch: NSSwitch?
+    private var transferQueueSwitch: NSSwitch?
+    private var transferHistorySwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -214,6 +216,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
         safeQuitSwitch?.state = Theme.settings.safeQuit ? .on : .off
+        transferQueueSwitch?.state = Theme.settings.transferQueue ? .on : .off
+        transferHistorySwitch?.state = Theme.settings.transferHistory ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -534,6 +538,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.safeQuit,
                 store: { self.safeQuitSwitch = $0 },
                 action: #selector(toggleSafeQuit(_:))),
+            labeledSwitch(
+                title: "Queue copies: 1 per disk at a time",
+                caption: "A copy or move to a disk another copy is using waits its turn, in order, instead of both "
+                    + "running at half speed. Each row has Pause, Resume and Move Up; right-click for more. Moves within "
+                    + "1 disk never wait. Off: every copy starts at once.",
+                initial: Theme.settings.transferQueue,
+                store: { self.transferQueueSwitch = $0 },
+                action: #selector(toggleTransferQueue(_:))),
+            labeledSwitch(
+                title: "Keep a history of transfers",
+                caption: "Window > Transfer History lists the last 100 copies and moves, with what failed and why, and "
+                    + "Retry for the items that weren't done.",
+                initial: Theme.settings.transferHistory,
+                store: { self.transferHistorySwitch = $0 },
+                action: #selector(toggleTransferHistory(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -1206,6 +1225,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.safeQuit = sender.state == .on }
     }
 
+    @objc private func toggleTransferQueue(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferQueue = sender.state == .on }
+    }
+
+    @objc private func toggleTransferHistory(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferHistory = sender.state == .on }
+    }
+
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
@@ -1809,6 +1836,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             return NSApp.sendAction(a, to: self, from: popup)
         case "transferRecovery": return flip(transferRecoverySwitch)
         case "safeQuit": return flip(safeQuitSwitch)
+        case "transferQueue": return flip(transferQueueSwitch)
+        case "transferHistory": return flip(transferHistorySwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -2094,7 +2123,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
         for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
-                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch)] {
+                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch),
+                       ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out

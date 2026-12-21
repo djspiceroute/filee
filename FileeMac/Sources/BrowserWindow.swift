@@ -276,6 +276,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         transfers.onHeightChange = { [weak self] in self?.layoutAll() }
         transfers.onClose = { [weak self] in _ = self?.perform("toggleTransfers") }
+        transfers.onWantPinned = { [weak self] in
+            guard let self, !self.transfers.pinned else { return }
+            _ = self.perform("toggleTransfers")
+        }
+        OperationCenter.shared.connect(transfers)
         sidebarHandle.onDrag = { [weak self] x in
             guard let self else { return }
             self.sidebarWidth = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, x.rounded()))
@@ -583,6 +588,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // Opens the progress panel any time; with copies running it shows them, else 1 line saying none run.
             transfers.pinned.toggle()
             stateChanged()
+        case "transferHistory":
+            // Window > Transfer History: the panel open on History (SPEC 5.7).
+            guard Theme.settings.transferHistory else { return false }
+            transfers.show(history: true)
+        case "pauseAllTransfers":
+            OperationCenter.shared.pauseAll()
+        case "resumeAllTransfers":
+            OperationCenter.shared.resumeAll()
         case "sort":
             // args: a SortKey, or "ascending" / "descending".
             guard let a = args else { return false }
@@ -1219,6 +1232,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "up": return activePane.path != "/" || activePane.folderModel.isSearch
         case "showInFolder": return hasSelection && activePane.folderModel.isSearch
         case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
+        case "pauseAllTransfers": return OperationCenter.shared.jobs.contains { $0.state != .paused }
+        case "resumeAllTransfers": return OperationCenter.shared.jobs.contains { $0.state == .paused }
+        case "transferHistory": return Theme.settings.transferHistory
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         case "groupBy": return activePane.tab.view == .list
         case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false

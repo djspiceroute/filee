@@ -2650,6 +2650,64 @@ def suite_cli() -> int:
     return fails
 
 
+def suite_appicon() -> int:
+    """The layered app icon (Icon Composer, app_icon.py) made it into the built app, in every appearance.
+
+    Reads build/Filee.app only: no launch. With Icon Composer's ictool installed, also renders Default, Dark, Tinted
+    and Clear (light and dark) to the report folder as evidence.
+    """
+    import plistlib
+    fails = 0
+    checks = 0
+
+    def ok(cond, label):
+        nonlocal fails, checks
+        checks += 1
+        fails += not cond
+        print(f"   {'✅' if cond else '❌'} {label}", file=sys.stdout if cond else sys.stderr)
+
+    root = ROOT
+    bundle = ROOT / "build/Filee.app"
+    ok(subprocess.run([sys.executable, str(root / "app_icon.py"), "--check"], capture_output=True).returncode == 0,
+       "AppIcon.icon matches assets/AppIcon.svg and AppIcon-dark.svg")
+    res = bundle / "Contents/Resources"
+    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    ok(info.get("CFBundleIconName") == "AppIcon", "Info.plist names the asset-catalog icon (CFBundleIconName AppIcon)")
+    ok((res / f"{info.get('CFBundleIconFile', 'AppIcon')}.icns").is_file() or (res / "AppIcon.icns").is_file(),
+       "AppIcon.icns fallback compiled from the .icon")
+    car = res / "Assets.car"
+    ok(car.is_file(), "Assets.car in the app")
+    if car.is_file():
+        r = subprocess.run(["xcrun", "assetutil", "--info", str(car)], capture_output=True, text=True)
+        try:
+            entries = json.loads(r.stdout or "[]")
+        except json.JSONDecodeError:
+            entries = []
+        names = [e for e in entries if e.get("Name") == "AppIcon" or e.get("AssetType") in ("Icon Image", "IconImage")]
+        ok(bool(names), f"Assets.car holds the AppIcon ({len(names)} renditions)")
+        blob = json.dumps(entries)
+        ok("dark" in blob.lower(), "Assets.car has a dark rendition")
+        tinted = any(k in blob.lower() for k in ("tinted", "tintable", "luminance"))
+        ok(tinted, "Assets.car has a tinted or clear rendition")
+    ictool = next((p for p in [Path("/Applications/Icon Composer.app/Contents/Executables/ictool"),
+                               Path("/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool")]
+                   if p.exists()), None)
+    if ictool:
+        out = BASE / "reports" / datetime.now().strftime("%y%m%d-%H%M%S") / "appicon"
+        out.mkdir(parents=True, exist_ok=True)
+        for rendition in ["Default", "Dark", "TintedLight", "TintedDark", "ClearLight", "ClearDark"]:
+            png = out / f"AppIcon-{rendition}.png"
+            r = subprocess.run([str(ictool), str(root / "FileeMac/Resources/AppIcon.icon"), "--export-image", "--output-file",
+                                str(png), "--platform", "macOS", "--rendition", rendition, "--width", "512", "--height",
+                                "512", "--scale", "2"], capture_output=True, text=True)
+            ok(r.returncode == 0 and png.is_file() and png.stat().st_size > 1000, f"ictool renders {rendition}")
+        print(f"   📁 {out}")
+    else:
+        print("   ⏭ ictool (Icon Composer) not installed: no renders")
+    print(f"{'✅' if not fails else '❌'} appicon: {checks - fails}/{checks} checks passed")
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Filee end-to-end QA")
     ap.add_argument("--only", help="run 1 suite")
@@ -2659,7 +2717,7 @@ def main():
     if not APP.exists():
         print("❌ build/Filee.app missing: run ./build.sh", file=sys.stderr)
         sys.exit(1)
-    names = list(suites({"A": "", "B": "", "big": "", "pics": ""}).keys()) + ["worst", "cli"]
+    names = list(suites({"A": "", "B": "", "big": "", "pics": ""}).keys()) + ["worst", "cli", "appicon"]
     if args.list:
         print("\n".join(names))
         return
@@ -2670,6 +2728,10 @@ def main():
         if name == "cli":
             print("▶ cli (agent interface)…", flush=True)
             total_fail += suite_cli()
+            continue
+        if name == "appicon":
+            print("▶ appicon (layered app icon)…", flush=True)
+            total_fail += suite_appicon()
             continue
         base = BASE / name
         home = base / "home"

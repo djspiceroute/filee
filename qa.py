@@ -1841,6 +1841,7 @@ def access_suite(fx: dict) -> list:
     private = Path(A).parent / "Private Notes"
     (private / "inside").mkdir(parents=True, exist_ok=True)
     (private / "plan.txt").write_text("private\n")
+    (private / "inside" / "notes.txt").write_text("inside\n")
     P = str(private)
     files_and_folders = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
     return [
@@ -1885,7 +1886,8 @@ def access_suite(fx: dict) -> list:
         {"op": "expect", "label": "a refused subfolder: the same calm message", "pane": 0, "refusal": "privacy",
          "messageActions": ["Grant Access…", "Open Privacy Settings"]},
         {"op": "folderAccess", "grant": P},
-        {"op": "expect", "label": "granting the folder above covers the subfolder", "pane": 0, "refusal": "", "messageActions": []},
+        {"op": "expect", "label": "granting the folder above covers the subfolder", "pane": 0, "refusal": "", "visible": 1,
+         "messageActions": []},
         {"op": "folderAccess", "revoke": P},
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "expect", "label": "an ordinary folder: no refusal", "pane": 0, "refusal": "", "grants": []},

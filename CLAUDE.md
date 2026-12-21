@@ -10,10 +10,12 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
                   undo records), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker),
-                  FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast).
+                  FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
+                  Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
+                  RecentFolders; FinderTags).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
-                  Pane (tabs, path field, filter), FolderModel, ListView / ColumnsView / ThumbnailsView,
+                  Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView / ColumnsView / ThumbnailsView,
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
                   TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
                   TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
@@ -166,6 +168,11 @@ filee tabs --json                     # every pane's tabs
   straight into the view would wipe what's under it. `NSButton.symbolConfiguration` does nothing to these images.
 
 ## Facts
+
+- 21st December 2026: QA's `memoryBelowMB` checks `AppDelegate.memoryHeld()` (footprint minus malloc's freed-but-kept
+  memory: the footprint outside malloc's regions plus malloc's in-use bytes), not the raw footprint. size_allocated - size_in_use
+  is not that: it counts freed pages macOS already took back, and read 0 MB. A 2x QA screenshot is a 20 MB bitmap; freed, it stayed in the footprint and failed
+  the menus suite at 162-165 MB with 44 MB live (`heap`). The paste-Undo blamed for it cost 0.7 MB.
 
 - 15th December 2026 (DJ's choice): the idle budget with 2 panes and 5 tabs is 125 MB, not 120 MB. The command bar and
   preview measure 119-123 MB right after the 10,000-file folder step (main: 116-118 MB), and the same build moves about 4 MB

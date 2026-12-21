@@ -375,11 +375,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.saveState(state)
     }
 
+    /// A folder shown in either pane: first in Recent (1 list for both panes), and the drive bar's last folder on its volume.
     func addRecent(_ path: String) {
+        state.recent = RecentFolders.add(path.abbreviatingHome, to: state.recent)
+        rememberDrive(path)
+        for w in windows { w.sidebar.reload() }
+        scheduleSave()
+    }
+
+    /// The drive bar's memory: this folder is the last one shown on its drive (a navigation, or a tab brought to the front).
+    func rememberDrive(_ path: String) {
+        // Before the first window's sidebar has its disks, every folder would count as the startup disk's.
+        guard let roots = windows.first?.sidebar?.volumeRows.map(\.path) else { return }
+        let memory = VolumeMemory.remember(path, roots: roots, in: state.volumeFolders)
+        guard memory != state.volumeFolders else { return }
+        state.volumeFolders = memory
+        scheduleSave()
+    }
+
+    /// Go > Recent Folders: the folders the sidebar's Recent shows, made again each time the menu opens, then Clear Menu.
+    func recentFoldersItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Recent Folders", action: nil, keyEquivalent: "")
+        let m = NSMenu(title: "Recent Folders")
+        m.delegate = RecentFoldersMenu.shared
+        item.submenu = m
+        return item
+    }
+
+    /// The sidebar's right-click Remove from Recent, and Go > Recent Folders' list.
+    func removeRecent(_ path: String) {
         let p = path.abbreviatingHome
-        state.recent.removeAll { $0 == p }
-        state.recent.insert(p, at: 0)
-        if state.recent.count > 30 { state.recent.removeLast(state.recent.count - 30) }
+        state.recent.removeAll { $0 == p || $0.expandingHome == path }
         for w in windows { w.sidebar.reload() }
         scheduleSave()
     }
@@ -511,6 +537,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     static func memoryFootprint() -> UInt64 { vmInfo()?.phys_footprint ?? 0 }
 
+    /// Bytes malloc's zones hand out and are still in use (all zones).
+    static func mallocInUse() -> UInt64 {
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        return UInt64(stats.size_in_use)
+    }
+
+    /// Malloc's share of the footprint: dirty and swapped pages of its regions (VM tags MALLOC*), in use or freed.
+    /// Freed pages macOS already took back aren't dirty, so they aren't counted (size_allocated would count them).
+    static func mallocResident() -> UInt64 {
+        let page = UInt64(vm_kernel_page_size)
+        // VM_MEMORY_MALLOC, _SMALL, _LARGE, _HUGE, _TINY, _LARGE_REUSABLE, _LARGE_REUSED, _NANO, _MEDIUM.
+        let tags: Set<UInt32> = [1, 2, 3, 4, 7, 8, 9, 11, 12]
+        var address: mach_vm_address_t = 0
+        var depth: natural_t = 0
+        var total: UInt64 = 0
+        while true {
+            var size: mach_vm_size_t = 0
+            var info = vm_region_submap_info_data_64_t()
+            var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<natural_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+                }
+            }
+            guard kr == KERN_SUCCESS else { break }
+            if info.is_submap != 0 { depth += 1; continue }
+            if tags.contains(info.user_tag) { total += UInt64(info.pages_dirtied) * page + UInt64(info.pages_swapped_out) * page }
+            address += size
+        }
+        return total
+    }
+
+    /// Freed memory malloc still keeps dirty: it counts in the footprint until macOS takes it back. QA's 2x screenshot
+    /// bitmaps (about 20 MB each) leave tens of MB of it.
+    static func mallocFreedKept() -> UInt64 {
+        let r = mallocResident(), u = mallocInUse()
+        return r > u ? r - u : 0
+    }
+
+    /// The memory Filee holds: the footprint outside malloc plus what malloc has in use, never more than the footprint.
+    /// QA's memory budgets check this, so freed memory the system hasn't taken back yet doesn't fail them; a leak still
+    /// does (its memory is in use). Subtracting size_allocated - size_in_use instead counted freed pages macOS had already
+    /// taken back twice and read 0 MB (21st December 2026).
+    static func memoryHeld() -> UInt64 {
+        let f = memoryFootprint()
+        let outsideMalloc = f - min(f, mallocResident())
+        return min(f, outsideMalloc + mallocInUse())
+    }
+
     /// The highest footprint since launch: freed memory malloc keeps after a peak still counts in the footprint (QA).
     static func memoryFootprintPeak() -> UInt64 { UInt64(max(0, vmInfo()?.ledger_phys_footprint_peak ?? 0)) }
 
@@ -615,7 +691,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Search the Mac…", "searchDisk"), cmd("Search in This Folder…", "searchHere"), cmd("Show in Enclosing Folder", "showInFolder"), sep(),
             cmd("Back", "back"), cmd("Forward", "forward"), cmd("Enclosing Folder", "up"), sep(),
             cmd("Add or Remove Folder in Favourites", "toggleFavourite"), cmd("Go to Favourites in the Sidebar", "focusFavourites"),
-            cmd("Go to Volumes in the Sidebar", "focusVolumes"), sep(),
+            cmd("Go to Locations in the Sidebar", "focusVolumes"), recentFoldersItem(), sep(),
             cmd("Home", "go", args: "~"), cmd("Downloads", "go", args: "~/Downloads"),
             cmd("Applications", "go", args: "/Applications"), sep(),
             cmd("Switch Active Pane", "switchPane"), cmd("Show This Folder in the Other Pane", "syncPanes"),
@@ -745,5 +821,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuCommand(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String], let w = activeWindow else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
+    }
+}
+
+/// Go > Recent Folders (SPEC 6): the last 10 folders either pane showed, newest first. A click opens one in the active pane.
+final class RecentFoldersMenu: NSObject, NSMenuDelegate {
+    static let shared = RecentFoldersMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        fill(menu)
+    }
+
+    func fill(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let app = AppDelegate.shared!
+        let list = RecentFolders.shown(app.state.recent.map(\.expandingHome)) { p in
+            p.hasPrefix("/Volumes/") || FileManager.default.fileExists(atPath: p)
+        }
+        if list.isEmpty {
+            let none = NSMenuItem(title: "No Recent Folders", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+            return
+        }
+        for p in list {
+            let it = ClosureMenuItem(title: p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine) {
+                guard let w = AppDelegate.shared.activeWindow else { return }
+                w.activePane.navigate(to: p)
+                w.activePane.focusContent()
+            }
+            it.toolTip = p.abbreviatingHome
+            it.image = Icons.symbol("folder")
+            menu.addItem(it)
+        }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Clear Menu") { AppDelegate.shared.clearRecent() })
     }
 }

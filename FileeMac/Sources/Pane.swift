@@ -351,6 +351,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// Location colours: a wash of the place's colour behind the tabs and the path. Hidden in the accent theme.
     let headWash = ColorView(.clear)
     let tabStrip = TabStrip()
+    /// The drives above the tabs (settings.json `driveBar`).
+    let driveBar = DriveBar()
     let typeBar = TypeFilterBar()
     let pathField = PathField()
     /// The path as clickable folders; the path field replaces it while a path is typed.
@@ -407,6 +409,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         activeTab = min(max(0, state?.activeTab ?? 0), tabs.count - 1)
         buildUI()
         showTab(activeTab)
+        drivesChanged()
     }
 
     private func buildUI() {
@@ -462,6 +465,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             return self.window.drop(urls: urls, into: self.tabs[i].path, copy: copy)
         }
         typeBar.onSelect = { [weak self] f in self?.setTypeFilter(f) }
+        driveBar.onGo = { [weak self] root in self?.goToDrive(root) }
+        driveBar.onEject = { [weak self] root in self?.window.eject(root) }
+        driveBar.onDrop = { [weak self] urls, folder, copy in
+            guard let self else { return false }
+            self.window.activate(pane: self.index)
+            return self.window.drop(urls: urls, into: folder, copy: copy)
+        }
+        driveBar.menuForDrive = { [weak self] root in self?.driveMenu(root) }
         filterLabel.lineBreakMode = .byTruncatingHead
         filterHint.alignment = .right
         filterHint.lineBreakMode = .byTruncatingHead
@@ -480,7 +491,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageAction.isHidden = true
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction, activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction, activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
@@ -599,12 +610,17 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The path row grows with the file list's font (⌘+), as the tabs do.
         let tabH = Theme.tabHeight, pathH = rowShown ? max(26, (Theme.listSize * 1.85).rounded()) : 0, accentH: CGFloat = 3
         accentBar.frame = NSRect(x: 0, y: 0, width: b.width, height: accentH)
+        // The drives, above the tabs (settings.json `driveBar`).
+        driveBar.isHidden = !Theme.settings.driveBar
+        let driveH: CGFloat = driveBar.isHidden ? 0 : DriveBar.height
+        driveBar.frame = NSRect(x: 0, y: accentH, width: b.width, height: driveH)
+        let tabTop = accentH + driveH
         // The type filter sits right of the tabs; a narrow pane keeps the room for its tabs.
         // It also steps aside when it would leave the tabs too little room: at the largest zoom it covered every tab but 1.
         typeBar.isHidden = b.width < 420 || b.width - typeBar.width - 10 < max(200, Theme.listSize * 12)
         let typeW = typeBar.isHidden ? 0 : typeBar.width + 10
-        typeBar.frame = NSRect(x: b.width - typeW, y: accentH, width: typeBar.width, height: tabH)
-        tabStrip.frame = NSRect(x: 0, y: accentH, width: b.width - typeW, height: tabH)
+        typeBar.frame = NSRect(x: b.width - typeW, y: tabTop, width: typeBar.width, height: tabH)
+        tabStrip.frame = NSRect(x: 0, y: tabTop, width: b.width - typeW, height: tabH)
         // The row tabStrip and typeBar share only fully collapses when both are hidden — typeBar can be
         // showing its type-filter buttons even with a single (hidden) tab, and still needs the row.
         let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabH
@@ -618,22 +634,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         for btn in [backButton, forwardButton, upButton] { btn.isHidden = !navShown }
         let navTotal = navShown ? navW * 3 + navGap * 2 + 6 : 0
         if navShown {
-            let navY = accentH + tabRowH + 2
+            let navY = tabTop + tabRowH + 2
             backButton.frame = NSRect(x: 5, y: navY, width: navW, height: navH)
             forwardButton.frame = NSRect(x: 5 + navW + navGap, y: navY, width: navW, height: navH)
             upButton.frame = NSRect(x: 5 + (navW + navGap) * 2, y: navY, width: navW, height: navH)
         }
         let pathX = 5 + navTotal
-        pathField.frame = NSRect(x: pathX + 5, y: accentH + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - 15, height: fieldH)
-        crumbs.frame = NSRect(x: pathX, y: accentH + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
-        countLabel.frame = NSRect(x: b.width - countW - 6, y: accentH + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
+        pathField.frame = NSRect(x: pathX + 5, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - 15, height: fieldH)
+        crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
+        countLabel.frame = NSRect(x: b.width - countW - 6, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
         countLabel.isHidden = !rowShown
         if !rowShown {
             crumbs.isHidden = true
             pathField.isHidden = true
         }
-        let top = accentH + tabRowH + pathH
+        let top = tabTop + tabRowH + pathH
         headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
         let filterH: CGFloat = filterBar.isHidden ? 0 : 34
         filterBar.frame = NSRect(x: 0, y: top, width: b.width, height: filterH)
@@ -657,6 +673,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabStrip.active = tabStrip.active
         typeBar.refresh()
         crumbs.needsDisplay = true
+        driveBar.needsDisplay = true
         activeChanged()
     }
 
@@ -691,6 +708,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func updatePathLabel() {
         defer { syncPathRow() }
         tintChanged()
+        updateDriveBar()
         backButton.isEnabled = !tab.back.isEmpty
         forwardButton.isEnabled = !tab.forward.isEmpty
         upButton.isEnabled = path != "/" || folderModel.isSearch
@@ -708,6 +726,70 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             pathField.toolTip = nil
             crumbs.show(path: path, active: isActivePane)
         }
+    }
+
+    // MARK: Drive bar
+
+    /// The drives the sidebar lists (its order, icons and colours), after a mount, an eject or a settings change.
+    func drivesChanged() {
+        guard Theme.settings.driveBar, let disks = window.sidebar?.disks else {
+            if !driveBar.isHidden { layout() }
+            return
+        }
+        let list = disks.map { r in
+            DriveBar.Drive(path: r.path, name: r.name, symbol: r.volumeStyle?.symbol ?? "externaldrive",
+                           colour: r.volumeStyle?.color ?? Theme.folderIcon, logo: r.volumeStyle?.logo,
+                           ejectable: SidebarController.isEjectable(r))
+        }
+        driveBar.show(drives: list, current: driveRoot)
+        if driveBar.isHidden { layout() }
+    }
+
+    /// The mount point this pane's folder is on (a search: the folder it started from).
+    private var driveRoot: String {
+        VolumeMemory.root(of: folderModel.search?.base ?? path, roots: driveBar.drives.map(\.path))
+    }
+
+    private func updateDriveBar() {
+        guard !driveBar.isHidden else { return }
+        driveBar.show(drives: driveBar.drives, current: driveRoot)
+    }
+
+    /// A click on a drive: back to the last folder this Mac showed on it, or its top when the pane is already there.
+    func goToDrive(_ root: String) {
+        window.activate(pane: index)
+        let roots = driveBar.drives.map(\.path)
+        let current = folderModel.search?.base ?? path
+        let target = VolumeMemory.target(root: root, current: current, roots: roots, memory: AppDelegate.shared.state.volumeFolders,
+                                         home: NSHomeDirectory()) { p in
+            var d: ObjCBool = false
+            return FileManager.default.fileExists(atPath: p, isDirectory: &d) && d.boolValue
+        }
+        navigate(to: target)
+        focusContent()
+    }
+
+    /// A drive's right-click menu: its last folder, its top, the other pane, Finder, Eject.
+    private func driveMenu(_ root: String) -> NSMenu {
+        window.activate(pane: index)
+        let menu = NSMenu()
+        let name = driveBar.drives.first { $0.path == root }?.name ?? root
+        func add(_ title: String, _ run: @escaping () -> Void) { menu.addItem(ClosureMenuItem(title: title, handler: run)) }
+        add("Open “\(name.singleLine)”") { [weak self] in self?.goToDrive(root) }
+        add("Open the Top of the Drive") { [weak self] in
+            self?.navigate(to: root == "/" ? "/" : root)
+            self?.focusContent()
+        }
+        add("Open in Other Pane") { [weak self] in
+            guard let self else { return }
+            self.window.otherPane.navigate(to: root)
+        }
+        add("Reveal in Finder") { [weak self] in self?.window.revealInFinder([root]) }
+        if root.hasPrefix("/Volumes/") {
+            menu.addItem(.separator())
+            add("Eject “\(name.singleLine)”") { [weak self] in self?.window.eject(root) }
+        }
+        return menu
     }
 
     /// "🔍 invoice ext:pdf  in Whole Mac": the symbol, the query, then where.
@@ -813,6 +895,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         attach(folderModel)
         setView(tab.view, focus: false)
         loadCurrent(select: tab.savedSelection)
+        if !folderModel.isSearch { AppDelegate.shared.rememberDrive(tab.path) }
     }
 
     /// `select`: paths to select once the new tab's folder is listed (mirrors `navigate(to:select:)`).
@@ -1266,6 +1349,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if !fileView.hasSelection && !selected.isEmpty { fileView.select(paths: selected, scroll: false) }
         updatePathLabel()
         crumbs.styleChanged()
+        drivesChanged()
         // The tab names, the path and the type filter follow the file list's size.
         tabStrip.active = tabStrip.active
         typeBar.styleChanged()

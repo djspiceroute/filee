@@ -35,7 +35,7 @@ enum CommandCatalog {
         .init(id: "go", title: "Go to Computer", key: nil, args: "/Volumes"),
         .init(id: "toggleFavourite", title: "Add or Remove Folder in Favourites", key: "shift+cmd+f", args: nil),
         .init(id: "focusFavourites", title: "Go to Favourites in the Sidebar", key: "alt+cmd+f", args: nil),
-        .init(id: "focusVolumes", title: "Go to Volumes in the Sidebar", key: "shift+alt+cmd+f", args: nil),
+        .init(id: "focusVolumes", title: "Go to Locations in the Sidebar", key: "shift+alt+cmd+f", args: nil),
         .init(id: "syncPanes", title: "Show This Folder in the Other Pane", key: nil, args: nil),
         .init(id: "parentInOtherPane", title: "Show Enclosing Folder in the Other Pane", key: "alt+cmd+up", args: nil),
         .init(id: "openInNewTab", title: "Open Folder in New Tab", key: nil, args: nil),

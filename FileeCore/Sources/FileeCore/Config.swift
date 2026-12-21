@@ -105,6 +105,19 @@ public struct Settings: Codable, Equatable, Sendable {
     public var shareMenu: Bool
     /// Go > Connect to Server… (⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
     public var connectToServer: Bool
+    /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
+    /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
+    public var driveBar: Bool
+    /// The path bar's ▾ menus: a click on the arrow after a folder lists the folders inside it.
+    public var pathFolderMenus: Bool
+    /// The sidebar's Locations (cloud folders, disks, the Trash) instead of the plain Volumes list.
+    public var sidebarLocations: Bool
+    /// Locations: each cloud folder with the icon macOS gives it (the provider's) instead of 1 cloud in the accent colour.
+    public var locationProviderIcons: Bool
+    /// The sidebar's Recent section (also Go > Recent Folders, which stays).
+    public var sidebarRecent: Bool
+    /// The sidebar's Tags section: Finder's 7 tag colours; a click lists the files with that tag (Spotlight).
+    public var sidebarTags: Bool
 
     public init() {
         fontName = "System"
@@ -156,6 +169,12 @@ public struct Settings: Codable, Equatable, Sendable {
         deleteImmediately = true
         shareMenu = true
         connectToServer = true
+        driveBar = true
+        pathFolderMenus = true
+        sidebarLocations = true
+        locationProviderIcons = false
+        sidebarRecent = true
+        sidebarTags = true
         toolbarLabels = false
     }
 
@@ -208,6 +227,12 @@ public struct Settings: Codable, Equatable, Sendable {
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
         shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
+        driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
+        pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
+        sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations
+        locationProviderIcons = try c.decodeIfPresent(Bool.self, forKey: .locationProviderIcons) ?? d.locationProviderIcons
+        sidebarRecent = try c.decodeIfPresent(Bool.self, forKey: .sidebarRecent) ?? d.sidebarRecent
+        sidebarTags = try c.decodeIfPresent(Bool.self, forKey: .sidebarTags) ?? d.sidebarTags
         toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
     }
 
@@ -226,6 +251,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
+        // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
 
         """ + body + "\n"
@@ -286,6 +312,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var recentServers: [String]
     /// The size each resizable panel was left at, by panel ("settings", "info", "rename"): NSStringFromSize.
     public var panelSizes: [String: String]
+    /// The drive bar: the last folder each volume showed, by mount point (VolumeMemory).
+    public var volumeFolders: [String: String]
 
     public init() {
         frame = nil
@@ -307,6 +335,7 @@ public struct AppState: Codable, Equatable, Sendable {
         collapsedFavourites = []
         recentServers = []
         panelSizes = [:]
+        volumeFolders = [:]
     }
 
     public init(from decoder: Decoder) throws {
@@ -331,6 +360,7 @@ public struct AppState: Codable, Equatable, Sendable {
         collapsedFavourites = try c.decodeIfPresent([String].self, forKey: .collapsedFavourites) ?? d.collapsedFavourites
         recentServers = try c.decodeIfPresent([String].self, forKey: .recentServers) ?? d.recentServers
         panelSizes = try c.decodeIfPresent([String: String].self, forKey: .panelSizes) ?? d.panelSizes
+        volumeFolders = try c.decodeIfPresent([String: String].self, forKey: .volumeFolders) ?? d.volumeFolders
     }
 }
 

@@ -12,6 +12,7 @@ import Foundation
 /// - `in:~/Projects` (repeatable; relative to the folder the search starts from) · `size:>10mb`, `size:1mb..1gb`
 /// - `modified:today|yesterday|<7d|>1y|2026-12-01|2026-01-01..2026-06-30` (units h, d, w, mo, y)
 /// - `text:word` (inside the file, Spotlight only) · `path:part` · `re:regex` (on the name)
+/// - `tag:Red` (a Finder tag, Spotlight only; repeatable: every tag must be on the file)
 ///
 /// No AppKit: the predicate goes to `NSMetadataQuery`, and `LocalMatcher` runs the same query on a folder walk
 /// where Spotlight doesn't look (temporary folders, network shares).
@@ -110,17 +111,19 @@ public struct SearchQuery: Equatable, Sendable {
     /// `path:` parts, lowercase: matched on the full path after Spotlight (it can't query paths).
     public var paths: [String] = []
     public var regex: String?
+    /// `tag:` names (Finder tags, as Finder shows them: "Red", "Work"). Spotlight only.
+    public var tags: [String] = []
     /// Filters that couldn't be read ("size:big"), to show.
     public var problems: [String] = []
 
     /// Nothing to look for: no word and no filter (a scope alone isn't a search).
     public var isEmpty: Bool {
         names.isEmpty && extensions.isEmpty && kinds.isEmpty && minSize == nil && maxSize == nil
-            && modifiedAfter == nil && modifiedBefore == nil && text.isEmpty && paths.isEmpty && regex == nil
+            && modifiedAfter == nil && modifiedBefore == nil && text.isEmpty && paths.isEmpty && regex == nil && tags.isEmpty
     }
 
-    /// Words a folder walk can't match (they need Spotlight's content index).
-    public var needsSpotlight: Bool { !text.isEmpty }
+    /// Words a folder walk can't match (they need Spotlight's content index), and tags (Spotlight keeps them).
+    public var needsSpotlight: Bool { !text.isEmpty || !tags.isEmpty }
 
     /// `base`: the folder relative `in:` paths start from. `now`: for relative dates (tests pin it).
     public static func parse(_ raw: String, base: String = NSHomeDirectory(), now: Date = Date()) -> SearchQuery {
@@ -225,6 +228,10 @@ public struct SearchQuery: Equatable, Sendable {
             if value.isEmpty { problems.append("text:") } else { text.append(value) }
         case "path":
             if value.isEmpty { problems.append("path:") } else { paths.append(value.expandingHome.lowercased()) }
+        case "tag", "tags":
+            let names = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            if names.isEmpty { problems.append("tag:") }
+            for n in names where !tags.contains(n) { tags.append(n) }
         case "re", "regex":
             if (try? NSRegularExpression(pattern: value)) != nil, !value.isEmpty { regex = value } else { problems.append("re:" + value) }
         default:
@@ -381,6 +388,7 @@ public struct SearchQuery: Equatable, Sendable {
         if let a = modifiedAfter { all.append(NSPredicate(format: "kMDItemFSContentChangeDate >= %@", Date(timeIntervalSince1970: a) as NSDate)) }
         if let b = modifiedBefore { all.append(NSPredicate(format: "kMDItemFSContentChangeDate < %@", Date(timeIntervalSince1970: b) as NSDate)) }
         for t in text { all.append(NSPredicate(format: "kMDItemTextContent CONTAINS[cd] %@", t)) }
+        for t in tags { all.append(NSPredicate(format: "kMDItemUserTags ==[c] %@", t)) }
         if all.isEmpty { all.append(NSPredicate(format: "kMDItemFSName LIKE %@", "*")) }
         return all.count == 1 ? all[0] : NSCompoundPredicate(andPredicateWithSubpredicates: all)
     }

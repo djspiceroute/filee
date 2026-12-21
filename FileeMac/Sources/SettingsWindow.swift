@@ -61,6 +61,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var sizeThreeDigitsSwitch: NSSwitch?
     private var largeTypeFilterSwitch: NSSwitch?
     private var calmMotionSwitch: NSSwitch?
+    // Navigation pane
+    private var driveBarSwitch: NSSwitch?
+    private var pathMenusSwitch: NSSwitch?
+    private var locationsSwitch: NSSwitch?
+    private var providerIconsSwitch: NSSwitch?
+    private var recentSwitch: NSSwitch?
+    private var tagsSwitch: NSSwitch?
     // Features pane, Size Browser
     private var sizeSkipPrivateSwitch: NSSwitch?
     private var sizeSkipFoldersField: NSTextField?
@@ -204,6 +211,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sizeThreeDigitsSwitch?.state = Theme.settings.sizeThreeDigits ? .on : .off
         largeTypeFilterSwitch?.state = Theme.settings.largeTypeFilter ? .on : .off
         calmMotionSwitch?.state = Theme.settings.calmMotion ? .on : .off
+        driveBarSwitch?.state = Theme.settings.driveBar ? .on : .off
+        pathMenusSwitch?.state = Theme.settings.pathFolderMenus ? .on : .off
+        locationsSwitch?.state = Theme.settings.sidebarLocations ? .on : .off
+        providerIconsSwitch?.state = Theme.settings.locationProviderIcons ? .on : .off
+        providerIconsSwitch?.isEnabled = Theme.settings.sidebarLocations
+        recentSwitch?.state = Theme.settings.sidebarRecent ? .on : .off
+        tagsSwitch?.state = Theme.settings.sidebarTags ? .on : .off
         sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
         sizeSkipFoldersField?.stringValue = Self.foldersText(Theme.settings.sizeSkipFolders)
         sizeRefreshSlider?.doubleValue = Theme.settings.sizeRefreshDelay
@@ -264,7 +278,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(toggleToolbarLabels(_:))),
             labeledSwitch(
                 title: "Show the sidebar",
-                caption: "Favourites, volumes, recent folders and the Drop Stack. Also ⌘B.",
+                caption: "Favourites, Locations, recent folders, tags and the Drop Stack (Settings > Navigation). Also ⌘B.",
                 initial: AppDelegate.shared.state.sidebarVisible,
                 store: { self.sidebarSwitch = $0 },
                 action: #selector(toggleSidebar(_:))),
@@ -485,6 +499,47 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.calmMotion,
                 store: { self.calmMotionSwitch = $0 },
                 action: #selector(toggleCalmMotion(_:))),
+        ])
+        panes["navigation"] = paneView(title: "Navigation", rows: [
+            labeledSwitch(
+                title: "Drive bar above the tabs",
+                caption: "Every mounted drive as a button above each pane's tabs. A click goes back to the last folder you "
+                    + "had open on that drive, a second click to its top. Drop files on a drive to copy them onto it; ⏏ ejects.",
+                initial: Theme.settings.driveBar,
+                store: { self.driveBarSwitch = $0 },
+                action: #selector(toggleDriveBar(_:))),
+            labeledSwitch(
+                title: "Folder menus in the path bar",
+                caption: "A click on the › after a folder in the path lists the folders inside it (▾), the one you're in "
+                    + "checked. The › after the current folder lists its own folders.",
+                initial: Theme.settings.pathFolderMenus,
+                store: { self.pathMenusSwitch = $0 },
+                action: #selector(togglePathFolderMenus(_:))),
+            labeledSwitch(
+                title: "Locations in the sidebar",
+                caption: "Cloud folders (iCloud Drive, Dropbox, Google Drive, OneDrive…), then the disks, then the Trash, "
+                    + "in place of Volumes. Off: the disks only, under Volumes.",
+                initial: Theme.settings.sidebarLocations,
+                store: { self.locationsSwitch = $0 },
+                action: #selector(toggleSidebarLocations(_:))),
+            labeledSwitch(
+                title: "Provider icons in Locations",
+                caption: "Each cloud folder with the icon macOS gives it. Off: 1 cloud in the accent colour for every provider.",
+                initial: Theme.settings.locationProviderIcons,
+                store: { self.providerIconsSwitch = $0 },
+                action: #selector(toggleProviderIcons(_:))),
+            labeledSwitch(
+                title: "Recent folders in the sidebar",
+                caption: "The last 10 folders either pane showed. Go > Recent Folders lists them too, with this off.",
+                initial: Theme.settings.sidebarRecent,
+                store: { self.recentSwitch = $0 },
+                action: #selector(toggleSidebarRecent(_:))),
+            labeledSwitch(
+                title: "Tags in the sidebar",
+                caption: "Finder's 7 tag colours. A click lists every file with that tag, found with Spotlight.",
+                initial: Theme.settings.sidebarTags,
+                store: { self.tagsSwitch = $0 },
+                action: #selector(toggleSidebarTags(_:))),
         ])
         // Icons: their own pane, so Appearance still fits a small screen (the panes don't scroll).
         panes["icons"] = paneView(title: "Icons", rows: [
@@ -1141,6 +1196,31 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return label
     }
 
+    @objc private func toggleDriveBar(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.driveBar = sender.state == .on }
+    }
+
+    @objc private func togglePathFolderMenus(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.pathFolderMenus = sender.state == .on }
+    }
+
+    @objc private func toggleSidebarLocations(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.sidebarLocations = sender.state == .on }
+        providerIconsSwitch?.isEnabled = sender.state == .on
+    }
+
+    @objc private func toggleProviderIcons(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.locationProviderIcons = sender.state == .on }
+    }
+
+    @objc private func toggleSidebarRecent(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.sidebarRecent = sender.state == .on }
+    }
+
+    @objc private func toggleSidebarTags(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.sidebarTags = sender.state == .on }
+    }
+
     @objc private func toggleActivePaneEdge(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.activePaneEdge = sender.state == .on }
     }
@@ -1476,6 +1556,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "sizeThreeDigits": return flip(sizeThreeDigitsSwitch)
         case "largeTypeFilter": return flip(largeTypeFilterSwitch)
         case "calmMotion": return flip(calmMotionSwitch)
+        case "driveBar": return flip(driveBarSwitch)
+        case "pathFolderMenus": return flip(pathMenusSwitch)
+        case "sidebarLocations": return flip(locationsSwitch)
+        case "locationProviderIcons": return flip(providerIconsSwitch)
+        case "sidebarRecent": return flip(recentSwitch)
+        case "sidebarTags": return flip(tagsSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
         case "connectToServer": return flip(connectServerSwitch)
@@ -1528,6 +1614,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
         ("panes", "Panes", "rectangle.split.2x1"),
+        ("navigation", "Navigation", "map"),
         ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
@@ -1536,7 +1623,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
         ("Filee", ["general", "window", "appearance"]),
-        ("Browsing", ["browser", "sidebar", "panes", "search"]),
+        ("Browsing", ["browser", "sidebar", "panes", "navigation", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
     ]

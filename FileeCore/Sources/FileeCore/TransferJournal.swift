@@ -63,6 +63,9 @@ public struct JournalState: Codable, Equatable, Sendable {
     public var bytesTotal: Int64
     /// Indexes before `cursor` that failed: Resume tries them again. At most `JournalWriter.failedLimit`.
     public var failed: [Int]
+    /// Set for an item inside a folder being merged (SPEC 5.7): that item's own source. The merged folder at
+    /// `cursor` isn't done until its merge ends, so Resume starts it again (it asks about what's already there).
+    public var itemSource: String?
 
     public init(cursor: Int = 0, phase: Phase = .pending, target: String = "", landing: String = "", bytesDone: Int64 = 0,
                 bytesTotal: Int64 = 0, failed: [Int] = []) {
@@ -106,11 +109,11 @@ public final class JournalWriter: @unchecked Sendable {
         try? data.write(to: planURL, options: .atomic)
     }
 
-    /// `phase` other than `.copying`: a merged folder's item renamed into place on the same volume, recorded
-    /// in 1 write once whole (SPEC 5.7), so no record ever calls a complete item "copying".
-    public func begin(item index: Int, target: String, landing: String, phase: JournalState.Phase = .copying) {
+    /// `itemSource`: an item inside a folder being merged (SPEC 5.7), whose own source recovery looks at.
+    public func begin(item index: Int, target: String, landing: String, itemSource: String? = nil) {
         state.cursor = index
-        state.phase = phase
+        state.phase = .copying
+        state.itemSource = itemSource
         state.target = target
         state.landing = landing
         write()
@@ -131,6 +134,7 @@ public final class JournalWriter: @unchecked Sendable {
         state.phase = .pending
         state.target = ""
         state.landing = ""
+        state.itemSource = nil
         write()
     }
 
@@ -141,6 +145,7 @@ public final class JournalWriter: @unchecked Sendable {
         state.phase = .pending
         state.target = ""
         state.landing = ""
+        state.itemSource = nil
         write()
     }
 
@@ -252,8 +257,13 @@ public struct InterruptedTransfer: @unchecked Sendable {
 
     /// The item that was being worked on, when there was 1.
     public var currentSource: String? {
-        state.cursor < plan.sources.count && state.phase != .pending ? plan.sources[state.cursor] : nil
+        guard state.cursor < plan.sources.count, state.phase != .pending else { return nil }
+        if let s = state.itemSource, !s.isEmpty { return s }
+        return plan.sources[state.cursor]
     }
+
+    /// The item stopped inside a folder being merged: the folder's merge isn't finished.
+    public var insideMerge: Bool { !(state.itemSource ?? "").isEmpty }
 
     private static func exists(_ path: String) -> Bool {
         var st = stat()
@@ -296,8 +306,11 @@ public struct InterruptedTransfer: @unchecked Sendable {
     /// started, that still exist. Not the ones done, nor 1 whose move finished its copy.
     public var remaining: [String] {
         var from = state.cursor
-        if state.phase == .removingSource || state.phase == .replacing { from += 1 }
-        if state.phase == .copying, isMove, let s = currentSource, !Self.exists(s), Self.exists(state.landing) { from += 1 }
+        // Inside a merge the merged folder at the cursor goes again, whatever happened to the item in it.
+        if !insideMerge {
+            if state.phase == .removingSource || state.phase == .replacing { from += 1 }
+            if state.phase == .copying, isMove, let s = currentSource, !Self.exists(s), Self.exists(state.landing) { from += 1 }
+        }
         var out = state.failed.filter { $0 < plan.sources.count }.map { plan.sources[$0] }
         if from < plan.sources.count { out += plan.sources[from...] }
         return out.filter(Self.exists)
@@ -336,7 +349,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
     public func cleanUp(trash: (String) throws -> String = FileOps.trash) throws {
         if let p = partial { _ = try trash(p) }
         if let r = unfinishedReplace {
-            if movedItemAside, let source = plan.sources.indices.contains(state.cursor) ? plan.sources[state.cursor] : nil {
+            if movedItemAside, let source = currentSource {
                 let back = Self.exists(source)
                     ? ((r.target as NSString).deletingLastPathComponent as NSString).appendingPathComponent(
                         FileOps.uniqueName((source as NSString).lastPathComponent, in: (r.target as NSString).deletingLastPathComponent))

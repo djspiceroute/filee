@@ -247,4 +247,65 @@ final class ClashTests: XCTestCase {
         XCTAssertEqual(names("dst/A"), ["1.txt", "2.txt"])
         XCTAssertTrue(journal.interrupted(isRunning: { _ in false }).isEmpty, "a finished merge leaves no record")
     }
+
+    // MARK: Review fixes
+
+    func testATickInsideAMergeEndsWithThatMerge() {
+        touch("src/A/x.txt", "a copy")
+        touch("src/B/x.txt", "b copy")
+        touch("dst/A/x.txt", "a there")
+        touch("dst/B/x.txt", "b there")
+        touch("dst/B/only-there.txt", "keep me")
+        let t = Transfer(mode: .copy, sources: [path("src/A"), path("src/B")], into: path("dst"))
+        var asked: [String] = []
+        t.resolveClash = { c in
+            asked.append(c.name)
+            if c.bothFolders { return (.merge, false) }
+            return (.replace, true) // "Do this for the other clashes inside" A
+        }
+        _ = t.run()
+        XCTAssertEqual(asked, ["A", "x.txt", "B", "x.txt"], "B is asked again: A's tick stayed inside A")
+        XCTAssertEqual(text("dst/B/only-there.txt"), "keep me")
+    }
+
+    func testAnUnreadableFolderFailsTheMerge() throws {
+        touch("src/A/x.txt", "copy")
+        touch("dst/A/y.txt", "there")
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path("src/A"))
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path("src/A")) }
+        let t = Transfer(mode: .copy, sources: [path("src/A")], into: path("dst"))
+        t.resolveClash = { _ in (.merge, false) }
+        _ = t.run()
+        XCTAssertFalse(t.errors.isEmpty)
+        XCTAssertTrue(t.results.isEmpty, "not reported as copied")
+    }
+
+    func testMergeMoveUndoBringsBackEmptiedFoldersWithNothingMoved() throws {
+        try fm.createDirectory(atPath: path("src/A/Empty"), withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: path("dst/A/Empty"), withIntermediateDirectories: true)
+        let t = Transfer(mode: .move, sources: [path("src/A")], into: path("dst"))
+        t.resolveClash = { _ in (.merge, true) }
+        let record = try XCTUnwrap(t.run(), "an emptied folder is a change Undo can revert")
+        XCTAssertFalse(fm.fileExists(atPath: path("src/A")))
+        _ = try record.revert()
+        XCTAssertTrue(fm.fileExists(atPath: path("src/A/Empty")))
+    }
+
+    func testResumeInsideAMergeStartsTheMergedFolderAgain() throws {
+        // A crash while replacing an item inside the merged folder (2 of 3): Resume must not skip the folder.
+        let plan = JournalPlan(mode: "copy", sources: [path("src/one.txt"), path("src/A"), path("src/later.txt")],
+                               destinationFolder: path("dst"), destinationVolume: nil, destinationVolumeName: "Disk")
+        touch("src/one.txt")
+        touch("src/A/x.txt")
+        touch("src/later.txt")
+        touch("dst/A/.filee-replace-qa", "new x")
+        touch("dst/A/x.txt", "old x")
+        var state = JournalState(cursor: 1, phase: .replacing, target: path("dst/A/x.txt"), landing: path("dst/A/.filee-replace-qa"))
+        state.itemSource = path("src/A/x.txt")
+        let interrupted = InterruptedTransfer(plan: plan, state: state, journal: TransferJournal(folder: URL(fileURLWithPath: path("j"))))
+        XCTAssertTrue(interrupted.insideMerge)
+        XCTAssertEqual(interrupted.currentSource, path("src/A/x.txt"))
+        XCTAssertEqual(interrupted.remaining, [path("src/A"), path("src/later.txt")])
+        XCTAssertEqual(interrupted.unfinishedReplace?.target, path("dst/A/x.txt"))
+    }
 }

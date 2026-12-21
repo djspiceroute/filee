@@ -178,9 +178,12 @@ public final class Transfer: @unchecked Sendable {
             userProgress?(p)
         }
 
-        // "Apply to all", kept apart for files and for folders (a folder's Merge means nothing to a file).
-        var allItems: ConflictChoice?
-        var allFolders: ConflictChoice?
+        // "Apply to all", kept apart for files and for folders (a folder's Merge means nothing to a file). A merge
+        // starts with the answers of the level around it; a tick inside a merge lasts until that merge ends.
+        struct Policy { var items: ConflictChoice?; var folders: ConflictChoice? }
+        var policies: [Policy] = [Policy()]
+        /// Emptied folders a merged move took away, to the Trash (so Undo brings them back), in the order removed.
+        var removedFolders: [UndoRecord.Pair] = []
         var moved: [UndoRecord.Pair] = []
         var created: [String] = []
         /// Items that a Replace moved to the Trash: (original path, path in the Trash).
@@ -205,8 +208,16 @@ public final class Transfer: @unchecked Sendable {
             let source = item.source
             let folder = item.folder
             if let merged = item.endsMerge {
-                // Every item of a merged folder is done: a move takes the emptied folder away (only if empty).
-                if mode == .move, !cancel.isCancelled { _ = Darwin.rmdir(source) }
+                if policies.count > 1 { policies.removeLast() }
+                // Every item of a merged folder is done: a move takes the emptied folder away (only if empty, and
+                // to the Trash so Undo can put it back; a volume without a Trash removes it).
+                if mode == .move, !cancel.isCancelled, Self.isEmptyFolder(source) {
+                    if let inTrash = try? FileOps.trash(source), !inTrash.isEmpty {
+                        removedFolders.append(.init(source, inTrash))
+                    } else {
+                        _ = Darwin.rmdir(source)
+                    }
+                }
                 if item.child {
                     record?.begin(item: index, target: "", landing: "")
                 } else {
@@ -236,6 +247,15 @@ public final class Transfer: @unchecked Sendable {
             progress.currentName = name
             publish(progress)
 
+            /// A top-level folder that couldn't be read for a merge: failed, counted, Resume tries it again.
+            func finishedUnread() {
+                record?.finishItem(failed: true)
+                bytesBefore += sizes[index]
+                progress.bytesDone = bytesBefore
+                progress.itemsDone += 1
+                publish(progress)
+            }
+
             /// The item is done without a change: Skip, or a move onto itself.
             func skipped() {
                 if item.child {
@@ -261,18 +281,18 @@ public final class Transfer: @unchecked Sendable {
                     if item.child, name == ".DS_Store" {
                         // Finder's view settings: the folder already there keeps its own, never a question.
                         choice = .skip
-                    } else if let all = clash.bothFolders ? allFolders : allItems {
+                    } else if let all = clash.bothFolders ? policies[policies.count - 1].folders : policies[policies.count - 1].items {
                         choice = all
                     } else {
                         let (c, all) = resolveClash?(clash) ?? resolveConflict?(name) ?? (.keepBoth, false)
                         choice = c
                         if all {
                             if clash.bothFolders {
-                                allFolders = c.forFolders
-                                if c != .merge { allItems = c.forItems }
+                                policies[policies.count - 1].folders = c.forFolders
+                                if c != .merge { policies[policies.count - 1].items = c.forItems }
                             } else {
-                                allItems = c.forItems
-                                allFolders = c.forFolders
+                                policies[policies.count - 1].items = c.forItems
+                                policies[policies.count - 1].folders = c.forFolders
                             }
                         }
                     }
@@ -297,7 +317,17 @@ public final class Transfer: @unchecked Sendable {
                             skipped()
                             continue
                         }
-                        let children = ((try? FileManager.default.contentsOfDirectory(atPath: source)) ?? []).sorted()
+                        let children: [String]
+                        do {
+                            children = try FileManager.default.contentsOfDirectory(atPath: source).sorted()
+                        } catch {
+                            // An unreadable folder is a failure, not an empty merge.
+                            errors.append(OperationError.failed(name, error.localizedDescription).localizedDescription)
+                            mergeFailed.insert(index)
+                            if item.child { record?.begin(item: index, target: "", landing: "") } else { finishedUnread() }
+                            continue
+                        }
+                        policies.append(policies[policies.count - 1])
                         work.append(WorkItem(index: index, source: source, folder: folder, child: item.child, endsMerge: target, base: bytesBefore))
                         for c in children.reversed() {
                             work.append(WorkItem(index: index, source: (source as NSString).appendingPathComponent(c), folder: target, child: true))
@@ -344,15 +374,9 @@ public final class Transfer: @unchecked Sendable {
                 // A Replace copies or moves to a hidden name next to the target first, so a failure or a
                 // cancel leaves the old item untouched. Only then does the old item go to the Trash.
                 let landing = replacing ? Self.stagingPath(for: name, in: folder) : target
-                // A merged folder's item moved on the same volume is a rename: all or nothing. The record says
-                // nothing about it until it is whole, since the plan's source (the merged folder) is still there
-                // and recovery would take the renamed item for a partial copy.
-                let renameInMerge = item.child && mode == .move && FileOps.sameVolume(source, folder)
-                if renameInMerge {
-                    record?.begin(item: index, target: "", landing: "")
-                } else {
-                    record?.begin(item: index, target: target, landing: landing)
-                }
+                // An item inside a merge names its own source, so recovery judges it (and not the merged folder)
+                // and Resume goes back to the merged folder rather than past it.
+                record?.begin(item: index, target: target, landing: landing, itemSource: item.child ? source : nil)
                 let sourceGoes: () -> Void = { record?.phase(.removingSource) }
                 if mode == .copy {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
@@ -375,11 +399,7 @@ public final class Transfer: @unchecked Sendable {
                 }
                 if replacing {
                     // From here the new item is whole: a crash leaves it at the landing, and recovery finishes the Replace.
-                    if renameInMerge {
-                        record?.begin(item: index, target: target, landing: landing, phase: .replacing)
-                    } else {
-                        record?.phase(.replacing)
-                    }
+                    record?.phase(.replacing)
                     if let pair = try finishReplace(staged: landing, target: target, source: source) {
                         replaced.append(pair)
                     }
@@ -401,6 +421,8 @@ public final class Transfer: @unchecked Sendable {
         if !replaced.isEmpty { records.append(.trashed(replaced)) }
         if !copiedNotMoved.isEmpty { records.append(.created(copiedNotMoved)) }
         if let main { records.append(main) }
+        // Reverted first (a group undoes last first), the outer folder before the ones inside it.
+        if !removedFolders.isEmpty { records.append(.trashed(removedFolders.reversed())) }
         if records.isEmpty { return nil }
         return records.count == 1 ? records[0] : .group(records)
     }
@@ -415,6 +437,10 @@ public final class Transfer: @unchecked Sendable {
         var endsMerge: String?
         /// Bytes done when the merge started.
         var base: Int64 = 0
+    }
+
+    static func isEmptyFolder(_ path: String) -> Bool {
+        ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? ["?"]).filter { $0 != ".DS_Store" }.isEmpty
     }
 
     /// Something is at `path`, a broken symbolic link included.

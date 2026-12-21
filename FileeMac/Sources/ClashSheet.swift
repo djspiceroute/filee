@@ -135,6 +135,8 @@ final class ClashSheet: NSObject {
         sub.frame = NSRect(x: 20, y: 40, width: w - 40, height: 16)
         sub.autoresizingMask = [.width]
         labels["subtitle"] = sub
+        v.addSubview(title)
+        v.addSubview(sub)
 
         let gap: CGFloat = 12
         let cardW = (w - 40 - gap) / 2

@@ -88,6 +88,11 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The list view's Group By for a folder that has none of its own (none, kind, date, size or tags). View > Group By
     /// sets a folder's own, kept in state.json like its sort.
     public var groupBy: String
+    /// The sort of a folder that has none of its own and no `folderSorts` rule (roadmap item 39): "name ascending",
+    /// "added descending"… A header click or Sort By gives a folder its own, kept in state.json.
+    public var sortBy: String
+    /// Folder path -> sort, for folders without their own: `{"~/Downloads": "added descending"}`.
+    public var folderSorts: [String: String]
     /// "accent" (default): the macOS accent colour everywhere. "location": each pane takes the colour of its folder or
     /// volume (LocationColours). Not state.json's `theme`, which is light or dark.
     public var colourTheme: String
@@ -218,6 +223,8 @@ public struct Settings: Codable, Equatable, Sendable {
         compareIgnoreCase = true
         compareDifferencesOnly = false
         groupBy = "none"
+        sortBy = FileSortOrder.name.text
+        folderSorts = FolderSort.defaultRules
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
@@ -298,6 +305,8 @@ public struct Settings: Codable, Equatable, Sendable {
         compareIgnoreCase = try c.decodeIfPresent(Bool.self, forKey: .compareIgnoreCase) ?? d.compareIgnoreCase
         compareDifferencesOnly = try c.decodeIfPresent(Bool.self, forKey: .compareDifferencesOnly) ?? d.compareDifferencesOnly
         groupBy = GroupBy(rawValue: try c.decodeIfPresent(String.self, forKey: .groupBy) ?? "")?.rawValue ?? d.groupBy
+        sortBy = (try c.decodeIfPresent(String.self, forKey: .sortBy)).flatMap { FileSortOrder(parsing: $0) }?.text ?? d.sortBy
+        folderSorts = (try? c.decodeIfPresent([String: String].self, forKey: .folderSorts)) ?? d.folderSorts
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
@@ -351,6 +360,9 @@ public struct Settings: Codable, Equatable, Sendable {
         // searchContentsSwitch: the Names / Contents switch on the search field. selectPatternMode: wildcard or regex.
         // comparePanes, compareSizes, compareDates, compareIgnoreCase, compareDifferencesOnly: View > Compare Panes (Settings > Compare).
         // groupBy: the list's groups for folders without their own: none, kind, date, size or tags (Settings > Browser).
+        // sortBy: the sort of folders without their own, a key (name, kind, ext, size, modified, added, created, items) and
+        // ascending or descending. folderSorts: folder path -> sort, e.g. "~/Downloads": "added descending". A header click
+        // or View > Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browser).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.

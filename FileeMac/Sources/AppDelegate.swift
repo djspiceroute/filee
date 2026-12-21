@@ -260,6 +260,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for p in w.panes {
                 // groupBy: folders without their own Group By follow the new default.
                 p.folderModel.groupBy = group(for: p.folderModel.isSearch ? nil : p.folderModel.path)
+                // sortBy, folderSorts: the same for folders without their own sort.
+                p.applySavedSort()
                 p.styleChanged()
             }
             w.sidebar.reload()
@@ -483,6 +485,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         f.sort = key
         f.ascending = ascending
         state.folders[path.abbreviatingHome] = f
+        scheduleSave()
+    }
+
+    /// A folder's sort (roadmap item 39): its own, else a settings.json `folderSorts` rule, else `sortBy`.
+    /// A search (nil) takes the default.
+    func sort(for path: String?) -> (order: FileSortOrder, source: FolderSortSource) {
+        guard let path else { return (Theme.settings.defaultSort, .default) }
+        return Theme.settings.sort(for: path, own: folderView(for: path))
+    }
+
+    /// Sort By > Reset to Default Sort: the folder forgets its own sort and follows its rule or the default again.
+    func forgetSort(for path: String) {
+        guard var f = state.folders[path.abbreviatingHome], f.sort != nil || f.ascending != nil else { return }
+        f.sort = nil
+        f.ascending = nil
+        state.folders[path.abbreviatingHome] = f == FolderView() ? nil : f
         scheduleSave()
     }
 
@@ -710,6 +728,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sortBy = NSMenuItem(title: "Sort By", action: nil, keyEquivalent: "")
         sortBy.submenu = NSMenu(title: "Sort By")
         for i in sortItems { sortBy.submenu?.addItem(i) }
+        // Roadmap item 39: each folder keeps its own sort. A grey line says where this one's comes from.
+        // Validation sets its words and keeps it grey.
+        for i in [sep(), cmd(FolderSort.describe(.default), "sortSource"), cmd("Reset to Default Sort", "sortReset"),
+                  cmd("Use as Default for All Folders", "sortUseAsDefault")] {
+            sortBy.submenu?.addItem(i)
+        }
         // Group By (roadmap item 15): the list view's collapsible groups, checked and greyed when the menu opens.
         let groupBy = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
         groupBy.submenu = NSMenu(title: "Group By")
@@ -891,6 +915,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
             case "openWorkspace":
                 item.state = info.count > 1 && state.currentWorkspace.map { WorkspaceList.same($0, info[1]) } == true ? .on : .off
+            case "sortSource":
+                item.title = FolderSort.describe(w.activePane.sortSource)
+                return false
             case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar",
                  "comparePanes", "compareDifferencesOnly":
                 item.state = w.isOn(info[0]) ? .on : .off
@@ -902,7 +929,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Cloud commands: only for a selection in a cloud folder.
         if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
-            "groupBy", "collapseGroups", "expandGroups", "updateWorkspace", "comparePanes", "compareSelectDifferences", "compareDifferencesOnly"].contains(info[0]) {
+            "groupBy", "collapseGroups", "expandGroups", "updateWorkspace", "comparePanes", "compareSelectDifferences", "compareDifferencesOnly",
+            "sortReset", "sortUseAsDefault"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
         return activeWindow != nil

@@ -1842,6 +1842,118 @@ def compare_suite(fx: dict) -> list:
     ]
 
 
+def build_sort_fixtures(base: Path) -> str:
+    """Folder S for the sorts suite: names in 1 order, dates in the other, and Inbox (a folderSorts rule) the same."""
+    s = base / "S"
+    if s.exists():
+        shutil.rmtree(s)
+    (s / "Inbox").mkdir(parents=True)
+    now = time.time()
+    for folder in (s, s / "Inbox"):
+        # Alpha is the oldest, Delta the newest: by name A to Z, by date the reverse.
+        for n, name in enumerate(["Alpha.txt", "Bravo.txt", "Charlie.txt", "Delta.txt"]):
+            f = folder / name
+            f.write_text(name * (n + 1), encoding="utf-8")
+            t = now - (4 - n) * 86400
+            os.utime(f, (t, t))
+    t = now - 10 * 86400
+    os.utime(s / "Inbox", (t, t))
+    return str(s)
+
+
+def sorts_suite(fx: dict) -> list:
+    """Sort per folder (roadmap item 39, SPEC 3 Sort per folder): a folder keeps the sort a header click or Sort By gives
+    it; others follow a settings.json folderSorts rule or the default (sortBy, Settings > Browser). Sort By's grey line
+    says which; Reset to Default Sort forgets a folder's own; Use as Default for All Folders makes it sortBy. Columns
+    sort each column by its own folder. Shots in light and dark (sorts-<n>-light.png, -dark.png)."""
+    S, B = fx.get("S", ""), fx["B"]
+    inbox = S + "/Inbox"
+    by_name = ["Alpha.txt", "Bravo.txt", "Charlie.txt", "Delta.txt"]
+    by_date = list(reversed(by_name))
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "S: the default, Name A to Z", "sort": "name", "ascending": True, "sortSource": "default",
+         "visibleNames": ["Inbox"] + by_name, "savedSort": "none"},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "enabled": False,
+         "label": "nothing of its own: Reset to Default Sort greyed"},
+        {"op": "menu", "path": ["View", "Sort By", "Use as Default for All Folders"], "enabled": False,
+         "label": "already the default: Use as Default greyed"},
+        # Sort ▾ > Date Modified: S keeps it.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Date Modified", "label": "Sort ▾ > Date Modified"},
+        {"op": "expect", "label": "S by date, newest first, kept for S", "sort": "modified", "ascending": False,
+         "sortSource": "own", "savedSort": "modified descending", "visibleNames": ["Inbox"] + by_date},
+        {"op": "menu", "path": ["View", "Sort By", "Date Modified"], "checked": True, "label": "View > Sort By: Date Modified checked"},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "enabled": True, "label": "Reset to Default Sort lit"},
+        shots("sorts-01-own"),
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B: still the default", "sort": "name", "ascending": True, "sortSource": "default"},
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "expect", "label": "back in S: its own sort", "sort": "modified", "sortSource": "own", "visibleNames": ["Inbox"] + by_date},
+        # Direction is kept too.
+        {"op": "command", "id": "sort", "args": "ascending", "label": "palette: Sort Ascending"},
+        {"op": "expect", "label": "oldest first, kept", "savedSort": "modified ascending", "visibleNames": ["Inbox"] + by_name},
+        # Reset: the folder follows the default again, in both panes when both show it.
+        {"op": "navigate", "pane": 1, "path": S},
+        {"op": "expect", "pane": 1, "label": "pane 2 opens S in its own sort", "sort": "modified", "ascending": True},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "press": True, "label": "View > Sort By > Reset to Default Sort"},
+        {"op": "expect", "pane": 0, "label": "S forgot its sort: Name again", "sort": "name", "ascending": True, "sortSource": "default",
+         "savedSort": "none", "visibleNames": ["Inbox"] + by_name},
+        {"op": "expect", "pane": 1, "label": "… and pane 2 showing S too", "sort": "name", "ascending": True,
+         "visibleNames": ["Inbox"] + by_name},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": S},
+        # A folderSorts rule (as Downloads has): Inbox newest first without a click.
+        {"op": "settings", "set": {"folderSorts": {inbox: "modified descending", "~/Downloads": "added descending"}}},
+        {"op": "navigate", "pane": 0, "path": inbox},
+        {"op": "expect", "label": "Inbox: newest first from its rule", "sort": "modified", "ascending": False,
+         "sortSource": "rule", "visibleNames": by_date, "savedSort": "none"},
+        shots("sorts-02-rule"),
+        {"op": "barMenu", "id": "sortMenu", "pick": "Name", "label": "Sort ▾ > Name in Inbox"},
+        {"op": "expect", "label": "its own sort wins over the rule", "sort": "name", "sortSource": "own", "visibleNames": by_name},
+        {"op": "contextPick", "empty": True, "has": ["Sort By", "Reset to Default Sort", "Use as Default for All Folders"],
+         "pick": "Sort By > Reset to Default Sort", "label": "right-click the empty area: Sort By > Reset to Default Sort"},
+        {"op": "expect", "label": "back to the rule", "sortSource": "rule", "visibleNames": by_date},
+        # Columns: each column in its own folder's sort.
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "select", "pane": 0, "names": ["Inbox"]},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "columns: S by name, Inbox by its rule (newest first)",
+         "columnNames": [["Inbox"] + by_name, by_date]},
+        shots("sorts-03-columns"),
+        {"op": "command", "id": "viewList"},
+        # Use as Default for All Folders: Size, largest first, for every folder without its own.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Size", "label": "Sort ▾ > Size"},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Use as Default for All Folders", "label": "Sort ▾ > Use as Default for All Folders"},
+        {"op": "expect", "label": "settings.json sortBy size descending", "settingsAre": {"sortBy": "size descending"}},
+        {"op": "menu", "path": ["View", "Sort By", "Use as Default for All Folders"], "enabled": False,
+         "label": "now the default: Use as Default greyed"},
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B follows the new default: size", "sort": "size", "ascending": False, "sortSource": "default"},
+        # Settings > Browser > Sort folders by.
+        {"op": "sortSettings", "key": 4, "label": "Settings > Browser > Sort folders by: Date Modified (newest first)"},
+        {"op": "expect", "label": "settings.json sortBy modified descending", "settingsAre": {"sortBy": "modified descending"}},
+        {"op": "expect", "label": "B re-sorted at once", "sort": "modified", "ascending": False, "sortSource": "default"},
+        {"op": "sortSettings", "key": 0, "label": "Settings: Name"},
+        {"op": "expect", "label": "settings.json sortBy name ascending", "settingsAre": {"sortBy": "name ascending"}},
+        {"op": "sortSettings", "order": 1, "label": "Settings: Descending"},
+        {"op": "expect", "label": "settings.json sortBy name descending", "settingsAre": {"sortBy": "name descending"}},
+        {"op": "settingsPane", "id": "browser", "name": "sorts-04-settings-browser"},
+        {"op": "sortSettings", "order": 0, "label": "Settings: Ascending again"},
+        # settings.json edited by hand: a bad value falls back to the default.
+        {"op": "settings", "set": {"sortBy": "added descending"}},
+        {"op": "expect", "label": "settings.json edited by hand: added", "settingsAre": {"sortBy": "added descending"}},
+        {"op": "settings", "set": {"sortBy": "name"}},
+        {"op": "expect", "label": "a key alone takes its own direction", "settingsAre": {"sortBy": "name ascending"}},
+    ]
+
+
 def groups_suite(fx: dict) -> list:
     """Group By (roadmap item 15, SPEC 3 Group By): the list's rows under collapsible headers by Kind, Date Modified,
     Size or Tags, from View > Group By, the Sort button's menu, the right-click menus and Settings > Browser. A header
@@ -2607,6 +2719,7 @@ def suites(fx: dict) -> dict:
         "select": select_suite(fx),
         "groups": groups_suite(fx),
         "compare": compare_suite(fx),
+        "sorts": sorts_suite(fx),
         "recovery": recovery_suite(fx),
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
@@ -4171,6 +4284,8 @@ def main():
                 write_workspace_state(home, fx)
             if name == "compare":
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+            if name == "sorts":
+                fx["S"] = build_sort_fixtures(base / "fixtures")
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)

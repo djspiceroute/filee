@@ -138,8 +138,12 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         onCommand?(id, nil)
     }
 
+    /// The » menu's entries, by button id: greyed and checked with the capsules (`update`).
+    private var overflowEntries: [String: [NSMenuItem]] = [:]
+
     private func overflowItem(_ group: TopBarLayout.Group) -> NSMenuItem {
         let menu = NSMenu(title: group.label)
+        menu.autoenablesItems = false
         for item in group.items {
             let m = ClosureMenuItem(title: item.label) { [weak self] in
                 guard let self else { return }
@@ -153,6 +157,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
             m.image = image(for: item)
             m.toolTip = item.tip
             menu.addItem(m)
+            overflowEntries[item.id, default: []].append(m)
         }
         let top = NSMenuItem(title: group.label, action: nil, keyEquivalent: "")
         top.submenu = menu
@@ -180,7 +185,11 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
 
     // MARK: Filter field
 
+    /// What the field last sent: a pane query that differs came from elsewhere (typing in the files, Esc, a new folder).
+    private var sentFilter = ""
+
     @objc private func filterChanged(_ field: NSSearchField) {
+        sentFilter = field.stringValue
         onFilter?(field.stringValue)
     }
 
@@ -199,9 +208,12 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     }
 
     /// The field follows the pane's filter (typed in the files, cleared with Esc, another tab), unless it's being typed in.
+    /// While the field is being typed in, only a change from elsewhere replaces its text (navigating clears the query).
     func showFilter(_ text: String) {
-        guard let field = searchItem?.searchField, field.currentEditor() == nil, field.stringValue != text else { return }
+        guard let field = searchItem?.searchField, field.stringValue != text else { return }
+        guard field.currentEditor() == nil || text != sentFilter else { return }
         field.stringValue = text
+        sentFilter = text
     }
 
     // MARK: State
@@ -219,6 +231,16 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
                 if seg.isEnabled(forSegment: i) != enabled { seg.setEnabled(enabled, forSegment: i) }
                 let on = item.toggle && isOn(item.id) || seg.highlightedItems.contains(item.id)
                 if seg.trackingMode != .momentary, seg.isSelected(forSegment: i) != on { seg.setSelected(on, forSegment: i) }
+            }
+        }
+        // The » menu: the same greying and check marks, for groups that don't fit.
+        for (id, entries) in overflowEntries {
+            let item = TopBarLayout.group(holding: id)?.items.first { $0.id == id }
+            let enabled = id.hasSuffix("Menu") || canRun(id)
+            let on = (item?.toggle == true && isOn(id)) ? NSControl.StateValue.on : .off
+            for m in entries {
+                m.isEnabled = enabled
+                m.state = on
             }
         }
     }

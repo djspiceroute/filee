@@ -50,8 +50,59 @@ final class TransferPanel: FlippedView {
         }
     }
 
+    /// A transfer an earlier launch didn't finish (SPEC 5.6): what happened, and buttons for what to do.
+    /// Its ✕ is Later: the row goes, the record stays for the next launch.
+    final class RecoveryRow: FlippedView {
+        let title = label("", size: 12.5, weight: .bold, color: Theme.fg)
+        let detail = label("", size: 11.5, color: Theme.muted)
+        private(set) var buttons: [NSButton] = []
+        let later: NSButton
+
+        init(title t: String, detail d: String, actions: [(title: String, primary: Bool, run: () -> Void)], onLater: @escaping () -> Void) {
+            later = ClosureButton(symbol: "xmark.circle.fill", tip: "Later: ask again at the next launch", handler: onLater)
+            super.init(frame: .zero)
+            title.stringValue = t
+            detail.stringValue = d
+            detail.toolTip = d
+            title.lineBreakMode = .byTruncatingTail
+            detail.lineBreakMode = .byTruncatingTail
+            for a in actions {
+                let b = TitleButton(title: a.title, handler: a.run)
+                b.controlSize = .small
+                b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+                b.bezelStyle = .rounded
+                if a.primary { b.bezelColor = Theme.accent }
+                b.sizeToFit()
+                buttons.append(b)
+                addSubview(b)
+            }
+            for v in [title, detail, later] as [NSView] { addSubview(v) }
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layout() {
+            super.layout()
+            let w = bounds.width
+            var x = w - 32
+            later.frame = NSRect(x: x, y: (bounds.height - 18) / 2, width: 18, height: 18)
+            x -= 8
+            for b in buttons.reversed() {
+                let bw = b.fittingSize.width
+                x -= bw
+                b.frame = NSRect(x: x, y: ((bounds.height - b.fittingSize.height) / 2).rounded(), width: bw, height: b.fittingSize.height)
+                x -= 6
+            }
+            let textW = max(40, x - 14 - 8)
+            title.frame = NSRect(x: 14, y: 9, width: textW, height: 17)
+            detail.frame = NSRect(x: 14, y: 30, width: textW, height: 15)
+        }
+    }
+
     private(set) var rows: [ObjectIdentifier: Row] = [:]
     private var order: [ObjectIdentifier] = []
+    private(set) var recoveries: [String: RecoveryRow] = [:]
+    private var recoveryOrder: [String] = []
     var onHeightChange: (() -> Void)?
     /// The ✕ of the empty panel: Window > Transfers closes it.
     var onClose: (() -> Void)?
@@ -68,8 +119,48 @@ final class TransferPanel: FlippedView {
     static let emptyHeight: CGFloat = 36
 
     var height: CGFloat {
-        if order.isEmpty { return pinned ? Self.emptyHeight + 1 : 0 }
-        return CGFloat(order.count) * Self.rowHeight + 1
+        let n = order.count + recoveryOrder.count
+        if n == 0 { return pinned ? Self.emptyHeight + 1 : 0 }
+        return CGFloat(n) * Self.rowHeight + 1
+    }
+
+    /// Shows the recovery row with this id (replacing one already there).
+    func showRecovery(id: String, title: String, detail: String,
+                      actions: [(title: String, primary: Bool, run: () -> Void)], onLater: @escaping () -> Void) {
+        recoveries[id]?.removeFromSuperview()
+        let row = RecoveryRow(title: title, detail: detail, actions: actions, onLater: onLater)
+        recoveries[id] = row
+        if !recoveryOrder.contains(id) { recoveryOrder.append(id) }
+        addSubview(row)
+        emptyChanged()
+        onHeightChange?()
+    }
+
+    func removeRecovery(id: String) {
+        recoveries[id]?.removeFromSuperview()
+        recoveries[id] = nil
+        recoveryOrder.removeAll { $0 == id }
+        emptyChanged()
+        onHeightChange?()
+    }
+
+    /// QA: the recovery rows as shown, top first.
+    var qaRecoveries: [(id: String, title: String, detail: String, buttons: [String])] {
+        recoveryOrder.compactMap { id in
+            recoveries[id].map { (id, $0.title.stringValue, $0.detail.stringValue, $0.buttons.map(\.title)) }
+        }
+    }
+
+    /// QA: a click on a recovery row's button ("Later" for its ✕).
+    func qaPress(recovery id: String, _ button: String) -> Bool {
+        guard let row = recoveries[id] else { return false }
+        if button == "Later" {
+            row.later.performClick(nil)
+            return true
+        }
+        guard let b = row.buttons.first(where: { $0.title == button }) else { return false }
+        b.performClick(nil)
+        return true
     }
 
     /// QA: what the empty panel says ("" when it doesn't show).
@@ -92,7 +183,7 @@ final class TransferPanel: FlippedView {
     }
 
     private func emptyChanged() {
-        let shown = pinned && order.isEmpty
+        let shown = pinned && order.isEmpty && recoveryOrder.isEmpty
         emptyLabel.isHidden = !shown
         closeButton.isHidden = !shown
         needsLayout = true
@@ -109,8 +200,12 @@ final class TransferPanel: FlippedView {
         topLine.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 1)
         emptyLabel.frame = NSRect(x: 14, y: 1 + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, bounds.width - 60), height: 16)
         closeButton.frame = NSRect(x: bounds.width - 32, y: 1 + ((Self.emptyHeight - 18) / 2).rounded(), width: 18, height: 18)
+        for (i, id) in recoveryOrder.enumerated() {
+            recoveries[id]?.frame = NSRect(x: 0, y: 1 + CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+        }
+        let first = recoveryOrder.count
         for (i, id) in order.enumerated() {
-            rows[id]?.frame = NSRect(x: 0, y: 1 + CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+            rows[id]?.frame = NSRect(x: 0, y: 1 + CGFloat(first + i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
         }
     }
 
@@ -180,6 +275,20 @@ final class TransferPanel: FlippedView {
         }
         return parts.joined(separator: " · ")
     }
+}
+
+/// A push button with a title that runs a closure (the recovery rows' Resume and Remove Partial Copy).
+final class TitleButton: NSButton {
+    private var handler: () -> Void = {}
+
+    convenience init(title: String, handler: @escaping () -> Void) {
+        self.init(title: title, target: nil, action: nil)
+        self.handler = handler
+        target = self
+        action = #selector(run)
+    }
+
+    @objc private func run() { handler() }
 }
 
 /// An icon button (Icons.symbol) that runs a closure.

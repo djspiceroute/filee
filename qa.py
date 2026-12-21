@@ -1350,6 +1350,96 @@ def menus_suite(fx: dict) -> list:
     return steps
 
 
+def select_suite(fx: dict) -> list:
+    """Roadmap R2: Select by Pattern (Edit menu, ⌃⌘A, the empty-space right-click) and the search box's Names /
+    Contents switch, with their Settings rows. Shots in light and dark (select-<n>-light.png, -dark.png). Only the
+    fixture folders: Settings > Search first keeps searches in the folder they start from, and the fixtures sit in
+    $TMPDIR, which Spotlight never indexes, so a Contents search there shows its explanation."""
+    A = fx["A"]
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    pngs = ["IMG01.png", "IMG02.png", "IMG03.png"]
+    return [
+        {"op": "navigate", "pane": 1, "path": fx["B"]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "A: 8 items shown", "visible": 8},
+        # Edit > Select by Pattern…, clicked: the sheet.
+        {"op": "menu", "path": ["Edit", "Select by Pattern"], "enabled": True, "press": True, "label": "Edit > Select by Pattern…"},
+        {"op": "selectPattern", "text": "*.png", "statusContains": "3 of 8 match", "button": "Select 3",
+         "shot": "select-01-wildcards", "label": "*.png: 3 of 8, as typed"},
+        {"op": "selectPattern", "text": "*.png; *.md", "statusContains": "5 of 8 match", "label": "2 patterns with ;"},
+        {"op": "selectPattern", "text": "*.png", "apply": True, "label": "Select 3"},
+        {"op": "expect", "label": "the 3 images selected", "selected": pngs},
+        shots("select-02-selected"),
+        # ⌃⌘A, a regular expression, added to the selection.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "key", "keys": "ctrl+cmd+a"},
+        {"op": "selectPattern", "text": "^img0[12]\\.png$", "regex": True, "add": True, "statusContains": "2 of 8 match",
+         "shot": "select-03-regex", "apply": True, "label": "⌃⌘A: regex, Add to selection"},
+        {"op": "expect", "label": "alpha.txt kept, IMG01 and IMG02 added", "selectedCount": 3},
+        {"op": "selectPattern", "text": "IMG0[12]", "regex": True, "caseSensitive": True, "statusContains": "2 of 8 match",
+         "label": "case sensitive regex"},
+        {"op": "selectPattern", "text": "img0[12]", "regex": True, "caseSensitive": True, "statusContains": "0 of 8 match",
+         "button": "", "label": "case sensitive: img0 matches nothing, Select greyed"},
+        {"op": "selectPattern", "text": "(unclosed", "regex": True, "statusContains": "Not a valid regular expression",
+         "button": "", "shot": "select-04-invalid", "cancel": True, "label": "a broken regex: said, Select greyed, Cancel"},
+        {"op": "expect", "label": "Cancel leaves the selection", "selectedCount": 3},
+        # The empty-space right-click: Select by Pattern… and Invert Selection.
+        {"op": "contextPick", "empty": True, "has": ["Select All", "Select by Pattern…", "Invert Selection"],
+         "pick": "Invert Selection", "label": "right-click the empty area: Invert Selection"},
+        {"op": "expect", "label": "inverted: the other 5", "selectedCount": 5},
+        {"op": "contextPick", "empty": True, "pick": "Select by Pattern…", "label": "right-click: Select by Pattern…"},
+        {"op": "selectPattern", "text": "beta", "statusContains": "1 of 8 match", "apply": True, "label": "no wildcard: contains"},
+        {"op": "expect", "label": "beta.md alone", "selected": ["beta.md"]},
+        {"op": "menu", "path": ["Edit", "Invert Selection"], "enabled": True, "press": True, "label": "Edit > Invert Selection"},
+        {"op": "expect", "label": "every item but beta.md", "selectedCount": 7},
+
+        # Settings: Browser > Select by Pattern starts with, Search > Names / Contents switch.
+        {"op": "settings", "set": {"selectPatternMode": "regex"}},
+        {"op": "expect", "label": "settings.json: Select by Pattern starts with a regex", "settingsAre": {"selectPatternMode": "regex"}},
+        {"op": "settingsPane", "id": "browser", "name": "select-05-settings-browser"},
+        {"op": "settings", "set": {"selectPatternMode": "wildcard"}},
+        {"op": "settingsSearch", "control": "scope", "index": 2, "shot": "select-06-settings-search", "close": True},
+        {"op": "expect", "label": "searches stay in the folder they start from",
+         "settingsAre": {"searchScope": "folder", "searchContentsSwitch": True}},
+
+        # The Names / Contents switch beside the search box.
+        {"op": "command", "id": "searchDisk", "label": "Search the Mac…: the box"},
+        {"op": "expect", "label": "the switch beside the box, on Names", "searchEditing": True, "searchSwitchShown": True,
+         "searchSwitchSegment": 0},
+        {"op": "searchSwitch", "contents": True, "label": "a click on Contents keeps the box open"},
+        {"op": "expect", "label": "Contents on, the box still edited", "searchEditing": True, "searchSwitchSegment": 1,
+         "statusContains": "Spotlight's index"},
+        shots("select-07-contents-switch"),
+        {"op": "searchBox", "text": "alpha", "contents": True, "label": "Contents: alpha, Return"},
+        {"op": "expect", "label": "searched as text:alpha (inside files)", "isSearch": True, "searchText": "text:alpha",
+         "searchEngine": "spotlight", "searchSwitchShown": False},
+        {"op": "expect", "label": "$TMPDIR isn't in Spotlight's index: the pane says so and offers names",
+         "messageContains": "Nothing found inside files", "statusContains": "Spotlight doesn't index"},
+        shots("select-08-contents-explained"),
+        {"op": "command", "id": "searchDisk", "label": "Change Search…: back on Contents, the word shown plain"},
+        {"op": "expect", "label": "the box shows alpha, Contents on", "searchSwitchSegment": 1, "fieldContains": "alpha"},
+        {"op": "searchBox", "text": "alpha", "contents": False, "label": "Names: alpha, Return"},
+        {"op": "expect", "label": "Names: alpha.txt by its name", "searchText": "alpha", "searchHas": ["alpha.txt"]},
+        {"op": "searchBox", "text": "alpha", "contents": True},
+        {"op": "messageAction", "label": "Search Names Instead"},
+        {"op": "waitSearch"},
+        {"op": "expect", "label": "Search Names Instead: alpha by name", "searchText": "alpha", "searchHas": ["alpha.txt"]},
+        {"op": "settings", "set": {"searchContentsSwitch": False}},
+        {"op": "command", "id": "searchDisk"},
+        {"op": "expect", "label": "switch off in Settings: no switch, the box as before", "searchEditing": True,
+         "searchSwitchShown": False},
+        {"op": "key", "keys": "escape"},
+        {"op": "wait", "ms": 1500},
+        {"op": "settings", "set": {"searchContentsSwitch": True}},
+        {"op": "expect", "label": "switch back on in Settings", "settingsAre": {"searchContentsSwitch": True}},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "memory under 125 MB after the sheets and searches", "memoryBelowMB": 125},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -1982,6 +2072,8 @@ def suites(fx: dict) -> dict:
         "menus": menus_suite(fx),
         "navigation": navigation_suite(fx),
         "info": info_suite(fx),
+        "select": select_suite(fx),
+        "recovery": recovery_suite(fx),
         "access": access_suite(fx),
     }
 
@@ -2301,6 +2393,129 @@ def actions_suite(fx: dict) -> list:
         {"op": "mainMenu", "menu": "Go", "has": ["Connect to Server…"]},
     ]
     return steps
+
+
+def write_recovery_journal(home: Path, fx: dict):
+    """What a crash leaves (SPEC 5.6), before Filee starts: 3 transfers of a process that no longer runs.
+    1: a copy stopped in its 2nd item ("04 Build", half copied into B). 2: a Replace stopped while staging its copy.
+    3: a copy to a disk that isn't the one now mounted at its path."""
+    src = Path(fx["A"]).parent / "crash-src"
+    b = Path(fx["B"])
+    (src / "04 Build").mkdir(parents=True, exist_ok=True)
+    for i in range(1, 4):
+        (src / "04 Build" / f"{i}.bin").write_bytes(b"\1" * 4096)
+    (src / "notes.txt").write_text("notes", encoding="utf-8")
+    (src / "later.txt").write_text("later", encoding="utf-8")
+    (src / "photo.raw").write_text("new photo", encoding="utf-8")
+    (b / "notes.txt").write_text("notes", encoding="utf-8")       # done before the crash
+    (b / "04 Build").mkdir(exist_ok=True)
+    (b / "04 Build" / "1.bin").write_bytes(b"\1" * 4096)          # the partial copy
+    (b / "photo.raw").write_text("old photo", encoding="utf-8")
+    (b / ".filee-replace-qa000001").write_text("new ph", encoding="utf-8")  # the Replace's half-staged copy
+    journal = home / "run" / "journal"
+    journal.mkdir(parents=True, exist_ok=True)
+
+    def entry(n, sources, cursor, phase, target, landing, volume=None, done=0, total=0):
+        plan = {"id": f"qa-{n}", "mode": "copy", "sources": [str(x) for x in sources], "destinationFolder": str(b),
+                "destinationVolumeName": "DJ_SSD", "pid": 99999, "started": f"2026-12-21T06:0{n}:00Z"}
+        if volume:
+            plan["destinationVolume"] = volume
+        state = {"cursor": cursor, "phase": phase, "target": str(target), "landing": str(landing),
+                 "bytesDone": done, "bytesTotal": total, "failed": []}
+        (journal / f"qa-{n}.plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (journal / f"qa-{n}.state").write_bytes(json.dumps(state).encode().ljust(16384, b" "))
+
+    entry(1, [src / "notes.txt", src / "04 Build", src / "later.txt"], 1, "copying", b / "04 Build", b / "04 Build",
+          done=1_288_490_188, total=2_040_109_465)
+    entry(2, [src / "photo.raw"], 0, "copying", b / "photo.raw", b / ".filee-replace-qa000001")
+    entry(3, [src / "later.txt"], 0, "copying", b / "later.txt", b / "later.txt", volume="00000000-0000-0000-0000-000000000000")
+
+
+def recovery_suite(fx: dict) -> list:
+    """Transfers that survive a crash, and safe quit and eject (SPEC 5.6). The journal of 3 interrupted transfers is
+    written before launch (write_recovery_journal); every button is clicked, every question answered without a
+    dialog, with shots in light and dark. QA never quits or ejects for real."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    src = str(Path(A).parent / "crash-src")
+    sub = A + "/sub"
+    return [
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "navigate", "pane": 1, "path": A},
+        # The rows a crash leaves, at launch.
+        {"op": "safety", "label": "3 interrupted transfers, 3 rows above the status bar", "recoveries": 3, "running": 0,
+         "detailContains": "“04 Build” (2 of 3) to DJ_SSD stopped at 63% (1.20 GB of 1.90 GB). The copied part is kept aside."},
+        {"op": "shots", "name": "recovery-01-rows"},
+        {"op": "expect", "label": "nothing changed on disk before a click", "exists": [B + "/04 Build/1.bin", B + "/.filee-replace-qa000001"]},
+        # 3: another disk at the destination's path: only Forget; ✕ (Later) keeps the record for the next launch.
+        {"op": "safety", "label": "another disk at its path: the row says so, only Forget", "detailContains": "Another disk is mounted where DJ_SSD was"},
+        {"op": "recovery", "index": 2, "press": "Later", "label": "✕ is Later"},
+        {"op": "safety", "label": "Later: the row goes, its record stays", "recoveries": 2, "journalFiles": 6},
+        # 2: a Replace stopped while staging: Remove Partial Copy keeps the old photo.
+        {"op": "recovery", "index": 1, "press": "Remove Partial Copy", "label": "Remove Partial Copy"},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "the half-staged copy went to the Trash, the old photo stays",
+         "missing": B + "/.filee-replace-qa000001", "exists": B + "/photo.raw"},
+        # 1: Resume copies the stopped item again and the one not started, not the one done.
+        {"op": "recovery", "index": 0, "press": "Resume", "label": "Resume"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "Resume: the stopped folder whole, the next item copied",
+         "exists": [B + "/04 Build/3.bin", B + "/later.txt", B + "/notes.txt"]},
+        {"op": "expect", "label": "and the item done before the crash isn't copied twice", "missing": B + "/notes 2.txt"},
+        {"op": "safety", "label": "only the record kept for later is left", "recoveries": 0, "journalFiles": 2},
+        {"op": "shots", "name": "recovery-02-after"},
+
+        # A running copy writes its record, and removes it when it ends.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt", A + "/beta.md", A + "/IMG01.png"], "into": pics, "pauseMs": 1200},
+        {"op": "wait", "ms": 400},
+        {"op": "safety", "label": "a running copy has its record in run/journal", "running": 1, "journalFiles": 4, "journalContains": '"cursor"'},
+        {"op": "alertShot", "kind": "quit", "name": "recovery-03-quit", "defaultButton": "Wait, Then Quit",
+         "label": "quit while copying asks; Return waits"},
+        {"op": "quitAsk", "answer": "keep", "reply": "cancel", "label": "Don't Quit: Filee stays"},
+        {"op": "safety", "label": "and the copy goes on", "running": 1, "wouldQuit": False},
+        {"op": "quitAsk", "answer": "wait", "reply": "cancel", "label": "Wait, Then Quit: Filee stays until it's done"},
+        {"op": "safety", "label": "not yet quitting", "wouldQuit": False},
+        {"op": "waitTransfers"},
+        {"op": "safety", "label": "the copy finished, then the quit goes through, record gone", "wouldQuit": True, "running": 0, "journalFiles": 2},
+        {"op": "expect", "label": "all 3 copied", "exists": [pics + "/alpha.txt", pics + "/beta.md", pics + "/IMG01.png"]},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt", A + "/beta.md", A + "/IMG02.png"], "into": sub, "pauseMs": 1500},
+        {"op": "wait", "ms": 400},
+        {"op": "quitAsk", "answer": "cancel", "reply": "cancel", "label": "Cancel Copies"},
+        {"op": "waitTransfers"},
+        {"op": "safety", "label": "cancelled cleanly, then the quit goes through, record gone", "wouldQuit": True, "running": 0, "journalFiles": 2},
+        {"op": "expect", "label": "the cancelled copy left nothing half-done", "missing": [sub + "/alpha.txt", sub + "/IMG02.png"]},
+
+        # Eject: a disk a copy uses asks first.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 1200},
+        {"op": "wait", "ms": 400},
+        {"op": "alertShot", "kind": "eject", "volume": "B", "name": "recovery-04-eject", "defaultButton": "Wait, Then Eject",
+         "label": "eject during a copy asks; Return waits"},
+        {"op": "ejectAsk", "root": pics, "answer": "keep", "label": "another disk ejects at once"},
+        {"op": "safety", "label": "no copy uses it: ejected at once", "ejected": True},
+        {"op": "ejectAsk", "root": B, "answer": "keep", "label": "Don't Eject"},
+        {"op": "safety", "label": "Don't Eject: the disk stays, the copy goes on", "ejected": False, "running": 1},
+        {"op": "ejectAsk", "root": B, "answer": "wait", "label": "Wait, Then Eject"},
+        {"op": "safety", "label": "not yet", "ejected": False},
+        {"op": "waitTransfers"},
+        {"op": "safety", "label": "the copy finished, then the eject goes ahead", "ejected": True, "running": 0},
+        {"op": "expect", "label": "both copied", "exists": [B + "/IMG02.png", B + "/IMG03.png"]},
+
+        # Settings > Actions: both switches, drawn on and off; off, quit doesn't ask.
+        {"op": "actionSwitches", "on": {"transferRecovery": True, "safeQuit": True}, "label": "Settings > Actions: both switches on by default"},
+        {"op": "settingsShots", "pane": "actions", "name": "recovery-05-settings"},
+        {"op": "settings", "set": {"safeQuit": False}},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": B, "pauseMs": 1000},
+        {"op": "wait", "ms": 400},
+        {"op": "quitAsk", "answer": "keep", "reply": "now", "label": "Ask before quitting off: Filee quits at once"},
+        {"op": "waitTransfers"},
+        {"op": "settings", "set": {"safeQuit": True, "transferRecovery": False}},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B, "pauseMs": 1000},
+        {"op": "wait", "ms": 400},
+        {"op": "safety", "label": "Recover copies off: no record is written", "running": 1, "journalFiles": 2},
+        {"op": "waitTransfers"},
+        {"op": "settingsShots", "pane": "actions", "name": "recovery-06-settings-off"},
+        {"op": "actionSwitches", "on": {"transferRecovery": False, "safeQuit": True}, "label": "the switches follow settings.json"},
+        {"op": "settings", "set": {"transferRecovery": True}},
+    ]
 
 
 def zip_suite(fx: dict) -> list:
@@ -2956,6 +3171,8 @@ def main():
         else:
             fx = build_fixtures(base / "fixtures")
             write_home(home, fx)
+            if name == "recovery":
+                write_recovery_journal(home, fx)
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)

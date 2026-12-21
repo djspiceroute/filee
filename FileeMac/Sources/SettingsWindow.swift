@@ -44,6 +44,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var deleteNowSwitch: NSSwitch?
     private var shareMenuSwitch: NSSwitch?
     private var connectServerSwitch: NSSwitch?
+    private var transferRecoverySwitch: NSSwitch?
+    private var safeQuitSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -82,6 +84,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var searchScopePopup: NSPopUpButton?
     private var searchEnginePopup: NSPopUpButton?
     private var searchLimitPopup: NSPopUpButton?
+    private var searchContentsSwitchToggle: NSSwitch?
+    private var selectPatternModePopup: NSPopUpButton?
     private let searchScopeOptions = ["mac", "home", "folder"]
     private let searchEngineOptions = ["spotlight", "walk"]
     private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
@@ -203,6 +207,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
         toolbarLabelsSwitch?.state = Theme.settings.toolbarLabels ? .on : .off
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
+        transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
+        safeQuitSwitch?.state = Theme.settings.safeQuit ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -238,6 +244,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let idx = searchScopeOptions.firstIndex(of: Theme.settings.searchScope) { searchScopePopup?.selectItem(at: idx) }
         searchEnginePopup?.selectItem(at: Theme.settings.searchEngine == "walk" ? 1 : 0)
         searchLimitPopup?.selectItem(at: searchLimitOptions.lastIndex { $0 <= Theme.settings.searchLimit } ?? 2)
+        searchContentsSwitchToggle?.state = Theme.settings.searchContentsSwitch ? .on : .off
+        selectPatternModePopup?.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
@@ -388,6 +396,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.springLoadedFolders,
                 store: { self.springLoadedSwitch = $0 },
                 action: #selector(toggleSpringLoadedFolders(_:))),
+            labeledPicker(
+                title: "Select by Pattern starts with:",
+                options: [("wildcard", "Wildcards (*.pdf)"), ("regex", "Regular expression")],
+                initial: Theme.settings.selectPatternMode,
+                store: { self.selectPatternModePopup = $0 },
+                action: #selector(changeSelectPatternMode(_:))),
             columnsRow(),
         ])
         panes["sidebar"] = paneView(title: "Sidebar", rows: [
@@ -488,6 +502,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.connectToServer,
                 store: { self.connectServerSwitch = $0 },
                 action: #selector(toggleConnectToServer(_:))),
+            labeledSwitch(
+                title: "Recover copies after a crash",
+                caption: "Each copy and move keeps a small record while it runs. If Filee or the Mac stops part way, "
+                    + "the next launch shows what stopped, with Remove Partial Copy and Resume. Never on another disk "
+                    + "mounted at the same path.",
+                initial: Theme.settings.transferRecovery,
+                store: { self.transferRecoverySwitch = $0 },
+                action: #selector(toggleTransferRecovery(_:))),
+            labeledSwitch(
+                title: "Ask before quitting or ejecting during copies",
+                caption: "Quit, or an eject of a disk a copy or move uses, asks first: Wait, Then Quit, or Cancel Copies, "
+                    + "which stops them cleanly. A disk ejected outside Filee stops its copies at once. Off: Filee quits "
+                    + "straight away and ejecting cancels the copies.",
+                initial: Theme.settings.safeQuit,
+                store: { self.safeQuitSwitch = $0 },
+                action: #selector(toggleSafeQuit(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -508,6 +538,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: searchLimitOptions.contains(Theme.settings.searchLimit) ? Theme.settings.searchLimit : 5000,
                 store: { self.searchLimitPopup = $0 },
                 action: #selector(changeSearchLimit(_:))),
+            labeledSwitch(
+                title: "Names / Contents switch",
+                caption: "A switch beside the search box: Contents looks for the words inside files, as typing "
+                    + "text:word does. It uses Spotlight's index, so network shares and temporary folders find nothing.",
+                initial: Theme.settings.searchContentsSwitch,
+                store: { self.searchContentsSwitchToggle = $0 },
+                action: #selector(toggleSearchContentsSwitch(_:))),
             captionRow("Type in the search box (⌥⌘S, or Search in the command bar): words match names, and filters narrow "
                 + "the results: ext:pdf, type:folder, in:~/Projects, size:>10mb, modified:<7d, text:word (inside files, "
                 + "Spotlight only), path:part, re:regex. A walk needs a folder: the whole Mac is always searched with Spotlight. "
@@ -1105,6 +1142,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
     }
 
+    @objc private func toggleTransferRecovery(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferRecovery = sender.state == .on }
+    }
+
+    @objc private func toggleSafeQuit(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.safeQuit = sender.state == .on }
+    }
+
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
@@ -1252,6 +1297,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     @objc private func changeSearchEngine(_ sender: NSPopUpButton) {
         let v = searchEngineOptions[max(0, sender.indexOfSelectedItem)]
         AppDelegate.shared.updateSettings { $0.searchEngine = v }
+    }
+
+    @objc private func toggleSearchContentsSwitch(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.searchContentsSwitch = sender.state == .on }
+    }
+
+    @objc private func changeSelectPatternMode(_ sender: NSPopUpButton) {
+        let v = sender.indexOfSelectedItem == 1 ? "regex" : "wildcard"
+        AppDelegate.shared.updateSettings { $0.selectPatternMode = v }
     }
 
     @objc private func changeSearchLimit(_ sender: NSPopUpButton) {
@@ -1674,6 +1728,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                   let a = popup.action else { return false }
             popup.selectItem(at: i)
             return NSApp.sendAction(a, to: self, from: popup)
+        case "transferRecovery": return flip(transferRecoverySwitch)
+        case "safeQuit": return flip(safeQuitSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -1957,7 +2013,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
-        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch)] {
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
+                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out

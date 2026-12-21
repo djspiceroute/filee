@@ -305,6 +305,17 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(empty.activePaneEdge && empty.sizeThreeDigits && empty.largeTypeFilter && empty.calmMotion)
     }
 
+    func testEmptyFolderHelpAndDividerGripDefaultOnAndDecode() throws {
+        let d = Settings()
+        XCTAssertTrue(d.emptyFolderHelp && d.dividerGrip)
+        let off = try JSONDecoder().decode(Settings.self, from: Data(#"{"emptyFolderHelp": false, "dividerGrip": false}"#.utf8))
+        XCTAssertFalse(off.emptyFolderHelp || off.dividerGrip)
+        let empty = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
+        XCTAssertTrue(empty.emptyFolderHelp && empty.dividerGrip)
+        let round = try JSONDecoder().decode(Settings.self, from: try JSONEncoder().encode(off))
+        XCTAssertFalse(round.emptyFolderHelp || round.dividerGrip)
+    }
+
     func testFormatDate() {
         let now = Date()
         XCTAssertTrue(Format.date(now.timeIntervalSince1970, now: now).hasPrefix("today "))

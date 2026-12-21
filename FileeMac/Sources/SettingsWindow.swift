@@ -61,6 +61,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var sizeThreeDigitsSwitch: NSSwitch?
     private var largeTypeFilterSwitch: NSSwitch?
     private var calmMotionSwitch: NSSwitch?
+    private var emptyFolderHelpSwitch: NSSwitch?
+    private var dividerGripSwitch: NSSwitch?
     // Navigation pane
     private var driveBarSwitch: NSSwitch?
     private var pathMenusSwitch: NSSwitch?
@@ -213,6 +215,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sizeThreeDigitsSwitch?.state = Theme.settings.sizeThreeDigits ? .on : .off
         largeTypeFilterSwitch?.state = Theme.settings.largeTypeFilter ? .on : .off
         calmMotionSwitch?.state = Theme.settings.calmMotion ? .on : .off
+        emptyFolderHelpSwitch?.state = Theme.settings.emptyFolderHelp ? .on : .off
+        dividerGripSwitch?.state = Theme.settings.dividerGrip ? .on : .off
         driveBarSwitch?.state = Theme.settings.driveBar ? .on : .off
         pathMenusSwitch?.state = Theme.settings.pathFolderMenus ? .on : .off
         locationsSwitch?.state = Theme.settings.sidebarLocations ? .on : .off
@@ -503,6 +507,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.calmMotion,
                 store: { self.calmMotionSwitch = $0 },
                 action: #selector(toggleCalmMotion(_:))),
+            labeledSwitch(
+                title: "Paste and New Folder in empty folders",
+                caption: "An empty folder says where to drop files, with a New Folder button and, while the clipboard "
+                    + "holds files, Paste 3 Items (Move 3 Items Here after a cut). Off: \u{201C}Empty folder\u{201D} and New Folder.",
+                initial: Theme.settings.emptyFolderHelp,
+                store: { self.emptyFolderHelpSwitch = $0 },
+                action: #selector(toggleEmptyFolderHelp(_:))),
+            labeledSwitch(
+                title: "Grip on the pane divider",
+                caption: "3 dots in the middle of the line between the 2 panes show it can be dragged. "
+                    + "The pointer turns to \u{2194} over the line; a double-click splits the panes 50/50.",
+                initial: Theme.settings.dividerGrip,
+                store: { self.dividerGripSwitch = $0 },
+                action: #selector(toggleDividerGrip(_:))),
         ])
         panes["navigation"] = paneView(title: "Navigation", rows: [
             labeledSwitch(
@@ -1268,6 +1286,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.calmMotion = sender.state == .on }
     }
 
+    @objc private func toggleEmptyFolderHelp(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.emptyFolderHelp = sender.state == .on }
+    }
+
+    @objc private func toggleDividerGrip(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.dividerGrip = sender.state == .on }
+    }
+
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
@@ -1587,6 +1613,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "sizeThreeDigits": return flip(sizeThreeDigitsSwitch)
         case "largeTypeFilter": return flip(largeTypeFilterSwitch)
         case "calmMotion": return flip(calmMotionSwitch)
+        case "emptyFolderHelp": return flip(emptyFolderHelpSwitch)
+        case "dividerGrip": return flip(dividerGripSwitch)
         case "driveBar": return flip(driveBarSwitch)
         case "pathFolderMenus": return flip(pathMenusSwitch)
         case "sidebarLocations": return flip(locationsSwitch)

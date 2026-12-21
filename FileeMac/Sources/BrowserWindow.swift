@@ -95,8 +95,20 @@ final class ResizeHandle: NSView {
     var onDrag: ((CGFloat) -> Void)?
     var onEnd: (() -> Void)?
     var onDoubleClick: (() -> Void)?
+    /// The pointer came in (true) or left (false): the pane divider's grip lights up.
+    var onHover: ((Bool) -> Void)?
+    private var tracking: NSTrackingArea?
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { onDoubleClick?() }
     }
@@ -105,6 +117,34 @@ final class ResizeHandle: NSView {
         onDrag?(superview.convert(event.locationInWindow, from: nil).x)
     }
     override func mouseUp(with event: NSEvent) { onEnd?() }
+}
+
+/// 3 dots in the middle of the line between the panes (settings.json `dividerGrip`): the line can be dragged. Clicks go
+/// through to the ResizeHandle over it (↔ cursor, drag, double-click for 50/50); the dots take the accent under the pointer.
+final class DividerGrip: NSView {
+    static let size = NSSize(width: 7, height: 25)
+    var hot = false { didSet { if hot != oldValue { needsDisplay = true } } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isOpaque: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        // Dots only, on the line: no fill behind them, which would cut through the active pane's accent edge.
+        (hot ? Theme.accent : Theme.muted).setFill()
+        let d: CGFloat = 3, gap: CGFloat = 3
+        let total = d * 3 + gap * 2
+        var y = ((bounds.height - total) / 2).rounded()
+        for _ in 0..<3 {
+            NSBezierPath(ovalIn: NSRect(x: ((bounds.width - d) / 2).rounded(), y: y, width: d, height: d)).fill()
+            y += d + gap
+        }
+    }
 }
 
 /// 1 Filee window: title bar, sidebar, 2 panes, status bar. Every command arrives here (Keymap, menus, palette).
@@ -146,6 +186,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private let paneDivider = ColorView(Theme.line)
     private let sidebarHandle = ResizeHandle()
     private let paneHandle = ResizeHandle()
+    private let paneGrip = DividerGrip()
+    /// QA: whether the divider's grip shows, and its centre in the root view.
+    var qaDividerGrip: NSRect? { paneGrip.isHidden ? nil : paneGrip.frame }
+    var qaDividerGripHot: Bool { paneGrip.hot }
+    func qaDividerHover(_ on: Bool) { paneHandle.onHover?(on) }
+    func qaDividerDoubleClick() { paneHandle.onDoubleClick?() }
+    /// QA: the grip sits on the line, half way down the panes, under the drag strip (so the strip takes the clicks).
+    var qaDividerGripPlaced: Bool {
+        guard let g = qaDividerGrip else { return false }
+        let line = paneDivider.frame
+        return abs(g.midX - line.midX) < 1 && abs(g.midY - line.midY) < 1 && paneHandle.frame.contains(NSPoint(x: g.midX, y: g.midY))
+            && root.hitTest(root.convert(NSPoint(x: g.midX, y: g.midY), to: root.superview)) === paneHandle
+    }
     /// The left pane's share of the room in dual pane (PaneSplit). The divider drags; a double-click resets it.
     private(set) var paneSplit = PaneSplit.equal
     /// Where the panes' room starts and how wide it is, from the last layout: the divider drag needs both.
@@ -234,6 +287,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         paneHandle.onEnd = { [weak self] in self?.stateChanged() }
         paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
+        paneHandle.onHover = { [weak self] on in self?.paneGrip.hot = on }
         topBar.onCommand = { [weak self] id, args in
             guard let self else { return }
             // A group added from Customize Toolbar, or a menu closed: the buttons take the window's state.
@@ -251,7 +305,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [topStrip, topLine, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
+        for v in [topStrip, topLine, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -300,10 +354,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             panes[0].container.frame = NSRect(x: x0, y: top, width: left, height: h)
             paneDivider.frame = NSRect(x: x0 + left, y: top, width: 1, height: h)
             paneHandle.frame = NSRect(x: x0 + left - 3, y: top, width: 7, height: h)
+            let g = DividerGrip.size
+            paneGrip.isHidden = !Theme.settings.dividerGrip || h < g.height * 3
+            paneGrip.frame = NSRect(x: x0 + left - 3, y: (top + (h - g.height) / 2).rounded(), width: g.width, height: g.height)
             panes[1].container.frame = NSRect(x: x0 + left + 1, y: top, width: w - left - 1, height: h)
         } else {
             paneDivider.isHidden = true
             paneHandle.isHidden = true
+            paneGrip.isHidden = true
             for (i, p) in panes.enumerated() {
                 p.container.isHidden = i != activePaneIndex
                 p.container.frame = NSRect(x: x0, y: top, width: w, height: h)
@@ -1008,6 +1066,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// The clipboard holds something new: an empty folder's Paste button shows or counts again, in every window.
+    func clipboardChanged() {
+        for w in AppDelegate.shared.windows { for p in w.panes { p.clipboardChanged() } }
+    }
+
     /// "2 items cut · Paste moves them" in the status bar, with a ✕ that cancels the cut.
     func updateClipboardChip() {
         let n = CutState.validCount
@@ -1020,7 +1083,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         writeToPasteboard(items)
         let hadCut = !CutState.paths.isEmpty
         CutState.clear()
-        if hadCut { cutChanged() }
+        if hadCut { cutChanged() } else { clipboardChanged() }
         showMessage("Copied \(Format.items(items.count)) · ⌘F pastes")
     }
 
@@ -1518,6 +1581,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             CutState.clear()
             cutChanged()
         }
+        for p in panes { p.clipboardChanged() }
         refreshCommandBar()
     }
 

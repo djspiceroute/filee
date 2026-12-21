@@ -34,15 +34,21 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   FileeCore's ServerAddress),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
-                  assets/AppIcon-small.svg: simpler chevrons for 16 to 64 px. assets/app-icon-variants/: dark and graphite.
-                  build.sh rebuilds the .icns when either changes.
+                  assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
+                  chevrons, now only the README header icon (screenshots.py, benchmark.py).
+FileeMac/Resources/AppIcon.icon The layered app icon (Icon Composer format: icon.json + 1 SVG per chevron, each a Liquid Glass
+                  layer; Default, Dark, Tinted, Clear). Written by app_icon.py from the 2 SVGs above: never by hand.
+                  actool compiles it into Assets.car and AppIcon.icns (CFBundleIconName); build.sh rewrites it when an SVG changes.
 FileeMac/Resources/Icons/ The interface icons: Phosphor 2.1.1 (MIT) and the 5 Filee symbols as template SVGs, icons.json (SF Symbols
                   name -> icon), LICENSE.txt, filee-titlebar.svg (the title bar's chevrons). Refreshed by icons.py: never by hand.
                   The title bar itself is neutral (`Theme.surface`): the theme follows the macOS accent colour (DJ, 15th December 2026).
+app_icon.py       Writes AppIcon.icon from assets/AppIcon.svg and AppIcon-dark.svg (--check: is it up to date).
 icons.py          Copies the icons icons.json names from @phosphor-icons/core (npm) and the Filee symbols' SVGs, cleaned (black,
                   no metadata, 16 pt), with each duotone icon's soft layer alone (<icon>-duofill.svg). Also LICENSES/Phosphor-MIT.txt.
 assets/nicai/     NicAI Design kit, vendored by nicai_design.py. Never edit by hand.
 project.yml       XcodeGen project. The .xcodeproj is generated: don't edit it, don't commit it.
+release.sh        A release DMG (SPEC 10): signs, notarises with notarytool (keychain profile `filee`), staples, checks with
+                  spctl. Ad hoc until there's a Developer ID. Makes files only, never publishes. release_test.py tests it.
 filee.py          The agent CLI (Python standard library, runs on Python 3.9).
 qa.py             End-to-end QA on fixture folders in $TMPDIR/filee-qa.
 benchmark.py      Filee vs Finder, Path Finder and ForkLift (launch, open a 10,000-file folder, memory, app size). A Swift
@@ -69,6 +75,9 @@ comes from `volumeIcons` in `settings.json`.
 ./build.sh                # Release build into build/Filee.app, signed with FILEE_SIGN_IDENTITY (ad hoc without)
 ./build.sh --install      # also copy it to /Applications/Filee.app (quits a running Filee first)
 ./build.sh --test         # run the FileeCore unit tests first
+./release.sh              # build/release/Filee-<version>.dmg: notarised and stapled with a Developer ID, ad hoc without
+./release.sh --check      # what's set up for a notarised release (identity, notary profile); changes nothing
+python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files

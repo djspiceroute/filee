@@ -31,8 +31,15 @@ jobs:
       - name: Build and run FileeCore unit tests
         run: ./build.sh --test
 
+      # The release script: its Developer ID path with fake Apple tools, then a real ad hoc DMG of this build
+      # (checks codesign's output, the hardened runtime and hdiutil on a real Mac).
+      - name: Release script
+        run: |
+          python3 release_test.py
+          ./release.sh --skip-build
+
       - name: Run QA correctness suites
         run: |
-          for suite in browse filter ops rename sizes ux settings search budgets recovery cli; do
+          for suite in browse filter ops rename sizes ux settings search budgets recovery cli appicon; do
             python3 qa.py --only "$suite"
           done

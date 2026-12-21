@@ -96,6 +96,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Filee's own features (Copy to Other, the drop stack, Size Browser, Location colours) and the sidebar's folders and
     /// drives in duotone: a soft fill under the line, the accent colour on the features.
     public var duotoneSymbols: Bool
+    /// The top bar (Window > toolbar): words under its icons ("Icon and Text"). Off: icons only, each with its tooltip.
+    /// The toolbar's own right-click menu (Icon Only, Icon and Text) writes it too.
+    public var toolbarLabels: Bool
     /// File > Delete Immediately (⌥⌘⌫) and its right-click item. It always asks first, Cancel being the default; off: hidden.
     public var deleteImmediately: Bool
     /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
@@ -153,6 +156,7 @@ public struct Settings: Codable, Equatable, Sendable {
         deleteImmediately = true
         shareMenu = true
         connectToServer = true
+        toolbarLabels = false
     }
 
     public init(from decoder: Decoder) throws {
@@ -204,6 +208,7 @@ public struct Settings: Codable, Equatable, Sendable {
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
         shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
+        toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
     }
 
     public static var fileText: String {
@@ -221,6 +226,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
+        // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
 
         """ + body + "\n"
     }
@@ -257,7 +263,7 @@ public struct AppState: Codable, Equatable, Sendable {
     public var activePane: Int
     public var dualPane: Bool
     public var sidebarVisible: Bool
-    /// The command bar under the title bar (buttons for the file commands and views).
+    /// The top bar: the window's toolbar of capsules (navigation, the folder, views, file commands, panes, filter).
     public var toolbarVisible: Bool
     /// The side preview right of the panes.
     public var previewVisible: Bool

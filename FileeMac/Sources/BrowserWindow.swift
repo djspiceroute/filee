@@ -116,10 +116,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var sidebarVisible = true
     private(set) var showHidden = false
     var sidebar: SidebarController!
-    let titleBar = TitleBar()
-    /// The file commands and view controls under the title bar (CommandBar). ⌥⌘T or View > Show or Hide Toolbar.
-    let commandBar = CommandBar()
+    /// The top bar (TopBar): the window's toolbar of capsules. View > Show or Hide Toolbar, Settings > Window.
+    let topBar = TopBar()
+    /// The flat toolbar colour under the top bar's glass, and its bottom line (the content runs under the title bar).
+    private let topStrip = ColorView(Theme.surface)
+    private let topLine = ColorView(Theme.line)
     private(set) var toolbarVisible = true
+    private var layoutObserver: NSKeyValueObservation?
     /// The side preview (PreviewPane), right of the panes: made the first time it shows (memory budget).
     private var previewPane: PreviewPane?
     /// QA: the preview's metadata ("" while it shows none).
@@ -163,14 +166,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 640, height: 360)
         window.title = "Filee"
-        // TitleBar draws the logo, the name and the folder under the transparent title bar.
+        // The top bar is the window's own toolbar, over a flat strip (topStrip) under the transparent title bar.
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        // An empty unified toolbar makes the title bar tall (52 px) and centres the traffic lights in it.
-        let toolbar = NSToolbar(identifier: "filee")
-        toolbar.allowsUserCustomization = false
-        toolbar.showsBaselineSeparator = false
-        window.toolbar = toolbar
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none
         window.tabbingMode = .disallowed
@@ -179,9 +177,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         if state.frame == nil { window.center() }
+        // The top bar shown or hidden, full screen, labels: the content starts under whatever the title bar holds now.
+        layoutObserver = window.observe(\.contentLayoutRect) { [weak self] _, _ in
+            DispatchQueue.main.async { if self?.panes.count == 2 { self?.layoutAll() } }
+        }
         dualPane = state.dualPane
         sidebarVisible = state.sidebarVisible
         toolbarVisible = state.toolbarVisible
+        window.toolbar = topBar.toolbar
+        topBar.toolbar.isVisible = toolbarVisible
         previewVisible = state.previewVisible
         pathBarVisible = state.pathBarVisible
         transfers.pinned = state.transfersVisible
@@ -230,21 +234,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         paneHandle.onEnd = { [weak self] in self?.stateChanged() }
         paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
-        titleBar.themeButton.onClick = { [weak self] in self?.perform("toggleTheme") }
-        commandBar.onCommand = { [weak self] id, args in
+        topBar.onCommand = { [weak self] id, args in
             guard let self else { return }
+            // A group added from Customize Toolbar, or a menu closed: the buttons take the window's state.
+            if id == "refreshTopBar" { self.refreshCommandBar(); return }
             self.perform(id, args: args)
             // Back to the files, unless the command opened a field of its own (Rename's name field).
             if !id.hasPrefix("toggle"), (self.window?.firstResponder as? NSTextView)?.isFieldEditor != true {
                 self.activePane.focusContent()
             }
         }
-        commandBar.menuFor = { [weak self] id in self?.commandBarMenu(id) }
-        titleBar.copyButton.onClick = { [weak self] in
+        topBar.menuFor = { [weak self] id in self?.commandBarMenu(id) }
+        topBar.onFilter = { [weak self] text in self?.activePane.setFilterText(text) }
+        topBar.onFilterDone = { [weak self] in self?.activePane.focusContent() }
+        topBar.title.copyButton.onClick = { [weak self] in
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [titleBar, commandBar, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
+        for v in [topStrip, topLine, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -261,15 +268,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func layoutAll() {
         let b = root.bounds
-        let barH: CGFloat = toolbarVisible ? CommandBar.height : 0
-        commandBar.isHidden = !toolbarVisible
-        commandBar.frame = NSRect(x: 0, y: titleBarHeight, width: b.width, height: barH)
-        let top = titleBarHeight + barH
+        let top = titleBarHeight
+        topStrip.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
+        topLine.frame = NSRect(x: 0, y: top - 1, width: b.width, height: 1)
         let statusH: CGFloat = 24
         let transferH = transfers.height
         let h = b.height - top - statusH - transferH
-        titleBar.frame = NSRect(x: 0, y: 0, width: b.width, height: titleBarHeight)
-        titleBar.leading = titleBarLeading
         let sideW: CGFloat = sidebarVisible ? sidebarWidth : 0
         sidebar.scroll.isHidden = !sidebarVisible
         sidebarDivider.isHidden = !sidebarVisible
@@ -313,27 +317,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         for p in panes { p.layout() }
     }
 
-    /// The title bar's height: the content runs under it (full-size content view). At least 32 in full screen.
-    private var titleBarHeight: CGFloat {
+    /// The title bar's height, the top bar's included: the content runs under it (full-size content view).
+    /// In full screen the top bar slides down with the menu bar, over the content: then 0.
+    var titleBarHeight: CGFloat {
         guard let window else { return 32 }
-        return max(32, (window.frame.height - window.contentLayoutRect.height).rounded())
-    }
-
-    /// Right of the traffic lights; at the left edge in full screen, where they're hidden.
-    private var titleBarLeading: CGFloat {
-        guard let window, !window.styleMask.contains(.fullScreen), let zoom = window.standardWindowButton(.zoomButton) else { return 14 }
-        return zoom.frame.maxX + 18
-    }
-
-    /// The empty unified toolbar (used only to tall the windowed title bar) confuses AppKit's fullscreen size
-    /// math: the title bar's own red strip never draws, just a black gap at its height. Hiding the toolbar for
-    /// full screen avoids it; titleBarHeight's 32 px floor takes over since there's no toolbar height to reserve.
-    func windowWillEnterFullScreen(_ notification: Notification) {
-        window?.toolbar?.isVisible = false
-    }
-
-    func windowWillExitFullScreen(_ notification: Notification) {
-        window?.toolbar?.isVisible = true
+        return max(0, (window.frame.height - window.contentLayoutRect.height).rounded())
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) { layoutAll() }
@@ -371,8 +359,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func updateTitle() {
         window?.title = activePane.folderModel.displayPath
-        titleBar.path.stringValue = activePane.folderModel.displayPath.singleLine
-        titleBar.needsLayout = true
+        let path = activePane.folderModel.displayPath.singleLine
+        let name = activePane.path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent
+        topBar.title.show(name: activePane.folderModel.isSearch ? path : name, path: path)
         window?.representedURL = URL(fileURLWithPath: activePane.path)
     }
 
@@ -419,8 +408,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func appearanceChanged() {
-        titleBar.appearanceChanged()
-        commandBar.appearanceChanged()
         previewPane?.appearanceChanged()
         statusBar.appearanceChanged()
         transfers.appearanceChanged()
@@ -514,8 +501,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             layoutAll()
             preview.show(activePane.selectedItems)
             stateChanged()
+        case "toggleToolbarLabels":
+            AppDelegate.shared.updateSettings { $0.toolbarLabels.toggle() }
+        case "customizeToolbar":
+            if !toolbarVisible { _ = perform("toggleToolbar") }
+            window?.toolbar?.runCustomizationPalette(nil)
         case "toggleToolbar":
             toolbarVisible.toggle()
+            window?.toolbar?.isVisible = toolbarVisible
             layoutAll()
             stateChanged()
         case "togglePathBar":
@@ -1142,6 +1135,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleDualPane": return dualPane
         case "toggleSidebar": return sidebarVisible
         case "toggleToolbar": return toolbarVisible
+        case "toggleToolbarLabels": return Theme.settings.toolbarLabels
         case "togglePathBar": return pathBarVisible
         case "toggleTransfers": return transfersVisible
         case "togglePreview": return previewVisible
@@ -1152,16 +1146,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func refreshCommandBar() {
         guard panes.count == 2, toolbarVisible else { return }
-        commandBar.update(canRun: canRun, isOn: isOn)
+        topBar.update(canRun: canRun, isOn: isOn)
         // Where the files go. In Columns view that's the folder in focus, not always the pane's own folder.
         let here = activePane.targetFolder, there = otherPane.targetFolder
         func name(_ p: String) -> String { p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine }
-        commandBar.setTip("pasteHere", "Paste into “\(name(here))” (⌘F)")
-        commandBar.setTip("copyToOther", dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)")
-        commandBar.setTip("moveToOther", dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)")
+        topBar.setTip("pasteHere", "Paste into “\(name(here))” (⌘F)")
+        topBar.setTip("copyToOther", dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)")
+        topBar.setTip("moveToOther", dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)")
         let types = activePane.folderModel.types
-        commandBar.setMenuTitle("typeMenu", types == .all ? "Type" : types.title, highlighted: types != .all)
-        commandBar.setTip("newMenu", "New folder or file in “\(name(here))”")
+        topBar.setMenuTitle("typeMenu", types == .all ? "Type" : types.title, highlighted: types != .all)
+        topBar.setTip("newMenu", "New folder or file in “\(name(here))”")
+        topBar.showFilter(activePane.folderModel.query)
     }
 
     /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
@@ -1177,10 +1172,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         (.added, "Date Added"), (.created, "Date Created"), (.items, "Item Count"),
     ]
 
-    /// The menus of the command bar's menu buttons.
+    /// The menus of the top bar's menu buttons.
     func commandBarMenu(_ id: String) -> NSMenu? {
         switch id {
         case "newMenu": return newSubmenu(for: activePane)
+        case "stackMenu":
+            // The drop stack from the top bar: the same commands as the sidebar's Drop Stack and the menus.
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for (title, cmd) in [("Add Selection to Drop Stack", "stackAdd"), ("Copy Drop Stack Here", "stackCopyHere"),
+                                 ("Move Drop Stack Here", "stackMoveHere"), ("Clear Drop Stack", "stackClear")] {
+                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = [cmd]
+                it.isEnabled = canRun(cmd)
+                if let b = Keymap.shared.binding(for: cmd, args: nil) { AppDelegate.showKey(b, on: it) }
+                menu.addItem(it)
+                if cmd == "stackAdd" { menu.addItem(.separator()) }
+            }
+            return menu
         case "typeMenu":
             // The type filter by name: the same families as the icons right of the tabs, reachable at any pane width.
             let menu = NSMenu()

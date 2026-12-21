@@ -75,6 +75,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
     // Window pane (state.json: the active window's layout)
     private var commandBarSwitch: NSSwitch?
+    private var toolbarLabelsSwitch: NSSwitch?
     private var sidebarSwitch: NSSwitch?
     private var previewSwitch: NSSwitch?
     private var pathBarSwitch: NSSwitch?
@@ -182,6 +183,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         duotoneSwitch?.isEnabled = Theme.settings.iconSet != "system"
         deleteNowSwitch?.state = Theme.settings.deleteImmediately ? .on : .off
         shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
+        toolbarLabelsSwitch?.state = Theme.settings.toolbarLabels ? .on : .off
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
@@ -247,12 +249,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ])
         panes["window"] = paneView(title: "Window Layout", rows: [
             labeledSwitch(
-                title: "Show the command bar",
-                caption: "The row of buttons under the title bar: file commands, Sort, views, panes, sidebar. "
-                    + "Also View > Show or Hide Toolbar.",
+                title: "Show the toolbar",
+                caption: "The top bar of capsules: Back and Forward, the folder, views, Sort, file commands, panes "
+                    + "and the filter. Right-click it to customise. Also View > Show or Hide Toolbar.",
                 initial: AppDelegate.shared.state.toolbarVisible,
                 store: { self.commandBarSwitch = $0 },
                 action: #selector(toggleCommandBar(_:))),
+            labeledSwitch(
+                title: "Show toolbar labels",
+                caption: "A word beside each toolbar icon (Icon and Text). Off: icons only, each with its tooltip. "
+                    + "Also a right-click on the toolbar.",
+                initial: Theme.settings.toolbarLabels,
+                store: { self.toolbarLabelsSwitch = $0 },
+                action: #selector(toggleToolbarLabels(_:))),
             labeledSwitch(
                 title: "Show the sidebar",
                 caption: "Favourites, volumes, recent folders and the Drop Stack. Also ⌘B.",
@@ -956,6 +965,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.deleteImmediately = sender.state == .on }
     }
 
+    @objc private func toggleToolbarLabels(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.toolbarLabels = sender.state == .on }
+    }
+
     @objc private func toggleShareMenu(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
     }
@@ -1453,6 +1466,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
         switch key {
         case "commandBar": return flip(commandBarSwitch)
+        case "toolbarLabels": return flip(toolbarLabelsSwitch)
         case "sidebar": return flip(sidebarSwitch)
         case "preview": return flip(previewSwitch)
         case "pathBar": return flip(pathBarSwitch)

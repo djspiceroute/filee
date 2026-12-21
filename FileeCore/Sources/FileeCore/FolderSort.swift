@@ -70,6 +70,10 @@ public enum FolderSort {
     static func normalised(_ path: String) -> String {
         var p = (path.expandingHome as NSString).resolvingSymlinksInPath
         while p.count > 1, p.hasSuffix("/") { p.removeLast() }
+        // resolvingSymlinksInPath drops /private only for paths that exist: drop it always.
+        for top in ["/var", "/tmp", "/etc"] where p == "/private" + top || p.hasPrefix("/private" + top + "/") {
+            p.removeFirst("/private".count)
+        }
         return p
     }
 

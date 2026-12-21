@@ -2457,7 +2457,92 @@ def suites(fx: dict) -> dict:
         "queue": queue_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
+        "menuicons": menuicons_suite(fx),
     }
+
+
+def menuicons_suite(fx: dict) -> list:
+    """Right-click menu icons (roadmap R15, SPEC 3 Icons): every item of the menus on a file, a folder, several items,
+    the empty area, a group header, a path crumb's folder, a tab, a sidebar row and a drive has a Phosphor icon (each
+    through Icons.symbol), except the choices of a list (Sort By's keys, Group By's groups), which keep their check
+    mark. The menu bar stays text only. Settings > Icons > Icons in right-click menus turns them off and on. Each menu
+    shot open on screen, in light and dark (menuicons-<n>-light.png, -dark.png: needs Screen Recording)."""
+    A, B = fx["A"], fx["B"]
+    clouds = [("Dropbox", "", "Dropbox"), ("Google Drive", "demo@example.com", "GoogleDrive-demo@example.com"),
+              ("iCloud Drive", "", "iCloud Drive"), ("OneDrive", "Personal", "OneDrive-Personal"),
+              ("Proton Drive", "demo@proton.me", "ProtonDrive-demo@proton.me")]
+    for _, _, f in clouds:
+        (Path(A).parent / "Clouds" / f).mkdir(parents=True, exist_ok=True)
+
+    def check(label: str, menu: str, at_least: int, **kw) -> dict:
+        return {"op": "menuIcons", "menu": menu, "iconsAtLeast": at_least, "label": label, **kw}
+
+    def shots(name: str, menu: str, **kw) -> list:
+        return [{"op": "theme", "theme": "light", "quiet": True}, {"op": "menuShot", "name": name + "-light", "menu": menu, **kw},
+                {"op": "theme", "theme": "dark", "quiet": True}, {"op": "menuShot", "name": name + "-dark", "menu": menu, **kw}]
+
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "command", "id": "viewList"},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        check("a file's menu: every item has an icon (Sort and Group choices aside)", "selection", 25),
+        {"op": "select", "pane": 0, "names": ["sub"]},
+        check("a folder's menu: Open in New Tab, Favourites, Paste into it: all with icons", "selection", 25),
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "IMG01.png"]},
+        check("several items: Batch Rename and the rest with icons", "selection", 25),
+        check("the empty area: New, View, Sort By, Select by Pattern… with icons; the sort keys without", "empty", 20),
+        check("a path crumb's folder menu", "folder", 10),
+        check("a tab's menu: Close Tab, Duplicate Tab and the folder's items", "tab", 10),
+        check("a sidebar favourite's menu", "sidebar", 4, row="A", section="Favourites"),
+        check("a drive's menu", "drive", 3),
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "View > Group By > Kind"},
+        check("a group header's menu: Collapse “Images” and the empty area's items", "header", 20, title="Images"),
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True, "label": "View > Group By > None"},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "menuImages", "iconsAtLeast": 25,
+         "label": "menu bar: text only (images hidden); right-click menus: icons shown (macOS 27+)"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "memory under 125 MB with the menus built", "memoryBelowMB": 125},
+
+        # The menus as macOS draws them, light and dark.
+        *shots("menuicons-01-file", "selection"),
+        {"op": "select", "pane": 0, "names": ["sub"]},
+        *shots("menuicons-02-folder", "selection"),
+        *shots("menuicons-03-empty", "empty"),
+        *shots("menuicons-04-tab", "tab"),
+        *shots("menuicons-05-sidebar", "sidebar", row="A", section="Favourites"),
+
+        # Settings > Icons: the switch, as a click.
+        {"op": "settingsShow", "pane": "icons"},
+        {"op": "settingsShots", "pane": "icons", "name": "menuicons-06-settings"},
+        {"op": "settingsSet", "key": "menuIcons", "value": False},
+        {"op": "expect", "label": "settings.json: menuIcons false", "settingsAre": {"menuIcons": False}},
+        check("switched off: no icon of Filee's own in a folder's menu", "selection", 0, off=True),
+        check("switched off: none in the empty area's menu", "empty", 0, off=True),
+        *shots("menuicons-07-off", "selection"),
+        {"op": "settingsSet", "key": "menuIcons", "value": True},
+        {"op": "expect", "label": "settings.json: menuIcons true", "settingsAre": {"menuIcons": True}},
+        check("switched on again: the icons are back", "selection", 25),
+        {"op": "theme", "theme": "light", "quiet": True},
+
+        # Locations: Google Drive, Dropbox, OneDrive and Proton Drive in their own line marks, iCloud the plain cloud
+        # (made-up cloud folders: no real account shows).
+        {"op": "settings", "set": {"sidebarLocations": True, "locationProviderIcons": False}},
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}],
+         "clouds": [{"provider": p, "account": a, "path": str(Path(A).parent / "Clouds" / f)} for p, a, f in clouds]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "Locations lists the 5 made-up cloud folders",
+         "sidebarRowsStart": {"Locations": [c[0] for c in clouds]}},
+        *[{"op": "expect", "label": f"{p}: its own mark, in the accent colour", "cloudCell": {"name": p, "icon": icon, "accent": True}}
+          for (p, _, _), icon in zip(clouds, ["cloud.dropbox", "cloud.googleDrive", "icloud", "cloud.oneDrive", "cloud.protonDrive"])],
+        {"op": "shots", "name": "menuicons-08-cloud-marks"},
+        {"op": "settings", "set": {"locationProviderIcons": True}},
+        {"op": "expect", "label": "Provider icons in Locations on: macOS's own icon instead",
+         "cloudCell": {"name": "Google Drive", "accent": False}},
+        {"op": "settings", "set": {"locationProviderIcons": False}},
+    ]
 
 
 def clash_suite(fx: dict) -> list:

@@ -1413,7 +1413,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add(fav ? "Remove from Favourites" : "Add to Favourites") { [weak self] in self?.toggleFavourite(folder) }
         add("Open \(Theme.settings.terminalApp) Here") { [weak self] in self?.openTerminal(at: folder) }
         add("Reveal in Finder") { [weak self] in self?.revealInFinder([folder]) }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     // MARK: Context menu
@@ -1477,7 +1477,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Reveal in Finder", "revealInFinder")
             add("Get Info", "info")
             appendActions(to: menu, items: [])
-            return menu
+            return MenuImages.decorate(menu)
         }
         add("Open", "open")
         if pane.folderModel.isSearch { add("Show in Enclosing Folder", "showInFolder") }
@@ -1555,7 +1555,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         menu.addItem(.separator())
         add("Move to Trash", "trash")
         if Theme.settings.deleteImmediately { add("Delete Immediately…", "deleteNow") }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     /// Download Now and Remove Download, for items in a cloud folder (SPEC 3, Cloud status): each only when it has

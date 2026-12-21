@@ -248,7 +248,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         }
     }
 
-    /// Locations' cloud folders: 1 accent cloud each (no brand logos), or the icon macOS gives the folder with
+    /// Locations' cloud folders: each provider's line mark in the accent colour (CloudLocation.symbol), or the icon macOS gives the folder with
     /// "Provider icons in Locations" on. The account goes in grey on the right; the full name is the tooltip.
     private func cloudRows() -> [Row] {
         if let demo = demoClouds ?? (demoVolumes == nil ? nil : []) {
@@ -446,7 +446,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             case .recent: v.icon.image = Icons.symbol("clock")
             case .favourite: v.icon.image = Icons.symbol(row.path == NSHomeDirectory() ? "house" : "folder")
             case .branch, .volume: v.icon.image = Icons.symbol("folder")
-            case .cloud: v.icon.image = Icons.symbol("icloud")
+            case .cloud: v.icon.image = Icons.symbol(CloudLocation.symbol(provider: row.name))
             case .trash: v.icon.image = Icons.symbol("trash")
             case .tag: v.icon.image = Self.tagDot(row.level, colour: row.tagColour ?? Theme.muted, size: SidebarMetrics.icon)
             }
@@ -457,7 +457,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 v.icon.contentTintColor = nil
             }
             if row.kind == .cloud {
-                // 1 cloud in the accent colour for every provider: no brand logos (CLAUDE.md), unless asked for.
+                // Each provider's own mark in Phosphor's line style, in the accent colour (CLAUDE.md, Locations); or the
+                // icon macOS gives the folder, with "Provider icons in Locations" on.
                 if Theme.settings.locationProviderIcons {
                     v.icon.image = providerIcon(row.path)
                     v.icon.contentTintColor = nil
@@ -650,7 +651,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return nil }
         let menu = NSMenu()
         fill(menu, for: r)
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     private func section(of item: Any?) -> Section? {
@@ -721,6 +722,7 @@ extension SidebarController: NSMenuDelegate {
         menu.removeAllItems()
         guard let row = outline.item(atRow: outline.clickedRow) as? Row else { return }
         fill(menu, for: row)
+        MenuImages.decorate(menu)
     }
 
     /// A row's right-click menu: what the row can do, with the mouse.

@@ -922,7 +922,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             menu.addItem(.separator())
             add("Eject “\(name.singleLine)”") { [weak self] in self?.window.eject(root) }
         }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     /// "🔍 invoice ext:pdf  in Whole Mac": the symbol, the query, then where.
@@ -1098,7 +1098,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The folder menu's own Open is redundant on a tab: it starts with the tab commands instead.
         if let open = menu.items.first(where: { $0.title == "Open" }) { menu.removeItem(open) }
         for it in [dup, others, close] { menu.insertItem(it, at: 0) }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     func cycleTab(_ step: Int) {

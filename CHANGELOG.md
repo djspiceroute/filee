@@ -8,6 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Right-click menu icons**: every item of the menus on files, folders, the
+  empty area, group headers, path crumbs, tabs, sidebar rows and drives has a
+  Phosphor icon; Sort By and Group By choices keep just their check mark, and
+  the menu bar stays text only. Settings > Icons > Icons in right-click menus.
+  Locations' Google Drive, Dropbox, OneDrive and Proton Drive get their own
+  line marks, like Finder's sidebar. `qa.py --only menuicons`.
 - **Copy verification** (Settings > Actions > Verify copies, off by default):
   Moves and replaces checks a move to another disk before the original is
   deleted, and a Replace before the old item goes to the Trash; Every copy

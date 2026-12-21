@@ -1,9 +1,21 @@
 {
+ "archivebox": {
+  "icon": "archive"
+ },
+ "arrow.clockwise": {
+  "icon": "arrow-clockwise"
+ },
  "arrow.down.circle": {
   "icon": "arrow-circle-down"
  },
  "arrow.down.doc": {
   "icon": "file-arrow-down"
+ },
+ "arrow.down.right.and.arrow.up.left": {
+  "icon": "arrows-in-simple"
+ },
+ "arrow.left.arrow.right": {
+  "icon": "arrows-left-right"
  },
  "arrow.right": {
   "icon": "arrow-right"
@@ -18,17 +30,41 @@
  "arrow.up.arrow.down": {
   "icon": "arrows-down-up"
  },
+ "arrow.up.left.and.arrow.down.right": {
+  "icon": "arrows-out-simple"
+ },
+ "arrow.up.right.square": {
+  "icon": "arrow-square-out"
+ },
+ "arrow.up.to.line": {
+  "icon": "arrow-line-up"
+ },
  "arrow.uturn.backward": {
   "icon": "arrow-u-up-left"
  },
  "arrow.uturn.forward": {
   "icon": "arrow-u-up-right"
  },
+ "arrowshape.turn.up.right": {
+  "icon": "arrow-bend-up-right"
+ },
+ "asterisk": {
+  "icon": "asterisk"
+ },
  "bolt": {
   "icon": "lightning"
  },
+ "calendar": {
+  "icon": "calendar"
+ },
  "character.cursor.ibeam": {
   "icon": "cursor-text"
+ },
+ "chart.pie": {
+  "icon": "chart-pie-slice"
+ },
+ "checkmark.square": {
+  "icon": "check-square"
  },
  "chevron.down": {
   "icon": "caret-down"
@@ -52,6 +88,22 @@
  "clock.arrow.circlepath": {
   "icon": "clock-counter-clockwise"
  },
+ "cloud.dropbox": {
+  "icon": "dropbox-logo",
+  "system": "icloud"
+ },
+ "cloud.googleDrive": {
+  "icon": "google-drive-logo",
+  "system": "icloud"
+ },
+ "cloud.oneDrive": {
+  "icon": "filee-onedrive",
+  "system": "icloud"
+ },
+ "cloud.protonDrive": {
+  "icon": "filee-proton-drive",
+  "system": "icloud"
+ },
  "doc": {
   "icon": "file"
  },
@@ -61,11 +113,20 @@
  "doc.on.doc": {
   "icon": "copy"
  },
+ "doc.richtext": {
+  "icon": "file-doc"
+ },
  "doc.text": {
   "icon": "file-text"
  },
+ "doc.text.image": {
+  "icon": "file-pdf"
+ },
  "doc.viewfinder": {
   "icon": "scan"
+ },
+ "doc.zipper": {
+  "icon": "file-zip"
  },
  "eject.fill": {
   "icon": "eject",
@@ -110,6 +171,10 @@
  "folder.badge.plus": {
   "icon": "folder-plus"
  },
+ "folder.open": {
+  "icon": "folder-open",
+  "system": "folder"
+ },
  "gearshape": {
   "icon": "gear-six"
  },
@@ -137,6 +202,9 @@
  "line.3.horizontal.decrease": {
   "icon": "funnel-simple"
  },
+ "link": {
+  "icon": "link"
+ },
  "list.bullet": {
   "icon": "list-bullets"
  },
@@ -145,6 +213,9 @@
  },
  "macwindow": {
   "icon": "app-window"
+ },
+ "macwindow.on.rectangle": {
+  "icon": "browsers"
  },
  "magnifyingglass": {
   "icon": "magnifying-glass"
@@ -192,6 +263,12 @@
  "plus.circle": {
   "icon": "plus-circle"
  },
+ "plus.square.on.square": {
+  "icon": "tabs"
+ },
+ "quote.bubble": {
+  "icon": "quotes"
+ },
  "rectangle.split.2x1": {
   "icon": "square-split-horizontal"
  },
@@ -221,22 +298,53 @@
  "square.grid.2x2": {
   "icon": "squares-four"
  },
+ "square.on.square": {
+  "icon": "copy-simple"
+ },
+ "square.stack": {
+  "icon": "stack"
+ },
+ "star": {
+  "icon": "star"
+ },
+ "star.fill": {
+  "icon": "star",
+  "weight": "fill"
+ },
  "sun.max.fill": {
   "icon": "sun",
   "weight": "fill"
  },
+ "tablecells": {
+  "icon": "file-xls"
+ },
  "tag": {
   "icon": "tag"
+ },
+ "terminal": {
+  "icon": "terminal-window"
  },
  "text.magnifyingglass": {
   "icon": "binoculars"
  },
+ "textformat": {
+  "icon": "text-aa"
+ },
+ "textformat.abc": {
+  "icon": "text-t"
+ },
  "trash": {
   "icon": "trash"
+ },
+ "tray": {
+  "icon": "tray"
  },
  "tray.and.arrow.down": {
   "feature": true,
   "icon": "filee-drop-stack"
+ },
+ "tray.and.arrow.up": {
+  "icon": "tray-arrow-up"
  },
  "wrench.and.screwdriver": {
   "icon": "wrench"
@@ -244,11 +352,17 @@
  "xmark": {
   "icon": "x"
  },
+ "xmark.circle": {
+  "icon": "x-circle"
+ },
  "xmark.circle.fill": {
   "icon": "x-circle",
   "weight": "fill"
  },
  "xmark.icloud": {
   "icon": "cloud-x"
+ },
+ "xmark.square": {
+  "icon": "x-square"
  }
 }

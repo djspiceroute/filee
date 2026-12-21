@@ -168,6 +168,43 @@ final class QAHarness {
         return square ? mask?.size == NSSize(width: 3, height: 3) : mask == nil
     }
 
+    /// A right-click menu, built as a right-click builds it: "menu" is "selection" (the pane's selected items: a file, a
+    /// folder, several), "empty" (the empty area), "folder" (a path crumb's menu for the pane's folder), "tab" (the
+    /// active tab), "sidebar" ("row" in "section"), "drive" (the drive bar's "name", else its first drive) or
+    /// "header" (the list's group header "title", while grouped).
+    private func qaContextMenu(_ step: [String: Any]) -> NSMenu? {
+        let p = pane(step)
+        switch step["menu"] as? String ?? "selection" {
+        case "selection": return wc.contextMenu(for: p.selectedItems, in: p)
+        case "empty": return wc.contextMenu(for: [], in: p)
+        case "folder": return wc.folderMenu(p.path, in: p)
+        case "tab": return p.tabMenu(p.activeTab)
+        case "sidebar": return wc.sidebar.qaMenu(step["row"] as? String ?? "", in: step["section"] as? String ?? "Locations")
+        case "drive":
+            guard let name = step["name"] as? String ?? p.driveBar.drives.first?.name else { return nil }
+            return p.driveBar.qaMenu(name)
+        case "header": return (p.fileView as? ListView)?.qaHeaderMenu(step["title"] as? String ?? "")
+        default: return nil
+        }
+    }
+
+    /// The items of a right-click menu and its submenus, without the menus that bring their own icons (Share's
+    /// services, Open With's apps, filled as they open).
+    private func qaMenuItems(_ menu: NSMenu) -> [NSMenuItem] {
+        menu.items.flatMap { item -> [NSMenuItem] in
+            guard let sub = item.submenu, item.tag != ShareMenu.tag, !(sub is OpenWithMenu) else { return [item] }
+            return [item] + qaMenuItems(sub)
+        }
+    }
+
+    /// The window number of a menu of Filee's open on screen (the pop-up menu level), nil when none is.
+    static func menuWindowNumber() -> Int? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        return list.first { ($0[kCGWindowOwnerPID as String] as? Int) == pid && ($0[kCGWindowLayer as String] as? Int) == level }?[kCGWindowNumber as String] as? Int
+    }
+
     /// Every item of a menu and its submenus.
     private func allItems(_ menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { [$0] + ($0.submenu.map(allItems) ?? []) }
@@ -683,6 +720,7 @@ final class QAHarness {
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
+                    case "menuIcons": return s.menuIcons == v as? Bool
                     case "deleteImmediately": return s.deleteImmediately == v as? Bool
                     case "shareMenu": return s.shareMenu == v as? Bool
                     case "connectToServer": return s.connectToServer == v as? Bool
@@ -780,6 +818,71 @@ final class QAHarness {
                                   "contextItems": context.count, "contextNotVisible": Array(contextHidden.prefix(20)),
                                   "contextWithIcons": withIcons, "macOS": WindowCorners.system.description])
             done()
+
+        case "menuIcons":
+            // Right-click menu icons (roadmap R15): every item of a right-click menu ("menu": selection, empty, folder,
+            // tab, sidebar, drive; see qaContextMenu) and of its submenus has an icon, except the choices of a list
+            // (Sort By's keys, Group By's groups). "off": true checks the opposite: settings.json menuIcons false
+            // leaves no icon of Filee's own (Share's and Open With's apps keep theirs). The menu bar stays text only.
+            guard let menu = qaContextMenu(step) else { record(step, ok: false, ["error": "no menu"]); done(); return }
+            let items = qaMenuItems(menu).filter { !$0.isSeparatorItem && !$0.isHidden && !$0.title.isEmpty }
+            let ours = items.filter { item in
+                guard let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title),
+                      let img = item.image else { return false }
+                return img === Icons.symbol(name, size: MenuImages.iconSize)
+            }
+            let choices = items.filter { MenuIcons.isChoice(command: MenuImages.command(of: $0)) }
+            let missing = items.filter { $0.image == nil && !MenuIcons.isChoice(command: MenuImages.command(of: $0)) }.map(\.title)
+            let choiceWithIcon = choices.filter { $0.image != nil }.map(\.title)
+            let bar = NSApp.mainMenu.map { allItems($0).filter { !$0.isSeparatorItem } } ?? []
+            let barOurs = bar.filter { item in
+                guard let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title), let img = item.image else { return false }
+                return img === Icons.symbol(name, size: MenuImages.iconSize)
+            }.map(\.title)
+            let ok: Bool
+            if step["off"] as? Bool == true {
+                ok = ours.isEmpty
+            } else {
+                ok = missing.isEmpty && choiceWithIcon.isEmpty && barOurs.isEmpty && ours.count >= (step["iconsAtLeast"] as? Int ?? 1)
+            }
+            record(step, ok: ok, ["items": items.count, "withIcons": ours.count, "missing": missing, "choices": choices.count,
+                                  "choicesWithIcon": choiceWithIcon, "menuBarWithOurIcons": Array(barOurs.prefix(20)),
+                                  "titles": items.map(\.title)])
+            done()
+
+        case "menuShot":
+            // A right-click menu as macOS draws it, open on screen (qaContextMenu's "menu"): qa.py's window shooter
+            // captures the menu's window (screencapture -l) to <name>.png, then the menu closes. It opens beside the
+            // pane without bringing Filee to the front. Without Screen Recording permission: "captured" false.
+            guard let menu = qaContextMenu(step) else { record(step, ok: false, ["error": "no menu"]); done(); return }
+            let name = step["name"] as? String ?? "menu-\(index)"
+            let png = out.appendingPathComponent(name + ".png")
+            let request = out.appendingPathComponent(name + ".capture")
+            try? FileManager.default.removeItem(at: png)
+            let start = ProcessInfo.processInfo.systemUptime
+            var asked = false
+            let timer = Timer(timeInterval: 0.1, repeats: true) { t in
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                if !asked, elapsed > 0.5 {
+                    if let wid = Self.menuWindowNumber() {
+                        try? "\(wid)".write(to: request, atomically: true, encoding: .utf8)
+                        asked = true
+                    } else if elapsed > 3 { t.invalidate(); menu.cancelTracking() }
+                }
+                let have = FileManager.default.fileExists(atPath: png.path) && !FileManager.default.fileExists(atPath: request.path)
+                if have || elapsed > 8 { t.invalidate(); menu.cancelTracking() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            let p = pane(step)
+            let view = p.container
+            // Opened in the next turn of the run loop (as a click's menu is), then this step waits for it to close.
+            DispatchQueue.main.async {
+                menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.minX + 240, y: view.bounds.midY + 200), in: view)
+                timer.invalidate()
+                try? FileManager.default.removeItem(at: request)
+                self.record(step, ["captured": FileManager.default.fileExists(atPath: png.path), "items": menu.numberOfItems])
+                done()
+            }
 
         case "quickLookMarkdown":
             // Quick Look's Markdown (roadmap item 22): the same text as "<name>.md" and "<name>.txt", each drawn by
@@ -2216,6 +2319,8 @@ final class QAHarness {
                 ok = ok && (cell.icon.contentTintColor == Theme.accent) == accent && (cell.icon.image?.isTemplate ?? false) == accent
             }
             if let tip = c["tooltipStarts"] as? String { ok = ok && (cell.toolTip ?? "").hasPrefix(tip) }
+            // "icon": the icons.json name the row draws (Locations' provider marks).
+            if let icon = c["icon"] as? String { ok = ok && cell.icon.image != nil && cell.icon.image === Icons.symbol(icon) }
         }
         if let want = step["drives"] as? [String] { ok = ok && p.driveBar.qaNames == want }
         if let want = step["drivesShown"] as? [String] { ok = ok && p.driveBar.qaShown == want }
@@ -2547,6 +2652,7 @@ final class QAHarness {
                 case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
                 case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
                 case "groupBy": ok = ok && st.groupBy == v as? String
+                case "menuIcons": ok = ok && st.menuIcons == v as? Bool
                 default: ok = false
                 }
             }

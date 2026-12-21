@@ -1816,7 +1816,7 @@ final class QAHarness {
                 && wc.topBar.segments.values.allSatisfy { seg in
                     seg.showsLabels == v && (0..<seg.segmentCount).allSatisfy { i in
                         let id = seg.group.items[i].id
-                        return v ? !(seg.label(forSegment: i) ?? "").isEmpty : (seg.label(forSegment: i) ?? "").isEmpty || seg.highlighted.contains(id)
+                        return v ? !(seg.label(forSegment: i) ?? "").isEmpty : (seg.label(forSegment: i) ?? "").isEmpty || seg.highlightedItems.contains(id)
                     }
                 }
         }

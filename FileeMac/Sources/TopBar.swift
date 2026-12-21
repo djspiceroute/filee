@@ -37,7 +37,6 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         // The order the user drags them into, kept by AppKit (user defaults) under the toolbar's identifier. Not in QA
         // and screenshots: they share Filee's user defaults, so they'd read and write Nic's own arrangement.
         toolbar.autosavesConfiguration = ProcessInfo.processInfo.environment["FILEE_QA"] == nil
-        toolbar.showsBaselineSeparator = false
     }
 
     // MARK: NSToolbarDelegate
@@ -218,7 +217,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
                 // A menu button opens its menu any time (Sort, Type); the drop stack's menu greys its own items.
                 let enabled = item.id.hasSuffix("Menu") || canRun(item.id)
                 if seg.isEnabled(forSegment: i) != enabled { seg.setEnabled(enabled, forSegment: i) }
-                let on = item.toggle && isOn(item.id) || seg.highlighted.contains(item.id)
+                let on = item.toggle && isOn(item.id) || seg.highlightedItems.contains(item.id)
                 if seg.trackingMode != .momentary, seg.isSelected(forSegment: i) != on { seg.setSelected(on, forSegment: i) }
             }
         }
@@ -227,7 +226,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     /// A menu button's word, tinted while it narrows the listing (the Type filter).
     func setMenuTitle(_ id: String, _ text: String, highlighted: Bool) {
         guard let seg = segments.values.first(where: { $0.index(of: id) != nil }) else { return }
-        if highlighted { seg.highlighted.insert(id) } else { seg.highlighted.remove(id) }
+        if highlighted { seg.highlightedItems.insert(id) } else { seg.highlightedItems.remove(id) }
         seg.setWord(text, for: id)
         if let i = seg.index(of: id), seg.trackingMode != .momentary { seg.setSelected(highlighted, forSegment: i) }
     }
@@ -327,7 +326,7 @@ private extension NSMenu {
 final class TopBarSegments: NSSegmentedControl {
     let group: TopBarLayout.Group
     /// Menu buttons shown on while they narrow the listing (Type).
-    var highlighted: Set<String> = []
+    var highlightedItems: Set<String> = []
     /// A menu button's word now ("Images" while the Type filter shows images).
     private var words: [String: String] = [:]
 

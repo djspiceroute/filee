@@ -123,6 +123,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Filee's own features (Copy to Other, the drop stack, Size Browser, Location colours) and the sidebar's folders and
     /// drives in duotone: a soft fill under the line, the accent colour on the features.
     public var duotoneSymbols: Bool
+    /// Icons beside the items of the right-click menus (files, folders, the empty area, the sidebar, tabs, drives).
+    /// The menu bar stays text only either way. Off: right-click menus are text only too.
+    public var menuIcons: Bool
     /// The top bar (Window > toolbar): words under its icons ("Icon and Text"). Off: icons only, each with its tooltip.
     /// The toolbar's own right-click menu (Icon Only, Icon and Text) writes it too.
     public var toolbarLabels: Bool
@@ -237,6 +240,7 @@ public struct Settings: Codable, Equatable, Sendable {
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
+        menuIcons = true
         deleteImmediately = true
         shareMenu = true
         connectToServer = true
@@ -320,6 +324,7 @@ public struct Settings: Codable, Equatable, Sendable {
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
         duotoneSymbols = try c.decodeIfPresent(Bool.self, forKey: .duotoneSymbols) ?? d.duotoneSymbols
+        menuIcons = try c.decodeIfPresent(Bool.self, forKey: .menuIcons) ?? d.menuIcons
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
         shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
@@ -369,6 +374,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
+        // menuIcons: icons in the right-click menus (the menu bar is always text only).
         // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
         // sidebarWorkspaces: the saved pane setups in the sidebar (Settings > Workspaces).
         // cloudBadges, cloudDownloads: cloud status badges and Download Now / Remove Download (Settings > Cloud).

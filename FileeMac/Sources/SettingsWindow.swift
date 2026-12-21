@@ -43,6 +43,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var iconSetPopup: NSPopUpButton?
     private var iconWeightPopup: NSPopUpButton?
     private var duotoneSwitch: NSSwitch?
+    private var menuIconsSwitch: NSSwitch?
     private var deleteNowSwitch: NSSwitch?
     private var shareMenuSwitch: NSSwitch?
     private var connectServerSwitch: NSSwitch?
@@ -231,6 +232,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let idx = iconSetOptions.firstIndex(of: Theme.settings.iconSet) { iconSetPopup?.selectItem(at: idx) }
         if let idx = iconWeightOptions.firstIndex(of: Theme.settings.iconWeight) { iconWeightPopup?.selectItem(at: idx) }
         duotoneSwitch?.state = Theme.settings.duotoneSymbols ? .on : .off
+        menuIconsSwitch?.state = Theme.settings.menuIcons ? .on : .off
         iconWeightPopup?.isEnabled = Theme.settings.iconSet != "system"
         duotoneSwitch?.isEnabled = Theme.settings.iconSet != "system"
         deleteNowSwitch?.state = Theme.settings.deleteImmediately ? .on : .off
@@ -822,6 +824,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.duotoneSymbols,
                 store: { self.duotoneSwitch = $0 },
                 action: #selector(toggleDuotoneSymbols(_:))),
+            labeledSwitch(
+                title: "Icons in right-click menus",
+                caption: "An icon beside each item of the menus on files, folders, the empty area, the sidebar, tabs "
+                    + "and drives. The menu bar stays text only.",
+                initial: Theme.settings.menuIcons,
+                store: { self.menuIconsSwitch = $0 },
+                action: #selector(toggleMenuIcons(_:))),
         ])
         panes["appearance"] = paneView(title: "Appearance", rows: [
             labeledTextField(
@@ -1514,6 +1523,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.duotoneSymbols = sender.state == .on }
     }
 
+    @objc private func toggleMenuIcons(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.menuIcons = sender.state == .on }
+    }
+
     /// QA: the icon controls as the window shows them: (icon set, weight, duotone on).
     var qaIconControls: (String, String, Bool)? {
         guard let set = iconSetPopup, let weight = iconWeightPopup, let duo = duotoneSwitch else { return nil }
@@ -2068,6 +2081,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "calmMotion": return flip(calmMotionSwitch)
         case "emptyFolderHelp": return flip(emptyFolderHelpSwitch)
         case "dividerGrip": return flip(dividerGripSwitch)
+        case "menuIcons": return flip(menuIconsSwitch)
         case "driveBar": return flip(driveBarSwitch)
         case "pathFolderMenus": return flip(pathMenusSwitch)
         case "sidebarLocations": return flip(locationsSwitch)

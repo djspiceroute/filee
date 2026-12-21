@@ -528,7 +528,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         items[1].isEnabled = canCollapseAll
         items[2].isEnabled = hasFoldedGroups
         for (i, it) in items.enumerated() { base.insertItem(it, at: i) }
-        return base
+        return MenuImages.decorate(base)
     }
 
     /// QA: the headers as drawn ("Documents · 3"), folded ones marked "▸ ".

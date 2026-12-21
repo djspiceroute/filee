@@ -2691,7 +2691,7 @@ final class QAHarness {
         if let src = step["sortSource"] as? String { ok = ok && p.sortSource.rawValue == src }
         if let saved = step["savedSort"] as? String {
             let f = AppDelegate.shared.folderView(for: p.path)
-            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { SortOrder($0, ascending: f?.ascending ?? true).text } == saved)
+            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { FileSortOrder($0, ascending: f?.ascending ?? true).text } == saved)
         }
         // The visible names in order, from the top (a prefix).
         if let want = step["visibleNames"] as? [String] {

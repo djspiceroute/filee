@@ -1469,14 +1469,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// A new key starts in its own direction: names A to Z, dates newest first.
     @objc private func changeSortKey(_ sender: NSPopUpButton) {
         let key = BrowserWindowController.sortTitles[max(0, sender.indexOfSelectedItem)].0
-        let order = SortOrder(key)
+        let order = FileSortOrder(key)
         sortOrderPopup?.selectItem(at: order.ascending ? 0 : 1)
         AppDelegate.shared.updateSettings { $0.sortBy = order.text }
     }
 
     @objc private func changeSortOrder(_ sender: NSPopUpButton) {
         let key = Theme.settings.defaultSort.key
-        let order = SortOrder(key, ascending: sender.indexOfSelectedItem == 0)
+        let order = FileSortOrder(key, ascending: sender.indexOfSelectedItem == 0)
         AppDelegate.shared.updateSettings { $0.sortBy = order.text }
     }
 

@@ -488,7 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A folder's sort (roadmap item 39): its own, else a settings.json `folderSorts` rule, else `sortBy`.
     /// A search (nil) takes the default.
-    func sort(for path: String?) -> (order: SortOrder, source: FolderSortSource) {
+    func sort(for path: String?) -> (order: FileSortOrder, source: FolderSortSource) {
         guard let path else { return (Theme.settings.defaultSort, .default) }
         return Theme.settings.sort(for: path, own: folderView(for: path))
     }

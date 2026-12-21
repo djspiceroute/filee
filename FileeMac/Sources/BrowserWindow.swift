@@ -600,7 +600,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // args: a SortKey, or "ascending" / "descending".
             guard let a = args else { return false }
             if let key = SortKey(rawValue: a) {
-                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : SortOrder.defaultAscending(key))
+                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : FileSortOrder.defaultAscending(key))
             } else if a == "ascending" || a == "descending" {
                 pane.setSort(pane.folderModel.sortKey, ascending: a == "ascending")
             } else {
@@ -614,7 +614,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "sortUseAsDefault":
             // This folder's sort becomes settings.json's sortBy: every folder without its own follows it.
             guard canRun(id) else { return beep() }
-            let order = SortOrder(pane.folderModel.sortKey, ascending: pane.folderModel.ascending)
+            let order = FileSortOrder(pane.folderModel.sortKey, ascending: pane.folderModel.ascending)
             AppDelegate.shared.updateSettings { $0.sortBy = order.text }
             toast.show("Default sort for all folders: " + Self.sortWords(pane.folderModel))
         case "groupBy":
@@ -1251,7 +1251,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "sortReset": return !activePane.folderModel.isSearch && activePane.sortSource == .own
         case "sortUseAsDefault":
             let m = activePane.folderModel
-            return Theme.settings.defaultSort != SortOrder(m.sortKey, ascending: m.ascending)
+            return Theme.settings.defaultSort != FileSortOrder(m.sortKey, ascending: m.ascending)
         case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false
         case "expandGroups": return (activePane.fileView as? ListView)?.hasFoldedGroups ?? false
         default: return true

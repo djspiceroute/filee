@@ -206,7 +206,7 @@ public struct Settings: Codable, Equatable, Sendable {
         searchContentsSwitch = true
         selectPatternMode = "wildcard"
         groupBy = "none"
-        sortBy = SortOrder.name.text
+        sortBy = FileSortOrder.name.text
         folderSorts = FolderSort.defaultRules
         colourTheme = "accent"
         locationColours = [:]
@@ -282,7 +282,7 @@ public struct Settings: Codable, Equatable, Sendable {
         searchContentsSwitch = try c.decodeIfPresent(Bool.self, forKey: .searchContentsSwitch) ?? d.searchContentsSwitch
         selectPatternMode = try c.decodeIfPresent(String.self, forKey: .selectPatternMode) == "regex" ? "regex" : d.selectPatternMode
         groupBy = GroupBy(rawValue: try c.decodeIfPresent(String.self, forKey: .groupBy) ?? "")?.rawValue ?? d.groupBy
-        sortBy = (try c.decodeIfPresent(String.self, forKey: .sortBy)).flatMap { SortOrder(parsing: $0) }?.text ?? d.sortBy
+        sortBy = (try c.decodeIfPresent(String.self, forKey: .sortBy)).flatMap { FileSortOrder(parsing: $0) }?.text ?? d.sortBy
         folderSorts = (try? c.decodeIfPresent([String: String].self, forKey: .folderSorts)) ?? d.folderSorts
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours

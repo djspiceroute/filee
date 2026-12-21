@@ -226,7 +226,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     /// A column's items in its own folder's sort (roadmap item 39): Downloads newest first even as the 3rd column.
     /// The pane's folder (the 1st column) uses the pane's sort, which Sort By changes.
     private func sorted(_ items: [FileItem], model: FolderModel, folder: String) -> [FileItem] {
-        let own = folder == model.path || model.isSearch ? SortOrder(model.sortKey, ascending: model.ascending)
+        let own = folder == model.path || model.isSearch ? FileSortOrder(model.sortKey, ascending: model.ascending)
             : AppDelegate.shared.sort(for: folder).order
         return FolderModel.sortItems(items.filter { (model.showHidden || !$0.isHidden) && model.types.matches($0) },
                                      key: own.key, ascending: own.ascending, sizes: model.folderSizes)

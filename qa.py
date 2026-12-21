@@ -2548,10 +2548,15 @@ def workspaces_suite(fx: dict) -> list:
         {"op": "expect", "label": "the tab says what's missing and where it was", "pane": 0, "path": O,
          "messageContains": "“Old Project” isn't at", "messageActions": ["Try Again", "Open “" + Path(O).parent.name + "”"]},
         {"op": "shots", "name": "workspaces-04-folder-gone"},
-        {"op": "workspace", "action": "restoreFolder", "path": O},
+        # Try Again while it's still gone: the tab and its message stay.
         {"op": "messageAction", "pane": 0, "index": 0},
         {"op": "wait", "ms": 200},
-        {"op": "expect", "label": "back: Try Again lists it (an empty folder now)", "pane": 0, "path": O, "refusal": "", "visible": 0},
+        {"op": "expect", "label": "Try Again while gone keeps the tab and says why", "pane": 0, "path": O,
+         "messageContains": "“Old Project” isn't at"},
+        # Made again, the tab lists it (the folder's watch reloads it too).
+        {"op": "workspace", "action": "restoreFolder", "path": O},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "back: the tab lists it (an empty folder now)", "pane": 0, "path": O, "refusal": "", "visible": 0},
         # A disk that isn't connected (the workspace state.json had at launch).
         {"op": "workspace", "action": "open", "name": "Archive Disk"},
         {"op": "expect", "label": "a disk that isn't connected: its tab stays and names the disk", "pane": 0,

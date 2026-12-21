@@ -2067,8 +2067,7 @@ final class QAHarness {
                                                                withIntermediateDirectories: true)) != nil
             default: ok = false
             }
-            // A folder made again stays unseen until Try Again reloads it (the step after).
-            if step["action"] as? String != "restoreFolder" { for p in wc.panes { p.folderModel.load(sync: true) } }
+            for p in wc.panes { p.folderModel.load(sync: true) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 self.record(step, ok: ok, ["workspaces": AppDelegate.shared.state.workspaces.map(\.name),
                                            "current": AppDelegate.shared.state.currentWorkspace ?? "", "status": self.wc.toast.text])

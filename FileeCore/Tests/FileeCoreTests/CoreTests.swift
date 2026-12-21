@@ -264,6 +264,38 @@ final class CoreTests: XCTestCase {
         for bytes in Int64(0)..<20_000 { XCTAssertLessThanOrEqual(Format.sizeParts(bytes).number.count, 4, "\(bytes)") }
     }
 
+    func testToolbarLabelsSettingDefaultsOffAndDecodes() throws {
+        XCTAssertFalse(Settings().toolbarLabels)
+        XCTAssertFalse(try JSONDecoder().decode(Settings.self, from: Data("{}".utf8)).toolbarLabels)
+        XCTAssertTrue(try JSONDecoder().decode(Settings.self, from: Data(#"{"toolbarLabels": true}"#.utf8)).toolbarLabels)
+        let round = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode({ var s = Settings(); s.toolbarLabels = true; return s }()))
+        XCTAssertTrue(round.toolbarLabels)
+    }
+
+    func testTopBarCatalog() {
+        let all = TopBarLayout.groups.flatMap(\.items)
+        // Every button has a unique id, a label for Icon and Text, a symbol and a tooltip.
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count)
+        for item in all {
+            XCTAssertFalse(item.label.isEmpty, item.id)
+            XCTAssertFalse(item.symbol.isEmpty, item.id)
+            XCTAssertFalse(item.tip.isEmpty, item.id)
+        }
+        XCTAssertEqual(Set(TopBarLayout.groups.map(\.id)).count, TopBarLayout.groups.count)
+        // The default bar, left to right (the canvas board "Top bar: capsule toolbar").
+        XCTAssertEqual(TopBarLayout.defaultOrder, ["nav", "title", "flexible", "views", "sort", "files", "filee", "panes", "filter"])
+        let views = TopBarLayout.group("views")!
+        XCTAssertEqual(views.items.map(\.id), ["viewList", "viewColumns", "viewThumbnails", "viewSizes"])
+        XCTAssertEqual(views.style, .selectOne)
+        XCTAssertEqual(TopBarLayout.group("files")!.items.map(\.id), ["newMenu", "copy", "pasteHere", "trash"])
+        XCTAssertEqual(TopBarLayout.group("filee")!.items.map(\.id), ["copyToOther", "stackMenu"])
+        XCTAssertEqual(TopBarLayout.group("panes")!.items.map(\.id), ["toggleSidebar", "togglePreview", "toggleDualPane"])
+        // Every default group can be dragged out and back in (Customize Toolbar), and the extras are offered there.
+        XCTAssertTrue(Set(TopBarLayout.defaultOrder).isSubset(of: Set(TopBarLayout.allowed)))
+        for extra in ["edit", "look", "history", "type", "searchMac", "hidden"] { XCTAssertTrue(TopBarLayout.allowed.contains(extra), extra) }
+        XCTAssertNil(TopBarLayout.group("nope"))
+    }
+
     func testPanePolishSettingsDefaultOnAndDecode() throws {
         let d = Settings()
         XCTAssertTrue(d.activePaneEdge && d.sizeThreeDigits && d.largeTypeFilter && d.calmMotion)

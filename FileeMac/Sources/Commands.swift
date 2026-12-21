@@ -55,6 +55,8 @@ enum CommandCatalog {
         .init(id: "viewSizes", title: "View as Size Browser", key: "cmd+6", args: nil),
         .init(id: "toggleSidebar", title: "Show or Hide Sidebar", key: "cmd+b", args: nil),
         .init(id: "toggleToolbar", title: "Show or Hide Toolbar", key: nil, args: nil),
+        .init(id: "toggleToolbarLabels", title: "Show or Hide Toolbar Labels", key: nil, args: nil),
+        .init(id: "customizeToolbar", title: "Customize Toolbar…", key: nil, args: nil),
         .init(id: "togglePreview", title: "Show or Hide Preview", key: nil, args: nil),
         .init(id: "togglePathBar", title: "Show or Hide Path Bar", key: "alt+cmd+p", args: nil),
         .init(id: "toggleTransfers", title: "Show or Hide Transfers", key: "alt+cmd+l", args: nil),

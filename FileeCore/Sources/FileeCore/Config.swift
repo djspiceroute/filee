@@ -123,6 +123,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var deleteImmediately: Bool
     /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
     public var shareMenu: Bool
+    /// Quick Actions (SPEC 5.10) in the right-click menu: Shrink PDF, Resize Images, Make Video Smaller and the rest,
+    /// each only for the files it works on. Off: the submenu is gone.
+    public var quickActions: Bool
     /// Go > Connect to Server… (⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
     public var connectToServer: Bool
     /// Transfers (SPEC 5.6): each copy and move keeps a record in `run/journal/`; after a crash the next launch
@@ -215,6 +218,7 @@ public struct Settings: Codable, Equatable, Sendable {
         duotoneSymbols = true
         deleteImmediately = true
         shareMenu = true
+        quickActions = true
         connectToServer = true
         transferRecovery = true
         safeQuit = true
@@ -290,6 +294,7 @@ public struct Settings: Codable, Equatable, Sendable {
         duotoneSymbols = try c.decodeIfPresent(Bool.self, forKey: .duotoneSymbols) ?? d.duotoneSymbols
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
         shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
+        quickActions = try c.decodeIfPresent(Bool.self, forKey: .quickActions) ?? d.quickActions
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
         transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
         safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit

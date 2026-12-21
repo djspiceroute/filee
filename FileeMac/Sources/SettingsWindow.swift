@@ -43,6 +43,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var duotoneSwitch: NSSwitch?
     private var deleteNowSwitch: NSSwitch?
     private var shareMenuSwitch: NSSwitch?
+    private var quickActionsSwitch: NSSwitch?
     private var connectServerSwitch: NSSwitch?
     private var transferRecoverySwitch: NSSwitch?
     private var safeQuitSwitch: NSSwitch?
@@ -215,6 +216,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         duotoneSwitch?.isEnabled = Theme.settings.iconSet != "system"
         deleteNowSwitch?.state = Theme.settings.deleteImmediately ? .on : .off
         shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
+        quickActionsSwitch?.state = Theme.settings.quickActions ? .on : .off
         toolbarLabelsSwitch?.state = Theme.settings.toolbarLabels ? .on : .off
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
@@ -530,6 +532,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.shareMenu,
                 store: { self.shareMenuSwitch = $0 },
                 action: #selector(toggleShareMenu(_:))),
+            labeledSwitch(
+                title: "Quick Actions",
+                caption: "Quick Actions in the right-click menu, each only for the files it works on: Shrink PDF and "
+                    + "Combine into One PDF for PDFs; Convert to JPEG, Resize Images, Remove Photo Location and Create PDF "
+                    + "for images; Make Video Smaller (HEVC, in the transfer queue) for videos. Each makes a new file next "
+                    + "to the original, which is never changed.",
+                initial: Theme.settings.quickActions,
+                store: { self.quickActionsSwitch = $0 },
+                action: #selector(toggleQuickActions(_:))),
             labeledSwitch(
                 title: "Connect to Server",
                 caption: "Go > Connect to Server… (⌘K) mounts SMB, AFP, NFS and FTP shares through macOS, which asks "
@@ -1248,6 +1259,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
     }
 
+    @objc private func toggleQuickActions(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.quickActions = sender.state == .on }
+    }
+
     @objc private func toggleTransferRecovery(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.transferRecovery = sender.state == .on }
     }
@@ -1871,6 +1886,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "cloudDownloads": return flip(cloudDownloadsSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
+        case "quickActions": return flip(quickActionsSwitch)
         case "connectToServer": return flip(connectServerSwitch)
         case "infoChecksums": return flip(infoChecksumsSwitch)
         case "infoEditPermissions": return flip(infoPermissionsSwitch)
@@ -2174,7 +2190,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
-        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("quickActions", quickActionsSwitch), ("connectToServer", connectServerSwitch),
                        ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch),
                        ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch)] {
             if let s { out[k] = s.state == .on }

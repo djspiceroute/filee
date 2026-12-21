@@ -43,6 +43,9 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   CloudBadges (SPEC 3.4.1: CloudStatusCache reads on-screen rows' cloud status in the background; the
                   source is macOS or QA's StubCloudSource; FileeCore's CloudStatus holds the badge and command rules),
                   SelectPatternSheet (Edit > Select by Pattern…, ⌃⌘A: the count as you type, matched off the main thread),
+                  QuickActionsMenu (SPEC 5.10: the right-click Quick Actions submenu by file type, VideoInfoCache for
+                  Make Video Smaller's estimates, the video job in the transfer queue; rules and work in FileeCore's
+                  QuickActions and QuickActionWork, with QuickFixtures for tests and QA),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
@@ -92,6 +95,7 @@ python3 release_test.py   # release.sh against fake Apple tools (the Developer I
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
 python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
+python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files

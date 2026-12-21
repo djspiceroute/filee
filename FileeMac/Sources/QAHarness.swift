@@ -685,6 +685,7 @@ final class QAHarness {
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
                     case "deleteImmediately": return s.deleteImmediately == v as? Bool
                     case "shareMenu": return s.shareMenu == v as? Bool
+                    case "quickActions": return s.quickActions == v as? Bool
                     case "connectToServer": return s.connectToServer == v as? Bool
                     case "transferRecovery": return s.transferRecovery == v as? Bool
                     case "safeQuit": return s.safeQuit == v as? Bool
@@ -853,6 +854,96 @@ final class QAHarness {
                 for p in w.panes { p.folderModel.load(sync: true) }
             }
             record(step, ok: ok, ["grants": FolderGrants.shared.paths, "denied": Array(FolderModel.qaDenied)])
+            done()
+
+        case "quick":
+            // Quick Actions (SPEC 5.10). "fixtures": a folder to fill with scan.pdf, letter.pdf, photo.jpg and pic.png
+            // (both with a location), clip.mov (1920 x 1080, 2 s) and notes.txt. "videoTitles": the right-click menu's
+            // Make Video Smaller sizes once their estimates are read (prefix per row). "run": a command id ("args",
+            // "pauseMs" before each video), waiting for the work unless it's a video (that's the queue's). "file": a
+            // path to check: "location" (has GPS), "pixels" [w, h] (images and videos), "pages" (PDFs).
+            if let folder = (step["fixtures"] as? String)?.expandingHome {
+                do {
+                    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+                    func f(_ n: String) -> String { (folder as NSString).appendingPathComponent(n) }
+                    try QuickFixtures.pdf(f("scan.pdf"), pages: 2)
+                    try QuickFixtures.pdf(f("letter.pdf"), pages: 1)
+                    try QuickFixtures.photo(f("photo.jpg"), width: 2000, height: 1000, gps: true)
+                    try QuickFixtures.photo(f("pic.png"), width: 800, height: 600, gps: true, type: .png)
+                    try QuickFixtures.video(f("clip.mov"), width: 1920, height: 1080, seconds: 2)
+                    try "notes".write(toFile: f("notes.txt"), atomically: true, encoding: .utf8)
+                    pane(step).folderModel.load(sync: true)
+                    record(step, ok: true)
+                } catch {
+                    record(step, ok: false, ["error": error.localizedDescription])
+                }
+                done()
+                return
+            }
+            if let want = step["videoTitles"] as? [String] {
+                let start = Date()
+                func poll() {
+                    let titles = wc.contextMenu(for: pane(step).selectedItems, in: pane(step)).items
+                        .first { $0.title == "Quick Actions" }?.submenu?.items
+                        .first { $0.title == "Make Video Smaller" }?.submenu?.items.map(\.title) ?? []
+                    let ready = !VideoInfoCache.shared.isLoading && !titles.contains { $0.contains("estimating") }
+                    if ready || Date().timeIntervalSince(start) > 20 {
+                        let ok = ready && want.count == titles.count && zip(want, titles).allSatisfy { $1.hasPrefix($0) }
+                        record(step, ok: ok, ["titles": titles])
+                        done()
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+                    }
+                }
+                poll()
+                return
+            }
+            if let id = step["run"] as? String {
+                let ops = OperationCenter.shared
+                ops.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+                let ok = wc.perform(id, args: step["args"] as? String)
+                ops.qaPauseBeforeItem = 0
+                let start = Date()
+                func poll() {
+                    if OperationCenter.quickBusy == 0 || Date().timeIntervalSince(start) > 30 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            for p in self.wc.panes { p.folderModel.load(sync: true) }
+                            let msg = self.wc.qaLastMessage ?? ""
+                            let said = (step["said"] as? String).map { msg.contains($0) } ?? true
+                            self.record(step, ok: ok && said && OperationCenter.quickBusy == 0, ["message": msg])
+                            done()
+                        }
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+                    }
+                }
+                poll()
+                return
+            }
+            let path = (step["file"] as? String ?? "").expandingHome
+            var seen: [String: Any] = ["exists": FileManager.default.fileExists(atPath: path)]
+            var ok = FileManager.default.fileExists(atPath: path)
+            if let want = step["location"] as? Bool {
+                let has = QuickWork.hasLocation(path)
+                seen["location"] = has
+                ok = ok && has == want
+            }
+            if let want = step["pixels"] as? [Int] {
+                var got: [Int] = []
+                if let px = QuickWork.pixelSize(path) {
+                    got = [px.width, px.height]
+                } else if let v = try? QuickWork.videoInfo(path) {
+                    got = [v.width, v.height]
+                }
+                seen["pixels"] = got
+                ok = ok && got == want
+            }
+            if let want = step["pages"] as? Int {
+                let got = CGPDFDocument(URL(fileURLWithPath: path) as CFURL)?.numberOfPages ?? -1
+                seen["pages"] = got
+                ok = ok && got == want
+            }
+            record(step, ok: ok, seen)
             done()
 
         case "expect":

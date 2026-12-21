@@ -207,7 +207,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var panesW: CGFloat = 0
     private(set) var sidebarWidth: CGFloat = 260
     static let sidebarWidths: ClosedRange<CGFloat> = 160...480
-    static let imageExts: Set<String> = ["jpg", "jpeg", "png", "heic"]
+    /// An image macOS can read, by its type (Quick Actions, SPEC 5.10): TIFF, GIF, WebP and RAW too, not SVG.
+    static func isImage(_ item: FileItem) -> Bool {
+        if case .image = QuickFileKind.of(name: item.name, isFolder: item.isFolder) { return true }
+        return false
+    }
     var palette: PaletteController?
 
     var activePane: PaneController { panes[activePaneIndex] }
@@ -458,7 +462,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// The undo steps there were at the last message: a message right after a new step offers Undo on the pill.
     private var undoCountSeen = 0
 
+    /// QA: the last message shown, as text.
+    private(set) var qaLastMessage: String?
+
     func showMessage(_ text: String, detail: String? = nil, error: Bool = false) {
+        qaLastMessage = text
         let n = OperationCenter.shared.undoStack.undo.count
         defer { undoCountSeen = n }
         if !error, n > undoCountSeen {
@@ -760,11 +768,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard !zips.isEmpty else { return beep() }
             ops.extract(zips) { [weak self] out in self?.selectInPanes(out) }
         case "convertToJPEG":
-            let imgs = pane.selectedItems.filter { Self.imageExts.contains($0.ext) }.map(\.path)
+            // Already JPEG: nothing to convert (SPEC 5.10).
+            let imgs = pane.selectedItems.filter(Self.isImage).filter { !["jpg", "jpeg"].contains($0.ext) }.map(\.path)
             guard !imgs.isEmpty else { return beep() }
             ops.convertToJPEG(imgs) { [weak self] out in self?.selectInPanes(out) }
         case "createPDF":
-            let imgsForPDF = pane.selectedItems.filter { Self.imageExts.contains($0.ext) }.map(\.path)
+            let imgsForPDF = pane.selectedItems.filter(Self.isImage).map(\.path)
             guard !imgsForPDF.isEmpty else { return beep() }
             ops.createPDF(from: imgsForPDF) { [weak self] pdf in if let pdf { self?.selectInPanes([pdf]) } }
         case "copyPath": copyText(pane.selectedOrFolder.map(\.path).joined(separator: "\n"), what: "path")
@@ -817,6 +826,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         default:
             if id.hasPrefix("action:"), let name = args ?? Optional(String(id.dropFirst(7))) {
                 ActionRunner.shared.run(named: name, in: self)
+            } else if id.hasPrefix("quick.") {
+                return performQuickAction(id, args: args)
             } else {
                 return false
             }
@@ -1512,7 +1523,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add("Get Info", "info")
         menu.addItem(.separator())
         add(items.count == 1 ? "Rename…" : "Batch Rename…", items.count == 1 ? "rename" : "batchRename")
-        let allImages = !files.isEmpty && files.count == items.count && files.allSatisfy { Self.imageExts.contains($0.ext) }
+        let allImages = !files.isEmpty && files.count == items.count && files.allSatisfy(Self.isImage)
         add("Duplicate", "duplicate")
         add("Copy to Other Pane", "copyToOther")
         add("Move to Other Pane", "moveToOther")
@@ -1537,8 +1548,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         menu.addItem(namingItem)
         menu.addItem(.separator())
 
+        // Quick Actions (SPEC 5.10): only the ones that work on every selected item, by file type.
+        if let quick = quickActionsItem(for: items) { menu.addItem(quick) }
         let toolsMenu = NSMenu()
-        if allImages {
+        if allImages && !Theme.settings.quickActions {
             add("Convert to JPEG" + (files.count > 1 ? " (\(files.count) files)" : ""), "convertToJPEG", to: toolsMenu)
             add("Create PDF from Selection", "createPDF", to: toolsMenu)
         }

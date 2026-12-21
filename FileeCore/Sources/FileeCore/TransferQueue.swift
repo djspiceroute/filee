@@ -153,13 +153,25 @@ public struct TransferHistoryEntry: Codable, Equatable, Sendable {
     }
 
     /// Retry is offered for a job that didn't finish and left items to do.
-    public var canRetry: Bool { outcome != .done && !unfinished.isEmpty }
+    /// Not for a Quick Action's job (`mode` is its title, such as "Make Video Smaller"): it's started again from its menu.
+    public var canRetry: Bool { outcome != .done && !unfinished.isEmpty && !isWork }
+
+    /// A queued Quick Action (SPEC 5.10), not a copy or a move: `mode` holds its title.
+    public var isWork: Bool { mode != "copy" && mode != "move" }
 
     private var what: String { count == 1 ? "“\(firstName)”" : Count.of(count, "item", "items") }
 
     /// "Copied 3 items to DJ_SSD", "Copy to DJ_SSD failed: 2 of 3 done".
     public var title: String {
         let copy = mode == "copy"
+        if isWork {
+            switch outcome {
+            case .done: return "\(mode): \(what) done"
+            case .failed: return "\(mode) of \(what) failed: \(itemsDone) of \(count) done"
+            case .cancelled: return "\(mode) of \(what) cancelled: \(itemsDone) of \(count) done"
+            case .stopped: return "\(mode) of \(what) stopped: \(itemsDone) of \(count) done"
+            }
+        }
         switch outcome {
         case .done: return "\(copy ? "Copied" : "Moved") \(what) to \(destinationName)"
         case .failed: return "\(copy ? "Copy" : "Move") of \(what) to \(destinationName) failed: \(itemsDone) of \(count) done"

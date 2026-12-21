@@ -385,6 +385,16 @@ Default actions at first launch, as examples: open in TextEdit, compare 2 files 
 
 ---
 
+### 5.10 Quick Actions (DJ, 21st December 2026, roadmap item 38)
+
+A **Quick Actions** submenu in the right-click menu, with only the actions that work on every selected item, told by each file's type (UTI from its extension, and for images and videos whether macOS can read the type: SVG, MKV and AVI get none). A folder, another kind of file, or 2 kinds together (a PDF and a photo) show no submenu at all.
+
+- **PDFs:** Shrink PDF (PDFKit: images saved as JPEG at screen resolution; text, links and pages stay), and with 2 or more, Combine into One PDF (every page, in the order shown, as "Combined.pdf" next to the first).
+- **Images:** Convert to JPEG (not offered when every image already is one), Resize Images (Large 2560, Medium 1600, Small 1024, Tiny 640 px on the longest side; same format where macOS can write it, else JPEG; metadata kept, the photo turned upright), Remove Photo Location (GPS in EXIF and XMP; JPEG, PNG and TIFF without saving the pixels again; only for types macOS can write), Create PDF from Selection.
+- **Videos:** Make Video Smaller: 1080p, 720p or 480p by the picture's short side (a phone video stays upright), each with the estimated size of the new files, read in the background while the menu is open. HEVC with Apple's encoder (AVFoundation, the Mac's hardware), the sound passed through. It runs as 1 job in the transfer queue (5.7) with progress, Pause, Resume and Cancel, waiting for other copies on its disk; History keeps it, without Retry (it's started again from the menu).
+
+Every action writes a new file next to the original, "<name> (<what>).<ext>" ("clip (720p).mov", "photo (1600 px).jpg", "photo (no location).jpg", "scan (smaller).pdf"), unique in the folder; the original is never opened for writing. Each writes into a hidden `.filee-quick-*` file in the same folder, checks it (pages, pixels, no location left, HEVC finished), and only then gives it its name: a stop or a failure leaves nothing. Files with nothing to gain are skipped with why: an image already that small, a video already at the size or one that wouldn't come out smaller, a PDF that doesn't shrink by 5%, a photo with no location, a PDF with a password. 1 Undo moves all the new files of an action to the Trash. Settings > Actions: `quickActions` (on); off, the submenu is gone and Convert to JPEG and Create PDF go back to Tools.
+
 ## 6. Sidebar and drop stack
 
 Sidebar sections (decision 12):

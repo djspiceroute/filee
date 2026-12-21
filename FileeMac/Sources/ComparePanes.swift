@@ -1,0 +1,396 @@
+import AppKit
+import FileeCore
+
+/// Compare Panes (roadmap item 8, SPEC 3.7): the marks every file view draws, by path. A window's session sets them;
+/// the views read them when they make a row, and redraw the rows on screen when `changed` names their paths.
+enum CompareMarks {
+    struct Entry: Equatable {
+        let mark: PaneCompare.Mark
+        /// The tooltip and VoiceOver label: what differs, in words.
+        let detail: String
+    }
+
+    /// Posted with userInfo["paths"]: Set<String>, the paths whose mark changed (the same key as the cloud badges').
+    static let changed = Notification.Name("filee.compareMarksChanged")
+    /// Each window's marks, so 2 windows comparing at once don't wipe each other's.
+    private static var byOwner: [ObjectIdentifier: [String: Entry]] = [:]
+
+    static func entry(for path: String) -> Entry? {
+        for marks in byOwner.values { if let e = marks[path] { return e } }
+        return nil
+    }
+
+    static func set(_ marks: [String: Entry], owner: AnyObject) {
+        let id = ObjectIdentifier(owner)
+        let old = byOwner[id] ?? [:]
+        guard old != marks else { return }
+        var paths = Set<String>()
+        for (p, e) in marks where old[p] != e { paths.insert(p) }
+        for p in old.keys where marks[p] == nil { paths.insert(p) }
+        byOwner[id] = marks.isEmpty ? nil : marks
+        NotificationCenter.default.post(name: changed, object: nil, userInfo: ["paths": paths])
+    }
+
+    static func symbol(_ m: PaneCompare.Mark) -> String? {
+        switch m {
+        case .same: return nil
+        case .onlyHere: return "plus.circle"
+        case .newer: return "arrow.up.circle"
+        case .older: return "arrow.down.circle"
+        case .differs: return "notequal.circle"
+        }
+    }
+
+    /// System colours: they follow Light and Dark by themselves.
+    static func tint(_ m: PaneCompare.Mark) -> NSColor {
+        switch m {
+        case .same: return .tertiaryLabelColor
+        case .onlyHere: return .systemGreen
+        case .newer: return .systemOrange
+        case .older: return .secondaryLabelColor
+        case .differs: return .systemRed
+        }
+    }
+}
+
+/// The compare mark after a name (list, columns) or in a thumbnail's top left corner.
+final class CompareBadgeView: NSImageView {
+    private(set) var entry: CompareMarks.Entry?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        imageScaling = .scaleProportionallyUpOrDown
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ e: CompareMarks.Entry?, size: CGFloat, selected: Bool = false) {
+        entry = e
+        guard let e, let symbol = CompareMarks.symbol(e.mark) else {
+            isHidden = true
+            image = nil
+            toolTip = nil
+            setAccessibilityLabel(nil)
+            return
+        }
+        isHidden = false
+        image = Icons.symbol(symbol, size: size)
+        contentTintColor = selected ? Theme.accentFillText : CompareMarks.tint(e.mark)
+        toolTip = e.detail
+        setAccessibilityLabel(e.mark.title + ": " + e.detail)
+    }
+
+    func setSelected(_ selected: Bool) {
+        guard let e = entry else { return }
+        contentTintColor = selected ? Theme.accentFillText : CompareMarks.tint(e.mark)
+    }
+}
+
+/// The strip under each pane's path while Compare Panes is on: the pane's counts, Select Differences,
+/// Differences Only and End Compare. Every command it holds is also in View > Compare Panes and the right-click menu.
+final class CompareBar: NSView {
+    let background = ColorView(Theme.accentSoft)
+    let stripe = ColorView(Theme.accent)
+    let icon = NSImageView()
+    let text = label("", size: 12, color: Theme.fg)
+    let selectButton = NSButton(title: "Select Differences", target: nil, action: nil)
+    let onlyButton = NSButton(checkboxWithTitle: "Differences Only", target: nil, action: nil)
+    let endButton = iconButton("xmark.circle.fill", tip: "End Compare", target: nil, action: #selector(CompareBar.clickEnd))
+    var onSelect: (() -> Void)?
+    var onOnly: ((Bool) -> Void)?
+    var onEnd: (() -> Void)?
+    static let height: CGFloat = 30
+
+    init() {
+        super.init(frame: .zero)
+        icon.image = Icons.symbol("arrow.left.arrow.right")
+        icon.contentTintColor = Theme.accent
+        text.lineBreakMode = .byTruncatingTail
+        selectButton.bezelStyle = .rounded
+        selectButton.controlSize = .small
+        selectButton.font = Theme.ui(11)
+        selectButton.target = self
+        selectButton.action = #selector(clickSelect)
+        selectButton.toolTip = "Select what is only here, newer, older or different in this pane"
+        onlyButton.controlSize = .small
+        onlyButton.font = Theme.ui(11)
+        onlyButton.target = self
+        onlyButton.action = #selector(clickOnly)
+        onlyButton.toolTip = "Hide what is the same in both panes"
+        endButton.target = self
+        for v in [background, stripe, icon, text, selectButton, onlyButton, endButton] as [NSView] { addSubview(v) }
+        isHidden = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Compare Panes")
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// `summary` nil: the panes can't be compared now, `note` says why.
+    func show(summary: String?, note: String?, differences: Int, differencesOnly: Bool) {
+        text.stringValue = summary ?? note ?? ""
+        text.textColor = summary == nil ? Theme.muted : Theme.fg
+        selectButton.isEnabled = summary != nil && differences > 0
+        onlyButton.isEnabled = summary != nil
+        onlyButton.state = differencesOnly ? .on : .off
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let b = bounds
+        background.frame = b
+        stripe.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)
+        icon.frame = NSRect(x: 10, y: (b.height - 16) / 2, width: 16, height: 16)
+        endButton.frame = NSRect(x: b.width - 26, y: (b.height - 18) / 2, width: 18, height: 18)
+        // Narrow pane: the checkbox goes first, then Select Differences; the counts always keep their room.
+        var right = endButton.frame.minX - 6
+        let onlyW = ceil(onlyButton.fittingSize.width), selW = ceil(selectButton.fittingSize.width) + 4
+        let textMin: CGFloat = 120
+        onlyButton.isHidden = right - onlyW - selW - 12 < 32 + textMin
+        selectButton.isHidden = right - selW - 6 < 32 + textMin
+        if !onlyButton.isHidden {
+            onlyButton.frame = NSRect(x: right - onlyW, y: (b.height - onlyButton.fittingSize.height) / 2, width: onlyW, height: onlyButton.fittingSize.height)
+            right = onlyButton.frame.minX - 8
+        }
+        if !selectButton.isHidden {
+            let h = selectButton.fittingSize.height
+            selectButton.frame = NSRect(x: right - selW, y: (b.height - h) / 2, width: selW, height: h)
+            right = selectButton.frame.minX - 8
+        }
+        let th = ceil(text.intrinsicContentSize.height)
+        text.frame = NSRect(x: 32, y: (b.height - th) / 2, width: max(0, right - 32), height: th)
+    }
+
+    @objc private func clickSelect() { onSelect?() }
+    @objc private func clickOnly() { onOnly?(onlyButton.state == .on) }
+    @objc fileprivate func clickEnd() { onEnd?() }
+}
+
+/// 1 window's Compare Panes: on until it's ended, it follows both panes (another folder, a change on disk, a setting)
+/// and compares again each time. Metadata only: names, kinds, sizes and dates from the listings already loaded.
+final class CompareSession {
+    unowned let window: BrowserWindowController
+    var differencesOnly: Bool
+    private(set) var result = PaneCompare.Result()
+    /// Why the panes can't be compared now (nil when they are).
+    private(set) var note: String?
+
+    init(window: BrowserWindowController) {
+        self.window = window
+        differencesOnly = Theme.settings.compareDifferencesOnly
+    }
+
+    /// The items a pane compares: the whole listing, whatever the filter or the type buttons show; invisible files
+    /// only while they're shown.
+    static func items(of m: FolderModel) -> [FileItem] {
+        m.showHidden ? m.items : m.items.filter { !$0.isHidden }
+    }
+
+    private var refreshing = false
+
+    func refresh() {
+        guard !refreshing, window.panes.count == 2 else { return }
+        refreshing = true
+        defer { refreshing = false }
+        // Another tab's folder keeps nothing hidden: Differences Only follows the folders the panes show.
+        for p in window.panes { for t in p.tabs where t.folder !== p.folderModel { t.folder.compareHide = [] } }
+        let a = window.panes[0].folderModel, b = window.panes[1].folderModel
+        if a.isSearch || b.isSearch {
+            note = "Compare Panes compares 2 folders, not search results"
+        } else if a.error != nil || b.error != nil {
+            note = "A folder that can't be read can't be compared"
+        } else if a.path == b.path {
+            note = "Both panes show the same folder"
+        } else if !a.loaded || !b.loaded {
+            note = "Reading the folders…"
+        } else {
+            note = nil
+        }
+        var marks: [String: CompareMarks.Entry] = [:]
+        if note == nil {
+            let left = Self.items(of: a), right = Self.items(of: b)
+            let o = Theme.settings.compareOptions
+            result = PaneCompare.compare(left, right, options: o)
+            for (side, items, others) in [(0, left, right), (1, right, left)] {
+                var otherByKey: [String: FileItem] = [:]
+                for it in others { otherByKey[PaneCompare.key(it.name, ignoreCase: o.ignoreCase)] = it }
+                let ms = result.marks(side)
+                for it in items {
+                    guard let m = ms[it.name] else { continue }
+                    let other = m == .onlyHere ? nil : otherByKey[PaneCompare.key(it.name, ignoreCase: o.ignoreCase)]
+                    marks[it.path] = CompareMarks.Entry(mark: m, detail: PaneCompare.detail(m, item: it, other: other))
+                }
+            }
+        } else {
+            result = PaneCompare.Result()
+        }
+        CompareMarks.set(marks, owner: window)
+        for (i, p) in window.panes.enumerated() {
+            let ms = result.marks(i)
+            let hide = differencesOnly && note == nil ? Set(ms.filter { $0.value == .same }.map(\.key)) : []
+            p.folderModel.compareHide = hide
+            let c = result.counts(i)
+            p.compareBar.show(summary: note == nil ? c.summary : nil, note: note, differences: c.differences, differencesOnly: differencesOnly)
+            p.layout()
+        }
+    }
+
+    /// The paths a pane's Select Differences picks: what is only there, newer, older or different, as the pane shows it.
+    func differences(in pane: PaneController) -> [String] {
+        let ms = result.marks(pane.index)
+        return pane.folderModel.visible.filter { ms[$0.name]?.isDifference == true }.map(\.path)
+    }
+
+    func end() {
+        CompareMarks.set([:], owner: window)
+        for p in window.panes {
+            for t in p.tabs { t.folder.compareHide = [] }
+            p.compareBar.isHidden = true
+            p.layout()
+        }
+    }
+}
+
+extension BrowserWindowController {
+    /// View > Compare Panes, the top bar's Compare button, the right-click menu: on, or off again.
+    func toggleCompare() {
+        if compare != nil { endCompare(); return }
+        guard Theme.settings.comparePanes else { NSSound.beep(); return }
+        if !dualPane { setDual(true) }
+        let s = CompareSession(window: self)
+        compare = s
+        for p in panes { p.compareBar.isHidden = false }
+        s.refresh()
+        if let note = s.note {
+            showMessage("Compare Panes: \(note)")
+        } else if s.result.identical {
+            showMessage("Both panes hold the same items")
+        } else {
+            let d = s.result.leftCounts.differences + s.result.rightCounts.differences
+            showMessage("Compare Panes: \(Format.items(d)) differ")
+        }
+        refreshCommandBar()
+    }
+
+    func endCompare() {
+        guard let s = compare else { return }
+        compare = nil
+        s.end()
+        refreshCommandBar()
+    }
+
+    /// Select Differences in 1 pane (the active one from the menus, its own from the compare bar).
+    func compareSelectDifferences(in pane: PaneController) {
+        guard let s = compare else { NSSound.beep(); return }
+        let paths = s.differences(in: pane)
+        guard !paths.isEmpty else { NSSound.beep(); return }
+        pane.selectByPattern(paths, adding: false)
+    }
+
+    func setCompareDifferencesOnly(_ on: Bool) {
+        guard let s = compare else { return }
+        s.differencesOnly = on
+        s.refresh()
+        refreshCommandBar()
+    }
+}
+
+/// QA (qa.py's compare suite): the compare bar's buttons clicked as a mouse does, and what the window shows checked.
+enum CompareQA {
+    static func markName(_ m: PaneCompare.Mark?) -> String {
+        guard let m else { return "none" }
+        switch m {
+        case .same: return "same"
+        case .onlyHere: return "onlyHere"
+        case .newer: return "newer"
+        case .older: return "older"
+        case .differs: return "differs"
+        }
+    }
+
+    /// "compareBar" op: "click": select, only or end, on a pane's bar.
+    static func click(_ what: String, pane p: PaneController) -> Bool {
+        let bar = p.compareBar
+        guard !bar.isHidden else { return false }
+        switch what {
+        case "select": guard bar.selectButton.isEnabled, !bar.selectButton.isHidden else { return false }; bar.selectButton.performClick(nil)
+        case "only": guard bar.onlyButton.isEnabled, !bar.onlyButton.isHidden else { return false }; bar.onlyButton.performClick(nil)
+        case "end": bar.endButton.performClick(nil)
+        default: return false
+        }
+        return true
+    }
+
+    /// The badge a list or columns row draws for a name, read from the cell on screen.
+    static func drawnBadge(_ name: String, pane p: PaneController) -> String? {
+        guard let item = p.folderModel.visible.first(where: { $0.name == name }) else { return nil }
+        if let list = p.fileView as? ListView {
+            for r in 0..<list.outline.numberOfRows {
+                guard let node = list.outline.item(atRow: r) as? ListNode, node.item.path == item.path else { continue }
+                list.outline.scrollRowToVisible(r)
+                guard let cell = list.outline.view(atColumn: 0, row: r, makeIfNecessary: true) as? NameCellView else { return nil }
+                cell.layoutSubtreeIfNeeded()
+                if cell.compare.isHidden { return cell.alphaValue < 0.9 ? "faded" : "none" }
+                // Drawn after the name, inside the cell.
+                guard cell.compare.frame.minX >= cell.name.frame.maxX, cell.compare.frame.maxX <= cell.bounds.maxX + 0.5 else { return "misplaced" }
+                return markName(cell.compare.entry?.mark)
+            }
+            return nil
+        }
+        return markName(CompareMarks.entry(for: item.path)?.mark)
+    }
+
+    static func check(_ step: [String: Any], window wc: BrowserWindowController) -> Bool {
+        var ok = true
+        if let on = step["compareOn"] as? Bool {
+            ok = ok && (wc.compare != nil) == on && wc.panes.allSatisfy { $0.compareBar.isHidden == !on }
+            if on {
+                // Under the path row, over the files: nothing covers it, it covers nothing.
+                ok = ok && wc.panes.allSatisfy { p in
+                    p.compareBar.frame.height == CompareBar.height && p.compareBar.frame.maxY <= p.contentHost.frame.minY + 0.5
+                        && p.compareBar.frame.minY >= p.crumbs.frame.maxY - 0.5
+                }
+            }
+        }
+        let perPane: Set<String> = ["compareMarks", "compareDrawn", "compareSummary", "compareVisible", "compareSelected"]
+        for (key, value) in step where perPane.contains(key) {
+            guard let byPane = value as? [String: Any] else { ok = false; continue }
+            for (ps, want) in byPane {
+                guard let i = Int(ps), wc.panes.indices.contains(i) else { ok = false; continue }
+                let p = wc.panes[i]
+                switch key {
+                case "compareMarks":
+                    for (name, mark) in want as? [String: String] ?? [:] {
+                        let path = (p.path as NSString).appendingPathComponent(name)
+                        ok = ok && markName(CompareMarks.entry(for: path)?.mark) == mark
+                    }
+                case "compareDrawn":
+                    for (name, mark) in want as? [String: String] ?? [:] { ok = ok && drawnBadge(name, pane: p) == mark }
+                case "compareSummary": ok = ok && p.compareBar.text.stringValue.contains(want as? String ?? "\u{0}")
+                case "compareVisible": ok = ok && Set(p.folderModel.visible.map(\.name)) == Set(want as? [String] ?? [])
+                case "compareSelected": ok = ok && Set(p.selectedItems.map(\.name)) == Set(want as? [String] ?? [])
+                default: break
+                }
+            }
+        }
+        if let n = step["compareNote"] as? String { ok = ok && wc.compare?.note?.contains(n) == true }
+        if let b = step["compareSelectEnabled"] as? [String: Bool] {
+            for (ps, want) in b { if let i = Int(ps), wc.panes.indices.contains(i) { ok = ok && wc.panes[i].compareBar.selectButton.isEnabled == want } }
+        }
+        return ok
+    }
+
+    static func observed(_ wc: BrowserWindowController) -> [String: Any] {
+        var out: [String: Any] = ["on": wc.compare != nil, "note": wc.compare?.note ?? ""]
+        for (i, p) in wc.panes.enumerated() {
+            var marks: [String: String] = [:]
+            for it in p.folderModel.items { marks[it.name] = markName(CompareMarks.entry(for: it.path)?.mark) }
+            out["\(i)"] = ["summary": p.compareBar.text.stringValue, "marks": marks, "visible": p.folderModel.visible.map(\.name),
+                           "bar": NSStringFromRect(p.compareBar.frame), "hidden": p.compareBar.isHidden]
+        }
+        return out
+    }
+}

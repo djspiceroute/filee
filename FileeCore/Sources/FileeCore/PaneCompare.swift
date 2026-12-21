@@ -1,0 +1,183 @@
+import Foundation
+
+/// Compare Panes (roadmap item 8, SPEC 3.7): the 2 panes' folders side by side by name, presence, size and date.
+/// Metadata only: nothing is read inside a file, nothing is copied. The app marks each row with the result.
+public enum PaneCompare {
+    /// What 1 item is, next to the item of the same name in the other pane.
+    public enum Mark: UInt8, Sendable, CaseIterable {
+        /// The same kind, size and date (within `Options.tolerance`), or 2 folders of the same name.
+        case same
+        /// Nothing of that name in the other pane.
+        case onlyHere
+        /// Changed later than the other pane's copy.
+        case newer
+        /// Changed earlier than the other pane's copy.
+        case older
+        /// The same date, but not the same size; or a file on one side and a folder on the other.
+        case differs
+
+        /// A difference: Select Differences picks it, Show Differences Only keeps it.
+        public var isDifference: Bool { self != .same }
+
+        public var title: String {
+            switch self {
+            case .same: return "Same"
+            case .onlyHere: return "Only here"
+            case .newer: return "Newer here"
+            case .older: return "Older here"
+            case .differs: return "Differs"
+            }
+        }
+    }
+
+    public struct Options: Equatable, Sendable {
+        /// Files of different sizes differ (settings.json `compareSizes`).
+        public var sizes: Bool
+        /// Files changed at different times are newer or older (settings.json `compareDates`).
+        public var dates: Bool
+        /// "Report.pdf" and "report.pdf" are the same name, as on APFS and HFS+ by default (`compareIgnoreCase`).
+        public var ignoreCase: Bool
+        /// Seconds 2 dates may be apart and still match: FAT and exFAT keep times to 2 s, SMB servers round them.
+        public var tolerance: Double
+
+        public init(sizes: Bool = true, dates: Bool = true, ignoreCase: Bool = true, tolerance: Double = 2) {
+            self.sizes = sizes
+            self.dates = dates
+            self.ignoreCase = ignoreCase
+            self.tolerance = tolerance
+        }
+    }
+
+    public struct Counts: Equatable, Sendable {
+        public var same = 0, onlyHere = 0, newer = 0, older = 0, differs = 0
+        public init() {}
+        public var differences: Int { onlyHere + newer + older + differs }
+        public var total: Int { same + differences }
+        mutating func add(_ m: Mark) {
+            switch m {
+            case .same: same += 1
+            case .onlyHere: onlyHere += 1
+            case .newer: newer += 1
+            case .older: older += 1
+            case .differs: differs += 1
+            }
+        }
+
+        /// "2 only here · 1 newer · 40 same": the compare bar's line. Parts that are 0 are left out.
+        public var summary: String {
+            var parts: [String] = []
+            if onlyHere > 0 { parts.append("\(onlyHere.formatted()) only here") }
+            if newer > 0 { parts.append("\(newer.formatted()) newer") }
+            if older > 0 { parts.append("\(older.formatted()) older") }
+            if differs > 0 { parts.append("\(differs.formatted()) \(differs == 1 ? "differs" : "differ")") }
+            if same > 0 { parts.append("\(same.formatted()) same") }
+            return parts.isEmpty ? "Nothing to compare" : parts.joined(separator: " · ")
+        }
+    }
+
+    public struct Result: Equatable, Sendable {
+        /// By item name, for each side.
+        public var left: [String: Mark] = [:]
+        public var right: [String: Mark] = [:]
+        public var leftCounts = Counts()
+        public var rightCounts = Counts()
+        public init() {}
+
+        public func marks(_ side: Int) -> [String: Mark] { side == 0 ? left : right }
+        public func counts(_ side: Int) -> Counts { side == 0 ? leftCounts : rightCounts }
+        /// Same on both sides: nothing is only here, newer, older or different.
+        public var identical: Bool { leftCounts.differences == 0 && rightCounts.differences == 0 }
+    }
+
+    /// The key 2 names match by: Unicode-normalised (NFD and NFC names are the same name on APFS), and case-folded
+    /// unless `ignoreCase` is off.
+    public static func key(_ name: String, ignoreCase: Bool) -> String {
+        let n = name.precomposedStringWithCanonicalMapping
+        return ignoreCase ? n.folding(options: [.caseInsensitive], locale: nil) : n
+    }
+
+    /// Compares 2 listings. On a case-sensitive disk 2 names can share a key ("A" and "a"): an exact name matches
+    /// first, the rest pair up in order, and what is left over is only here.
+    public static func compare(_ left: [FileItem], _ right: [FileItem], options: Options = Options()) -> Result {
+        var r = Result()
+        var rightByKey: [String: [Int]] = [:]
+        rightByKey.reserveCapacity(right.count)
+        for (i, it) in right.enumerated() { rightByKey[key(it.name, ignoreCase: options.ignoreCase), default: []].append(i) }
+        var rightUsed = [Bool](repeating: false, count: right.count)
+        var leftByKey: [String: [Int]] = [:]
+        leftByKey.reserveCapacity(left.count)
+        for (i, it) in left.enumerated() { leftByKey[key(it.name, ignoreCase: options.ignoreCase), default: []].append(i) }
+        for (k, lefts) in leftByKey {
+            var rights = (rightByKey[k] ?? []).filter { !rightUsed[$0] }
+            var pairs: [(Int, Int)] = []
+            var unpaired: [Int] = []
+            // Exact names first, then the rest in order.
+            for l in lefts {
+                if let j = rights.firstIndex(where: { right[$0].name == left[l].name }) {
+                    pairs.append((l, rights.remove(at: j)))
+                } else {
+                    unpaired.append(l)
+                }
+            }
+            for l in unpaired {
+                if !rights.isEmpty { pairs.append((l, rights.removeFirst())) } else { set(&r, side: 0, left[l].name, .onlyHere) }
+            }
+            for (l, ri) in pairs {
+                rightUsed[ri] = true
+                let (a, b) = marks(left[l], right[ri], options)
+                set(&r, side: 0, left[l].name, a)
+                set(&r, side: 1, right[ri].name, b)
+            }
+        }
+        for (i, it) in right.enumerated() where !rightUsed[i] { set(&r, side: 1, it.name, .onlyHere) }
+        return r
+    }
+
+    private static func set(_ r: inout Result, side: Int, _ name: String, _ m: Mark) {
+        if side == 0 { r.left[name] = m; r.leftCounts.add(m) } else { r.right[name] = m; r.rightCounts.add(m) }
+    }
+
+    /// A folder (or a package or a link to a folder) is compared by presence only: its date changes with every file
+    /// added inside it, and its size isn't known without a walk.
+    static func isContainer(_ it: FileItem) -> Bool { it.isFolder || it.kind == .directory }
+
+    /// The marks of 2 items with the same name: (left's, right's).
+    public static func marks(_ a: FileItem, _ b: FileItem, _ o: Options) -> (Mark, Mark) {
+        let ca = isContainer(a), cb = isContainer(b)
+        if ca != cb { return (.differs, .differs) }
+        if ca { return (.same, .same) }
+        if o.dates, a.modified > 0, b.modified > 0, abs(a.modified - b.modified) > o.tolerance {
+            return a.modified > b.modified ? (.newer, .older) : (.older, .newer)
+        }
+        if o.sizes, a.size != b.size { return (.differs, .differs) }
+        return (.same, .same)
+    }
+
+    /// The tooltip for a marked row: what differs, in words. `other` is the item of the same name in the other pane.
+    public static func detail(_ mark: Mark, item: FileItem, other: FileItem?) -> String {
+        guard let other else { return "Only in this pane" }
+        switch mark {
+        case .same: return isContainer(item) ? "In both panes" : "The same size and date in both panes"
+        case .onlyHere: return "Only in this pane"
+        case .newer, .older:
+            var s = mark == .newer ? "Newer than the other pane's copy" : "Older than the other pane's copy"
+            if item.size != other.size, !isContainer(item) {
+                s += item.size > other.size ? ", and bigger" : ", and smaller"
+            }
+            return s
+        case .differs:
+            if isContainer(item) != isContainer(other) {
+                return isContainer(item) ? "A folder here, a file in the other pane" : "A file here, a folder in the other pane"
+            }
+            return item.size > other.size ? "The same date, but bigger than the other pane's copy"
+                : "The same date, but smaller than the other pane's copy"
+        }
+    }
+}
+
+public extension Settings {
+    /// Compare Panes' rules from settings.json.
+    var compareOptions: PaneCompare.Options {
+        PaneCompare.Options(sizes: compareSizes, dates: compareDates, ignoreCase: compareIgnoreCase)
+    }
+}

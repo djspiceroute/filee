@@ -263,6 +263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 p.styleChanged()
             }
             w.sidebar.reload()
+            // Compare Panes: its rules changed, or it was turned off.
+            if Theme.settings.comparePanes { w.compare?.refresh() } else { w.endCompare() }
             w.selectionChanged(in: w.activePane)
             // dividerGrip, on or off.
             w.layoutAll()
@@ -719,6 +721,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu("View", [
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"),
             cmd("Make Panes Equal Width", "equalPanes"), sep(),
+            cmd("Compare Panes", "comparePanes"), cmd("Select Differences", "compareSelectDifferences"),
+            cmd("Show Differences Only", "compareDifferencesOnly"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
             sortBy, groupBy, sep(),
             cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"),
@@ -775,7 +779,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for it in top.submenu?.items ?? [] {
                 if it.tag == ShareMenu.tag { it.isHidden = !Theme.settings.shareMenu; continue }
                 guard let id = (it.representedObject as? [String])?.first else { continue }
-                if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
+                if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload", "comparePanes", "compareSelectDifferences",
+                    "compareDifferencesOnly"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
             }
         }
     }
@@ -848,7 +853,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
             case "groupBy":
                 item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
-            case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar":
+            case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar",
+                 "comparePanes", "compareDifferencesOnly":
                 item.state = w.isOn(info[0]) ? .on : .off
             default: break
             }
@@ -858,7 +864,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Cloud commands: only for a selection in a cloud folder.
         if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
-            "groupBy", "collapseGroups", "expandGroups"].contains(info[0]) {
+            "groupBy", "collapseGroups", "expandGroups", "comparePanes", "compareSelectDifferences", "compareDifferencesOnly"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
         return activeWindow != nil

@@ -147,6 +147,10 @@ enum CommandCatalog {
         // Roadmap item 4. The mockup's ⌘+ is Zoom In, so ⌃⌘A (free; next to Select All's ⌘A).
         .init(id: "selectPattern", title: "Select by Pattern…", key: "ctrl+cmd+a", args: nil),
         .init(id: "invertSelection", title: "Invert Selection", key: nil, args: nil),
+        // Compare Panes (roadmap item 8, SPEC 3.7): no key; the menus, the top bar and the right-click menu.
+        .init(id: "comparePanes", title: "Compare Panes", key: nil, args: nil),
+        .init(id: "compareSelectDifferences", title: "Select Differences", key: nil, args: nil),
+        .init(id: "compareDifferencesOnly", title: "Show Differences Only", key: nil, args: nil),
         // Drop stack
         .init(id: "stackAdd", title: "Add to Drop Stack", key: "ctrl+cmd+d", args: nil),
         .init(id: "stackCopyHere", title: "Copy Drop Stack Here", key: nil, args: nil),
@@ -170,6 +174,7 @@ enum CommandCatalog {
         case "share": return !Theme.settings.shareMenu
         case "connectServer": return !Theme.settings.connectToServer
         case "cloudDownload", "cloudRemoveDownload": return !Theme.settings.cloudDownloads
+        case "comparePanes", "compareSelectDifferences", "compareDifferencesOnly": return !Theme.settings.comparePanes
         default: return false
         }
     }

@@ -75,6 +75,16 @@ public struct Settings: Codable, Equatable, Sendable {
     public var searchContentsSwitch: Bool
     /// Edit > Select by Pattern… starts with "wildcard" (`*.pdf`) or "regex" (a regular expression).
     public var selectPatternMode: String
+    /// Compare Panes (roadmap item 8, SPEC 3.7) in the menus, the top bar and the right-click menu.
+    public var comparePanes: Bool
+    /// Compare Panes: files of different sizes differ.
+    public var compareSizes: Bool
+    /// Compare Panes: files changed at different times (more than 2 s apart) are newer or older.
+    public var compareDates: Bool
+    /// Compare Panes: "Report.pdf" and "report.pdf" are the same name (APFS's default).
+    public var compareIgnoreCase: Bool
+    /// Compare Panes starts with Show Differences Only on: the items that are the same are hidden.
+    public var compareDifferencesOnly: Bool
     /// The list view's Group By for a folder that has none of its own (none, kind, date, size or tags). View > Group By
     /// sets a folder's own, kept in state.json like its sort.
     public var groupBy: String
@@ -200,6 +210,11 @@ public struct Settings: Codable, Equatable, Sendable {
         searchLimit = 5000
         searchContentsSwitch = true
         selectPatternMode = "wildcard"
+        comparePanes = true
+        compareSizes = true
+        compareDates = true
+        compareIgnoreCase = true
+        compareDifferencesOnly = false
         groupBy = "none"
         colourTheme = "accent"
         locationColours = [:]
@@ -274,6 +289,11 @@ public struct Settings: Codable, Equatable, Sendable {
         searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
         searchContentsSwitch = try c.decodeIfPresent(Bool.self, forKey: .searchContentsSwitch) ?? d.searchContentsSwitch
         selectPatternMode = try c.decodeIfPresent(String.self, forKey: .selectPatternMode) == "regex" ? "regex" : d.selectPatternMode
+        comparePanes = try c.decodeIfPresent(Bool.self, forKey: .comparePanes) ?? d.comparePanes
+        compareSizes = try c.decodeIfPresent(Bool.self, forKey: .compareSizes) ?? d.compareSizes
+        compareDates = try c.decodeIfPresent(Bool.self, forKey: .compareDates) ?? d.compareDates
+        compareIgnoreCase = try c.decodeIfPresent(Bool.self, forKey: .compareIgnoreCase) ?? d.compareIgnoreCase
+        compareDifferencesOnly = try c.decodeIfPresent(Bool.self, forKey: .compareDifferencesOnly) ?? d.compareDifferencesOnly
         groupBy = GroupBy(rawValue: try c.decodeIfPresent(String.self, forKey: .groupBy) ?? "")?.rawValue ?? d.groupBy
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
@@ -325,6 +345,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
         // searchContentsSwitch: the Names / Contents switch on the search field. selectPatternMode: wildcard or regex.
+        // comparePanes, compareSizes, compareDates, compareIgnoreCase, compareDifferencesOnly: View > Compare Panes (Settings > Compare).
         // groupBy: the list's groups for folders without their own: none, kind, date, size or tags (Settings > Browser).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).

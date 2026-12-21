@@ -83,6 +83,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var recentSwitch: NSSwitch?
     private var tagsSwitch: NSSwitch?
     private var cloudBadgesSwitch: NSSwitch?
+    private var comparePanesSwitch: NSSwitch?
+    private var compareSizesSwitch: NSSwitch?
+    private var compareDatesSwitch: NSSwitch?
+    private var compareIgnoreCaseSwitch: NSSwitch?
+    private var compareDifferencesOnlySwitch: NSSwitch?
     private var cloudDownloadsSwitch: NSSwitch?
     // Features pane, Size Browser
     private var sizeSkipPrivateSwitch: NSSwitch?
@@ -254,6 +259,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         recentSwitch?.state = Theme.settings.sidebarRecent ? .on : .off
         tagsSwitch?.state = Theme.settings.sidebarTags ? .on : .off
         cloudBadgesSwitch?.state = Theme.settings.cloudBadges ? .on : .off
+        comparePanesSwitch?.state = Theme.settings.comparePanes ? .on : .off
+        compareSizesSwitch?.state = Theme.settings.compareSizes ? .on : .off
+        compareDatesSwitch?.state = Theme.settings.compareDates ? .on : .off
+        compareIgnoreCaseSwitch?.state = Theme.settings.compareIgnoreCase ? .on : .off
+        compareDifferencesOnlySwitch?.state = Theme.settings.compareDifferencesOnly ? .on : .off
         cloudDownloadsSwitch?.state = Theme.settings.cloudDownloads ? .on : .off
         sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
         sizeSkipFoldersField?.stringValue = Self.foldersText(Theme.settings.sizeSkipFolders)
@@ -699,6 +709,39 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.sidebarTags,
                 store: { self.tagsSwitch = $0 },
                 action: #selector(toggleSidebarTags(_:))),
+        ])
+        // Compare Panes (SPEC 3.7, roadmap item 8): metadata only.
+        panes["compare"] = paneView(title: "Compare", rows: [
+            labeledSwitch(
+                title: "Compare Panes",
+                caption: "View > Compare Panes, the Compare button in the top bar's Panes capsule and the right-click menu's Compare: each item is marked only here, newer, older or different next to the other pane's folder. Names, sizes and dates only: nothing is read inside a file, nothing is copied.",
+                initial: Theme.settings.comparePanes,
+                store: { self.comparePanesSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Compare sizes",
+                caption: "Files of the same name and date but not the same size are marked different (\u{2260}).",
+                initial: Theme.settings.compareSizes,
+                store: { self.compareSizesSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Compare dates",
+                caption: "A file changed more than 2 seconds apart from the other pane's copy is marked newer (\u{2191}) or older (\u{2193}); 2 seconds, as FAT disks and network shares round times. Folders are compared by name only.",
+                initial: Theme.settings.compareDates,
+                store: { self.compareDatesSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Ignore case in names",
+                caption: "Report.pdf and report.pdf are the same item, as on Mac disks. Off: for case-sensitive disks, where they are 2 items.",
+                initial: Theme.settings.compareIgnoreCase,
+                store: { self.compareIgnoreCaseSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Start with Differences Only",
+                caption: "Compare Panes hides what is the same in both panes from the start. The checkbox in the compare bar turns it on and off while comparing.",
+                initial: Theme.settings.compareDifferencesOnly,
+                store: { self.compareDifferencesOnlySwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
         ])
         // Cloud status (SPEC 3): iCloud Drive and every File Provider cloud, through the same public macOS keys.
         panes["cloud"] = paneView(title: "Cloud", rows: [
@@ -1508,6 +1551,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.sidebarTags = sender.state == .on }
     }
 
+    @objc private func toggleCompareSetting(_ sender: NSSwitch) {
+        let on = sender.state == .on
+        let key = sender === comparePanesSwitch ? "comparePanes" : sender === compareSizesSwitch ? "compareSizes"
+            : sender === compareDatesSwitch ? "compareDates" : sender === compareIgnoreCaseSwitch ? "compareIgnoreCase" : "compareDifferencesOnly"
+        AppDelegate.shared.updateSettings { s in
+            switch key {
+            case "comparePanes": s.comparePanes = on
+            case "compareSizes": s.compareSizes = on
+            case "compareDates": s.compareDates = on
+            case "compareIgnoreCase": s.compareIgnoreCase = on
+            default: s.compareDifferencesOnly = on
+            }
+        }
+    }
+
     @objc private func toggleCloudBadges(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.cloudBadges = sender.state == .on }
     }
@@ -1868,6 +1926,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "sidebarRecent": return flip(recentSwitch)
         case "sidebarTags": return flip(tagsSwitch)
         case "cloudBadges": return flip(cloudBadgesSwitch)
+        case "comparePanes": return flip(comparePanesSwitch)
+        case "compareSizes": return flip(compareSizesSwitch)
+        case "compareDates": return flip(compareDatesSwitch)
+        case "compareIgnoreCase": return flip(compareIgnoreCaseSwitch)
+        case "compareDifferencesOnly": return flip(compareDifferencesOnlySwitch)
         case "cloudDownloads": return flip(cloudDownloadsSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
@@ -1942,6 +2005,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
         ("panes", "Panes", "rectangle.split.2x1"),
+        ("compare", "Compare", "arrow.left.arrow.right"),
         ("navigation", "Navigation", "map"),
         ("cloud", "Cloud", "icloud"),
         ("icons", "Icons", "square.grid.2x2"),
@@ -1953,7 +2017,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
         ("Filee", ["general", "window", "appearance", "access"]),
-        ("Browsing", ["browser", "sidebar", "panes", "navigation", "cloud", "search"]),
+        ("Browsing", ["browser", "sidebar", "panes", "compare", "navigation", "cloud", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
     ]

@@ -192,6 +192,18 @@ Filee asks for single folders, never for Full Disk Access. It isn't sandboxed, s
 - Settings > Folder Access lists the kept folders: + adds one ahead of time (an open panel), − forgets one (macOS's own Files & Folders switch stays as it is), Open Privacy Settings. A grant lists again every pane macOS had refused.
 - QA (`access` suite): the op `folderAccess` lists a fixture folder as refused (QA can't answer a real prompt), grants and revokes folders without a panel, and the suite checks the message, both buttons, the link, state.json and the Settings pane, in light and dark.
 
+### 3.7 Compare Panes (DJ, 21st December 2026, roadmap item 8)
+
+The 2 panes' folders side by side, by name, presence, size and date. Metadata only: nothing is read inside a file, nothing is copied or synced.
+
+- **Turned on** from the top bar's Compare button (Panes capsule), View > Compare Panes, the palette, or the empty-space right-click menu's Compare submenu. It turns on Dual Pane if needed. Off again from the same places, the compare bar's ✕, Single Pane, or Settings.
+- **Marks.** After each name (list and columns), in a thumbnail's top left corner: ⊕ green, only in this pane; ↑ orange, newer than the other pane's copy; ↓ grey, older; ≠ red, the same date but not the same size, or a folder against a file. An item that is the same in both panes fades a little. The tooltip and VoiceOver say what differs ("Newer than the other pane's copy, and bigger").
+- **Rules** (FileeCore `PaneCompare`): names match after Unicode normalisation (NFD and NFC are 1 name) and, by default, without case, as on APFS. Folders and packages are compared by name only (their dates change with every file inside). Dates more than 2 s apart are newer or older (FAT and SMB round times); a date of 0 is unknown and never newer. Invisible files only while they're shown. The whole listing counts, whatever the filter or the type buttons show.
+- **The compare bar**, under each pane's path: the pane's counts ("1 only here · 1 newer · 2 differ · 3 same"), **Select Differences** (only here, newer, older, different), **Differences Only** (both panes hide what is the same; also View > Show Differences Only), and ✕. A pane where everything is hidden says "Everything here is the same in the other pane", with Show All.
+- **It follows the panes**: another folder, a change on disk, a setting: compared again each time (50,000 items in well under a second). The same folder in both panes, a search, or a folder that can't be read: the bar says why and nothing is marked.
+- Settings > Compare: `comparePanes` (the feature), `compareSizes`, `compareDates`, `compareIgnoreCase` (all on), `compareDifferencesOnly` (off: the start state of the checkbox).
+- QA (`compare` suite): folders CL and CR with every case; the marks as each row draws them, the counts, Select Differences, Differences Only, a change on disk, each setting, another folder, thumbnails and columns, every mouse route, in light and dark.
+
 ---
 
 ## 4. Keyboard

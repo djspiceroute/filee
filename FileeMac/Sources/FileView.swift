@@ -185,6 +185,8 @@ final class NameCellView: NSTableCellView {
     let name = NSTextField(labelWithString: "")
     /// Cloud status after the name (SPEC 3, Cloud status): hidden outside cloud folders and when all is synced.
     let cloud = CloudBadgeView()
+    /// Compare Panes (SPEC 3.7): only here, newer, older or different, after the name (and the cloud badge).
+    let compare = CompareBadgeView()
     var indent: CGFloat = 0
 
     override init(frame: NSRect) {
@@ -200,6 +202,7 @@ final class NameCellView: NSTableCellView {
         addSubview(icon)
         addSubview(name)
         addSubview(cloud)
+        addSubview(compare)
         imageView = icon
         textField = name
     }
@@ -209,6 +212,19 @@ final class NameCellView: NSTableCellView {
 
     func showCloud(_ badge: CloudStatus.Badge?) {
         cloud.show(badge, size: Self.cloudSize, selected: backgroundStyle == .emphasized)
+        needsLayout = true
+    }
+
+    /// The compare mark of the row's path; an item that is the same in both panes fades a little instead.
+    func showCompare(_ path: String) {
+        let e = CompareMarks.entry(for: path)
+        compare.show(e, size: Self.cloudSize, selected: backgroundStyle == .emphasized)
+        if e?.mark == .same {
+            alphaValue = min(alphaValue, 0.55)
+            toolTip = e?.detail
+        } else {
+            toolTip = nil
+        }
         needsLayout = true
     }
 
@@ -223,17 +239,24 @@ final class NameCellView: NSTableCellView {
         let x = icon.frame.maxX + 6
         let fh = name.intrinsicContentSize.height
         // The badge sits right after the name (a short name) or at the column's end (a long one, truncated before it).
-        let b = cloud.isHidden ? 0 : Self.cloudSize
-        let room = max(0, bounds.width - x - 2 - (b > 0 ? b + 5 : 0))
+        let s = Self.cloudSize
+        let badges = [cloud, compare].filter { !$0.isHidden }
+        let b = badges.isEmpty ? 0 : CGFloat(badges.count) * (s + 4) + 1
+        let room = max(0, bounds.width - x - 2 - b)
         let nameWidth = b > 0 ? min(room, ceil(name.intrinsicContentSize.width) + 2) : room
         name.frame = NSRect(x: x, y: (h - fh) / 2, width: nameWidth, height: fh)
-        cloud.frame = NSRect(x: name.frame.maxX + 4, y: (h - b) / 2, width: b, height: b)
+        var bx = name.frame.maxX + 4
+        for v in badges {
+            v.frame = NSRect(x: bx, y: (h - s) / 2, width: s, height: s)
+            bx += s + 4
+        }
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
             name.textColor = backgroundStyle == .emphasized ? Theme.accentFillText : Theme.fg
             cloud.setSelected(backgroundStyle == .emphasized)
+            compare.setSelected(backgroundStyle == .emphasized)
         }
     }
 }

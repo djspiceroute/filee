@@ -2585,11 +2585,12 @@ def suite_appicon() -> int:
         fails += not cond
         print(f"   {'✅' if cond else '❌'} {label}", file=sys.stdout if cond else sys.stderr)
 
-    root = Path(__file__).resolve().parent
+    root = ROOT
+    bundle = ROOT / "build/Filee.app"
     ok(subprocess.run([sys.executable, str(root / "app_icon.py"), "--check"], capture_output=True).returncode == 0,
        "AppIcon.icon matches assets/AppIcon.svg and AppIcon-dark.svg")
-    res = APP / "Contents/Resources"
-    info = plistlib.loads((APP / "Contents/Info.plist").read_bytes())
+    res = bundle / "Contents/Resources"
+    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     ok(info.get("CFBundleIconName") == "AppIcon", "Info.plist names the asset-catalog icon (CFBundleIconName AppIcon)")
     ok((res / f"{info.get('CFBundleIconFile', 'AppIcon')}.icns").is_file() or (res / "AppIcon.icns").is_file(),
        "AppIcon.icns fallback compiled from the .icon")

@@ -53,13 +53,66 @@ def gradient(stops):
             "orientation": {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 1}}}
 
 
+def outline(points, width):
+    """The filled outline of a 2-segment polyline stroked with round caps and a round join: [(command, args)].
+
+    A filled path, not a stroke: actool's flattened AppIcon.icns drew the stroked SVGs with broken shapes.
+    """
+    (ax, ay), (bx, by), (cx, cy) = points
+    r = width / 2
+
+    def unit(x, y):
+        n = (x * x + y * y) ** 0.5
+        return x / n, y / n
+
+    d1, d2 = unit(bx - ax, by - ay), unit(cx - bx, cy - by)
+    # The outer side is the one away from the other end: normals that point away from the chevron's inside.
+    n1, n2 = (-d1[1], d1[0]), (-d2[1], d2[0])
+    if n1[0] * (cx - ax) + n1[1] * (cy - ay) > 0:
+        n1, n2 = (-n1[0], -n1[1]), (-n2[0], -n2[1])
+
+    def at(px, py, n, k=1):
+        return px + k * r * n[0], py + k * r * n[1]
+
+    def sweep(u, v):  # SVG arc sweep-flag: 1 if turning from u towards v is clockwise on screen (y down)
+        return 1 if u[0] * v[1] - u[1] * v[0] > 0 else 0
+
+    # Inner corner: where the 2 inner offset lines meet.
+    p1, p2 = at(ax, ay, n1, -1), at(bx, by, n2, -1)
+    denom = d1[0] * d2[1] - d1[1] * d2[0]
+    t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / denom
+    inner = (p1[0] + t * d1[0], p1[1] + t * d1[1])
+    return [
+        ("M", [at(ax, ay, n1)]),
+        ("L", [at(bx, by, n1)]),
+        ("A", [r, sweep(n1, n2), at(bx, by, n2)]),
+        ("L", [at(cx, cy, n2)]),
+        ("A", [r, sweep(n2, d2), at(cx, cy, n2, -1)]),
+        ("L", [inner]),
+        ("L", [at(ax, ay, n1, -1)]),
+        ("A", [r, sweep((-n1[0], -n1[1]), (-d1[0], -d1[1])), at(ax, ay, n1)]),
+    ]
+
+
+def path_data(parts):
+    def pt(p):
+        return f"{p[0]:.2f},{p[1]:.2f}"
+    out = []
+    for cmd, args in parts:
+        if cmd == "A":
+            r, flag, end = args
+            out.append(f"A{r:.2f},{r:.2f} 0 0 {flag} {pt(end)}")
+        else:
+            out.append(cmd + pt(args[0]))
+    return " ".join(out) + " Z"
+
+
 def layer_svg(points, width, hex_colour):
     """One chevron on the full 1024 canvas. The plate now fills the canvas, so plate units scale by 10.24."""
     k = CANVAS / PLATE
-    pts = " ".join(f"{x * k:g},{y * k:g}" for x, y in points)
+    d = path_data(outline([(x * k, y * k) for x, y in points], width * k))
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{CANVAS}" height="{CANVAS}" viewBox="0 0 {CANVAS} {CANVAS}">'
-            f'<polyline points="{pts}" fill="none" stroke="{hex_colour}" stroke-width="{width * k:g}" '
-            f'stroke-linecap="round" stroke-linejoin="round"/></svg>\n')
+            f'<path d="{d}" fill="{hex_colour}"/></svg>\n')
 
 
 def build():

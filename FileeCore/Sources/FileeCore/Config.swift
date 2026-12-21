@@ -130,6 +130,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var transferRecovery: Bool
     /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
     public var safeQuit: Bool
+    /// The name-clash sheet (SPEC 5.8) shows both items side by side: preview, kind, date and size, which one is newer.
+    /// Off: a short question with the same answers.
+    public var clashSheetDetails: Bool
     /// The transfer queue (SPEC 5.7): 1 copy or move per disk at a time, the others wait in order. Off: all at once.
     public var transferQueue: Bool
     /// Window > Transfers keeps the last 100 transfers in a History tab, with Retry (`run/transfer-history.json`).
@@ -211,6 +214,7 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = true
         transferRecovery = true
         safeQuit = true
+        clashSheetDetails = true
         transferQueue = true
         transferHistory = true
         driveBar = true
@@ -283,6 +287,7 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
         transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
         safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
+        clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
         transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
         transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar

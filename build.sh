@@ -34,7 +34,8 @@ mkdir -p "$RES" build
 
 if $TEST; then
   echo "🧪 FileeCore tests"
-  (cd FileeCore && swift test 2>&1 | grep -E "Executed .* tests|error:" | tail -3)
+  # The failing tests' own lines first (the last 3 lines alone hid which tests failed), then the totals.
+  (cd FileeCore && swift test 2>&1 | grep -E "Executed .* tests|error:" | tail -40)
 fi
 
 # 1. App icon: the Path chevrons (DJ's final pick, 20th December 2026), layered for Icon Composer so macOS 26 draws

@@ -1705,6 +1705,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // Its compare marks go with it: no other window draws them, no stale badge later.
+        endCompare()
         AppDelegate.shared.saveState()
         AppDelegate.shared.windowClosed(self)
     }

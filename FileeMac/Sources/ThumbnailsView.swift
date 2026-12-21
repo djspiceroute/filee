@@ -81,8 +81,8 @@ final class ThumbItem: NSCollectionViewItem {
         cloud.show(badge, size: 16, selected: isSelected && activePane)
     }
 
-    func showCompare(_ path: String) {
-        let e = CompareMarks.entry(for: path)
+    func showCompare(_ path: String, owner: AnyObject?) {
+        let e = CompareMarks.entry(for: path, owner: owner)
         compare.show(e, size: 16, selected: isSelected && activePane)
         if e?.mark == .same { view.alphaValue = min(view.alphaValue, 0.55) }
         view.toolTip = e?.mark == .same ? e?.detail : nil
@@ -298,7 +298,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
-        cell.showCompare(it.path)
+        cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
         cell.activePane = activePane
         cell.updateSelection()
         let size = thumbSize
@@ -388,7 +388,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
             guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
             cell.showCloud(CloudStatusCache.shared.badge(for: items[ip.item]))
             cell.view.alphaValue = CutState.contains(cell.path) ? 0.45 : 1
-            cell.showCompare(cell.path)
+            cell.showCompare(cell.path, owner: CompareMarks.owner(of: delegate))
         }
     }
 

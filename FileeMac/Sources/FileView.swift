@@ -216,8 +216,8 @@ final class NameCellView: NSTableCellView {
     }
 
     /// The compare mark of the row's path; an item that is the same in both panes fades a little instead.
-    func showCompare(_ path: String) {
-        let e = CompareMarks.entry(for: path)
+    func showCompare(_ path: String, owner: AnyObject?) {
+        let e = CompareMarks.entry(for: path, owner: owner)
         compare.show(e, size: Self.cloudSize, selected: backgroundStyle == .emphasized)
         if e?.mark == .same {
             alphaValue = min(alphaValue, 0.55)

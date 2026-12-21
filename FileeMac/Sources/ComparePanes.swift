@@ -15,10 +15,14 @@ enum CompareMarks {
     /// Each window's marks, so 2 windows comparing at once don't wipe each other's.
     private static var byOwner: [ObjectIdentifier: [String: Entry]] = [:]
 
-    static func entry(for path: String) -> Entry? {
-        for marks in byOwner.values { if let e = marks[path] { return e } }
-        return nil
+    /// The mark of `path` in 1 window's compare: another window comparing the same folder elsewhere doesn't count.
+    static func entry(for path: String, owner: AnyObject?) -> Entry? {
+        guard let owner else { return nil }
+        return byOwner[ObjectIdentifier(owner)]?[path]
     }
+
+    /// The window of the pane a file view shows: the owner of the marks it draws.
+    static func owner(of delegate: FileViewDelegate?) -> AnyObject? { (delegate as? PaneController)?.window }
 
     static func set(_ marks: [String: Entry], owner: AnyObject) {
         let id = ObjectIdentifier(owner)
@@ -340,7 +344,7 @@ enum CompareQA {
             }
             return nil
         }
-        return markName(CompareMarks.entry(for: item.path)?.mark)
+        return markName(CompareMarks.entry(for: item.path, owner: p.window)?.mark)
     }
 
     static func check(_ step: [String: Any], window wc: BrowserWindowController) -> Bool {
@@ -365,7 +369,7 @@ enum CompareQA {
                 case "compareMarks":
                     for (name, mark) in want as? [String: String] ?? [:] {
                         let path = (p.path as NSString).appendingPathComponent(name)
-                        ok = ok && markName(CompareMarks.entry(for: path)?.mark) == mark
+                        ok = ok && markName(CompareMarks.entry(for: path, owner: wc)?.mark) == mark
                     }
                 case "compareDrawn":
                     for (name, mark) in want as? [String: String] ?? [:] { ok = ok && drawnBadge(name, pane: p) == mark }
@@ -387,7 +391,7 @@ enum CompareQA {
         var out: [String: Any] = ["on": wc.compare != nil, "note": wc.compare?.note ?? ""]
         for (i, p) in wc.panes.enumerated() {
             var marks: [String: String] = [:]
-            for it in p.folderModel.items { marks[it.name] = markName(CompareMarks.entry(for: it.path)?.mark) }
+            for it in p.folderModel.items { marks[it.name] = markName(CompareMarks.entry(for: it.path, owner: wc)?.mark) }
             out["\(i)"] = ["summary": p.compareBar.text.stringValue, "marks": marks, "visible": p.folderModel.visible.map(\.name),
                            "bar": NSStringFromRect(p.compareBar.frame), "hidden": p.compareBar.isHidden]
         }

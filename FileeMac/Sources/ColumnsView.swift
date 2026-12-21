@@ -323,7 +323,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
-        cell.showCompare(it.path)
+        cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
         return cell
     }
 

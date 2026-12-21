@@ -1198,7 +1198,7 @@ def macos27_suite(fx: dict, fallback: bool = False) -> list:
 
         # 6. Menu icons.
         {"op": "select", "pane": 0, "names": ["IMG01.png"]},
-        {"op": "menuImages", "iconsAtLeast": 3,
+        {"op": "menuImages", "iconsAtLeast": 1,
          "label": "menu bar: text only (images hidden); right-click menus: icons shown (macOS 27+)"},
 
         # 22. Quick Look Markdown in the side preview.

@@ -2,7 +2,8 @@ import AppKit
 import FileeCore
 
 /// Menu icons on macOS 27 (roadmap item 6). From macOS 27 AppKit hides a menu item's image unless the app says
-/// otherwise (`NSMenuItem.preferredImageVisibility`): Filee's Phosphor icons vanished from its right-click menus.
+/// otherwise (`NSMenuItem.preferredImageVisibility`), so the icons Filee puts in its menus (Share, Open With's apps,
+/// the path and sidebar folder menus) would vanish with a macOS 27 SDK build.
 /// Filee's rule (`MacOSCompat.menuImagesVisible`): text only in the menu bar, icons in right-click and pop-up menus.
 ///
 /// Every item gets the rule as it joins a menu (NSMenu's did-add-item notification), so the many places that build a

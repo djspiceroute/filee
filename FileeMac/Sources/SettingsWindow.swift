@@ -54,6 +54,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var thumbnailSizeSlider: NSSlider?
     private var newTodayMarkerSwitch: NSSwitch?
     private var windowCornersPopup: NSPopUpButton?
+    /// The line under Window corners when Square can't be used on this macOS (QA reads it).
+    private(set) var windowCornersNote: NSTextField?
     private var cornerRadiusSlider: NSSlider?
     private var fontSizeValueLabel: NSTextField?
     private var sidebarFontSizeValueLabel: NSTextField?
@@ -717,12 +719,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.newTodayMarker,
                 store: { self.newTodayMarkerSwitch = $0 },
                 action: #selector(toggleNewTodayMarker(_:))),
-            labeledPicker(
-                title: "Window corners:",
-                options: [("rounded", "Rounded"), ("square", "Square")],
-                initial: Theme.settings.windowCorners,
-                store: { self.windowCornersPopup = $0 },
-                action: #selector(changeWindowCorners(_:))),
+            windowCornersRow(),
             labeledSlider(
                 title: "Corner radius:",
                 range: 0...10,
@@ -841,6 +838,32 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     /// 1 labeled popup, title + choices, stacked like labeledSwitch.
+    /// Window corners: Rounded or Square. On a macOS the square-corner override isn't tested on (or can't work on),
+    /// Square is greyed and a line under the menu says why; the setting itself is kept for a Mac where it works.
+    private func windowCornersRow() -> NSView {
+        let row = labeledPicker(
+            title: "Window corners:",
+            options: [("rounded", "Rounded"), ("square", "Square")],
+            initial: Theme.settings.windowCorners,
+            store: { self.windowCornersPopup = $0 },
+            action: #selector(changeWindowCorners(_:)))
+        guard let note = WindowCorners.unavailableNote, let popup = windowCornersPopup else { return row }
+        popup.autoenablesItems = false
+        popup.item(at: 1)?.isEnabled = false
+        popup.item(at: 1)?.toolTip = note
+        popup.toolTip = note
+        let caption = NSTextField(wrappingLabelWithString: note)
+        caption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        caption.textColor = .secondaryLabelColor
+        caption.preferredMaxLayoutWidth = 360
+        windowCornersNote = caption
+        let stack = NSStackView(views: [row, caption])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        return stack
+    }
+
     private func labeledPicker<T: Hashable>(title: String, options: [(T, String)], initial: T,
                                              store: (NSPopUpButton) -> Void, action: Selector) -> NSView {
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)

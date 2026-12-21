@@ -1,5 +1,6 @@
 import AppKit
 import FileeCore
+import QuickLookThumbnailing
 
 /// Scripted checks, used only when FILEE_QA points to a script (JSON steps). Drives the real app: key
 /// events go through the same path as the keyboard. Writes report.json and screenshots to FILEE_QA_OUT.
@@ -144,6 +145,33 @@ final class QAHarness {
             if let sub = item.submenu { titles += menuTitles(sub) }
             return titles
         }
+    }
+
+    /// A window's corner answer: the 3 px square mask, none (AppKit's rounded shape), or no override at all where
+    /// the macOS isn't tested (the round fallback).
+    private func cornersAsExpected(_ w: NSWindow, square: Bool) -> Bool {
+        guard WindowCorners.installed else { return !WindowCorners.overrides(w) }
+        guard WindowCorners.overrides(w) else { return false }
+        let mask = w.perform(WindowCorners.maskSelector)?.takeUnretainedValue() as? NSImage
+        return square ? mask?.size == NSSize(width: 3, height: 3) : mask == nil
+    }
+
+    /// Every item of a menu and its submenus.
+    private func allItems(_ menu: NSMenu) -> [NSMenuItem] {
+        menu.items.flatMap { [$0] + ($0.submenu.map(allItems) ?? []) }
+    }
+
+    /// A gray copy of an image at a fixed size, for comparing 2 renderings.
+    private func grayPixels(_ cg: CGImage, side: Int = 128) -> [UInt8] {
+        var px = [UInt8](repeating: 0, count: side * side)
+        px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return px
     }
 
     // MARK: Steps
@@ -560,6 +588,108 @@ final class QAHarness {
                 }
             }
             poll()
+
+        case "cornersAll":
+            // The square-corner crash test (roadmap item 3): every Filee window and panel open now answers as
+            // settings.json and the macOS gate say. "installed": whether the override must be in place (false on an
+            // untested macOS: FILEE_QA_MACOS). "note": whether Settings shows the "not tested" line under Window corners.
+            let square = Theme.settings.windowCorners == "square"
+            let mine = NSApp.windows.filter { $0 is FileeWindow || $0 is FileePanel }
+            let wrong = mine.filter { !cornersAsExpected($0, square: square) }.map { String(describing: type(of: $0)) + " " + $0.title }
+            var ok = wrong.isEmpty && mine.count >= (step["atLeast"] as? Int ?? 1)
+            if let v = step["installed"] as? Bool { ok = ok && WindowCorners.installed == v }
+            if let v = step["effective"] as? String { ok = ok && (WindowCorners.square ? "square" : "rounded") == v }
+            // The note's words, and (once Settings has drawn its Appearance pane) the line under the menu.
+            let note = WindowCorners.unavailableNote
+            let line = SettingsWindowController.shared.windowCornersNote?.stringValue
+            if let v = step["note"] as? Bool { ok = ok && (note != nil) == v && (line == nil || line == note) }
+            record(step, ok: ok, ["windows": mine.map { String(describing: type(of: $0)) + " " + $0.title }, "wrong": wrong,
+                                  "installed": WindowCorners.installed, "macOS": WindowCorners.system.description,
+                                  "effective": WindowCorners.square ? "square" : "rounded", "note": note ?? "", "settingsLine": line ?? ""])
+            done()
+
+        case "menuImages":
+            // Menu icons on macOS 27 (roadmap item 6): every item in the menu bar's tree hides its image (text only),
+            // every item of the right-click menus (on the selection, on the empty area) shows it, and those menus do
+            // have icons. Before macOS 27 there is nothing to set: "unsupported", and the step passes.
+            guard MenuImages.supported, let bar = NSApp.mainMenu else {
+                record(step, ["visibility": "unsupported", "macOS": WindowCorners.system.description])
+                done()
+                return
+            }
+            // Menus filled when they open, as a click would.
+            for top in bar.items { if let m = top.submenu { m.delegate?.menuNeedsUpdate?(m); m.update() } }
+            if let go = bar.item(withTitle: "Go")?.submenu, let recent = go.item(withTitle: "Recent Folders")?.submenu {
+                RecentFoldersMenu.shared.fill(recent)
+            }
+            let barItems = allItems(bar).filter { !$0.isSeparatorItem }
+            let barShown = barItems.filter { MenuImages.visibility(of: $0) != "hidden" }.map(\.title)
+            let p = pane(step)
+            var context: [NSMenuItem] = []
+            for menu in [wc.contextMenu(for: p.selectedItems, in: p), wc.contextMenu(for: [], in: p)] {
+                context += allItems(menu).filter { !$0.isSeparatorItem }
+            }
+            let contextHidden = context.filter { MenuImages.visibility(of: $0) != "visible" }.map(\.title)
+            let withIcons = context.filter { $0.image != nil }.count
+            let ok = barShown.isEmpty && contextHidden.isEmpty && withIcons >= (step["iconsAtLeast"] as? Int ?? 1)
+            record(step, ok: ok, ["menuBarItems": barItems.count, "menuBarNotHidden": Array(barShown.prefix(20)),
+                                  "contextItems": context.count, "contextNotVisible": Array(contextHidden.prefix(20)),
+                                  "contextWithIcons": withIcons, "macOS": WindowCorners.system.description])
+            done()
+
+        case "quickLookMarkdown":
+            // Quick Look's Markdown (roadmap item 22): the same text as "<name>.md" and "<name>.txt", each drawn by
+            // Quick Look. Where it renders Markdown (macOS 27.3+: headings, lists, no "#"), the 2 pictures differ;
+            // as plain text they'd match. Both are saved (<shot>-md.png, <shot>-txt.png). Before 27.3 the step only
+            // records what it saw. "path": the .md file; the .txt copy goes beside the report.
+            let md = URL(fileURLWithPath: (step["path"] as? String ?? "").expandingHome)
+            let txt = out.appendingPathComponent(md.deletingPathExtension().lastPathComponent + ".txt")
+            try? FileManager.default.removeItem(at: txt)
+            try? FileManager.default.copyItem(at: md, to: txt)
+            let shot = step["name"] as? String ?? "quicklook-markdown"
+            let expectRendered = MacOSCompat.quickLookRendersMarkdown(on: WindowCorners.system)
+            var images: [String: CGImage] = [:]
+            var kinds: [String: String] = [:]
+            let group = DispatchGroup()
+            for (tag, url) in [("md", md), ("txt", txt)] {
+                group.enter()
+                let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 256, height: 256), scale: 2,
+                                                           representationTypes: .thumbnail)
+                QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
+                    DispatchQueue.main.async {
+                        if let rep {
+                            images[tag] = rep.cgImage
+                            kinds[tag] = rep.type == .thumbnail ? "thumbnail" : rep.type == .lowQualityThumbnail ? "lowQuality" : "icon"
+                        }
+                        group.leave()
+                    }
+                }
+            }
+            group.notify(queue: .main) {
+                var info: [String: Any] = ["kinds": kinds, "macOS": WindowCorners.system.description, "expectRendered": expectRendered]
+                var ok = images["md"] != nil
+                for (tag, cg) in images {
+                    let rep = NSBitmapImageRep(cgImage: cg)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: self.out.appendingPathComponent("\(shot)-\(tag).png"))
+                }
+                if let a = images["md"], let b = images["txt"] {
+                    let x = self.grayPixels(a), y = self.grayPixels(b)
+                    let differ = Swift.zip(x, y).filter { abs(Int($0) - Int($1)) > 24 }.count
+                    let share = Double(differ) / Double(x.count)
+                    info["differentPixels"] = (share * 1000).rounded() / 1000
+                    if expectRendered { ok = ok && share > (step["minDifference"] as? Double ?? 0.01) }
+                } else if expectRendered {
+                    ok = false
+                }
+                // The side preview shows the same file through QLPreviewView.
+                if let want = step["previewPath"] as? String {
+                    let got = self.wc.qaPreviewPath
+                    info["previewPath"] = got ?? ""
+                    ok = ok && got == URL(fileURLWithPath: want.expandingHome).path
+                }
+                self.record(step, ok: ok, info)
+                done()
+            }
 
         case "folderAccess":
             // Per-folder access (SPEC 3.6). QA can't answer macOS's prompt, so "deny" lists a folder as macOS privacy
@@ -2079,9 +2209,9 @@ final class QAHarness {
                 && p.crumbs.fontSize == Theme.listSize
         }
         if let c = step["corners"] as? String, let w = wc.window {
-            // Square: the window answers with the 3 px mask. Rounded: with none, and AppKit draws its own shape.
-            let mask = w.perform(WindowCorners.maskSelector)?.takeUnretainedValue() as? NSImage
-            ok = ok && Theme.settings.windowCorners == c && (c == "square" ? mask?.size == NSSize(width: 3, height: 3) : mask == nil)
+            // settings.json says c. Where the override is in place (a tested macOS), square answers with the 3 px mask
+            // and rounded with none. Elsewhere the window has no override at all, whatever the setting.
+            ok = ok && Theme.settings.windowCorners == c && cornersAsExpected(w, square: c == "square")
         }
         if let r = step["radius"] as? Double { ok = ok && Theme.radius() == CGFloat(r) && Theme.radius(12) == CGFloat(r * 3) }
         if let s = step["sidebarSelected"] as? String { ok = ok && wc.sidebar.selectedRow?.path == canonicalFolder(s.expandingHome) }

@@ -1473,6 +1473,99 @@ def menus_suite(fx: dict) -> list:
     return steps
 
 
+def macos27_suite(fx: dict, fallback: bool = False) -> list:
+    """macOS 27.3 fixes (roadmap PR R1b: items 3, 6, 22), shot in light and dark.
+    3: the square-corner override is gated by macOS version. On a tested macOS it is in place, and every Filee window
+       and panel (main window, Settings, Get Info, Batch Rename, command palette) answers as settings.json says through
+       open, square/rounded flips, theme switches and resizes: the crash test. "macos27-fallback" runs the same app with
+       FILEE_QA_MACOS=27.4 (an untested release): no override at all, the system's rounded corners, Square greyed in
+       Settings with a line saying why.
+    6: menu icons: text only in the menu bar, icons in right-click menus (macOS 27 hides them unless told).
+    22: Quick Look renders Markdown (macOS 27.3+): the side preview shows a .md file, and Quick Look draws it unlike the
+       same text as .txt."""
+    A = fx["A"]
+    md = ""
+    if A:
+        folder = Path(A).parent / "markdown"
+        folder.mkdir(parents=True, exist_ok=True)
+        md = str(folder / "release-notes.md")
+        Path(md).write_text("# Release notes\n\n## What's new\n\n- **Square corners** gated by macOS version\n"
+                            "- Menu icons in right-click menus\n- Markdown previews\n\n> Quick Look draws this.\n\n"
+                            "```\nfilee status --json\n```\n\n| Item | State |\n|---|---|\n| 3 | done |\n", encoding="utf-8")
+    pre = "fallback-" if fallback else ""
+    gate = {"installed": False, "note": True} if fallback else {"note": False}
+
+    def shots(name: str, **kw) -> dict:
+        return {"op": "shots", "name": "macos27-" + pre + name, **kw}
+
+    def corners(label: str, effective: str, at_least: int = 1) -> dict:
+        eff = "rounded" if fallback else effective
+        return {"op": "cornersAll", "label": label, "effective": eff, "atLeast": at_least, **gate}
+
+    steps = [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "settings", "set": {"windowCorners": "rounded", "cornerRadius": 4}},
+        corners("rounded by default: no square mask on any window", "rounded"),
+        {"op": "settings", "set": {"windowCorners": "square", "cornerRadius": 0}},
+        corners("settings.json Square: the main window squares (fallback: stays rounded, no override)", "square"),
+        shots("01-main-square"),
+        # Every other Filee window and panel, open together with Square on.
+        {"op": "settingsShow", "pane": "appearance"},
+        {"op": "settingsShots", "pane": "appearance", "name": "macos27-" + pre + "02-settings-corners", "keepOpen": True},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "key", "keys": "cmd+i"},
+        {"op": "wait", "ms": 500},
+        {"op": "shots", "target": "info", "name": "macos27-" + pre + "03-info-square"},
+        {"op": "select", "pane": 0, "names": ["IMG01.png", "IMG02.png"]},
+        {"op": "key", "keys": "cmd+r"},
+        {"op": "wait", "ms": 400},
+        {"op": "shots", "target": "rename", "name": "macos27-" + pre + "04-rename-square"},
+        corners("main window, Settings, Get Info and Batch Rename all answer the same", "square", 3),
+        {"op": "renameCancel"},
+        {"op": "wait", "ms": 300},
+        {"op": "paletteOpen"},
+        corners("the command palette too", "square", 2),
+        {"op": "paletteClose"},
+    ]
+    # Flip square and rounded, switch the theme and resize, 6 times: no crash, every window still answers right.
+    for i in range(6):
+        sq = i % 2 == 0
+        steps += [
+            {"op": "settings", "set": {"windowCorners": "rounded" if sq else "square"}},
+            {"op": "theme", "theme": "dark" if sq else "light", "quiet": True},
+            {"op": "window", "width": 1200 if sq else 1400, "height": 800 if sq else 900},
+            {"op": "wait", "ms": 150},
+            corners(f"flip {i + 1}: still alive, every window right", "rounded" if sq else "square", 2),
+        ]
+    steps += [
+        {"op": "settings", "set": {"windowCorners": "square"}},
+        shots("05-after-flips"),
+        {"op": "infoClose"},
+        {"op": "settings", "set": {"windowCorners": "rounded", "cornerRadius": 4}},
+        corners("back to rounded", "rounded"),
+
+        # 6. Menu icons.
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "menuImages", "iconsAtLeast": 1,
+         "label": "menu bar: text only (images hidden); right-click menus: icons shown (macOS 27+)"},
+
+        # 22. Quick Look Markdown in the side preview.
+        {"op": "navigate", "pane": 0, "path": str(Path(md).parent) if md else A},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "select", "pane": 0, "names": ["release-notes.md"]},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "the preview shows the Markdown file's details", "preview": True,
+         "previewContains": ["release-notes.md", "Kind:", "Type: net.daringfireball.markdown"]},
+        {"op": "quickLookMarkdown", "path": md, "previewPath": md, "name": "macos27-" + pre + "06-quicklook",
+         "label": "Quick Look renders Markdown (27.3+): the .md draws unlike the same text as .txt; the preview shows it"},
+        shots("07-preview-markdown"),
+        {"op": "windowShot", "name": "macos27-" + pre + "07-preview-markdown-window"},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "expect", "label": "the preview hides again", "preview": False},
+    ]
+    return steps
+
+
 def select_suite(fx: dict) -> list:
     """Roadmap R2: Select by Pattern (Edit menu, ⌃⌘A, the empty-space right-click) and the search box's Names /
     Contents switch, with their Settings rows. Shots in light and dark (select-<n>-light.png, -dark.png). Only the
@@ -2193,6 +2286,8 @@ def suites(fx: dict) -> dict:
         "topbar": topbar_suite(fx),
         "actions": actions_suite(fx),
         "menus": menus_suite(fx),
+        "macos27": macos27_suite(fx),
+        "macos27-fallback": macos27_suite(fx, fallback=True),
         "navigation": navigation_suite(fx),
         "info": info_suite(fx),
         "select": select_suite(fx),
@@ -3020,12 +3115,18 @@ def window_shots(out: Path, stop: threading.Event):
         stop.wait(0.1)
 
 
+# Extra environment for a suite. macos27-fallback: Filee acts as on macOS 27.4, a release the square-corner override
+# isn't tested on (QA only: MacOSCompat.current reads FILEE_QA_MACOS only under FILEE_QA).
+SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}}
+
+
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     script = out / "steps.json"
     script.write_text(json.dumps(steps, indent=2), encoding="utf-8")
     env = dict(os.environ)
     env.update({"FILEE_HOME": str(home), "FILEE_QA": str(script), "FILEE_QA_OUT": str(out), "FILEE_QA_CONFLICT": "keepBoth"})
+    env.update(SUITE_ENV.get(name, {}))
     env.pop("PYTHONPATH", None)
     start = time.time()
     stop = threading.Event()

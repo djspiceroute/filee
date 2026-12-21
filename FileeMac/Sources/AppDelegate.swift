@@ -25,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
+        // Before any window or menu exists: the square-corner override (tested macOS only) and the menu image rule.
+        WindowCorners.install()
+        MenuImages.start()
         var t = Profile.mark("launch: main → willFinish", launchStart)
         config.ensureDefaults(keybindingsText: CommandCatalog.defaultFileText)
         loadConfig(initial: true)
@@ -726,6 +729,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(wTop)
         NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = main
+        // Text only in the menu bar (macOS 27 rule, roadmap item 6); submenus added later follow MenuImages' observer.
+        MenuImages.apply(to: main, in: .menuBar)
         // File > Share follows the selection: made again each time the File menu opens.
         main.item(withTitle: "File")?.submenu?.delegate = FileMenuUpdater.shared
         applyFeatureMenus()

@@ -8,6 +8,15 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- macOS 27.3 fixes. **Square window corners** are gated by macOS version:
+  Filee answers AppKit's private corner question only on a release its
+  corners suite passed on (26.0 to 27.3.x). Anywhere else the windows keep
+  the system's rounded corners and Settings > Appearance greys Square with a
+  line saying why. **Menu icons**: macOS 27 hides menu images by default, so
+  Filee now says it per item: text only in the menu bar, icons in right-click
+  and pop-up menus. **Quick Look Markdown**: a QA check that the side preview
+  shows a .md file and that Quick Look draws it as Markdown on 27.3.
+  `qa.py --only macos27` and `--only macos27-fallback`.
 - **Edit > Select by Pattern…** (⌃⌘A, also on the empty-space right-click):
   wildcards (`*.pdf`, `*.jpg; *.png`) or a regular expression, Case sensitive,
   Add to selection, and the count as you type. Slow regular expressions stop

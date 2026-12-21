@@ -190,7 +190,12 @@ final class TabStrip: FlippedView {
         // A margin around each tab and its name: 8 px from the pane's edge, 4 px above and below, 14 px each side of the name.
         let h = bounds.height
         let p = (h * 0.7).rounded()
-        let maxW = max(60, min(Theme.listSize * 15, (bounds.width - 48) / CGFloat(max(1, buttons.count))))
+        // Tabs shrink to share the room before any hides behind the chevron: the room is what's left after the 8 px
+        // margins, the + (p + 4) and the 4 px gaps, so tabs at maxW always fit. A flat 48 px reserve left out the gaps,
+        // so 4 shrunk tabs overflowed by a few px once the larger type filter (PR 22) narrowed the strip (worst suite).
+        let n = CGFloat(max(1, buttons.count))
+        let reserve = 8 + 8 + p + 4 + 4 * (n - 1)
+        let maxW = max(60, min(Theme.listSize * 15, ((bounds.width - reserve) / n).rounded(.down)))
         let widths = buttons.map { min(maxW, $0.intrinsicContentSize.width + 28 + ($0.closable ? 14 : 0)) }
         let total = widths.reduce(0, +) + 4 * CGFloat(max(0, widths.count - 1))
         if bounds.width != lastWidth { revealActive = true; lastWidth = bounds.width }

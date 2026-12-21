@@ -161,8 +161,32 @@ public final class Transfer: @unchecked Sendable {
         destinationFolder = folder
     }
 
+    /// A queued job that isn't a copy or a move (Quick Actions' Make Video Smaller, SPEC 5.10): its title in the
+    /// queue ("Make Video Smaller") and its work, run in place of the copy, on the transfer's thread. The work makes
+    /// new files only: it reports through `report`, `made`, `skipped` and `failed`, and checks `cancel` and `pause`.
+    public var workTitle: String?
+    public var work: ((Transfer) -> Void)?
+    /// What the work left alone, and why ("clip.mov is already 720p or smaller").
+    public private(set) var skippedNotes: [String] = []
+
+    public func report(_ p: OperationProgress) {
+        keep(p)
+        onProgress?(p)
+    }
+
+    public func made(_ path: String) { results.append(path) }
+    public func skipped(_ note: String) { skippedNotes.append(note) }
+    public func failed(_ error: String, source: String) {
+        errors.append(error)
+        unfinished.append(source)
+    }
+
     /// Runs to the end, synchronously. Returns the undo record, or nil when nothing changed.
     public func run() -> UndoRecord? {
+        if let work {
+            work(self)
+            return results.isEmpty ? nil : .created(results)
+        }
         let title = mode == .copy ? "Copying" : "Moving"
         var progress = OperationProgress(title: title, currentName: "", itemsDone: 0, itemsTotal: sources.count, bytesDone: 0, bytesTotal: 0)
         // Totals in bytes only when data really moves (copy, or move to another volume).

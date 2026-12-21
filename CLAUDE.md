@@ -12,10 +12,14 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
+                  FolderSort (sort per folder: its own from state.json, else a folderSorts rule, else sortBy),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
                   Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
                   RecentFolders; FinderTags), FolderAccess (SPEC 3.6: refusal kinds, Grant Access…'s folder, the Files & Folders link),
-                  MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown).
+                  MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown),
+                  Workspaces (SPEC 3.7: Workspace, WorkspaceList's naming and table-edit rules, MissingFolder's words),
+                  PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
+                  MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
@@ -24,7 +28,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
                   PreviewPane (the side preview: QLPreviewView and the file's details), 
                   Corners (FileeWindow and FileePanel: square window corners from settings.json, gated by macOS version),
-                  MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus),
+                  MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus; `decorate` gives
+                  every right-click menu item its icon from FileeCore's MenuIcons: by command, else by title),
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   Toast (messages), TransferPanel (copy and move progress, and the recovery rows after a crash),
@@ -43,6 +48,13 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   CloudBadges (SPEC 3.4.1: CloudStatusCache reads on-screen rows' cloud status in the background; the
                   source is macOS or QA's StubCloudSource; FileeCore's CloudStatus holds the badge and command rules),
                   SelectPatternSheet (Edit > Select by Pattern…, ⌃⌘A: the count as you type, matched off the main thread),
+                  Workspaces (SPEC 3.7: save, open, delete with Undo; Window > Workspaces' WorkspacesMenu; the pane's
+                  Pane.replaceTabs and workspaceState; gone folders keep their tabs, Pane.modelChanged says why),
+                  ComparePanes (SPEC 3.8: CompareSession follows both panes, CompareMarks by path for every view, the
+                  compare bar; CompareQA for qa.py's compare suite),
+                  QuickActionsMenu (SPEC 5.10: the right-click Quick Actions submenu by file type, VideoInfoCache for
+                  Make Video Smaller's estimates, the video job in the transfer queue; rules and work in FileeCore's
+                  QuickActions and QuickActionWork, with QuickFixtures for tests and QA),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
@@ -74,7 +86,7 @@ screenshots.py    README screenshots (assets/screenshots/, light and dark) and t
 
 No brand logos ship with the app. Interface icons are Phosphor (MIT, credited in About Filee) and Filee's own symbols, never
 SF Symbols called directly: every icon goes through `Icons.symbol` (or `Icons.feature` for Filee's own features), and a new one
-is added to `icons.json` and copied in with `icons.py`. Brand logos: none, except Apple's own app icons (Preview, Photos, QuickTime Player, TextEdit,
+is added to `icons.json` and copied in with `icons.py`. Brand logos: none, except Locations' cloud providers (DJ, 21st December 2026: Google Drive, Dropbox, OneDrive, Proton Drive as line marks in Phosphor's style, like Finder's sidebar; `CloudLocation.symbol`) and Apple's own app icons (Preview, Photos, QuickTime Player, TextEdit,
 Pages, Numbers, Keynote) used as safe, recognizable fallbacks for the type-filter bar when no real app is
 installed for a family — see `FileTypeFilter.bundledFallbackIconName`. A folder shows its own icon in the
 sidebar from a `.filee-icon.svg` or `.filee-icon.png` inside it (`Icons.folderIconFiles`); a volume's logo
@@ -92,7 +104,11 @@ python3 release_test.py   # release.sh against fake Apple tools (the Developer I
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
 python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
+python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
+python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
+python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
+python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)

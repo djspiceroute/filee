@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 /// control never disagree.
 final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
     static let shared = SettingsWindowController()
+    /// Whether the window was made yet: a change elsewhere (Workspaces) doesn't build it just to refresh it.
+    private(set) static var created = false
 
     /// The sections' list down the left.
     static let sidebarWidth: CGFloat = 200
@@ -41,8 +43,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var iconSetPopup: NSPopUpButton?
     private var iconWeightPopup: NSPopUpButton?
     private var duotoneSwitch: NSSwitch?
+    private var menuIconsSwitch: NSSwitch?
     private var deleteNowSwitch: NSSwitch?
     private var shareMenuSwitch: NSSwitch?
+    private var quickActionsSwitch: NSSwitch?
     private var connectServerSwitch: NSSwitch?
     private var transferRecoverySwitch: NSSwitch?
     private var safeQuitSwitch: NSSwitch?
@@ -83,6 +87,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var recentSwitch: NSSwitch?
     private var tagsSwitch: NSSwitch?
     private var cloudBadgesSwitch: NSSwitch?
+    private var comparePanesSwitch: NSSwitch?
+    private var compareSizesSwitch: NSSwitch?
+    private var compareDatesSwitch: NSSwitch?
+    private var compareIgnoreCaseSwitch: NSSwitch?
+    private var compareDifferencesOnlySwitch: NSSwitch?
     private var cloudDownloadsSwitch: NSSwitch?
     // Features pane, Size Browser
     private var sizeSkipPrivateSwitch: NSSwitch?
@@ -96,6 +105,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var searchContentsSwitchToggle: NSSwitch?
     private var selectPatternModePopup: NSPopUpButton?
     private var groupByPopup: NSPopUpButton?
+    private var sortByPopup: NSPopUpButton?
+    private var sortOrderPopup: NSPopUpButton?
     private let searchScopeOptions = ["mac", "home", "folder"]
     private let searchEngineOptions = ["spotlight", "walk"]
     private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
@@ -116,6 +127,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var jumpsTable: SettingsListTable?
     // Folder Access pane
     private var accessTable: SettingsListTable?
+    // Workspaces pane: the table and the names its rows showed before an edit (WorkspaceList.edited)
+    private var workspacesTable: SettingsListTable?
+    private var workspaceRowNames: [String] = []
+    private var sidebarWorkspacesSwitch: NSSwitch?
     // Colours pane
     private var colourThemePopup: NSPopUpButton?
     private let locationRows = NSStackView()
@@ -147,6 +162,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         // leaves it at is kept in state.json (`panelSizes.settings`).
         window.contentMinSize = Self.minSize
         super.init(window: window)
+        Self.created = true
         window.delegate = self
         window.contentView = buildRoot()
         if let saved = AppDelegate.shared.panelSize("settings", min: Self.minSize, window: window) {
@@ -170,6 +186,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         window?.makeKeyAndOrderFront(nil)
         if !wasVisible { window?.center() }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Opens Settings on 1 pane (Window > Workspaces > Manage Workspaces…).
+    func show(pane id: String) {
+        show()
+        showPane(id)
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
@@ -211,10 +233,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let idx = iconSetOptions.firstIndex(of: Theme.settings.iconSet) { iconSetPopup?.selectItem(at: idx) }
         if let idx = iconWeightOptions.firstIndex(of: Theme.settings.iconWeight) { iconWeightPopup?.selectItem(at: idx) }
         duotoneSwitch?.state = Theme.settings.duotoneSymbols ? .on : .off
+        menuIconsSwitch?.state = Theme.settings.menuIcons ? .on : .off
         iconWeightPopup?.isEnabled = Theme.settings.iconSet != "system"
         duotoneSwitch?.isEnabled = Theme.settings.iconSet != "system"
         deleteNowSwitch?.state = Theme.settings.deleteImmediately ? .on : .off
         shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
+        quickActionsSwitch?.state = Theme.settings.quickActions ? .on : .off
         toolbarLabelsSwitch?.state = Theme.settings.toolbarLabels ? .on : .off
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
@@ -253,7 +277,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         providerIconsSwitch?.isEnabled = Theme.settings.sidebarLocations
         recentSwitch?.state = Theme.settings.sidebarRecent ? .on : .off
         tagsSwitch?.state = Theme.settings.sidebarTags ? .on : .off
+        sidebarWorkspacesSwitch?.state = Theme.settings.sidebarWorkspaces ? .on : .off
+        fillWorkspacesTable()
         cloudBadgesSwitch?.state = Theme.settings.cloudBadges ? .on : .off
+        comparePanesSwitch?.state = Theme.settings.comparePanes ? .on : .off
+        compareSizesSwitch?.state = Theme.settings.compareSizes ? .on : .off
+        compareDatesSwitch?.state = Theme.settings.compareDates ? .on : .off
+        compareIgnoreCaseSwitch?.state = Theme.settings.compareIgnoreCase ? .on : .off
+        compareDifferencesOnlySwitch?.state = Theme.settings.compareDifferencesOnly ? .on : .off
         cloudDownloadsSwitch?.state = Theme.settings.cloudDownloads ? .on : .off
         sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
         sizeSkipFoldersField?.stringValue = Self.foldersText(Theme.settings.sizeSkipFolders)
@@ -265,6 +296,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         searchContentsSwitchToggle?.state = Theme.settings.searchContentsSwitch ? .on : .off
         selectPatternModePopup?.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
         groupByPopup?.selectItem(at: GroupBy.allCases.firstIndex { $0.rawValue == Theme.settings.groupBy } ?? 0)
+        let sort = Theme.settings.defaultSort
+        sortByPopup?.selectItem(at: BrowserWindowController.sortTitles.firstIndex { $0.0 == sort.key } ?? 0)
+        sortOrderPopup?.selectItem(at: sort.ascending ? 0 : 1)
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
@@ -361,6 +395,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                       caption: "Also a double-click on the line between the panes, or View > Make Panes Equal Width. "
                         + "These apply to the front window and come back at the next launch."),
         ])
+        panes["workspaces"] = paneView(title: "Workspaces", rows: [
+            captioned(workspacesEditor(),
+                      caption: "A workspace keeps both panes' tabs, each with its view and sort, and the window's layout: single "
+                        + "or dual pane, the divider, the sidebar and the preview. + saves the front window as a new one; click a "
+                        + "name to rename it; ↑ ↓ set the order; − deletes. Window > Workspaces opens them, as does the sidebar."),
+            captioned(buttonRow(titles: ["Open Selected Workspace"], actions: [#selector(openSelectedWorkspace(_:))]),
+                      caption: "A folder that has gone, or is on a disk that isn't connected, keeps its tab: the tab says why, "
+                        + "with Try Again for when it's back."),
+            labeledSwitch(
+                title: "Workspaces in the sidebar",
+                caption: "Each workspace under Favourites: a click opens it, a right-click updates, renames or deletes it.",
+                initial: Theme.settings.sidebarWorkspaces,
+                store: { self.sidebarWorkspacesSwitch = $0 },
+                action: #selector(toggleSidebarWorkspaces(_:))),
+        ])
         panes["access"] = paneView(title: "Folder Access", rows: [
             captioned(accessEditor(),
                       caption: "Filee never asks for Full Disk Access. macOS asks once for each protected folder (Desktop, "
@@ -429,6 +478,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(changeGroupBy(_:))),
                       caption: "For folders without their own. View > Group By, or Sort ▾ > Group By, sets a folder's "
                         + "own, kept like its sort. A click on a group's header folds it."),
+            captioned(sortByRow(),
+                      caption: "For folders without their own. A click on a column header, or View > Sort By, gives a "
+                        + "folder its own sort, kept for that folder; Sort By > Reset to Default Sort forgets it. "
+                        + "Downloads opens newest first (settings.json folderSorts)."),
             columnsRow(),
         ])
         panes["sidebar"] = paneView(title: "Sidebar", rows: [
@@ -530,6 +583,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.shareMenu,
                 store: { self.shareMenuSwitch = $0 },
                 action: #selector(toggleShareMenu(_:))),
+            labeledSwitch(
+                title: "Quick Actions",
+                caption: "Quick Actions in the right-click menu, each only for the files it works on: Shrink PDF and "
+                    + "Combine into One PDF for PDFs; Convert to JPEG, Resize Images, Remove Photo Location and Create PDF "
+                    + "for images; Make Video Smaller (HEVC, in the transfer queue) for videos. Each makes a new file next "
+                    + "to the original, which is never changed.",
+                initial: Theme.settings.quickActions,
+                store: { self.quickActionsSwitch = $0 },
+                action: #selector(toggleQuickActions(_:))),
             labeledSwitch(
                 title: "Connect to Server",
                 caption: "Go > Connect to Server… (⌘K) mounts SMB, AFP, NFS and FTP shares through macOS, which asks "
@@ -700,6 +762,39 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 store: { self.tagsSwitch = $0 },
                 action: #selector(toggleSidebarTags(_:))),
         ])
+        // Compare Panes (SPEC 3.8, roadmap item 8): metadata only.
+        panes["compare"] = paneView(title: "Compare", rows: [
+            labeledSwitch(
+                title: "Compare Panes",
+                caption: "View > Compare Panes, the Compare button in the top bar's Panes capsule and the right-click menu's Compare: each item is marked only here, newer, older or different next to the other pane's folder. Names, sizes and dates only: nothing is read inside a file, nothing is copied.",
+                initial: Theme.settings.comparePanes,
+                store: { self.comparePanesSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Compare sizes",
+                caption: "Files of the same name and date but not the same size are marked different (\u{2260}).",
+                initial: Theme.settings.compareSizes,
+                store: { self.compareSizesSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Compare dates",
+                caption: "A file changed more than 2 seconds apart from the other pane's copy is marked newer (\u{2191}) or older (\u{2193}); 2 seconds, as FAT disks and network shares round times. Folders are compared by name only.",
+                initial: Theme.settings.compareDates,
+                store: { self.compareDatesSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Ignore case in names",
+                caption: "Report.pdf and report.pdf are the same item, as on Mac disks. Off: for case-sensitive disks, where they are 2 items.",
+                initial: Theme.settings.compareIgnoreCase,
+                store: { self.compareIgnoreCaseSwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+            labeledSwitch(
+                title: "Start with Differences Only",
+                caption: "Compare Panes hides what is the same in both panes from the start. The checkbox in the compare bar turns it on and off while comparing.",
+                initial: Theme.settings.compareDifferencesOnly,
+                store: { self.compareDifferencesOnlySwitch = $0 },
+                action: #selector(toggleCompareSetting(_:))),
+        ])
         // Cloud status (SPEC 3): iCloud Drive and every File Provider cloud, through the same public macOS keys.
         panes["cloud"] = paneView(title: "Cloud", rows: [
             labeledSwitch(
@@ -740,6 +835,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.duotoneSymbols,
                 store: { self.duotoneSwitch = $0 },
                 action: #selector(toggleDuotoneSymbols(_:))),
+            labeledSwitch(
+                title: "Icons in right-click menus",
+                caption: "An icon beside each item of the menus on files, folders, the empty area, the sidebar, tabs "
+                    + "and drives. The menu bar stays text only.",
+                initial: Theme.settings.menuIcons,
+                store: { self.menuIconsSwitch = $0 },
+                action: #selector(toggleMenuIcons(_:))),
         ])
         panes["appearance"] = paneView(title: "Appearance", rows: [
             labeledTextField(
@@ -1127,6 +1229,66 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func openPrivacySettings(_ sender: Any?) { FolderGrants.openPrivacySettings() }
 
+    /// Workspaces: name (renamed in place) and what it holds; + saves the front window, ↑ ↓ order, − deletes.
+    private func workspacesEditor() -> NSView {
+        let t = SettingsListTable(title: "Workspaces", columns: [("Name", 220), ("Holds", 180)], reorderable: true)
+        t.onAdd = { [weak self] in
+            guard let w = AppDelegate.shared.activeWindow else { return }
+            w.saveWorkspace(named: w.suggestedWorkspaceName)
+            self?.fillWorkspacesTable()
+        }
+        t.onChange = { [weak self] rows in
+            guard let self else { return }
+            let app = AppDelegate.shared!
+            let list = WorkspaceList.edited(app.state.workspaces, before: self.workspaceRowNames, after: rows.map { $0.first ?? "" })
+            // The current workspace follows a rename in its own cell (the same number of rows); deleted, there is none.
+            var current = app.state.currentWorkspace
+            if let c = current, WorkspaceList.index(of: c, in: list) == nil,
+               rows.count == self.workspaceRowNames.count,
+               let old = self.workspaceRowNames.firstIndex(where: { WorkspaceList.same($0, c) }),
+               let renamed = WorkspaceList.clean(rows[old].first ?? ""), WorkspaceList.index(of: renamed, in: list) != nil {
+                current = renamed
+            }
+            app.setWorkspaces(list, current: current)
+            // The list the workspaces kept (a taken or empty name stays as it was), after the edit ends.
+            DispatchQueue.main.async { self.fillWorkspacesTable() }
+        }
+        t.identifier = Self.stretches
+        workspacesTable = t
+        return t
+    }
+
+    /// The table from state.json's workspaces.
+    func fillWorkspacesTable() {
+        let list = AppDelegate.shared.state.workspaces
+        workspaceRowNames = list.map(\.name)
+        workspacesTable?.rows = list.map { [$0.name, $0.summary] }
+    }
+
+    /// Window > Workspaces, the sidebar or a save changed the list: the table shows it.
+    func workspacesChanged() { fillWorkspacesTable() }
+
+    @objc private func openSelectedWorkspace(_ sender: Any?) {
+        guard let t = workspacesTable, let r = t.selectedRow, workspaceRowNames.indices.contains(r) else { return NSSound.beep() }
+        AppDelegate.shared.activeWindow?.openWorkspace(named: workspaceRowNames[r])
+    }
+
+    @objc private func toggleSidebarWorkspaces(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.sidebarWorkspaces = sender.state == .on }
+    }
+
+    /// QA: the names Settings > Workspaces lists.
+    var qaWorkspaceRows: [String] { workspacesTable?.rows.map { $0.first ?? "" } ?? [] }
+    /// QA: a row selected as a click would, then Open Selected Workspace.
+    func qaOpenWorkspaceRow(_ index: Int) -> Bool {
+        guard let t = workspacesTable, workspaceRowNames.indices.contains(index) else { return false }
+        t.select(index)
+        openSelectedWorkspace(nil)
+        return true
+    }
+    /// QA: + as a click.
+    func qaAddWorkspace() { workspacesTable?.onAdd?() }
+
     private func chooseFolder(_ then: @escaping (URL) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1246,6 +1408,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func toggleShareMenu(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
+    }
+
+    @objc private func toggleQuickActions(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.quickActions = sender.state == .on }
     }
 
     @objc private func toggleTransferRecovery(_ sender: NSSwitch) {
@@ -1372,6 +1538,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.duotoneSymbols = sender.state == .on }
     }
 
+    @objc private func toggleMenuIcons(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.menuIcons = sender.state == .on }
+    }
+
     /// QA: the icon controls as the window shows them: (icon set, weight, duotone on).
     var qaIconControls: (String, String, Bool)? {
         guard let set = iconSetPopup, let weight = iconWeightPopup, let duo = duotoneSwitch else { return nil }
@@ -1434,6 +1604,56 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     @objc private func changeSelectPatternMode(_ sender: NSPopUpButton) {
         let v = sender.indexOfSelectedItem == 1 ? "regex" : "wildcard"
         AppDelegate.shared.updateSettings { $0.selectPatternMode = v }
+    }
+
+    /// Settings > Browser's "Sort folders by": a key and its direction (roadmap item 39).
+    private func sortByRow() -> NSView {
+        let sort = Theme.settings.defaultSort
+        let key = NSPopUpButton(frame: .zero, pullsDown: false)
+        for (_, title) in BrowserWindowController.sortTitles { key.addItem(withTitle: title) }
+        key.selectItem(at: BrowserWindowController.sortTitles.firstIndex { $0.0 == sort.key } ?? 0)
+        key.target = self
+        key.action = #selector(changeSortKey(_:))
+        let order = NSPopUpButton(frame: .zero, pullsDown: false)
+        order.addItems(withTitles: ["Ascending", "Descending"])
+        order.selectItem(at: sort.ascending ? 0 : 1)
+        order.target = self
+        order.action = #selector(changeSortOrder(_:))
+        sortByPopup = key
+        sortOrderPopup = order
+        let row = NSStackView(views: [NSTextField(labelWithString: "Sort folders by:"), key, order])
+        row.orientation = .horizontal
+        row.spacing = 8
+        return row
+    }
+
+    /// A new key starts in its own direction: names A to Z, dates newest first.
+    @objc private func changeSortKey(_ sender: NSPopUpButton) {
+        let key = BrowserWindowController.sortTitles[max(0, sender.indexOfSelectedItem)].0
+        let order = FileSortOrder(key)
+        sortOrderPopup?.selectItem(at: order.ascending ? 0 : 1)
+        AppDelegate.shared.updateSettings { $0.sortBy = order.text }
+    }
+
+    @objc private func changeSortOrder(_ sender: NSPopUpButton) {
+        let key = Theme.settings.defaultSort.key
+        let order = FileSortOrder(key, ascending: sender.indexOfSelectedItem == 0)
+        AppDelegate.shared.updateSettings { $0.sortBy = order.text }
+    }
+
+    /// QA: Settings > Browser's Sort folders by, picked as a click does (key index, then 0 ascending / 1 descending).
+    func qaPickSortBy(key: Int?, order: Int?) -> Bool {
+        if let key {
+            guard let p = sortByPopup, key >= 0, key < p.numberOfItems else { return false }
+            p.selectItem(at: key)
+            changeSortKey(p)
+        }
+        if let order {
+            guard let p = sortOrderPopup, order >= 0, order < p.numberOfItems else { return false }
+            p.selectItem(at: order)
+            changeSortOrder(p)
+        }
+        return true
     }
 
     @objc private func changeGroupBy(_ sender: NSPopUpButton) {
@@ -1506,6 +1726,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func toggleSidebarTags(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.sidebarTags = sender.state == .on }
+    }
+
+    @objc private func toggleCompareSetting(_ sender: NSSwitch) {
+        let on = sender.state == .on
+        let key = sender === comparePanesSwitch ? "comparePanes" : sender === compareSizesSwitch ? "compareSizes"
+            : sender === compareDatesSwitch ? "compareDates" : sender === compareIgnoreCaseSwitch ? "compareIgnoreCase" : "compareDifferencesOnly"
+        AppDelegate.shared.updateSettings { s in
+            switch key {
+            case "comparePanes": s.comparePanes = on
+            case "compareSizes": s.compareSizes = on
+            case "compareDates": s.compareDates = on
+            case "compareIgnoreCase": s.compareIgnoreCase = on
+            default: s.compareDifferencesOnly = on
+            }
+        }
     }
 
     @objc private func toggleCloudBadges(_ sender: NSSwitch) {
@@ -1861,16 +2096,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "calmMotion": return flip(calmMotionSwitch)
         case "emptyFolderHelp": return flip(emptyFolderHelpSwitch)
         case "dividerGrip": return flip(dividerGripSwitch)
+        case "menuIcons": return flip(menuIconsSwitch)
         case "driveBar": return flip(driveBarSwitch)
         case "pathFolderMenus": return flip(pathMenusSwitch)
         case "sidebarLocations": return flip(locationsSwitch)
         case "locationProviderIcons": return flip(providerIconsSwitch)
         case "sidebarRecent": return flip(recentSwitch)
         case "sidebarTags": return flip(tagsSwitch)
+        case "sidebarWorkspaces": return flip(sidebarWorkspacesSwitch)
         case "cloudBadges": return flip(cloudBadgesSwitch)
+        case "comparePanes": return flip(comparePanesSwitch)
+        case "compareSizes": return flip(compareSizesSwitch)
+        case "compareDates": return flip(compareDatesSwitch)
+        case "compareIgnoreCase": return flip(compareIgnoreCaseSwitch)
+        case "compareDifferencesOnly": return flip(compareDifferencesOnlySwitch)
         case "cloudDownloads": return flip(cloudDownloadsSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
+        case "quickActions": return flip(quickActionsSwitch)
         case "connectToServer": return flip(connectServerSwitch)
         case "infoChecksums": return flip(infoChecksumsSwitch)
         case "infoEditPermissions": return flip(infoPermissionsSwitch)
@@ -1904,6 +2147,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
             if key == "favourites", let rows = value as? [[String]] { favouritesTable?.commit(rows); return true }
             if key == "jumps", let rows = value as? [[String]] { jumpsTable?.commit(rows); return true }
+            if key == "workspaceRows", let rows = value as? [String], let t = workspacesTable {
+                t.commit(rows.map { [$0, ""] })
+                return true
+            }
             if key == "accessRows", let rows = value as? [String], let t = accessTable { t.commit(rows.map { [$0.abbreviatingHome] }); return true }
             return false
         }
@@ -1942,18 +2189,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("search", "Search", "magnifyingglass"),
         ("appearance", "Appearance", "paintbrush"),
         ("panes", "Panes", "rectangle.split.2x1"),
+        ("compare", "Compare", "arrow.left.arrow.right"),
         ("navigation", "Navigation", "map"),
         ("cloud", "Cloud", "icloud"),
         ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
         ("access", "Folder Access", "lock.open"),
+        ("workspaces", "Workspaces", "rectangle.split.2x1"),
     ]
 
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
-        ("Filee", ["general", "window", "appearance", "access"]),
-        ("Browsing", ["browser", "sidebar", "panes", "navigation", "cloud", "search"]),
+        ("Filee", ["general", "window", "workspaces", "appearance", "access"]),
+        ("Browsing", ["browser", "sidebar", "panes", "compare", "navigation", "cloud", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
     ]
@@ -2174,7 +2423,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
-        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("quickActions", quickActionsSwitch), ("connectToServer", connectServerSwitch),
                        ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch),
                        ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch)] {
             if let s { out[k] = s.state == .on }
@@ -2319,6 +2568,16 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The selected row, if any.
+    var selectedRow: Int? { table.selectedRow >= 0 ? table.selectedRow : nil }
+
+    /// Selects a row as a click would.
+    func select(_ row: Int) {
+        guard rows.indices.contains(row) else { return }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        updateButtons()
+    }
 
     /// The new list, as an edit would leave it.
     func commit(_ new: [[String]]) {

@@ -29,6 +29,14 @@ final class FolderModel {
         }
     }
     var query = "" { didSet { if query != oldValue { refilter() } } }
+    /// Compare Panes' Differences Only (SPEC 3.8): the names that are the same in the other pane, hidden.
+    var compareHide: Set<String> = [] {
+        didSet {
+            guard compareHide != oldValue else { return }
+            resort(notify: false)
+            onChange?(false)
+        }
+    }
     /// The list view's groups (roadmap item 15). Only the list draws them; the other views ignore it.
     var groupBy: GroupBy = .none {
         didSet { if groupBy != oldValue { onChange?(false) } }
@@ -186,7 +194,9 @@ final class FolderModel {
 
     func resort(notify: Bool = true) {
         let t = Profile.now
-        let shown = showHidden && types == .all ? items : items.filter { (showHidden || !$0.isHidden) && types.matches($0) }
+        let hide = compareHide
+        let shown = showHidden && types == .all && hide.isEmpty ? items
+            : items.filter { (showHidden || !$0.isHidden) && types.matches($0) && (hide.isEmpty || !hide.contains($0.name)) }
         let r = Self.sortItemsWithKeys(shown, key: sortKey, ascending: ascending, sizes: folderSizes)
         let list = r.items
         sorted = list
@@ -261,6 +271,10 @@ final class TabModel {
     var savedSelection: [String] = []
     /// What was selected in each folder of the history, so Back and Forward return to the same place.
     var placeSelection: [String: [String]] = [:]
+    /// A workspace's saved sort for its folder (SPEC 3.7): wins over the folder's memory until the tab sorts or moves on.
+    var sortOverride: (path: String, key: SortKey, ascending: Bool)?
+    /// The folder whose view a workspace set: the automatic thumbnails view leaves it alone.
+    var viewPinnedPath: String?
 
     init(path: String, view: ViewMode) {
         folder = FolderModel(path: path)

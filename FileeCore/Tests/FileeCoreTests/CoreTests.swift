@@ -289,7 +289,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(views.style, .selectOne)
         XCTAssertEqual(TopBarLayout.group("files")!.items.map(\.id), ["newMenu", "copy", "pasteHere", "trash"])
         XCTAssertEqual(TopBarLayout.group("filee")!.items.map(\.id), ["copyToOther", "stackMenu"])
-        XCTAssertEqual(TopBarLayout.group("panes")!.items.map(\.id), ["toggleSidebar", "togglePreview", "toggleDualPane"])
+        XCTAssertEqual(TopBarLayout.group("panes")!.items.map(\.id), ["toggleSidebar", "togglePreview", "toggleDualPane", "comparePanes"])
         // Every default group can be dragged out and back in (Customize Toolbar), and the extras are offered there.
         XCTAssertTrue(Set(TopBarLayout.defaultOrder).isSubset(of: Set(TopBarLayout.allowed)))
         for extra in ["edit", "look", "history", "type", "searchMac", "hidden"] { XCTAssertTrue(TopBarLayout.allowed.contains(extra), extra) }

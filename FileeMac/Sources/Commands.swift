@@ -61,6 +61,10 @@ enum CommandCatalog {
         .init(id: "togglePathBar", title: "Show or Hide Path Bar", key: "alt+cmd+p", args: nil),
         .init(id: "toggleTransfers", title: "Show or Hide Transfers", key: "alt+cmd+l", args: nil),
         .init(id: "transferHistory", title: "Transfer History", key: nil, args: nil),
+        // Workspaces (SPEC 3.7): no keys; Window > Workspaces, the sidebar and Settings are the mouse paths.
+        .init(id: "saveWorkspace", title: "Save Workspace…", key: nil, args: nil),
+        .init(id: "updateWorkspace", title: "Update Workspace", key: nil, args: nil),
+        .init(id: "manageWorkspaces", title: "Manage Workspaces…", key: nil, args: nil),
         .init(id: "pauseAllTransfers", title: "Pause All Transfers", key: nil, args: nil),
         .init(id: "resumeAllTransfers", title: "Resume All Transfers", key: nil, args: nil),
         .init(id: "sort", title: "Sort by Name", key: nil, args: "name"),
@@ -73,6 +77,9 @@ enum CommandCatalog {
         .init(id: "sort", title: "Sort by Item Count", key: nil, args: "items"),
         .init(id: "sort", title: "Sort Ascending", key: nil, args: "ascending"),
         .init(id: "sort", title: "Sort Descending", key: nil, args: "descending"),
+        // Roadmap item 39: each folder keeps its own sort. No keys: Sort By, Sort ▾, the empty area's right-click.
+        .init(id: "sortReset", title: "Reset to Default Sort", key: nil, args: nil),
+        .init(id: "sortUseAsDefault", title: "Use Sort as Default for All Folders", key: nil, args: nil),
         // Group By (roadmap item 15): the list view's collapsible groups. No keys: View > Group By, Sort ▾, right-click.
         .init(id: "groupBy", title: "Group by None", key: nil, args: "none"),
         .init(id: "groupBy", title: "Group by Kind", key: nil, args: "kind"),
@@ -147,6 +154,10 @@ enum CommandCatalog {
         // Roadmap item 4. The mockup's ⌘+ is Zoom In, so ⌃⌘A (free; next to Select All's ⌘A).
         .init(id: "selectPattern", title: "Select by Pattern…", key: "ctrl+cmd+a", args: nil),
         .init(id: "invertSelection", title: "Invert Selection", key: nil, args: nil),
+        // Compare Panes (roadmap item 8, SPEC 3.8): no key; the menus, the top bar and the right-click menu.
+        .init(id: "comparePanes", title: "Compare Panes", key: nil, args: nil),
+        .init(id: "compareSelectDifferences", title: "Select Differences", key: nil, args: nil),
+        .init(id: "compareDifferencesOnly", title: "Show Differences Only", key: nil, args: nil),
         // Drop stack
         .init(id: "stackAdd", title: "Add to Drop Stack", key: "ctrl+cmd+d", args: nil),
         .init(id: "stackCopyHere", title: "Copy Drop Stack Here", key: nil, args: nil),
@@ -170,6 +181,7 @@ enum CommandCatalog {
         case "share": return !Theme.settings.shareMenu
         case "connectServer": return !Theme.settings.connectToServer
         case "cloudDownload", "cloudRemoveDownload": return !Theme.settings.cloudDownloads
+        case "comparePanes", "compareSelectDifferences", "compareDifferencesOnly": return !Theme.settings.comparePanes
         default: return false
         }
     }

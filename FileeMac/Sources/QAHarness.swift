@@ -168,6 +168,89 @@ final class QAHarness {
         return square ? mask?.size == NSSize(width: 3, height: 3) : mask == nil
     }
 
+    /// A right-click menu, built as a right-click builds it: "menu" is "selection" (the pane's selected items: a file, a
+    /// folder, several), "empty" (the empty area), "folder" (a path crumb's menu for the pane's folder), "tab" (the
+    /// active tab), "sidebar" ("row" in "section"), "drive" (the drive bar's "name", else its first drive) or
+    /// "header" (the list's group header "title", while grouped).
+    private func qaContextMenu(_ step: [String: Any]) -> NSMenu? {
+        let p = pane(step)
+        switch step["menu"] as? String ?? "selection" {
+        case "selection": return wc.contextMenu(for: p.selectedItems, in: p)
+        case "empty": return wc.contextMenu(for: [], in: p)
+        case "folder": return wc.folderMenu(p.path, in: p)
+        case "tab": return p.tabMenu(p.activeTab)
+        case "sidebar": return wc.sidebar.qaMenu(step["row"] as? String ?? "", in: step["section"] as? String ?? "Locations")
+        case "drive":
+            guard let name = step["name"] as? String ?? p.driveBar.drives.first?.name else { return nil }
+            return p.driveBar.qaMenu(name)
+        case "header": return (p.fileView as? ListView)?.qaHeaderMenu(step["title"] as? String ?? "")
+        default: return nil
+        }
+    }
+
+    /// The items of a right-click menu and its submenus, without the menus that bring their own icons (Share's
+    /// services, Open With's apps, filled as they open).
+    private func qaMenuItems(_ menu: NSMenu) -> [NSMenuItem] {
+        menu.items.flatMap { item -> [NSMenuItem] in
+            guard let sub = item.submenu, item.tag != ShareMenu.tag, !(sub is OpenWithMenu) else { return [item] }
+            return [item] + qaMenuItems(sub)
+        }
+    }
+
+    /// A menu as a picture (the menuShot op): a row per item with its own image (a template tinted like a menu's
+    /// text) and title, its check mark, submenus indented under their item, separators as lines, on the menu's
+    /// background in light or dark. Choice lists (no icons) and Open With (filled when it opens) show as they are.
+    static func menuPicture(_ menu: NSMenu, dark: Bool) -> NSView {
+        var rows: [(item: NSMenuItem, level: Int)] = []
+        func walk(_ m: NSMenu, _ level: Int) {
+            for it in m.items where !it.isHidden {
+                rows.append((it, level))
+                if let sub = it.submenu, !(sub is OpenWithMenu), it.tag != ShareMenu.tag, level < 2 { walk(sub, level + 1) }
+            }
+        }
+        walk(menu, 0)
+        let rowH: CGFloat = 24, sepH: CGFloat = 11, width: CGFloat = 340, pad: CGFloat = 8
+        let height = rows.reduce(pad * 2) { $0 + ($1.item.isSeparatorItem ? sepH : rowH) }
+        let view = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        view.wantsLayer = true
+        view.appearance?.performAsCurrentDrawingAppearance {
+            view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            view.layer?.cornerRadius = 10
+        }
+        var y = pad
+        for (it, level) in rows {
+            let x = 12 + CGFloat(level) * 18
+            if it.isSeparatorItem {
+                let line = NSBox(frame: NSRect(x: x, y: y + 5, width: width - x - 12, height: 1))
+                line.boxType = .separator
+                view.addSubview(line)
+                y += sepH
+                continue
+            }
+            if it.state == .on {
+                let check = NSTextField(labelWithString: "✓")
+                check.frame = NSRect(x: x - 12, y: y + 3, width: 12, height: 18)
+                view.addSubview(check)
+            }
+            if let img = it.image {
+                let iv = NSImageView(frame: NSRect(x: x + 2, y: y + 4, width: 16, height: 16))
+                iv.image = img
+                iv.contentTintColor = it.isEnabled ? .labelColor : .tertiaryLabelColor
+                view.addSubview(iv)
+            }
+            let label = NSTextField(labelWithString: it.title + (it.submenu != nil ? "  ›" : ""))
+            label.font = .menuFont(ofSize: 0)
+            label.textColor = it.isEnabled ? .labelColor : .tertiaryLabelColor
+            label.frame = NSRect(x: x + 26, y: y + 3, width: width - x - 34, height: 18)
+            label.lineBreakMode = .byTruncatingTail
+            view.addSubview(label)
+            y += rowH
+        }
+        view.layoutSubtreeIfNeeded()
+        return view
+    }
+
     /// Every item of a menu and its submenus.
     private func allItems(_ menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { [$0] + ($0.submenu.map(allItems) ?? []) }
@@ -683,8 +766,10 @@ final class QAHarness {
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
+                    case "menuIcons": return s.menuIcons == v as? Bool
                     case "deleteImmediately": return s.deleteImmediately == v as? Bool
                     case "shareMenu": return s.shareMenu == v as? Bool
+                    case "quickActions": return s.quickActions == v as? Bool
                     case "connectToServer": return s.connectToServer == v as? Bool
                     case "transferRecovery": return s.transferRecovery == v as? Bool
                     case "safeQuit": return s.safeQuit == v as? Bool
@@ -697,12 +782,21 @@ final class QAHarness {
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
+                    case "sidebarWorkspaces": return s.sidebarWorkspaces == v as? Bool
                     case "infoChecksums": return s.infoChecksums == v as? Bool
                     case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
                     case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
                     case "cloudBadges": return s.cloudBadges == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     case "groupBy": return s.groupBy == v as? String
+                    case "comparePanes": return s.comparePanes == v as? Bool
+                    case "compareSizes": return s.compareSizes == v as? Bool
+                    case "compareDates": return s.compareDates == v as? Bool
+                    case "compareIgnoreCase": return s.compareIgnoreCase == v as? Bool
+                    case "compareDifferencesOnly": return s.compareDifferencesOnly == v as? Bool
+                    // "name" alone is read as "name ascending".
+                    case "sortBy": return s.sortBy == (v as? String).flatMap { FileSortOrder(parsing: $0)?.text }
+                    case "folderSorts": return s.folderSorts == v as? [String: String]
                     default: return true
                     }
                 }
@@ -781,6 +875,59 @@ final class QAHarness {
                                   "contextWithIcons": withIcons, "macOS": WindowCorners.system.description])
             done()
 
+        case "menuIcons":
+            // Right-click menu icons (roadmap R15): every item of a right-click menu ("menu": selection, empty, folder,
+            // tab, sidebar, drive; see qaContextMenu) and of its submenus has an icon, except the choices of a list
+            // (Sort By's keys, Group By's groups). "off": true checks the opposite: settings.json menuIcons false
+            // leaves no icon of Filee's own (Share's and Open With's apps keep theirs). The menu bar stays text only.
+            guard let menu = qaContextMenu(step) else { record(step, ok: false, ["error": "no menu"]); done(); return }
+            let items = qaMenuItems(menu).filter { !$0.isSeparatorItem && !$0.isHidden && !$0.title.isEmpty }
+            let ours = items.filter { item in
+                guard item.tag != ShareMenu.tag, let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title),
+                      let img = item.image else { return false }
+                return img === Icons.symbol(name, size: MenuImages.iconSize)
+            }
+            let choices = items.filter { MenuIcons.isChoice(command: MenuImages.command(of: $0)) }
+            // A greyed line that only says something (Sort By's "Kept for This Folder") is a label, not an item: no icon.
+            let missing = items.filter { $0.image == nil && !MenuIcons.isChoice(command: MenuImages.command(of: $0))
+                && ($0.action != nil || $0.submenu != nil) }.map(\.title)
+            let choiceWithIcon = choices.filter { $0.image != nil }.map(\.title)
+            let bar = NSApp.mainMenu.map { allItems($0).filter { !$0.isSeparatorItem } } ?? []
+            let barOurs = bar.filter { item in
+                guard item.tag != ShareMenu.tag, let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title), let img = item.image else { return false }
+                return img === Icons.symbol(name, size: MenuImages.iconSize)
+            }.map(\.title)
+            let ok: Bool
+            if step["off"] as? Bool == true {
+                ok = ours.isEmpty
+            } else {
+                ok = missing.isEmpty && choiceWithIcon.isEmpty && barOurs.isEmpty && ours.count >= (step["iconsAtLeast"] as? Int ?? 1)
+            }
+            record(step, ok: ok, ["items": items.count, "withIcons": ours.count, "missing": missing, "choices": choices.count,
+                                  "choicesWithIcon": choiceWithIcon, "menuBarWithOurIcons": Array(barOurs.prefix(20)),
+                                  "titles": items.map(\.title)])
+            done()
+
+        case "menuShot":
+            // A right-click menu (qaContextMenu's "menu") drawn off screen, in light and dark (<name>-light.png,
+            // -dark.png): each item's own icon and title as the menu has them, submenus indented under their item,
+            // greyed items grey. Off screen on purpose: a real menu would open over the person's screen, and macOS 26
+            // draws a menu's items and its glass in 2 windows that no window picture holds.
+            guard let menu = qaContextMenu(step) else { record(step, ok: false, ["error": "no menu"]); done(); return }
+            let name = step["name"] as? String ?? "menu-\(index)"
+            for look in ["light", "dark"] {
+                let view = Self.menuPicture(menu, dark: look == "dark")
+                let scale: CGFloat = 2
+                if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
+                                              pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+                    rep.size = view.bounds.size
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name)-\(look).png"))
+                }
+            }
+            record(step, ["items": menu.numberOfItems])
+            done()
         case "quickLookMarkdown":
             // Quick Look's Markdown (roadmap item 22): the same text as "<name>.md" and "<name>.txt", each drawn by
             // Quick Look. Where it renders Markdown (macOS 27.3+: headings, lists, no "#"), the 2 pictures differ;
@@ -853,6 +1000,97 @@ final class QAHarness {
                 for p in w.panes { p.folderModel.load(sync: true) }
             }
             record(step, ok: ok, ["grants": FolderGrants.shared.paths, "denied": Array(FolderModel.qaDenied)])
+            done()
+
+        case "quick":
+            // Quick Actions (SPEC 5.10). "fixtures": a folder to fill with scan.pdf, letter.pdf, plain.pdf (no images), photo.jpg and pic.png
+            // (both with a location), clip.mov (1920 x 1080, 2 s) and notes.txt. "videoTitles": the right-click menu's
+            // Make Video Smaller sizes once their estimates are read (prefix per row). "run": a command id ("args",
+            // "pauseMs" before each video), waiting for the work unless it's a video (that's the queue's). "file": a
+            // path to check: "location" (has GPS), "pixels" [w, h] (images and videos), "pages" (PDFs).
+            if let folder = (step["fixtures"] as? String)?.expandingHome {
+                do {
+                    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+                    func f(_ n: String) -> String { (folder as NSString).appendingPathComponent(n) }
+                    try QuickFixtures.pdf(f("scan.pdf"), pages: 2)
+                    try QuickFixtures.pdf(f("letter.pdf"), pages: 1)
+                    try QuickFixtures.plainPDF(f("plain.pdf"))
+                    try QuickFixtures.photo(f("photo.jpg"), width: 2000, height: 1000, gps: true)
+                    try QuickFixtures.photo(f("pic.png"), width: 800, height: 600, gps: true, type: .png)
+                    try QuickFixtures.video(f("clip.mov"), width: 1920, height: 1080, seconds: 2)
+                    try "notes".write(toFile: f("notes.txt"), atomically: true, encoding: .utf8)
+                    pane(step).folderModel.load(sync: true)
+                    record(step, ok: true)
+                } catch {
+                    record(step, ok: false, ["error": error.localizedDescription])
+                }
+                done()
+                return
+            }
+            if let want = step["videoTitles"] as? [String] {
+                let start = Date()
+                func poll() {
+                    let titles = wc.contextMenu(for: pane(step).selectedItems, in: pane(step)).items
+                        .first { $0.title == "Quick Actions" }?.submenu?.items
+                        .first { $0.title == "Make Video Smaller" }?.submenu?.items.map(\.title) ?? []
+                    let ready = !VideoInfoCache.shared.isLoading && !titles.contains { $0.contains("estimating") }
+                    if ready || Date().timeIntervalSince(start) > 20 {
+                        let ok = ready && want.count == titles.count && zip(want, titles).allSatisfy { $1.hasPrefix($0) }
+                        record(step, ok: ok, ["titles": titles])
+                        done()
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+                    }
+                }
+                poll()
+                return
+            }
+            if let id = step["run"] as? String {
+                let ops = OperationCenter.shared
+                ops.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+                let ok = wc.perform(id, args: step["args"] as? String)
+                ops.qaPauseBeforeItem = 0
+                let start = Date()
+                func poll() {
+                    if OperationCenter.quickBusy == 0 || Date().timeIntervalSince(start) > 30 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            for p in self.wc.panes { p.folderModel.load(sync: true) }
+                            let msg = self.wc.qaLastMessage ?? ""
+                            let said = (step["said"] as? String).map { msg.contains($0) } ?? true
+                            self.record(step, ok: ok && said && OperationCenter.quickBusy == 0, ["message": msg])
+                            done()
+                        }
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
+                    }
+                }
+                poll()
+                return
+            }
+            let path = (step["file"] as? String ?? "").expandingHome
+            var seen: [String: Any] = ["exists": FileManager.default.fileExists(atPath: path)]
+            var ok = FileManager.default.fileExists(atPath: path)
+            if let want = step["location"] as? Bool {
+                let has = QuickWork.hasLocation(path)
+                seen["location"] = has
+                ok = ok && has == want
+            }
+            if let want = step["pixels"] as? [Int] {
+                var got: [Int] = []
+                if let px = QuickWork.pixelSize(path) {
+                    got = [px.width, px.height]
+                } else if let v = try? QuickWork.videoInfo(path) {
+                    got = [v.width, v.height]
+                }
+                seen["pixels"] = got
+                ok = ok && got == want
+            }
+            if let want = step["pages"] as? Int {
+                let got = CGPDFDocument(URL(fileURLWithPath: path) as CFURL)?.numberOfPages ?? -1
+                seen["pages"] = got
+                ok = ok && got == want
+            }
+            record(step, ok: ok, seen)
             done()
 
         case "expect":
@@ -1719,6 +1957,15 @@ final class QAHarness {
             v.window?.appearance = nil
             finish()
 
+        case "compareBar":
+            // A click on a button of a pane's compare bar: "select" (Select Differences), "only" (Differences Only), "end".
+            let p = pane(step)
+            let ok = CompareQA.click(step["click"] as? String ?? "", pane: p)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok, ["compare": CompareQA.observed(self.wc), "selected": self.names(p.selectedItems)])
+                done()
+            }
+
         case "contextPick":
             // A right-click menu item on the selection (or the empty area with "empty": true), picked as a click does.
             let p = pane(step)
@@ -2040,6 +2287,43 @@ final class QAHarness {
                 done()
             }
 
+        case "workspace":
+            // Workspaces (SPEC 3.7) without the name sheet: "save" (a name, or "" for the suggested 1), "open", "delete",
+            // "rename" with "to", "settingsAdd" (Settings > Workspaces' +), "settingsOpen" (a row, then Open Selected).
+            // Gone folders: "removeFolder" deletes a fixture folder, "restoreFolder" makes it again.
+            var ok = true
+            let name = step["name"] as? String ?? ""
+            switch step["action"] as? String ?? "" {
+            case "save": ok = wc.saveWorkspace(named: name.isEmpty ? wc.suggestedWorkspaceName : name)
+            case "open": ok = wc.openWorkspace(named: name)
+            case "delete":
+                ok = WorkspaceList.index(of: name, in: AppDelegate.shared.state.workspaces) != nil
+                wc.deleteWorkspace(named: name)
+            case "rename": wc.askRenameWorkspace(name, qaName: step["to"] as? String ?? "")
+            case "settingsAdd":
+                ok = SettingsWindowController.shared.qaShow(pane: "workspaces") != nil
+                SettingsWindowController.shared.qaAddWorkspace()
+            case "settingsOpen":
+                ok = SettingsWindowController.shared.qaShow(pane: "workspaces") != nil
+                    && SettingsWindowController.shared.qaOpenWorkspaceRow(step["index"] as? Int ?? 0)
+            case "removeFolder":
+                ok = (try? FileManager.default.removeItem(atPath: (step["path"] as? String ?? "").expandingHome)) != nil
+            case "restoreFolder":
+                ok = (try? FileManager.default.createDirectory(atPath: (step["path"] as? String ?? "").expandingHome,
+                                                               withIntermediateDirectories: true)) != nil
+            default: ok = false
+            }
+            for p in wc.panes { p.folderModel.load(sync: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok, ["workspaces": AppDelegate.shared.state.workspaces.map(\.name),
+                                           "current": AppDelegate.shared.state.currentWorkspace ?? "", "status": self.wc.toast.text])
+                done()
+            }
+        case "sortSettings":
+            // Settings > Browser's Sort folders by (roadmap item 39): "key" (index in Sort By's order), "order" (0, 1).
+            let ok = SettingsWindowController.shared.qaPickSortBy(key: step["key"] as? Int, order: step["order"] as? Int)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["sortBy": Theme.settings.sortBy]); done() }
+
         case "groupHeader":
             // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
             // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
@@ -2216,6 +2500,8 @@ final class QAHarness {
                 ok = ok && (cell.icon.contentTintColor == Theme.accent) == accent && (cell.icon.image?.isTemplate ?? false) == accent
             }
             if let tip = c["tooltipStarts"] as? String { ok = ok && (cell.toolTip ?? "").hasPrefix(tip) }
+            // "icon": the icons.json name the row draws (Locations' provider marks).
+            if let icon = c["icon"] as? String { ok = ok && cell.icon.image != nil && cell.icon.image === Icons.symbol(icon) }
         }
         if let want = step["drives"] as? [String] { ok = ok && p.driveBar.qaNames == want }
         if let want = step["drivesShown"] as? [String] { ok = ok && p.driveBar.qaShown == want }
@@ -2364,6 +2650,7 @@ final class QAHarness {
             return ["memory_mb": mb(AppDelegate.memoryHeld()), "footprint_mb": mb(AppDelegate.memoryFootprint()),
                     "malloc_freed_kept_mb": mb(AppDelegate.mallocFreedKept()), "malloc_in_use_mb": mb(AppDelegate.mallocInUse())]
         }
+        if step.keys.contains(where: { $0.hasPrefix("compare") }) { return ["compare": CompareQA.observed(wc)] }
         let p = pane(step)
         var widths: [String: Double] = [:]
         if let list = p.fileView as? ListView {
@@ -2406,6 +2693,7 @@ final class QAHarness {
             ok = ok && t.allSatisfy { (try? String(contentsOfFile: $0.key.expandingHome, encoding: .utf8)) == $0.value }
         }
         ok = ok && checkGroups(step, p)
+        ok = ok && CompareQA.check(step, window: wc)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         // "fileText": {path: text}: each file holds exactly that text (which copy won a clash).
@@ -2547,6 +2835,10 @@ final class QAHarness {
                 case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
                 case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
                 case "groupBy": ok = ok && st.groupBy == v as? String
+                case "comparePanes": ok = ok && st.comparePanes == v as? Bool
+                case "compareDifferencesOnly": ok = ok && st.compareDifferencesOnly == v as? Bool
+                case "sortBy": ok = ok && st.sortBy == v as? String
+                case "menuIcons": ok = ok && st.menuIcons == v as? Bool
                 default: ok = false
                 }
             }
@@ -2679,6 +2971,23 @@ final class QAHarness {
             for (id, v) in want { ok = ok && wc.topBar.qaWord(id) == v }
         }
         if let k = step["sort"] as? String { ok = ok && p.folderModel.sortKey.rawValue == k }
+        // Roadmap item 39: where the folder's sort comes from (own, rule, default) and what state.json keeps.
+        if let src = step["sortSource"] as? String { ok = ok && p.sortSource.rawValue == src }
+        if let saved = step["savedSort"] as? String {
+            let f = AppDelegate.shared.folderView(for: p.path)
+            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { FileSortOrder($0, ascending: f?.ascending ?? true).text } == saved)
+        }
+        // The visible names in order, from the top (a prefix).
+        if let want = step["visibleNames"] as? [String] {
+            ok = ok && Array(p.folderModel.visible.prefix(want.count).map(\.name)) == want
+        }
+        // Columns view: each column's first names, in order (a prefix of the column's items).
+        if let want = step["columnNames"] as? [[String]] {
+            let cols = (p.fileView as? ColumnsView)?.qaColumns ?? []
+            ok = ok && cols.count >= want.count && zip(want, cols).allSatisfy { w, c in
+                Array(((c["names"] as? [String]) ?? []).prefix(w.count)) == w
+            }
+        }
         if let a = step["ascending"] as? Bool { ok = ok && p.folderModel.ascending == a }
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
@@ -2771,6 +3080,30 @@ final class QAHarness {
         if let u = step["privacyURL"] as? String { ok = ok && FolderGrants.qaOpenedURL == u }
         if let want = step["settingsAccessRows"] as? [String] {
             ok = ok && SettingsWindowController.shared.qaAccessRows == want.map { canonicalFolder($0.expandingHome) }
+        }
+        ok = ok && checkWorkspaces(step, p)
+        return ok
+    }
+
+    /// Workspaces (SPEC 3.7): the list, the current 1, a pane's tabs (folders and views), Settings' rows.
+    private func checkWorkspaces(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        let app = AppDelegate.shared!
+        if let want = step["workspaces"] as? [String] { ok = ok && app.state.workspaces.map(\.name) == want }
+        if let want = step["currentWorkspace"] as? String { ok = ok && (app.state.currentWorkspace ?? "") == want }
+        if let want = step["tabPaths"] as? [String] { ok = ok && p.tabs.map(\.path) == want.map { canonicalFolder($0.expandingHome) } }
+        if let want = step["tabViews"] as? [String] { ok = ok && p.tabs.map(\.view.rawValue) == want }
+        if let want = step["settingsWorkspaceRows"] as? [String] { ok = ok && SettingsWindowController.shared.qaWorkspaceRows == want }
+        if let want = step["savedTabs"] as? [String: [String]] {
+            // A workspace's saved tabs, left pane first: "name": ["path|view|sort", …].
+            for (name, tabs) in want {
+                guard let i = WorkspaceList.index(of: name, in: app.state.workspaces) else { ok = false; continue }
+                let got = app.state.workspaces[i].panes.flatMap(\.tabs).map { "\($0.path.expandingHome)|\($0.view?.rawValue ?? "")|\($0.sort?.rawValue ?? "")" }
+                ok = ok && got == tabs.map { t in
+                    let parts = t.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                    return ([parts[0].expandingHome] + parts.dropFirst()).joined(separator: "|")
+                }
+            }
         }
         return ok
     }

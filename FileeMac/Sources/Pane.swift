@@ -376,6 +376,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     static var demoFreeSpace: String?
     // Type-to-filter shows what you type at the top of the pane: the query, a blinking caret, the count.
     let filterBar = ColorView(Theme.accentSoft)
+    /// Compare Panes (SPEC 3.8): this pane's counts and buttons, under the path while it's on.
+    let compareBar = CompareBar()
     private let filterStripe = ColorView(Theme.accent)
     private let filterIcon = NSImageView()
     let filterLabel = label("", size: 15, weight: .bold, color: Theme.fg)
@@ -491,6 +493,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         filterClear.target = self
         for v in [filterStripe, filterIcon, filterLabel, filterCaret, filterHint, filterClear] as [NSView] { filterBar.addSubview(v) }
         filterBar.isHidden = true
+        compareBar.onSelect = { [weak self] in
+            guard let self else { return }
+            self.window.compareSelectDifferences(in: self)
+        }
+        compareBar.onOnly = { [weak self] on in self?.window.setCompareDifferencesOnly(on) }
+        compareBar.onEnd = { [weak self] in self?.window.endCompare() }
         messageLabel.alignment = .center
         messageLabel.maximumNumberOfLines = 3
         messageLabel.lineBreakMode = .byWordWrapping
@@ -510,7 +518,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         searchSwitch.action = #selector(searchSwitchChanged)
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, compareBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
@@ -766,8 +774,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         let top = tabTop + tabRowH + pathH
         headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
-        let filterH: CGFloat = filterBar.isHidden ? 0 : 34
-        filterBar.frame = NSRect(x: 0, y: top, width: b.width, height: filterH)
+        let compareH: CGFloat = compareBar.isHidden ? 0 : CompareBar.height
+        compareBar.frame = NSRect(x: 0, y: top, width: b.width, height: compareH)
+        let filterH: CGFloat = (filterBar.isHidden ? 0 : 34) + compareH
+        filterBar.frame = NSRect(x: 0, y: top + compareH, width: b.width, height: filterH - compareH)
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
@@ -922,7 +932,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             menu.addItem(.separator())
             add("Eject “\(name.singleLine)”") { [weak self] in self?.window.eject(root) }
         }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     /// "🔍 invoice ext:pdf  in Whole Mac": the symbol, the query, then where.
@@ -1098,7 +1108,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The folder menu's own Open is redundant on a tab: it starts with the tab commands instead.
         if let open = menu.items.first(where: { $0.title == "Open" }) { menu.removeItem(open) }
         for it in [dup, others, close] { menu.insertItem(it, at: 0) }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     func cycleTab(_ step: Int) {
@@ -1110,12 +1120,54 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         PaneState(tabs: tabs.map { TabState(path: $0.path.abbreviatingHome) }, activeTab: activeTab)
     }
 
+    /// The tabs as a workspace keeps them (SPEC 3.7): each with its view and sort. A search tab keeps its folder.
+    var workspaceState: PaneState {
+        PaneState(tabs: tabs.map { t in
+            // A tab not shown since a workspace opened hasn't put its saved sort on its folder yet: keep that one.
+            let o = t.sortOverride.flatMap { $0.path == t.path ? $0 : nil }
+            return TabState(path: t.path.abbreviatingHome, view: t.view, sort: o?.key ?? t.folder.sortKey,
+                            ascending: o?.ascending ?? t.folder.ascending)
+        }, activeTab: activeTab)
+    }
+
+    /// Opens a workspace's tabs in this pane, in place of its own. A folder that is gone or refused keeps its tab:
+    /// the pane says why when it shows (SPEC 3.7), nothing is dropped.
+    func replaceTabs(with saved: PaneState) {
+        guard !saved.tabs.isEmpty else { return }
+        if fileView != nil { leavePlace() }
+        for t in tabs {
+            t.folder.stopWatching()
+            t.folder.diskSearchStop()
+        }
+        tabs = saved.tabs.map { t in
+            let p = canonicalFolder(t.path.expandingHome)
+            let model = TabModel(path: p, view: t.view ?? AppDelegate.shared.view(for: p))
+            if let key = t.sort { model.sortOverride = (path: p, key: key, ascending: t.ascending ?? true) }
+            // The saved view stays: image folders don't switch to thumbnails on their own (autoThumbnails).
+            if t.view != nil { model.viewPinnedPath = p }
+            return model
+        }
+        activeTab = -1
+        showTab(min(max(0, saved.activeTab), tabs.count - 1))
+        window.stateChanged()
+    }
+
     // MARK: Navigation
 
     private func attach(_ model: FolderModel) {
-        let saved = model.isSearch ? nil : AppDelegate.shared.folderView(for: model.path)
-        model.sortKey = saved?.sort ?? .name
-        model.ascending = saved?.ascending ?? true
+        // Roadmap item 39: the folder's own sort, else its settings.json rule, else the default for all folders.
+        let sort = AppDelegate.shared.sort(for: model.isSearch ? nil : model.path).order
+        model.sortKey = sort.key
+        model.ascending = sort.ascending
+        // A workspace's tab shows its folder sorted as it was saved, until the tab sorts it again or goes elsewhere.
+        if let o = tab.sortOverride, !model.isSearch {
+            if o.path == model.path {
+                model.sortKey = o.key
+                model.ascending = o.ascending
+            } else {
+                tab.sortOverride = nil
+            }
+        }
         model.groupBy = AppDelegate.shared.group(for: model.isSearch ? nil : model.path)
         model.showHidden = window.showHidden
         model.types = tab.types
@@ -1197,11 +1249,31 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 actions = [("Grant Access…", { [weak self] in self?.grantAccess() }),
                            ("Open Privacy Settings", { FolderGrants.openPrivacySettings() })]
                 images = ["lock.open", nil]
+            } else if m.refusal == .missing {
+                // Gone, or on a disk that isn't connected (a workspace's tab, SPEC 3.7): the tab stays, with why and a way on.
+                let why = MissingFolder.explain(m.path) { p in
+                    var isDir: ObjCBool = false
+                    return FileManager.default.fileExists(atPath: p, isDirectory: &isDir) && isDir.boolValue
+                }
+                messageLabel.stringValue = why.text
+                var list: [(String, () -> Void)] = [("Try Again", { [weak self] in self?.reload() })]
+                if why.disk != nil, tabs.count > 1 {
+                    list.append(("Close Tab", { [weak self] in self?.closeTab() }))
+                } else {
+                    let name = why.nearest == NSHomeDirectory() ? "Home" : (why.nearest == "/" ? "Macintosh HD" : (why.nearest as NSString).lastPathComponent.singleLine)
+                    list.append(("Open “\(name)”", { [weak self] in self?.navigate(to: why.nearest) }))
+                }
+                actions = list
+                images = [nil, nil]
             }
         } else if m.visible.isEmpty {
             if !m.query.isEmpty {
                 messageLabel.stringValue = "No match for “\(m.query)”"
                 action = ("Clear Filter", { [weak self] in self?.clearFilter() })
+            } else if !m.compareHide.isEmpty {
+                // Compare Panes' Differences Only hid every item: all of them are in the other pane too.
+                messageLabel.stringValue = "Everything here is the same in the other pane"
+                action = ("Show All", { [weak self] in self?.window.setCompareDifferencesOnly(false) })
             } else if m.types != .all, !m.items.isEmpty {
                 messageLabel.stringValue = "No \(m.types.title) files here"
                 action = ("Show All Files", { [weak self] in self?.setTypeFilter(.all) })
@@ -1239,7 +1311,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// Image folders open as thumbnails on the first visit when no view was saved (SPEC 3.1).
     private func autoThumbnails(_ m: FolderModel) {
-        guard !m.isSearch, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
+        guard !m.isSearch, tab.viewPinnedPath != m.path, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
               m.visible.count >= 4 else { return }
         let images: Set<String> = ["jpg", "jpeg", "png", "heic", "gif", "webp", "tif", "tiff", "bmp", "svg", "avif"]
         let count = m.visible.filter { images.contains($0.ext) }.count
@@ -1535,8 +1607,38 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let m = folderModel
         m.sortKey = key
         m.ascending = ascending
+        tab.sortOverride = nil
         if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending) }
         m.resort()
+    }
+
+    /// Where this folder's sort comes from: its own, a `folderSorts` rule or the default (Sort By's grey line).
+    var sortSource: FolderSortSource {
+        folderModel.isSearch ? .default : AppDelegate.shared.sort(for: folderModel.path).source
+    }
+
+    /// The sort this folder should show now, after settings.json changed or the folder forgot its own.
+    /// A search keeps the sort given to it: it isn't kept anywhere, so a settings change must not replace it.
+    func applySavedSort() {
+        let m = folderModel
+        guard !m.isSearch else { return }
+        let sort = AppDelegate.shared.sort(for: m.path).order
+        guard sort.key != m.sortKey || sort.ascending != m.ascending else { return }
+        m.sortKey = sort.key
+        m.ascending = sort.ascending
+        m.resort()
+    }
+
+    /// Sort By > Reset to Default Sort: forget this folder's own sort.
+    func resetSort() {
+        guard !folderModel.isSearch else { return }
+        let path = folderModel.path
+        AppDelegate.shared.forgetSort(for: path)
+        // Every pane showing this folder, in every window, follows its rule or the default again.
+        for w in AppDelegate.shared.windows {
+            for p in w.panes where !p.folderModel.isSearch && p.folderModel.path == path { p.applySavedSort() }
+            w.refreshCommandBar()
+        }
     }
 
     /// View > Group By (roadmap item 15): this folder's groups, remembered like its sort. A search's aren't kept.

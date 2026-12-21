@@ -260,9 +260,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for p in w.panes {
                 // groupBy: folders without their own Group By follow the new default.
                 p.folderModel.groupBy = group(for: p.folderModel.isSearch ? nil : p.folderModel.path)
+                // sortBy, folderSorts: the same for folders without their own sort.
+                p.applySavedSort()
                 p.styleChanged()
             }
             w.sidebar.reload()
+            // Compare Panes: its rules changed, or it was turned off.
+            if Theme.settings.comparePanes { w.compare?.refresh() } else { w.endCompare() }
             w.selectionChanged(in: w.activePane)
             // dividerGrip, on or off.
             w.layoutAll()
@@ -481,6 +485,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         f.sort = key
         f.ascending = ascending
         state.folders[path.abbreviatingHome] = f
+        scheduleSave()
+    }
+
+    /// A folder's sort (roadmap item 39): its own, else a settings.json `folderSorts` rule, else `sortBy`.
+    /// A search (nil) takes the default.
+    func sort(for path: String?) -> (order: FileSortOrder, source: FolderSortSource) {
+        guard let path else { return (Theme.settings.defaultSort, .default) }
+        return Theme.settings.sort(for: path, own: folderView(for: path))
+    }
+
+    /// Sort By > Reset to Default Sort: the folder forgets its own sort and follows its rule or the default again.
+    func forgetSort(for path: String) {
+        guard var f = state.folders[path.abbreviatingHome], f.sort != nil || f.ascending != nil else { return }
+        f.sort = nil
+        f.ascending = nil
+        state.folders[path.abbreviatingHome] = f == FolderView() ? nil : f
         scheduleSave()
     }
 
@@ -708,6 +728,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sortBy = NSMenuItem(title: "Sort By", action: nil, keyEquivalent: "")
         sortBy.submenu = NSMenu(title: "Sort By")
         for i in sortItems { sortBy.submenu?.addItem(i) }
+        // Roadmap item 39: each folder keeps its own sort. A grey line says where this one's comes from.
+        // Validation sets its words and keeps it grey.
+        for i in [sep(), cmd(FolderSort.describe(.default), "sortSource"), cmd("Reset to Default Sort", "sortReset"),
+                  cmd("Use as Default for All Folders", "sortUseAsDefault")] {
+            sortBy.submenu?.addItem(i)
+        }
         // Group By (roadmap item 15): the list view's collapsible groups, checked and greyed when the menu opens.
         let groupBy = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
         groupBy.submenu = NSMenu(title: "Group By")
@@ -719,6 +745,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu("View", [
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"),
             cmd("Make Panes Equal Width", "equalPanes"), sep(),
+            cmd("Compare Panes", "comparePanes"), cmd("Select Differences", "compareSelectDifferences"),
+            cmd("Show Differences Only", "compareDifferencesOnly"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
             sortBy, groupBy, sep(),
             cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"),
@@ -751,6 +779,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         windowMenu.addItem(NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
         windowMenu.addItem(.separator())
+        // Workspaces (SPEC 3.7): saved pane setups, filled again whenever the list changes.
+        let workspaces = NSMenuItem(title: "Workspaces", action: nil, keyEquivalent: "")
+        let wsMenu = NSMenu(title: "Workspaces")
+        wsMenu.delegate = WorkspacesMenu.shared
+        WorkspacesMenu.shared.menu = wsMenu
+        workspaces.submenu = wsMenu
+        windowMenu.addItem(workspaces)
+        windowMenu.addItem(.separator())
         // The copy and move progress panel, open any time (Finder's Show Progress).
         windowMenu.addItem(cmd("Transfers", "toggleTransfers"))
         // The queue (SPEC 5.7): History, and Pause All / Resume All for every copy and move.
@@ -762,11 +798,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(wTop)
         NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = main
+        WorkspacesMenu.shared.refresh()
         // Text only in the menu bar (macOS 27 rule, roadmap item 6); submenus added later follow MenuImages' observer.
         MenuImages.apply(to: main, in: .menuBar)
         // File > Share follows the selection: made again each time the File menu opens.
         main.item(withTitle: "File")?.submenu?.delegate = FileMenuUpdater.shared
         applyFeatureMenus()
+    }
+
+    /// A menu item that runs a command (as the menu bar's own): Window > Workspaces fills its list with these.
+    func commandItem(_ title: String, _ id: String, args: String? = nil) -> NSMenuItem {
+        let it = NSMenuItem(title: title, action: #selector(menuCommand(_:)), keyEquivalent: "")
+        it.target = self
+        it.representedObject = [id] + (args.map { [$0] } ?? [])
+        if let b = Keymap.shared.binding(for: id, args: args) { Self.showKey(b, on: it) }
+        return it
+    }
+
+    // MARK: Workspaces (SPEC 3.7)
+
+    /// The workspace opened or saved last, if it still exists.
+    var currentWorkspace: Workspace? {
+        guard let name = state.currentWorkspace, let i = WorkspaceList.index(of: name, in: state.workspaces) else { return nil }
+        return state.workspaces[i]
+    }
+
+    /// The new list (saved with state.json): the menu, every sidebar and Settings > Workspaces follow.
+    func setWorkspaces(_ list: [Workspace], current: String?) {
+        state.workspaces = list
+        state.currentWorkspace = current.flatMap { c in WorkspaceList.index(of: c, in: list).map { list[$0].name } }
+        scheduleSave()
+        WorkspacesMenu.shared.refresh()
+        for w in windows { w.sidebar.reload() }
+        if SettingsWindowController.created { SettingsWindowController.shared.workspacesChanged() }
     }
 
     /// Menu items a Settings switch turns off (Settings > Actions) are hidden, not greyed.
@@ -775,7 +839,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for it in top.submenu?.items ?? [] {
                 if it.tag == ShareMenu.tag { it.isHidden = !Theme.settings.shareMenu; continue }
                 guard let id = (it.representedObject as? [String])?.first else { continue }
-                if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
+                if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload", "comparePanes", "compareSelectDifferences",
+                    "compareDifferencesOnly"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
             }
         }
     }
@@ -848,7 +913,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
             case "groupBy":
                 item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
-            case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar":
+            case "openWorkspace":
+                item.state = info.count > 1 && state.currentWorkspace.map { WorkspaceList.same($0, info[1]) } == true ? .on : .off
+            case "sortSource":
+                item.title = FolderSort.describe(w.activePane.sortSource)
+                return false
+            case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar",
+                 "comparePanes", "compareDifferencesOnly":
                 item.state = w.isOn(info[0]) ? .on : .off
             default: break
             }
@@ -858,7 +929,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Cloud commands: only for a selection in a cloud folder.
         if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
-            "groupBy", "collapseGroups", "expandGroups"].contains(info[0]) {
+            "groupBy", "collapseGroups", "expandGroups", "updateWorkspace", "comparePanes", "compareSelectDifferences", "compareDifferencesOnly",
+            "sortReset", "sortUseAsDefault"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
         return activeWindow != nil
@@ -886,7 +958,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.perform("redo")
     }
 
-    @objc private func menuCommand(_ sender: NSMenuItem) {
+    @objc func menuCommand(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String], let w = activeWindow else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
     }

@@ -61,6 +61,31 @@ enum MenuImages {
         return false
     }
 
+    /// Right-click menu icons (roadmap R15, FileeCore's `MenuIcons`): each item of `menu` and of its submenus that has no
+    /// image of its own gets the icon of its command (or, for an item without one, of its title), as a template that the
+    /// menu tints (white on the highlight). Choice lists (Sort By's keys, Group By's groups) keep only their check mark.
+    /// Nothing for the menu bar's tree, which stays text only, and nothing with settings.json `menuIcons` off.
+    /// Called by every right-click menu as it is built: the file list (files, folders, the empty area, group headers),
+    /// a folder's menu (path crumbs, tabs), the sidebar's rows, the drive bar.
+    @discardableResult
+    static func decorate(_ menu: NSMenu) -> NSMenu {
+        guard Theme.settings.menuIcons, !inMenuBar(menu) else { return menu }
+        for item in menu.items where !item.isSeparatorItem {
+            if item.image == nil, let name = MenuIcons.symbol(command: command(of: item), title: item.title) {
+                item.image = Icons.symbol(name, size: iconSize)
+            }
+            // A menu filled when it opens (Open With's apps) brings its own icons.
+            if let sub = item.submenu, !(sub is OpenWithMenu) { decorate(sub) }
+        }
+        return menu
+    }
+
+    /// Menu icons' size: macOS's own (Finder's right-click menu), 16 points.
+    static let iconSize: CGFloat = 16
+
+    /// The command an item runs (`runCommand(_:)`'s representedObject), nil for a closure item or a submenu.
+    static func command(of item: NSMenuItem) -> String? { (item.representedObject as? [String])?.first }
+
     /// QA: what an item was told ("visible", "hidden", "automatic"), or "unsupported" before macOS 27.
     static func visibility(of item: NSMenuItem) -> String {
         guard supported else { return "unsupported" }

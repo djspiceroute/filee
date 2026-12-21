@@ -8,6 +8,23 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Compare Panes** (View > Compare Panes, the top bar's Compare button, the
+  empty-space right-click menu): each item is marked only here, newer, older
+  or different next to the other pane's folder, by name, size and date; the
+  same items fade. A bar under each pane counts them and offers Select
+  Differences and Differences Only. It follows both panes as they change.
+  Metadata only, never a sync. Settings > Compare. `qa.py --only compare`.
+- **Sort per folder**: each folder keeps the sort you give it (a header click
+  or Sort By); Downloads opens newest first; every other folder follows
+  Settings > Browser > Sort folders by. Sort By says where a folder's sort
+  comes from, with Reset to Default Sort and Use as Default for All Folders.
+  In Columns, each column sorts by its own folder. `qa.py --only sorts`.
+- **Right-click menu icons**: every item of the menus on files, folders, the
+  empty area, group headers, path crumbs, tabs, sidebar rows and drives has a
+  Phosphor icon; Sort By and Group By choices keep just their check mark, and
+  the menu bar stays text only. Settings > Icons > Icons in right-click menus.
+  Locations' Google Drive, Dropbox, OneDrive and Proton Drive get their own
+  line marks, like Finder's sidebar. `qa.py --only menuicons`.
 - **Copy verification** (Settings > Actions > Verify copies, off by default):
   Moves and replaces checks a move to another disk before the original is
   deleted, and a Replace before the old item goes to the Trash; Every copy

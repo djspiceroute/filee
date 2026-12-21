@@ -42,6 +42,18 @@ public enum CloudLocation {
         return (provider, account)
     }
 
+    /// Locations' icon for a provider (icons.json): Google Drive, Dropbox, OneDrive and Proton Drive have their own mark in
+    /// Phosphor's line style (DJ, 21st December 2026), iCloud Drive and every other provider the plain cloud.
+    public static func symbol(provider: String) -> String {
+        switch provider {
+        case "Google Drive": return "cloud.googleDrive"
+        case "Dropbox": return "cloud.dropbox"
+        case "OneDrive": return "cloud.oneDrive"
+        case "Proton Drive": return "cloud.protonDrive"
+        default: return "icloud"
+        }
+    }
+
     /// "SynologyDrive" -> "Synology Drive": a space before a capital that follows a small letter.
     static func spaced(_ s: String) -> String {
         var out = ""

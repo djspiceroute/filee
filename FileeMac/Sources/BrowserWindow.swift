@@ -155,6 +155,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var dualPane = true
     private(set) var sidebarVisible = true
     private(set) var showHidden = false
+    /// Compare Panes (SPEC 3.8), while it's on.
+    var compare: CompareSession?
     var sidebar: SidebarController!
     /// The top bar (TopBar): the window's toolbar of capsules. View > Show or Hide Toolbar, Settings > Window.
     let topBar = TopBar()
@@ -207,7 +209,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var panesW: CGFloat = 0
     private(set) var sidebarWidth: CGFloat = 260
     static let sidebarWidths: ClosedRange<CGFloat> = 160...480
-    static let imageExts: Set<String> = ["jpg", "jpeg", "png", "heic"]
+    /// An image macOS can read, by its type (Quick Actions, SPEC 5.10): TIFF, GIF, WebP and RAW too, not SVG.
+    static func isImage(_ item: FileItem) -> Bool {
+        if case .image = QuickFileKind.of(name: item.name, isFolder: item.isFolder) { return true }
+        return false
+    }
     var palette: PaletteController?
 
     var activePane: PaneController { panes[activePaneIndex] }
@@ -420,6 +426,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func paneContentChanged(_ pane: PaneController) {
         guard panes.count == 2 else { return }
+        compare?.refresh()
         if pane === activePane {
             updateTitle()
             refreshCommandBar()
@@ -458,7 +465,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// The undo steps there were at the last message: a message right after a new step offers Undo on the pill.
     private var undoCountSeen = 0
 
+    /// QA: the last message shown, as text.
+    private(set) var qaLastMessage: String?
+
     func showMessage(_ text: String, detail: String? = nil, error: Bool = false) {
+        qaLastMessage = text
         let n = OperationCenter.shared.undoStack.undo.count
         defer { undoCountSeen = n }
         if !error, n > undoCountSeen {
@@ -600,12 +611,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // args: a SortKey, or "ascending" / "descending".
             guard let a = args else { return false }
             if let key = SortKey(rawValue: a) {
-                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : Self.defaultAscending(key))
+                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : FileSortOrder.defaultAscending(key))
             } else if a == "ascending" || a == "descending" {
                 pane.setSort(pane.folderModel.sortKey, ascending: a == "ascending")
             } else {
                 return false
             }
+        case "sortReset":
+            // Roadmap item 39: the folder forgets its own sort and follows its rule or the default again.
+            guard canRun(id) else { return beep() }
+            pane.resetSort()
+            toast.show("Sort reset: " + Self.sortWords(pane.folderModel))
+        case "sortUseAsDefault":
+            // This folder's sort becomes settings.json's sortBy: every folder without its own follows it.
+            guard canRun(id) else { return beep() }
+            let order = FileSortOrder(pane.folderModel.sortKey, ascending: pane.folderModel.ascending)
+            AppDelegate.shared.updateSettings { $0.sortBy = order.text }
+            toast.show("Default sort for all folders: " + Self.sortWords(pane.folderModel))
         case "groupBy":
             // args: none, kind, date, size or tags (roadmap item 15). The list view draws the groups.
             guard let a = args, let g = GroupBy(rawValue: a), pane.tab.view == .list else { return beep() }
@@ -760,11 +782,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard !zips.isEmpty else { return beep() }
             ops.extract(zips) { [weak self] out in self?.selectInPanes(out) }
         case "convertToJPEG":
-            let imgs = pane.selectedItems.filter { Self.imageExts.contains($0.ext) }.map(\.path)
+            // Already JPEG: nothing to convert (SPEC 5.10).
+            let imgs = pane.selectedItems.filter(Self.isImage).filter { !["jpg", "jpeg"].contains($0.ext) }.map(\.path)
             guard !imgs.isEmpty else { return beep() }
             ops.convertToJPEG(imgs) { [weak self] out in self?.selectInPanes(out) }
         case "createPDF":
-            let imgsForPDF = pane.selectedItems.filter { Self.imageExts.contains($0.ext) }.map(\.path)
+            let imgsForPDF = pane.selectedItems.filter(Self.isImage).map(\.path)
             guard !imgsForPDF.isEmpty else { return beep() }
             ops.createPDF(from: imgsForPDF) { [weak self] pdf in if let pdf { self?.selectInPanes([pdf]) } }
         case "copyPath": copyText(pane.selectedOrFolder.map(\.path).joined(separator: "\n"), what: "path")
@@ -783,6 +806,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "selectAll":
             pane.focusContent()
             NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: pane.fileView.focusTarget, from: nil)
+        case "comparePanes": toggleCompare()
+        case "compareSelectDifferences":
+            guard compare != nil else { return beep() }
+            compareSelectDifferences(in: pane)
+        case "compareDifferencesOnly":
+            guard let c = compare else { return beep() }
+            setCompareDifferencesOnly(!c.differencesOnly)
         case "selectPattern":
             guard !pane.folderModel.visible.isEmpty else { return beep() }
             SelectPatternSheet.show(in: self, pane: pane)
@@ -810,6 +840,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "openActions": AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
         case "showMemory": showMessage("Memory footprint: \(Format.size(Int64(AppDelegate.memoryFootprint()), base1000: Theme.settings.sizeUnitBase1000))")
         case "newWindow": AppDelegate.shared.newWindow()
+        // Workspaces (SPEC 3.7): Window > Workspaces, the sidebar's Workspaces, the palette, Settings > Workspaces.
+        case "saveWorkspace": askWorkspaceName()
+        case "updateWorkspace":
+            guard let name = AppDelegate.shared.state.currentWorkspace else { return beep() }
+            saveWorkspace(named: name)
+        case "openWorkspace":
+            guard let a = args else { return false }
+            openWorkspace(named: a)
+        case "manageWorkspaces": SettingsWindowController.shared.show(pane: "workspaces")
         case "expand": return pane.fileView.expandSelected(true)
         case "collapse": return pane.fileView.expandSelected(false)
         case "expandAll": return pane.fileView.expandAll(true)
@@ -817,6 +856,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         default:
             if id.hasPrefix("action:"), let name = args ?? Optional(String(id.dropFirst(7))) {
                 ActionRunner.shared.run(named: name, in: self)
+            } else if id.hasPrefix("quick.") {
+                return performQuickAction(id, args: args)
             } else {
                 return false
             }
@@ -867,7 +908,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         stateChanged()
     }
 
+    /// A workspace's layout (SPEC 3.7): panes, divider, sidebar and preview, through the same paths as their commands.
+    func applyWorkspaceLayout(_ ws: Workspace) {
+        if dualPane != ws.dualPane { setDual(ws.dualPane) }
+        if sidebarVisible != ws.sidebarVisible { sidebarVisible = ws.sidebarVisible }
+        setSidebarWidth(CGFloat(ws.sidebarWidth))
+        if previewVisible != ws.previewVisible { _ = perform("togglePreview") }
+        paneSplit = PaneSplit.clamp(ws.paneSplit)
+        layoutAll()
+        stateChanged()
+    }
+
     func setDual(_ dual: Bool) {
+        // Compare Panes needs both panes on screen.
+        if !dual { endCompare() }
         dualPane = dual
         layoutAll()
         for p in panes { p.activeChanged() }
@@ -1235,8 +1289,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "pauseAllTransfers": return OperationCenter.shared.jobs.contains { $0.state != .paused }
         case "resumeAllTransfers": return OperationCenter.shared.jobs.contains { $0.state == .paused }
         case "transferHistory": return Theme.settings.transferHistory
+        case "updateWorkspace": return AppDelegate.shared.currentWorkspace != nil
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
+        // On: it can always be ended. Off: 2 folders (a single pane turns dual), not search results.
+        case "comparePanes":
+            return compare != nil || (Theme.settings.comparePanes && !panes.contains { $0.folderModel.isSearch })
+        case "compareSelectDifferences":
+            guard let c = compare, c.note == nil else { return false }
+            return c.result.counts(activePaneIndex).differences > 0
+        case "compareDifferencesOnly": return compare != nil
         case "groupBy": return activePane.tab.view == .list
+        case "sortReset": return !activePane.folderModel.isSearch && activePane.sortSource == .own
+        case "sortUseAsDefault":
+            let m = activePane.folderModel
+            return Theme.settings.defaultSort != FileSortOrder(m.sortKey, ascending: m.ascending)
         case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false
         case "expandGroups": return (activePane.fileView as? ListView)?.hasFoldedGroups ?? false
         default: return true
@@ -1267,6 +1333,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleTransfers": return transfersVisible
         case "togglePreview": return previewVisible
         case "toggleFilter": return activePane.filterOn
+        case "comparePanes": return compare != nil
+        case "compareDifferencesOnly": return compare?.differencesOnly ?? false
         default: return false
         }
     }
@@ -1287,11 +1355,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
-    static func defaultAscending(_ key: SortKey) -> Bool {
-        switch key {
-        case .name, .kind, .ext: return true
-        case .size, .modified, .added, .created, .items: return false
-        }
+    /// "Date Added, Descending": a toast's words for a pane's sort.
+    static func sortWords(_ m: FolderModel) -> String {
+        (sortTitles.first { $0.0 == m.sortKey }?.1 ?? m.sortKey.rawValue) + (m.ascending ? ", Ascending" : ", Descending")
     }
 
     /// Group By's menu (roadmap item 15): View > Group By, the Sort ▾ button, the right-click menus. Only the list
@@ -1360,6 +1426,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             return menu
         case "sortMenu":
             let menu = NSMenu()
+            menu.autoenablesItems = false
             let m = activePane.folderModel
             for (key, title) in Self.sortTitles {
                 let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
@@ -1374,6 +1441,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 it.target = self
                 it.representedObject = ["sort", dir]
                 it.state = m.ascending == (dir == "ascending") ? .on : .off
+                menu.addItem(it)
+            }
+            // Roadmap item 39: where this folder's sort comes from, and the 2 ways to change that.
+            menu.addItem(.separator())
+            let source = NSMenuItem(title: FolderSort.describe(activePane.sortSource), action: nil, keyEquivalent: "")
+            source.isEnabled = false
+            menu.addItem(source)
+            for (title, id) in [("Reset to Default Sort", "sortReset"), ("Use as Default for All Folders", "sortUseAsDefault")] {
+                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = [id]
+                it.isEnabled = canRun(id)
                 menu.addItem(it)
             }
             menu.addItem(.separator())
@@ -1413,7 +1492,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add(fav ? "Remove from Favourites" : "Add to Favourites") { [weak self] in self?.toggleFavourite(folder) }
         add("Open \(Theme.settings.terminalApp) Here") { [weak self] in self?.openTerminal(at: folder) }
         add("Reveal in Finder") { [weak self] in self?.revealInFinder([folder]) }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     // MARK: Context menu
@@ -1460,6 +1539,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Select All", "selectAll")
             add("Select by Pattern…", "selectPattern")
             add("Invert Selection", "invertSelection")
+            if Theme.settings.comparePanes {
+                // Compare Panes (SPEC 3.8): on and off, and what it offers while it's on.
+                let compare = NSMenu()
+                compare.autoenablesItems = false
+                add("Compare Panes", "comparePanes", to: compare)
+                compare.items.last?.state = isOn("comparePanes") ? .on : .off
+                add("Select Differences", "compareSelectDifferences", to: compare)
+                add("Differences Only", "compareDifferencesOnly", to: compare)
+                compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
+                submenu("Compare", compare)
+            }
             menu.addItem(.separator())
             add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
             if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }
@@ -1477,7 +1567,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Reveal in Finder", "revealInFinder")
             add("Get Info", "info")
             appendActions(to: menu, items: [])
-            return menu
+            return MenuImages.decorate(menu)
         }
         add("Open", "open")
         if pane.folderModel.isSearch { add("Show in Enclosing Folder", "showInFolder") }
@@ -1512,7 +1602,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add("Get Info", "info")
         menu.addItem(.separator())
         add(items.count == 1 ? "Rename…" : "Batch Rename…", items.count == 1 ? "rename" : "batchRename")
-        let allImages = !files.isEmpty && files.count == items.count && files.allSatisfy { Self.imageExts.contains($0.ext) }
+        let allImages = !files.isEmpty && files.count == items.count && files.allSatisfy(Self.isImage)
         add("Duplicate", "duplicate")
         add("Copy to Other Pane", "copyToOther")
         add("Move to Other Pane", "moveToOther")
@@ -1537,8 +1627,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         menu.addItem(namingItem)
         menu.addItem(.separator())
 
+        // Quick Actions (SPEC 5.10): only the ones that work on every selected item, by file type.
+        if let quick = quickActionsItem(for: items) { menu.addItem(quick) }
         let toolsMenu = NSMenu()
-        if allImages {
+        if allImages && !Theme.settings.quickActions {
             add("Convert to JPEG" + (files.count > 1 ? " (\(files.count) files)" : ""), "convertToJPEG", to: toolsMenu)
             add("Create PDF from Selection", "createPDF", to: toolsMenu)
         }
@@ -1555,7 +1647,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         menu.addItem(.separator())
         add("Move to Trash", "trash")
         if Theme.settings.deleteImmediately { add("Delete Immediately…", "deleteNow") }
-        return menu
+        return MenuImages.decorate(menu)
     }
 
     /// Download Now and Remove Download, for items in a cloud folder (SPEC 3, Cloud status): each only when it has
@@ -1673,6 +1765,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // Its compare marks go with it: no other window draws them, no stale badge later.
+        endCompare()
         AppDelegate.shared.saveState()
         AppDelegate.shared.windowClosed(self)
     }

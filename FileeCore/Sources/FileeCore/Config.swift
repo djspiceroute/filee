@@ -75,9 +75,24 @@ public struct Settings: Codable, Equatable, Sendable {
     public var searchContentsSwitch: Bool
     /// Edit > Select by Pattern… starts with "wildcard" (`*.pdf`) or "regex" (a regular expression).
     public var selectPatternMode: String
+    /// Compare Panes (roadmap item 8, SPEC 3.8) in the menus, the top bar and the right-click menu.
+    public var comparePanes: Bool
+    /// Compare Panes: files of different sizes differ.
+    public var compareSizes: Bool
+    /// Compare Panes: files changed at different times (more than 2 s apart) are newer or older.
+    public var compareDates: Bool
+    /// Compare Panes: "Report.pdf" and "report.pdf" are the same name (APFS's default).
+    public var compareIgnoreCase: Bool
+    /// Compare Panes starts with Show Differences Only on: the items that are the same are hidden.
+    public var compareDifferencesOnly: Bool
     /// The list view's Group By for a folder that has none of its own (none, kind, date, size or tags). View > Group By
     /// sets a folder's own, kept in state.json like its sort.
     public var groupBy: String
+    /// The sort of a folder that has none of its own and no `folderSorts` rule (roadmap item 39): "name ascending",
+    /// "added descending"… A header click or Sort By gives a folder its own, kept in state.json.
+    public var sortBy: String
+    /// Folder path -> sort, for folders without their own: `{"~/Downloads": "added descending"}`.
+    public var folderSorts: [String: String]
     /// "accent" (default): the macOS accent colour everywhere. "location": each pane takes the colour of its folder or
     /// volume (LocationColours). Not state.json's `theme`, which is light or dark.
     public var colourTheme: String
@@ -108,6 +123,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Filee's own features (Copy to Other, the drop stack, Size Browser, Location colours) and the sidebar's folders and
     /// drives in duotone: a soft fill under the line, the accent colour on the features.
     public var duotoneSymbols: Bool
+    /// Icons beside the items of the right-click menus (files, folders, the empty area, the sidebar, tabs, drives).
+    /// The menu bar stays text only either way. Off: right-click menus are text only too.
+    public var menuIcons: Bool
     /// The top bar (Window > toolbar): words under its icons ("Icon and Text"). Off: icons only, each with its tooltip.
     /// The toolbar's own right-click menu (Icon Only, Icon and Text) writes it too.
     public var toolbarLabels: Bool
@@ -123,6 +141,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var deleteImmediately: Bool
     /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
     public var shareMenu: Bool
+    /// Quick Actions (SPEC 5.10) in the right-click menu: Shrink PDF, Resize Images, Make Video Smaller and the rest,
+    /// each only for the files it works on. Off: the submenu is gone.
+    public var quickActions: Bool
     /// Go > Connect to Server… (⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
     public var connectToServer: Bool
     /// Transfers (SPEC 5.6): each copy and move keeps a record in `run/journal/`; after a crash the next launch
@@ -154,6 +175,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sidebarRecent: Bool
     /// The sidebar's Tags section: Finder's 7 tag colours; a click lists the files with that tag (Spotlight).
     public var sidebarTags: Bool
+    /// The sidebar's Workspaces section: each saved pane setup, a click opens it (SPEC 3.7). Window > Workspaces stays.
+    public var sidebarWorkspaces: Bool
     /// Cloud folders (iCloud Drive and every File Provider cloud: Dropbox, Google Drive, OneDrive…): a badge after the
     /// name says cloud-only, downloading, uploading, in conflict, failing or shared (SPEC 3, Cloud status).
     public var cloudBadges: Bool
@@ -200,7 +223,14 @@ public struct Settings: Codable, Equatable, Sendable {
         searchLimit = 5000
         searchContentsSwitch = true
         selectPatternMode = "wildcard"
+        comparePanes = true
+        compareSizes = true
+        compareDates = true
+        compareIgnoreCase = true
+        compareDifferencesOnly = false
         groupBy = "none"
+        sortBy = FileSortOrder.name.text
+        folderSorts = FolderSort.defaultRules
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
@@ -213,8 +243,10 @@ public struct Settings: Codable, Equatable, Sendable {
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
+        menuIcons = true
         deleteImmediately = true
         shareMenu = true
+        quickActions = true
         connectToServer = true
         transferRecovery = true
         safeQuit = true
@@ -229,6 +261,7 @@ public struct Settings: Codable, Equatable, Sendable {
         locationProviderIcons = false
         sidebarRecent = true
         sidebarTags = true
+        sidebarWorkspaces = true
         cloudBadges = true
         cloudDownloads = true
         toolbarLabels = false
@@ -274,7 +307,14 @@ public struct Settings: Codable, Equatable, Sendable {
         searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
         searchContentsSwitch = try c.decodeIfPresent(Bool.self, forKey: .searchContentsSwitch) ?? d.searchContentsSwitch
         selectPatternMode = try c.decodeIfPresent(String.self, forKey: .selectPatternMode) == "regex" ? "regex" : d.selectPatternMode
+        comparePanes = try c.decodeIfPresent(Bool.self, forKey: .comparePanes) ?? d.comparePanes
+        compareSizes = try c.decodeIfPresent(Bool.self, forKey: .compareSizes) ?? d.compareSizes
+        compareDates = try c.decodeIfPresent(Bool.self, forKey: .compareDates) ?? d.compareDates
+        compareIgnoreCase = try c.decodeIfPresent(Bool.self, forKey: .compareIgnoreCase) ?? d.compareIgnoreCase
+        compareDifferencesOnly = try c.decodeIfPresent(Bool.self, forKey: .compareDifferencesOnly) ?? d.compareDifferencesOnly
         groupBy = GroupBy(rawValue: try c.decodeIfPresent(String.self, forKey: .groupBy) ?? "")?.rawValue ?? d.groupBy
+        sortBy = (try c.decodeIfPresent(String.self, forKey: .sortBy)).flatMap { FileSortOrder(parsing: $0) }?.text ?? d.sortBy
+        folderSorts = (try? c.decodeIfPresent([String: String].self, forKey: .folderSorts)) ?? d.folderSorts
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
@@ -288,8 +328,10 @@ public struct Settings: Codable, Equatable, Sendable {
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
         duotoneSymbols = try c.decodeIfPresent(Bool.self, forKey: .duotoneSymbols) ?? d.duotoneSymbols
+        menuIcons = try c.decodeIfPresent(Bool.self, forKey: .menuIcons) ?? d.menuIcons
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
         shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
+        quickActions = try c.decodeIfPresent(Bool.self, forKey: .quickActions) ?? d.quickActions
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
         transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
         safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
@@ -305,6 +347,7 @@ public struct Settings: Codable, Equatable, Sendable {
         locationProviderIcons = try c.decodeIfPresent(Bool.self, forKey: .locationProviderIcons) ?? d.locationProviderIcons
         sidebarRecent = try c.decodeIfPresent(Bool.self, forKey: .sidebarRecent) ?? d.sidebarRecent
         sidebarTags = try c.decodeIfPresent(Bool.self, forKey: .sidebarTags) ?? d.sidebarTags
+        sidebarWorkspaces = try c.decodeIfPresent(Bool.self, forKey: .sidebarWorkspaces) ?? d.sidebarWorkspaces
         cloudBadges = try c.decodeIfPresent(Bool.self, forKey: .cloudBadges) ?? d.cloudBadges
         cloudDownloads = try c.decodeIfPresent(Bool.self, forKey: .cloudDownloads) ?? d.cloudDownloads
         toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
@@ -325,14 +368,20 @@ public struct Settings: Codable, Equatable, Sendable {
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
         // searchContentsSwitch: the Names / Contents switch on the search field. selectPatternMode: wildcard or regex.
+        // comparePanes, compareSizes, compareDates, compareIgnoreCase, compareDifferencesOnly: View > Compare Panes (Settings > Compare).
         // groupBy: the list's groups for folders without their own: none, kind, date, size or tags (Settings > Browser).
+        // sortBy: the sort of folders without their own, a key (name, kind, ext, size, modified, added, created, items) and
+        // ascending or descending. folderSorts: folder path -> sort, e.g. "~/Downloads": "added descending". A header click
+        // or View > Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browser).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
+        // menuIcons: icons in the right-click menus (the menu bar is always text only).
         // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
+        // sidebarWorkspaces: the saved pane setups in the sidebar (Settings > Workspaces).
         // cloudBadges, cloudDownloads: cloud status badges and Download Now / Remove Download (Settings > Cloud).
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
         // infoChecksums, infoChecksumAlgorithm (sha256, sha1 or md5), infoEditPermissions: Get Info (Settings > Features).
@@ -343,10 +392,28 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 }
 
-/// 1 tab of a pane.
+/// 1 tab of a pane. The view and sort are set only in a workspace (SPEC 3.7): the window's own tabs follow each
+/// folder's memory (`folders`), so state.json's `panes` keep only the path.
 public struct TabState: Codable, Equatable, Sendable {
     public var path: String
-    public init(path: String) { self.path = path }
+    public var view: ViewMode?
+    public var sort: SortKey?
+    public var ascending: Bool?
+    public init(path: String, view: ViewMode? = nil, sort: SortKey? = nil, ascending: Bool? = nil) {
+        self.path = path
+        self.view = view
+        self.sort = sort
+        self.ascending = ascending
+    }
+
+    /// A view or sort this build doesn't know is dropped, never the tab.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        path = try c.decode(String.self, forKey: .path)
+        view = try? c.decodeIfPresent(ViewMode.self, forKey: .view)
+        sort = try? c.decodeIfPresent(SortKey.self, forKey: .sort)
+        ascending = try? c.decodeIfPresent(Bool.self, forKey: .ascending)
+    }
 }
 
 public struct PaneState: Codable, Equatable, Sendable {
@@ -404,6 +471,10 @@ public struct AppState: Codable, Equatable, Sendable {
     public var volumeFolders: [String: String]
     /// Folders granted with Grant Access… (FolderAccess): absolute path -> security-scoped bookmark.
     public var folderGrants: [String: Data]
+    /// Saved pane setups (SPEC 3.7), in the user's order.
+    public var workspaces: [Workspace]
+    /// The workspace opened or saved last: checked in Window > Workspaces, and Update Workspace saves over it.
+    public var currentWorkspace: String?
 
     public init() {
         frame = nil
@@ -427,6 +498,8 @@ public struct AppState: Codable, Equatable, Sendable {
         panelSizes = [:]
         volumeFolders = [:]
         folderGrants = [:]
+        workspaces = []
+        currentWorkspace = nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -453,7 +526,16 @@ public struct AppState: Codable, Equatable, Sendable {
         panelSizes = try c.decodeIfPresent([String: String].self, forKey: .panelSizes) ?? d.panelSizes
         volumeFolders = try c.decodeIfPresent([String: String].self, forKey: .volumeFolders) ?? d.volumeFolders
         folderGrants = (try? c.decodeIfPresent([String: Data].self, forKey: .folderGrants)) ?? d.folderGrants
+        // 1 bad workspace (a hand edit) costs only itself.
+        workspaces = ((try? c.decodeIfPresent([Lenient<Workspace>].self, forKey: .workspaces)) ?? []).compactMap(\.value)
+        currentWorkspace = try? c.decodeIfPresent(String.self, forKey: .currentWorkspace)
     }
+}
+
+/// Decodes 1 element of a list, or nil instead of failing the whole list.
+struct Lenient<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 /// The ~/.filee folder (FILEE_HOME moves it). Folder 0700, files 0600.

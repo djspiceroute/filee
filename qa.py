@@ -1687,6 +1687,273 @@ def build_group_fixtures(base: Path) -> str:
     return str(g)
 
 
+def build_compare_fixtures(base: Path) -> tuple:
+    """Folders CL and CR for the compare suite (SPEC 3.8): the same names in both, one only on each side, a newer copy,
+    a file of another size with the same date, a name that differs only in case, a folder on both sides with other
+    dates, a folder on one side that is a file on the other, and an invisible file on the left only."""
+    out = []
+    t0 = time.time() - 3 * 86400
+    for side in ("CL", "CR"):
+        d = base / side
+        if d.exists():
+            shutil.rmtree(d)
+        d.mkdir(parents=True)
+        out.append(d)
+    cl, cr = out
+
+    def write(path: Path, size: int, when: float) -> None:
+        path.write_bytes(b"x" * size)
+        os.utime(path, (when, when))
+
+    for d in (cl, cr):
+        write(d / "same.txt", 100, t0)
+        write(d / "newer.pdf", 400, t0 + (86400 if d == cl else 0))
+        write(d / "size.csv", 200 if d == cl else 300, t0)
+        (d / "Shared").mkdir()
+        os.utime(d / "Shared", (t0 + (0 if d == cl else 9000),) * 2)
+    write(cl / "Report.PDF", 50, t0)
+    write(cr / "report.pdf", 50, t0)
+    write(cl / "only-left.md", 10, t0)
+    write(cr / "only-right.key", 10, t0)
+    write(cl / ".hidden-left", 10, t0)
+    (cl / "Notes").mkdir()
+    write(cr / "Notes", 10, t0)
+    return str(cl), str(cr)
+
+
+def compare_suite(fx: dict) -> list:
+    """Compare Panes (roadmap item 8, SPEC 3.8): the 2 panes' folders by name, presence, size and date, metadata only.
+    Turned on from the top bar, View > Compare Panes and the empty-space right-click menu; each row marked only here,
+    newer, older or different (the same faded); the compare bar's Select Differences, Differences Only and End; it
+    follows changes on disk, another folder and the Settings rules, and ends with 1 pane. Shots in light and dark
+    (compare-<n>-light.png, -dark.png)."""
+    CL, CR = fx.get("CL", ""), fx.get("CR", "")
+    if not CL:
+        return []
+    left = {"same.txt": "same", "newer.pdf": "newer", "size.csv": "differs", "Report.PDF": "same", "Shared": "same",
+            "Notes": "differs", "only-left.md": "onlyHere"}
+    right = {"same.txt": "same", "newer.pdf": "older", "size.csv": "differs", "report.pdf": "same", "Shared": "same",
+             "Notes": "differs", "only-right.key": "onlyHere"}
+    drawn_left = {k: ("faded" if v == "same" else v) for k, v in left.items()}
+    drawn_right = {k: ("faded" if v == "same" else v) for k, v in right.items()}
+    none_left = {k: "none" for k in left}
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    return [
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "off at first: no bar, no marks", "compareOn": False, "compareMarks": {"0": none_left}},
+        {"op": "menu", "path": ["View", "Compare Panes"], "enabled": True, "checked": False,
+         "label": "View > Compare Panes is there, unchecked"},
+        # The mouse route: the top bar's Compare button (Panes capsule).
+        {"op": "bar", "id": "comparePanes", "label": "the top bar's Compare button, clicked"},
+        {"op": "expect", "label": "on: a bar under each pane's path", "compareOn": True},
+        {"op": "expect", "label": "left pane: only here, newer, different, same (case and folders by name only)",
+         "compareMarks": {"0": left}},
+        {"op": "expect", "label": "right pane: the mirror image", "compareMarks": {"1": right}},
+        {"op": "expect", "label": "the invisible file isn't compared", "compareMarks": {"0": {".hidden-left": "none"}}},
+        {"op": "expect", "label": "each row draws its mark after the name; the same items fade",
+         "compareDrawn": {"0": drawn_left, "1": drawn_right}},
+        {"op": "expect", "label": "the bars count them",
+         "compareSummary": {"0": "1 only here · 1 newer · 2 differ · 3 same", "1": "1 only here · 1 older · 2 differ · 3 same"}},
+        {"op": "expect", "label": "the top bar's Compare button is lit", "barOn": {"comparePanes": True}},
+        {"op": "menu", "path": ["View", "Compare Panes"], "checked": True, "label": "View > Compare Panes is checked"},
+        shots("compare-01-marks"),
+        # Select Differences, from each pane's bar.
+        {"op": "compareBar", "pane": 0, "click": "select", "label": "left bar: Select Differences"},
+        {"op": "expect", "label": "the 4 differences on the left are selected",
+         "compareSelected": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md"]}},
+        {"op": "compareBar", "pane": 1, "click": "select", "label": "right bar: Select Differences"},
+        {"op": "expect", "label": "and on the right", "compareSelected": {"1": ["newer.pdf", "size.csv", "Notes", "only-right.key"]}},
+        {"op": "menu", "path": ["View", "Select Differences"], "enabled": True, "label": "View > Select Differences is enabled"},
+        # Differences Only, from the bar's checkbox: both panes hide what is the same.
+        {"op": "compareBar", "pane": 1, "click": "only", "label": "Differences Only, ticked"},
+        {"op": "expect", "label": "only the differences show, in both panes",
+         "compareVisible": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md"],
+                            "1": ["newer.pdf", "size.csv", "Notes", "only-right.key"]}},
+        {"op": "menu", "path": ["View", "Show Differences Only"], "checked": True, "label": "View > Show Differences Only is checked"},
+        shots("compare-02-differences-only"),
+        # A change on disk compares again: a new file, and same.txt rewritten on the right (newer, another size).
+        {"op": "touch", "path": CR + "/late.txt", "bytes": 5},
+        {"op": "touch", "path": CR + "/same.txt", "bytes": 7},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "the new file is only on the right, same.txt is now older on the left (and shows)",
+         "compareMarks": {"1": {"late.txt": "onlyHere", "same.txt": "newer"}, "0": {"same.txt": "older"}},
+         "compareVisible": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md", "same.txt"]}},
+        # The empty-space right-click menu: Compare > Differences Only, off again.
+        {"op": "contextPick", "pane": 0, "empty": True, "has": ["Compare", "Compare Panes", "Select Differences", "Differences Only"],
+         "pick": "Compare > Differences Only", "label": "right-click > Compare > Differences Only, unticked"},
+        {"op": "expect", "label": "every item shows again", "compareVisible": {"0": list(left) + [], "1": list(right) + ["late.txt"]}},
+        # The rules come from Settings > Compare (settings.json).
+        {"op": "settings", "set": {"compareDates": False}},
+        {"op": "expect", "label": "dates off: newer.pdf is the same, same.txt differs by size",
+         "compareMarks": {"0": {"newer.pdf": "same", "same.txt": "differs"}}},
+        {"op": "settings", "set": {"compareDates": True, "compareIgnoreCase": False}},
+        {"op": "expect", "label": "case counts: Report.PDF and report.pdf are 2 items",
+         "compareMarks": {"0": {"Report.PDF": "onlyHere", "newer.pdf": "newer"}, "1": {"report.pdf": "onlyHere"}}},
+        {"op": "settings", "set": {"compareIgnoreCase": True}},
+        {"op": "expect", "label": "case ignored again", "compareMarks": {"0": {"Report.PDF": "same"}}},
+        # Another folder: compared again. The same folder in both panes: the bar says so.
+        {"op": "navigate", "pane": 0, "path": CR},
+        {"op": "expect", "label": "both panes on 1 folder: a note, no marks, nothing to select",
+         "compareNote": "same folder", "compareMarks": {"0": {"late.txt": "none"}}, "compareSelectEnabled": {"0": False}},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "expect", "label": "back to CL: compared again", "compareMarks": {"0": {"only-left.md": "onlyHere"}}},
+        # The other views draw the marks too.
+        {"op": "command", "id": "viewThumbnails"},
+        shots("compare-03-thumbnails"),
+        {"op": "command", "id": "viewColumns"},
+        {"op": "expect", "label": "columns: the marks too", "compareDrawn": {"0": {"only-left.md": "onlyHere"}}},
+        shots("compare-04-columns"),
+        {"op": "command", "id": "viewList"},
+        # End: the bar's ✕.
+        {"op": "compareBar", "pane": 0, "click": "end", "label": "the bar's ✕ ends it"},
+        {"op": "expect", "label": "off: bars gone, no marks, nothing faded", "compareOn": False,
+         "compareMarks": {"0": none_left}, "compareDrawn": {"0": {k: "none" for k in left}}},
+        # On from the menu, then 1 pane ends it.
+        {"op": "menu", "path": ["View", "Compare Panes"], "press": True, "label": "View > Compare Panes, clicked"},
+        {"op": "expect", "label": "on again", "compareOn": True},
+        {"op": "command", "id": "singlePane"},
+        {"op": "expect", "label": "1 pane: Compare Panes ends", "compareOn": False},
+        {"op": "command", "id": "dualPane"},
+        # From the right-click menu, and Settings > Compare turns the feature off (and ends it).
+        {"op": "contextPick", "pane": 0, "empty": True, "pick": "Compare > Compare Panes", "label": "right-click > Compare > Compare Panes"},
+        {"op": "expect", "label": "on from the right-click menu", "compareOn": True},
+        {"op": "settingsShots", "pane": "compare", "name": "compare-05-settings"},
+        {"op": "settingsSet", "key": "comparePanes", "value": False},
+        {"op": "expect", "label": "Settings off: ended, the button greyed", "compareOn": False,
+         "settingsAre": {"comparePanes": False}, "barEnabled": {"comparePanes": False}},
+        {"op": "contextPick", "pane": 0, "empty": True, "lacks": ["Compare", "Compare Panes"],
+         "label": "and out of the right-click menu"},
+        {"op": "settingsSet", "key": "comparePanes", "value": True},
+        # Differences Only from the start (Settings).
+        {"op": "settings", "set": {"compareDifferencesOnly": True}},
+        {"op": "bar", "id": "comparePanes", "label": "Compare, with Differences Only from Settings"},
+        {"op": "expect", "label": "starts with only the differences", "compareOn": True,
+         "compareVisible": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md", "same.txt"]}},
+        {"op": "settings", "set": {"compareDifferencesOnly": False}},
+        {"op": "bar", "id": "comparePanes", "label": "the Compare button again: off"},
+        {"op": "expect", "label": "off, and every item back", "compareOn": False, "compareVisible": {"0": list(left)}},
+        {"op": "expect", "label": "memory under 125 MB after comparing", "memoryBelowMB": 125},
+    ]
+
+
+def build_sort_fixtures(base: Path) -> str:
+    """Folder S for the sorts suite: names in 1 order, dates in the other, and Inbox (a folderSorts rule) the same."""
+    s = base / "S"
+    if s.exists():
+        shutil.rmtree(s)
+    (s / "Inbox").mkdir(parents=True)
+    now = time.time()
+    for folder in (s, s / "Inbox"):
+        # Alpha is the oldest, Delta the newest: by name A to Z, by date the reverse.
+        for n, name in enumerate(["Alpha.txt", "Bravo.txt", "Charlie.txt", "Delta.txt"]):
+            f = folder / name
+            f.write_text(name * (n + 1), encoding="utf-8")
+            t = now - (4 - n) * 86400
+            os.utime(f, (t, t))
+    t = now - 10 * 86400
+    os.utime(s / "Inbox", (t, t))
+    return str(s)
+
+
+def sorts_suite(fx: dict) -> list:
+    """Sort per folder (roadmap item 39, SPEC 3 Sort per folder): a folder keeps the sort a header click or Sort By gives
+    it; others follow a settings.json folderSorts rule or the default (sortBy, Settings > Browser). Sort By's grey line
+    says which; Reset to Default Sort forgets a folder's own; Use as Default for All Folders makes it sortBy. Columns
+    sort each column by its own folder. Shots in light and dark (sorts-<n>-light.png, -dark.png)."""
+    S, B = fx.get("S", ""), fx["B"]
+    inbox = S + "/Inbox"
+    by_name = ["Alpha.txt", "Bravo.txt", "Charlie.txt", "Delta.txt"]
+    by_date = list(reversed(by_name))
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "S: the default, Name A to Z", "sort": "name", "ascending": True, "sortSource": "default",
+         "visibleNames": ["Inbox"] + by_name, "savedSort": "none"},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "enabled": False,
+         "label": "nothing of its own: Reset to Default Sort greyed"},
+        {"op": "menu", "path": ["View", "Sort By", "Use as Default for All Folders"], "enabled": False,
+         "label": "already the default: Use as Default greyed"},
+        # Sort ▾ > Date Modified: S keeps it.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Date Modified", "label": "Sort ▾ > Date Modified"},
+        {"op": "expect", "label": "S by date, newest first, kept for S", "sort": "modified", "ascending": False,
+         "sortSource": "own", "savedSort": "modified descending", "visibleNames": ["Inbox"] + by_date},
+        {"op": "menu", "path": ["View", "Sort By", "Date Modified"], "checked": True, "label": "View > Sort By: Date Modified checked"},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "enabled": True, "label": "Reset to Default Sort lit"},
+        shots("sorts-01-own"),
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B: still the default", "sort": "name", "ascending": True, "sortSource": "default"},
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "expect", "label": "back in S: its own sort", "sort": "modified", "sortSource": "own", "visibleNames": ["Inbox"] + by_date},
+        # Direction is kept too.
+        {"op": "command", "id": "sort", "args": "ascending", "label": "palette: Sort Ascending"},
+        {"op": "expect", "label": "oldest first, kept", "savedSort": "modified ascending", "visibleNames": ["Inbox"] + by_name},
+        # Reset: the folder follows the default again, in both panes when both show it.
+        {"op": "navigate", "pane": 1, "path": S},
+        {"op": "expect", "pane": 1, "label": "pane 2 opens S in its own sort", "sort": "modified", "ascending": True},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "press": True, "label": "View > Sort By > Reset to Default Sort"},
+        {"op": "expect", "pane": 0, "label": "S forgot its sort: Name again", "sort": "name", "ascending": True, "sortSource": "default",
+         "savedSort": "none", "visibleNames": ["Inbox"] + by_name},
+        {"op": "expect", "pane": 1, "label": "… and pane 2 showing S too", "sort": "name", "ascending": True,
+         "visibleNames": ["Inbox"] + by_name},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": S},
+        # A folderSorts rule (as Downloads has): Inbox newest first without a click.
+        {"op": "settings", "set": {"folderSorts": {inbox: "modified descending", "~/Downloads": "added descending"}}},
+        {"op": "navigate", "pane": 0, "path": inbox},
+        {"op": "expect", "label": "Inbox: newest first from its rule", "sort": "modified", "ascending": False,
+         "sortSource": "rule", "visibleNames": by_date, "savedSort": "none"},
+        shots("sorts-02-rule"),
+        {"op": "barMenu", "id": "sortMenu", "pick": "Name", "label": "Sort ▾ > Name in Inbox"},
+        {"op": "expect", "label": "its own sort wins over the rule", "sort": "name", "sortSource": "own", "visibleNames": by_name},
+        {"op": "contextPick", "empty": True, "has": ["Sort By", "Reset to Default Sort", "Use as Default for All Folders"],
+         "pick": "Sort By > Reset to Default Sort", "label": "right-click the empty area: Sort By > Reset to Default Sort"},
+        {"op": "expect", "label": "back to the rule", "sortSource": "rule", "visibleNames": by_date},
+        # Columns: each column in its own folder's sort.
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "select", "pane": 0, "names": ["Inbox"]},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "columns: S by name, Inbox by its rule (newest first)",
+         "columnNames": [["Inbox"] + by_name, by_date]},
+        shots("sorts-03-columns"),
+        {"op": "command", "id": "viewList"},
+        # Use as Default for All Folders: Size, largest first, for every folder without its own.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Size", "label": "Sort ▾ > Size"},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Use as Default for All Folders", "label": "Sort ▾ > Use as Default for All Folders"},
+        {"op": "expect", "label": "settings.json sortBy size descending", "settingsAre": {"sortBy": "size descending"}},
+        {"op": "menu", "path": ["View", "Sort By", "Use as Default for All Folders"], "enabled": False,
+         "label": "now the default: Use as Default greyed"},
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B follows the new default: size", "sort": "size", "ascending": False, "sortSource": "default"},
+        # Settings > Browser > Sort folders by.
+        {"op": "sortSettings", "key": 4, "label": "Settings > Browser > Sort folders by: Date Modified (newest first)"},
+        {"op": "expect", "label": "settings.json sortBy modified descending", "settingsAre": {"sortBy": "modified descending"}},
+        {"op": "expect", "label": "B re-sorted at once", "sort": "modified", "ascending": False, "sortSource": "default"},
+        {"op": "sortSettings", "key": 0, "label": "Settings: Name"},
+        {"op": "expect", "label": "settings.json sortBy name ascending", "settingsAre": {"sortBy": "name ascending"}},
+        {"op": "sortSettings", "order": 1, "label": "Settings: Descending"},
+        {"op": "expect", "label": "settings.json sortBy name descending", "settingsAre": {"sortBy": "name descending"}},
+        {"op": "settingsPane", "id": "browser", "name": "sorts-04-settings-browser"},
+        {"op": "sortSettings", "order": 0, "label": "Settings: Ascending again"},
+        # settings.json edited by hand: a bad value falls back to the default.
+        {"op": "settings", "set": {"sortBy": "added descending"}},
+        {"op": "expect", "label": "settings.json edited by hand: added", "settingsAre": {"sortBy": "added descending"}},
+        {"op": "settings", "set": {"sortBy": "name"}},
+        {"op": "expect", "label": "a key alone takes its own direction", "settingsAre": {"sortBy": "name ascending"}},
+    ]
+
+
 def groups_suite(fx: dict) -> list:
     """Group By (roadmap item 15, SPEC 3 Group By): the list's rows under collapsible headers by Kind, Date Modified,
     Size or Tags, from View > Group By, the Sort button's menu, the right-click menus and Settings > Browser. A header
@@ -2451,13 +2718,254 @@ def suites(fx: dict) -> dict:
         "info": info_suite(fx),
         "select": select_suite(fx),
         "groups": groups_suite(fx),
+        "compare": compare_suite(fx),
+        "sorts": sorts_suite(fx),
         "recovery": recovery_suite(fx),
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
+        "quick": quick_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
+        "workspaces": workspaces_suite(fx),
+        "menuicons": menuicons_suite(fx),
     }
+
+
+ABSENT_DISK = "/Volumes/Filee QA Absent Disk"
+
+
+def workspaces_suite(fx: dict) -> list:
+    """Workspaces (SPEC 3.7, roadmap item 7): a saved pane setup owns its tabs (folder, view, sort) and the window's
+    layout (dual pane, divider, sidebar, preview). Saved and opened through Window > Workspaces, the sidebar's section
+    and Settings > Workspaces. A folder that is gone, on a disk that isn't connected (a workspace in state.json from the
+    start) or refused by macOS keeps its tab with a message saying why. Light and Dark shots of each state."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    if not A:
+        return []
+    old = Path(A).parent / "Old Project"
+    (old / "drafts").mkdir(parents=True, exist_ok=True)
+    (old / "brief.txt").write_text("brief", encoding="utf-8")
+    private = Path(A).parent / "Private Notes"
+    private.mkdir(parents=True, exist_ok=True)
+    (private / "plan.txt").write_text("private", encoding="utf-8")
+    O, P = str(old), str(private)
+    return [
+        {"op": "expect", "label": "state.json's workspace (a disk not connected) loads, the sidebar lists it",
+         "workspaces": ["Archive Disk"], "sidebarRows": {"Workspaces": ["Archive Disk"]}},
+        {"op": "expect", "label": "the Workspaces section sits under Favourites",
+         "sidebarSections": ["Favourites", "Workspaces", "Locations", "Recent", "Tags", "Drop Stack"]},
+        # A setup: left A sorted by size + a 2nd tab on Old Project; right pics as thumbnails; preview on; divider at 0.35.
+        {"op": "navigate", "pane": 1, "path": pics},
+        {"op": "key", "keys": "cmd+3"},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "menu", "path": ["View", "Sort By", "Size"], "press": True},
+        {"op": "key", "keys": "cmd+t"},
+        {"op": "navigate", "pane": 0, "path": O},
+        {"op": "menu", "path": ["View", "Show or Hide Preview"], "press": True},
+        {"op": "dragDivider", "fraction": 0.35},
+        {"op": "workspace", "action": "save", "name": "Clients"},
+        {"op": "expect", "label": "Save Workspace keeps it, makes it current and says what it holds",
+         "workspaces": ["Archive Disk", "Clients"], "currentWorkspace": "Clients", "statusContains": "Saved workspace “Clients”"},
+        {"op": "expect", "label": "each tab is kept with its view and sort",
+         "savedTabs": {"Clients": [A + "|list|size", O + "|list|name", pics + "|thumbnails|name"]}},
+        {"op": "shots", "name": "workspaces-01-saved"},
+        # Everything changed: 1 pane, other folders, no preview, equal halves, list view on the right.
+        {"op": "menu", "path": ["View", "Show or Hide Preview"], "press": True},
+        {"op": "key", "keys": "cmd+w"},
+        {"op": "menu", "path": ["View", "Sort By", "Name"], "press": True},
+        {"op": "expect", "label": "A is sorted by name again in its own memory", "pane": 0, "path": A, "sort": "name"},
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "navigate", "pane": 1, "path": pics},
+        {"op": "key", "keys": "cmd+5"},
+        {"op": "menu", "path": ["View", "Make Panes Equal Width"], "press": True},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "menu", "path": ["Window", "Workspaces", "Clients"], "checked": True,
+         "label": "Window > Workspaces lists it, checked as the current workspace"},
+        {"op": "menu", "path": ["Window", "Workspaces", "Update “Clients”"], "enabled": True,
+         "label": "Update names the current workspace"},
+        {"op": "menu", "path": ["Window", "Workspaces", "Clients"], "press": True},
+        {"op": "expect", "label": "opening it puts the tabs back, sort included", "pane": 0, "tabPaths": [A, O],
+         "tabViews": ["list", "list"], "path": O, "dual": True, "preview": True, "paneSplit": 0.35},
+        {"op": "tab", "pane": 0, "tab": 0, "action": "select"},
+        {"op": "expect", "label": "the left pane's first tab is sorted by size, as saved (its folder says name)", "pane": 0,
+         "path": A, "sort": "size"},
+        {"op": "expect", "label": "the right pane is back in thumbnails, whatever the folder's memory says now", "pane": 1,
+         "tabPaths": [pics], "view": "thumbnails"},
+        {"op": "shots", "name": "workspaces-02-opened"},
+        # The sidebar: a click opens, the right-click menu, + saves.
+        {"op": "sidebarMenu", "section": "Workspaces", "row": "Clients",
+         "items": ["Open Workspace", "Update with This Window", "Rename…", "", "Delete Workspace", "Manage Workspaces…"]},
+        {"op": "workspace", "action": "rename", "name": "Clients", "to": "Client Work"},
+        {"op": "expect", "label": "Rename keeps its place and stays current", "workspaces": ["Archive Disk", "Client Work"],
+         "currentWorkspace": "Client Work", "sidebarRows": {"Workspaces": ["Archive Disk", "Client Work"]}},
+        {"op": "tab", "pane": 0, "tab": 1, "action": "select"},
+        {"op": "sidebarButton", "tip": "Save the window's tabs and layout"},
+        {"op": "expect", "label": "the section's + saves the window under its folder's name",
+         "workspaces": ["Archive Disk", "Client Work", "Old Project"], "currentWorkspace": "Old Project"},
+        {"op": "sidebarMenu", "section": "Workspaces", "row": "Old Project", "pick": "Delete Workspace"},
+        {"op": "expect", "label": "Delete goes at once, with Undo on the message", "workspaces": ["Archive Disk", "Client Work"],
+         "toastAction": "Undo"},
+        {"op": "toastAction"},
+        {"op": "expect", "label": "Undo puts it back in its place", "workspaces": ["Archive Disk", "Client Work", "Old Project"]},
+        {"op": "sidebarOpen", "section": "Workspaces", "row": "Client Work"},
+        {"op": "expect", "label": "a click on the sidebar row opens it", "currentWorkspace": "Client Work", "pane": 0, "tabPaths": [A, O]},
+        {"op": "shots", "name": "workspaces-03-sidebar"},
+        # A folder that has gone keeps its tab, says why, and Try Again shows it once it's back.
+        {"op": "workspace", "action": "removeFolder", "path": O},
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "expect", "label": "a gone folder keeps its tab; the message counts it", "pane": 0, "tabPaths": [A, O],
+         "statusContains": "1 folder isn't there"},
+        {"op": "expect", "label": "the tab says what's missing and where it was", "pane": 0, "path": O,
+         "messageContains": "“Old Project” isn't at", "messageActions": ["Try Again", "Open “" + Path(O).parent.name + "”"]},
+        {"op": "shots", "name": "workspaces-04-folder-gone"},
+        # Try Again while it's still gone: the tab and its message stay.
+        {"op": "messageAction", "pane": 0, "index": 0},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "Try Again while gone keeps the tab and says why", "pane": 0, "path": O,
+         "messageContains": "“Old Project” isn't at"},
+        # Made again, the tab lists it (the folder's watch reloads it too).
+        {"op": "workspace", "action": "restoreFolder", "path": O},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "back: the tab lists it (an empty folder now)", "pane": 0, "path": O, "refusal": "", "visible": 0},
+        # A disk that isn't connected (the workspace state.json had at launch).
+        {"op": "workspace", "action": "open", "name": "Archive Disk"},
+        {"op": "expect", "label": "a disk that isn't connected: its tab stays and names the disk", "pane": 0,
+         "path": ABSENT_DISK + "/Shoots", "messageContains": "The disk “Filee QA Absent Disk” isn't connected",
+         "messageActions": ["Try Again", "Close Tab"], "tabs": 2},
+        {"op": "shots", "name": "workspaces-05-disk-not-connected"},
+        # A folder macOS refuses: the same calm Grant Access… message as anywhere else.
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "navigate", "pane": 1, "path": P},
+        {"op": "workspace", "action": "save", "name": "Private"},
+        {"op": "folderAccess", "deny": P},
+        {"op": "workspace", "action": "open", "name": "Private"},
+        {"op": "expect", "label": "a refused folder keeps its tab with Grant Access…", "pane": 1, "path": P, "refusal": "privacy",
+         "messageActions": ["Grant Access…", "Open Privacy Settings"]},
+        {"op": "shots", "name": "workspaces-06-refused"},
+        {"op": "folderAccess", "allow": P},
+        # Settings > Workspaces: the table, rename in place, order, −, Open Selected, the sidebar switch.
+        {"op": "settingsShots", "pane": "workspaces", "name": "workspaces-07-settings"},
+        {"op": "expect", "label": "Settings lists every workspace", "settingsWorkspaceRows": ["Archive Disk", "Client Work", "Old Project", "Private"]},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "Archive Disk", "Old Project", "Private"]},
+        {"op": "expect", "label": "↑ ↓ reorder the menu and the sidebar too", "workspaces": ["Client Work", "Archive Disk", "Old Project", "Private"],
+         "sidebarRows": {"Workspaces": ["Client Work", "Archive Disk", "Old Project", "Private"]}},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "Disk Archive", "Old Project", "Private"]},
+        {"op": "expect", "label": "a name edited in its cell renames it", "workspaces": ["Client Work", "Disk Archive", "Old Project", "Private"]},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "client work", "Old Project", "Private"]},
+        {"op": "expect", "label": "a name another workspace has is refused", "workspaces": ["Client Work", "Disk Archive", "Old Project", "Private"]},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "Disk Archive", "Old Project"]},
+        {"op": "expect", "label": "− deletes it", "workspaces": ["Client Work", "Disk Archive", "Old Project"]},
+        {"op": "workspace", "action": "settingsOpen", "index": 0},
+        {"op": "expect", "label": "Open Selected Workspace opens the row", "currentWorkspace": "Client Work", "pane": 0, "tabPaths": [A, O]},
+        {"op": "settingsSet", "key": "sidebarWorkspaces", "value": False},
+        {"op": "expect", "label": "the switch hides the sidebar section", "sidebarSections": ["Favourites", "Locations", "Recent", "Tags", "Drop Stack"]},
+        {"op": "menu", "path": ["Window", "Workspaces", "Old Project"], "enabled": True,
+         "label": "Window > Workspaces still lists them with the section off"},
+        {"op": "settingsSet", "key": "sidebarWorkspaces", "value": True},
+        {"op": "expect", "label": "and shows it again", "sidebarRows": {"Workspaces": ["Client Work", "Disk Archive", "Old Project"]}},
+        # Repeated use stays inside the memory budget.
+        {"op": "workspace", "action": "open", "name": "Old Project"},
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "workspace", "action": "open", "name": "Disk Archive"},
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "wait", "ms": 3000},
+        {"op": "measure", "pane": 0},
+        {"op": "expect", "label": "memory under 125 MB after opening workspaces again and again", "memoryBelowMB": 125},
+    ]
+
+
+def write_workspace_state(home: Path, fx: dict) -> None:
+    """The workspaces suite starts with 1 saved workspace whose left tab is on a disk that isn't connected."""
+    state = json.loads((home / "state.json").read_text(encoding="utf-8"))
+    state["workspaces"] = [{"name": "Archive Disk", "dualPane": True, "activePane": 0, "paneSplit": 0.5,
+                            "sidebarVisible": True, "sidebarWidth": 260, "previewVisible": False,
+                            "panes": [{"tabs": [{"path": fx["A"]}, {"path": ABSENT_DISK + "/Shoots", "view": "list"}], "activeTab": 1},
+                                      {"tabs": [{"path": fx["B"]}], "activeTab": 0}]}]
+    (home / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def menuicons_suite(fx: dict) -> list:
+    """Right-click menu icons (roadmap R15, SPEC 3 Icons): every item of the menus on a file, a folder, several items,
+    the empty area, a group header, a path crumb's folder, a tab, a sidebar row and a drive has a Phosphor icon (each
+    through Icons.symbol), except the choices of a list (Sort By's keys, Group By's groups), which keep their check
+    mark. The menu bar stays text only. Settings > Icons > Icons in right-click menus turns them off and on. Each menu
+    drawn off screen with its items' own icons, in light and dark (menuicons-<n>-light.png, -dark.png); Locations'
+    provider marks in a window shot."""
+    A, B = fx["A"], fx["B"]
+    clouds = [("Dropbox", "", "Dropbox"), ("Google Drive", "demo@example.com", "GoogleDrive-demo@example.com"),
+              ("iCloud Drive", "", "iCloud Drive"), ("OneDrive", "Personal", "OneDrive-Personal"),
+              ("Proton Drive", "demo@proton.me", "ProtonDrive-demo@proton.me")]
+    for _, _, f in clouds:
+        (Path(A).parent / "Clouds" / f).mkdir(parents=True, exist_ok=True)
+
+    def check(label: str, menu: str, at_least: int, **kw) -> dict:
+        return {"op": "menuIcons", "menu": menu, "iconsAtLeast": at_least, "label": label, **kw}
+
+    def shots(name: str, menu: str, **kw) -> list:
+        return [{"op": "menuShot", "name": name, "menu": menu, **kw}]
+
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "command", "id": "viewList"},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        check("a file's menu: every item has an icon (Sort and Group choices aside)", "selection", 25),
+        {"op": "select", "pane": 0, "names": ["sub"]},
+        check("a folder's menu: Open in New Tab, Favourites, Paste into it: all with icons", "selection", 25),
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "IMG01.png"]},
+        check("several items: Batch Rename and the rest with icons", "selection", 25),
+        check("the empty area: New, View, Sort By, Select by Pattern… with icons; the sort keys without", "empty", 20),
+        check("a path crumb's folder menu", "folder", 10),
+        check("a tab's menu: Close Tab, Duplicate Tab and the folder's items", "tab", 10),
+        check("a drive's menu", "drive", 3),
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "View > Group By > Kind"},
+        check("a group header's menu: Collapse “Images” and the empty area's items", "header", 20, title="Images"),
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True, "label": "View > Group By > None"},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "menuImages", "iconsAtLeast": 25,
+         "label": "menu bar: text only (images hidden); right-click menus: icons shown (macOS 27+)"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "memory under 125 MB with the menus built", "memoryBelowMB": 125},
+
+        # The menus, light and dark.
+        *shots("menuicons-01-file", "selection"),
+        {"op": "select", "pane": 0, "names": ["sub"]},
+        *shots("menuicons-02-folder", "selection"),
+        *shots("menuicons-03-empty", "empty"),
+        *shots("menuicons-04-tab", "tab"),
+
+        # Settings > Icons: the switch, as a click.
+        {"op": "settingsShow", "pane": "icons"},
+        {"op": "settingsShots", "pane": "icons", "name": "menuicons-06-settings"},
+        {"op": "settingsSet", "key": "menuIcons", "value": False},
+        {"op": "expect", "label": "settings.json: menuIcons false", "settingsAre": {"menuIcons": False}},
+        check("switched off: no icon of Filee's own in a folder's menu", "selection", 0, off=True),
+        check("switched off: none in the empty area's menu", "empty", 0, off=True),
+        *shots("menuicons-07-off", "selection"),
+        {"op": "settingsSet", "key": "menuIcons", "value": True},
+        {"op": "expect", "label": "settings.json: menuIcons true", "settingsAre": {"menuIcons": True}},
+        check("switched on again: the icons are back", "selection", 25),
+
+        # Locations: Google Drive, Dropbox, OneDrive and Proton Drive in their own line marks, iCloud the plain cloud
+        # (made-up cloud folders: no real account shows).
+        {"op": "settings", "set": {"sidebarLocations": True, "locationProviderIcons": False}},
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}],
+         "clouds": [{"provider": p, "account": a, "path": str(Path(A).parent / "Clouds" / f)} for p, a, f in clouds]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "Locations lists the 5 made-up cloud folders",
+         "sidebarRowsStart": {"Locations": [c[0] for c in clouds]}},
+        *[{"op": "expect", "label": f"{p}: its own mark, in the accent colour", "cloudCell": {"name": p, "icon": icon, "accent": True}}
+          for (p, _, _), icon in zip(clouds, ["cloud.dropbox", "cloud.googleDrive", "icloud", "cloud.oneDrive", "cloud.protonDrive"])],
+        {"op": "shots", "name": "menuicons-08-cloud-marks"},
+        check("a sidebar cloud folder's menu", "sidebar", 4, row="OneDrive", section="Locations"),
+        *shots("menuicons-05-sidebar", "sidebar", row="OneDrive", section="Locations"),
+        {"op": "settings", "set": {"locationProviderIcons": True}},
+        {"op": "expect", "label": "Provider icons in Locations on: macOS's own icon instead",
+         "cloudCell": {"name": "Google Drive", "accent": False}},
+        {"op": "settings", "set": {"locationProviderIcons": False}},
+    ]
 
 
 def clash_suite(fx: dict) -> list:
@@ -2629,7 +3137,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "cloud", "finder", "access"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "compare", "navigation", "cloud", "finder", "access", "workspaces"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -2718,7 +3226,7 @@ def resizable_panels_steps(fx: dict) -> list:
          "label": "searching \"zip\" finds Open zips in Filee under Features"},
         {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
          "label": "a search with no match empties the list and keeps the pane"},
-        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "access", "browser", "sidebar", "panes",
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare",
                                                        "navigation", "cloud", "search", "icons", "colours", "features", "actions", "finder"],
          "label": "clearing the search lists every section again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
@@ -3084,6 +3592,108 @@ def verify_suite(fx: dict) -> list:
         {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: nothing is checked, even a copy that differs"},
         {"op": "settingsSet", "key": "verifyAlgorithm", "value": "md5"},
         {"op": "verifyPickers", "want": {"verifyAlgorithm": "md5"}, "label": "Verify with: MD5"},
+    ]
+
+
+def quick_suite(fx: dict) -> list:
+    """Quick Actions (SPEC 5.10, roadmap R17): each action shows only for the files it works on (mixed selections: only
+    what works for all), each makes a new file next to the original, and Make Video Smaller runs in the transfer queue
+    with Pause and Resume. The app makes the fixtures (PDFs of scans, photos with a location, an H.264 video)."""
+    A = fx["A"]
+    if not A:
+        return []
+    # Outside A and B: the other suites count A's files.
+    Q = str(Path(A).parent / "Quick")
+    qa_menu = lambda label, names, has=None, lacks=None: [
+        {"op": "select", "pane": 0, "names": names},
+        {"op": "expect", "label": label, **({"menuContains": has} if has else {}), **({"menuExcludes": lacks} if lacks else {})},
+    ]
+    pdf_only = ["Resize Images", "Remove Photo Location", "Convert to JPEG", "Make Video Smaller", "Create PDF from Selection"]
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "quick", "fixtures": Q, "pane": 0},
+        {"op": "navigate", "pane": 0, "path": Q},
+        *qa_menu("a PDF: Shrink PDF only", ["scan.pdf"], ["Quick Actions", "Shrink PDF"], pdf_only + ["Combine into One PDF"]),
+        *qa_menu("2 PDFs: Combine into One PDF too", ["scan.pdf", "letter.pdf"], ["Shrink PDF", "Combine into One PDF"], pdf_only),
+        *qa_menu("a JPEG: Resize, Remove Location, Create PDF; no Convert to JPEG", ["photo.jpg"],
+                 ["Resize Images", "Medium (1600 px)", "Remove Photo Location", "Create PDF from Selection"],
+                 ["Convert to JPEG", "Shrink PDF", "Make Video Smaller"]),
+        *qa_menu("a PNG and a JPEG: Convert to JPEG for both", ["photo.jpg", "pic.png"], ["Convert to JPEG (2 files)", "Resize Images"]),
+        *qa_menu("a video: Make Video Smaller only", ["clip.mov"], ["Make Video Smaller"],
+                 ["Shrink PDF", "Resize Images", "Convert to JPEG"]),
+        *qa_menu("a PDF and a photo together: no Quick Actions", ["scan.pdf", "photo.jpg"], None, ["Quick Actions"]),
+        *qa_menu("a video and a PDF together: no Quick Actions", ["clip.mov", "letter.pdf"], None, ["Quick Actions"]),
+        *qa_menu("a text file: no Quick Actions", ["notes.txt"], None, ["Quick Actions"]),
+        {"op": "select", "pane": 0, "names": ["clip.mov"]},
+        {"op": "quick", "label": "Make Video Smaller's sizes, each with its estimate (1080p is already the size)",
+         "videoTitles": ["1080p · already 1080p or smaller", "720p · about ", "480p · about "]},
+
+        {"op": "select", "pane": 0, "names": ["scan.pdf"]},
+        {"op": "quick", "run": "quick.shrinkPDF", "said": "Shrank 1 item"},
+        {"op": "quick", "label": "Shrink PDF writes scan (smaller).pdf, both pages", "file": Q + "/scan (smaller).pdf", "pages": 2},
+        {"op": "select", "pane": 0, "names": ["plain.pdf"]},
+        {"op": "quick", "run": "quick.shrinkPDF", "said": "plain.pdf is already as small as it gets",
+         "label": "a PDF without images gains nothing: skipped, with why"},
+        {"op": "expect", "label": "no smaller copy of it", "missing": Q + "/plain (smaller).pdf"},
+        {"op": "select", "pane": 0, "names": ["scan.pdf", "letter.pdf"]},
+        {"op": "quick", "run": "quick.combinePDFs", "said": "Combined"},
+        {"op": "quick", "label": "Combine into One PDF: 3 pages", "file": Q + "/Combined.pdf", "pages": 3},
+        {"op": "select", "pane": 0, "names": ["photo.jpg"]},
+        {"op": "quick", "run": "quick.resizeImages", "args": "640", "said": "Resized 1 item"},
+        {"op": "quick", "label": "Resize to Tiny: 640 x 320, keeps the metadata", "file": Q + "/photo (640 px).jpg",
+         "pixels": [640, 320], "location": True},
+        {"op": "select", "pane": 0, "names": ["photo.jpg", "pic.png"]},
+        {"op": "quick", "run": "quick.resizeImages", "args": "1024", "said": "pic.png is already 1024 px or smaller",
+         "label": "Resize skips an image already that small, and says so"},
+        {"op": "select", "pane": 0, "names": ["photo.jpg", "pic.png"]},
+        {"op": "quick", "run": "quick.removeLocation", "said": "Removed the location from 2 items"},
+        {"op": "quick", "label": "Remove Photo Location: the JPEG copy has none", "file": Q + "/photo (no location).jpg",
+         "location": False, "pixels": [2000, 1000]},
+        {"op": "quick", "label": "Remove Photo Location: the PNG copy has none", "file": Q + "/pic (no location).png", "location": False},
+        {"op": "quick", "label": "the originals keep their location", "file": Q + "/photo.jpg", "location": True},
+        {"op": "command", "id": "undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Undo takes the 2 new files away", "missing": [Q + "/photo (no location).jpg", Q + "/pic (no location).png"],
+         "exists": [Q + "/photo.jpg", Q + "/pic.png"]},
+        {"op": "shots", "name": "quick-01-new-files"},
+
+        # Make Video Smaller: in the transfer queue, with Pause and Resume.
+        {"op": "select", "pane": 0, "names": ["clip.mov"]},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720", "pauseMs": 8000},
+        {"op": "queue", "label": "Make Video Smaller runs in the queue", "states": ["running"],
+         "titles": ["Make Video Smaller"], "actions": ["Pause"]},
+        {"op": "shots", "name": "quick-02-video-running"},
+        {"op": "queue", "press": "Pause", "row": 0, "label": "Pause", "states": ["paused"],
+         "titles": ["Paused · Make Video Smaller: “clip.mov”"], "actions": ["Resume"]},
+        {"op": "shots", "name": "quick-03-video-paused"},
+        {"op": "queue", "press": "Resume", "row": 0, "label": "Resume", "states": ["running"]},
+        {"op": "waitTransfers", "ms": 90000},
+        {"op": "quick", "label": "clip (720p).mov: 1280 x 720", "file": Q + "/clip (720p).mov", "pixels": [1280, 720]},
+        {"op": "queue", "label": "the row says it's done", "titles": ["✅ Make Video Smaller: made 1 item"]},
+        {"op": "shots", "name": "quick-04-video-done"},
+        {"op": "queue", "header": "History", "label": "History keeps it, without a copy Retry", "showingHistory": True,
+         "historyTitle": "Make Video Smaller: “clip.mov” done", "historyRetry": False},
+        {"op": "shots", "name": "quick-05-history"},
+        {"op": "queue", "header": "Queue", "showingHistory": False},
+        {"op": "select", "pane": 0, "names": ["clip (720p).mov"]},
+        {"op": "quick", "label": "the 720p copy: 720p is now already the size",
+         "videoTitles": ["1080p · already", "720p · already", "480p · about "]},
+
+        # Settings > Actions: Quick Actions off hides the submenu; Convert to JPEG and Create PDF go back to Tools.
+        {"op": "settings", "set": {"quickActions": False}},
+        {"op": "wait", "ms": 600},
+        *qa_menu("Quick Actions off: no submenu", ["scan.pdf"], None, ["Quick Actions", "Shrink PDF"]),
+        *qa_menu("Quick Actions off: an image still has Convert to JPEG in Tools", ["pic.png"],
+                 ["Tools", "Convert to JPEG", "Create PDF from Selection"], ["Quick Actions"]),
+        {"op": "select", "pane": 0, "names": ["scan.pdf"]},
+        {"op": "quick", "run": "quick.shrinkPDF", "said": "Quick Actions are off", "label": "the command says where to turn it on"},
+        {"op": "actionSwitches", "on": {"quickActions": False}, "label": "the switch follows settings.json"},
+        {"op": "settingsShots", "pane": "actions", "name": "quick-06-settings-off"},
+        {"op": "settings", "set": {"quickActions": True}},
+        {"op": "wait", "ms": 600},
+        {"op": "actionSwitches", "on": {"quickActions": True}, "label": "Settings > Actions: Quick Actions on by default"},
+        {"op": "settingsShots", "pane": "actions", "name": "quick-07-settings"},
+        {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
     ]
 
 
@@ -3857,6 +4467,12 @@ def main():
                 Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
+            if name == "workspaces":
+                write_workspace_state(home, fx)
+            if name == "compare":
+                fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+            if name == "sorts":
+                fx["S"] = build_sort_fixtures(base / "fixtures")
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)

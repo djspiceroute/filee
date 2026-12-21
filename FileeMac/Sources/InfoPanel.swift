@@ -6,10 +6,10 @@ import ImageIO
 
 /// Get Info (⌘I): 1 panel for the selection. The main thread shows what 1 stat gives;
 /// folder sizes, size on disk, media, Spotlight and Launch Services details fill in from the background.
-final class InfoPanel: NSObject, NSTextViewDelegate {
+final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     static let shared = InfoPanel()
 
-    private let panel = FileePanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 480), styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: true)
+    private let panel = FileePanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 480), styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: true)
     private let text = NSTextView()
     private var generation = 0
     private var token = CancelToken()
@@ -26,6 +26,8 @@ final class InfoPanel: NSObject, NSTextViewDelegate {
         "Opens with", "Tags", "Where from", "Points to", "Permissions", "Flags", "Volume",
     ]
     private static let calculating = "Calculating…"
+    /// Get Info's smallest size: the labels and a short value still fit on 1 line.
+    static let minSize = NSSize(width: 320, height: 240)
 
     override init() {
         super.init()
@@ -33,6 +35,10 @@ final class InfoPanel: NSObject, NSTextViewDelegate {
         panel.isFloatingPanel = true
         // Stays while another app is in front: its values can be read and copied next to that app.
         panel.hidesOnDeactivate = false
+        // Resizable: a long path or a list of tags reads on fewer lines. The size is kept in state.json.
+        panel.contentMinSize = Self.minSize
+        if let size = AppDelegate.shared.panelSize("info", min: Self.minSize, screen: panel.screen) { panel.setContentSize(size) }
+        panel.delegate = self
         let scroll = NSScrollView(frame: panel.contentRect(forFrameRect: panel.frame))
         scroll.autoresizingMask = [.width, .height]
         scroll.documentView = text
@@ -43,8 +49,15 @@ final class InfoPanel: NSObject, NSTextViewDelegate {
         text.isRichText = true
         text.textContainerInset = NSSize(width: 14, height: 14)
         text.autoresizingMask = [.width]
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.textContainer?.widthTracksTextView = true
         text.backgroundColor = Theme.surface
         panel.contentView = scroll
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        AppDelegate.shared.rememberPanelSize("info", panel.contentRect(forFrameRect: panel.frame).size)
     }
 
     func show(_ items: [FileItem]) {
@@ -57,7 +70,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate {
         if items.count == 1 { fillOne(items[0]) } else { fillMany(items) }
         render()
         if !panel.isVisible {
-            if let w = NSApp.keyWindow { panel.setFrameTopLeftPoint(NSPoint(x: w.frame.maxX - 460, y: w.frame.maxY - 60)) }
+            if let w = NSApp.keyWindow { panel.setFrameTopLeftPoint(NSPoint(x: w.frame.maxX - panel.frame.width - 20, y: w.frame.maxY - 60)) }
             panel.orderFront(nil)
         }
         let gen = generation, token = token
@@ -322,6 +335,14 @@ final class InfoPanel: NSObject, NSTextViewDelegate {
 
     /// QA screenshots of the panel.
     var qaContentView: NSView? { panel.contentView }
+
+    /// QA: the panel's content size, set as a drag of its edge would (and remembered, as the drag's end is).
+    func qaResize(to size: NSSize) {
+        panel.setContentSize(NSSize(width: max(size.width, Self.minSize.width), height: max(size.height, Self.minSize.height)))
+        windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: panel))
+    }
+
+    var qaContentSize: NSSize { panel.contentRect(forFrameRect: panel.frame).size }
 }
 
 extension DirectoryLister.Usage {

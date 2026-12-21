@@ -1050,4 +1050,32 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(back.pathBarVisible)
         XCTAssertTrue(back.transfersVisible)
     }
+
+    func testPanelSizes() throws {
+        // state.json's panelSizes: an old file has none; a saved size survives a round trip.
+        let decode = { (json: String) in try JSONDecoder().decode(AppState.self, from: Data(json.utf8)) }
+        XCTAssertEqual(try decode("{}").panelSizes, [:])
+        var state = AppState()
+        state.panelSizes["settings"] = PanelSize.text(width: 820.4, height: 611.6)
+        let back = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(back.panelSizes["settings"], "{820, 612}")
+        // The NSStringFromSize form parses; junk, zero and negative sizes don't.
+        XCTAssertEqual(PanelSize.parse("{820, 612}")?.width, 820)
+        XCTAssertEqual(PanelSize.parse("{820.5, 612}")?.height, 612)
+        XCTAssertNil(PanelSize.parse(nil))
+        XCTAssertNil(PanelSize.parse("{820}"))
+        XCTAssertNil(PanelSize.parse("{0, 600}"))
+        XCTAssertNil(PanelSize.parse("{-5, 600}"))
+        XCTAssertNil(PanelSize.parse("wide"))
+        // Restoring clamps to the panel's minimum and the screen; a screen smaller than the minimum keeps the minimum.
+        let c = PanelSize.clamp((2400, 1600), min: (480, 300), max: (1440, 875))
+        XCTAssertEqual(c.width, 1440)
+        XCTAssertEqual(c.height, 875)
+        let small = PanelSize.clamp((300, 100), min: (480, 300), max: (1440, 875))
+        XCTAssertEqual(small.width, 480)
+        XCTAssertEqual(small.height, 300)
+        let tiny = PanelSize.clamp((900, 900), min: (480, 300), max: (400, 250))
+        XCTAssertEqual(tiny.width, 480)
+        XCTAssertEqual(tiny.height, 300)
+    }
 }

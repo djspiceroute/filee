@@ -10,6 +10,11 @@ import UniformTypeIdentifiers
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
     static let shared = SettingsWindowController()
 
+    /// The narrowest Settings can be: the captions (408 wide) plus the pane's margins; the lists start at 400.
+    static let minSize = NSSize(width: 480, height: 240)
+    /// The width a first open starts from, widened until every toolbar tab shows (`fitToolbar`).
+    static let defaultWidth: CGFloat = 720
+
     private var panes: [String: NSView] = [:]
     private var defaultBrowserSwitch: NSSwitch?
     private var hideDesktopSwitch: NSSwitch?
@@ -87,15 +92,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var locationSection: NSView?
 
     private init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300),
-                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = FileeWindow(contentRect: NSRect(x: 0, y: 0, width: Self.defaultWidth, height: 300),
+                                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Settings"
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 480, height: 300))
-        // Width stays fixed; height is sized per pane in selectPane(_:), from that pane's own content —
-        // Appearance (the tallest) needs far more than General's single switch.
-        window.contentMinSize = NSSize(width: 480, height: 150)
-        window.contentMaxSize = NSSize(width: 480, height: 900)
+        // Resizable (DJ, 21st December 2026): every tab of the toolbar shows, and every pane scrolls instead of
+        // clipping. The size the user leaves it at is kept in state.json (`panelSizes.settings`).
+        window.contentMinSize = Self.minSize
+        if let saved = AppDelegate.shared.panelSize("settings", min: Self.minSize, screen: window.screen) {
+            userSize = saved
+            window.setContentSize(saved)
+        } else {
+            window.setContentSize(NSSize(width: Self.defaultWidth, height: 300))
+        }
         super.init(window: window)
         window.delegate = self
         let toolbar = NSToolbar(identifier: "SettingsToolbar")
@@ -116,10 +125,45 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     /// it while the window was closed).
     func show() {
         refresh()
-        window?.center()
+        let wasVisible = window?.isVisible == true
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        if !wasVisible {
+            fitToolbar()
+            window?.center()
+        }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The size the user dragged the window to (state.json), nil until they do: until then each pane sets the height.
+    private var userSize: NSSize?
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let window else { return }
+        let size = window.contentRect(forFrameRect: window.frame).size
+        userSize = size
+        AppDelegate.shared.rememberPanelSize("settings", size)
+    }
+
+    /// Widens the window until no toolbar tab hides behind the overflow chevron (», which a mouse user might never
+    /// open), up to the screen. Only while the user hasn't chosen a width of their own.
+    private func fitToolbar() {
+        guard userSize == nil, let window, let toolbar = window.toolbar else { return }
+        let maxW = (window.screen ?? NSScreen.main)?.visibleFrame.width ?? 1440
+        var size = window.contentRect(forFrameRect: window.frame).size
+        window.layoutIfNeeded()
+        // visibleItems is nil before the toolbar is laid out: then nothing is known to hide, and the width stays.
+        while let shown = toolbar.visibleItems, shown.count < toolbar.items.count, size.width + 40 <= maxW {
+            size.width += 40
+            window.setContentSize(size)
+            window.layoutIfNeeded()
+        }
+    }
+
+    /// QA: whether every toolbar tab shows (none behind the » chevron).
+    var qaToolbarAllVisible: Bool {
+        guard let toolbar = window?.toolbar else { return false }
+        return (toolbar.visibleItems?.count ?? 0) == toolbar.items.count
     }
 
     /// Settings can change behind the window's back (a menu item, the command bar, a drag of the
@@ -548,16 +592,45 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.alignment = .leading
         stack.spacing = 18
         stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 300))
         stack.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(stack)
+        // Lists (Favourites, Jumps, Location colours) stretch with the window; the rest keeps its width.
+        for row in rows where row.identifier == Self.stretches {
+            row.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -stack.edgeInsets.right).isActive = true
+        }
+        // The pane scrolls when the window is shorter than its content: nothing is ever cut off.
+        let doc = FlippedView()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(stack)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: Self.minSize.width, height: 300))
+        scroll.documentView = doc
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.autoresizingMask = [.width, .height]
+        let clip = scroll.contentView
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: container.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: doc.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+            doc.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            doc.topAnchor.constraint(equalTo: clip.topAnchor),
+            {
+                // Just below required: a legacy (always shown) scroller narrows the clip view by 15 points.
+                let c = doc.widthAnchor.constraint(equalTo: clip.widthAnchor)
+                c.priority = .init(999)
+                return c
+            }(),
         ])
+        let container = SettingsPane(stack: stack, scroll: scroll)
+        container.frame = scroll.frame
+        container.addSubview(scroll)
         return container
     }
+
+    /// The identifier of a pane row that stretches to the window's width.
+    static let stretches = NSUserInterfaceItemIdentifier("settings.stretches")
 
     private func placeholderPane() -> NSView {
         let label = NSTextField(labelWithString: "Nothing here yet.")
@@ -689,6 +762,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 4
+        if view.identifier == Self.stretches {
+            // A list keeps stretching inside its caption's column.
+            column.identifier = Self.stretches
+            view.trailingAnchor.constraint(equalTo: column.trailingAnchor).isActive = true
+        }
         return column
     }
 
@@ -738,6 +816,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             self?.refresh()
         }
         favouritesTable = t
+        t.identifier = Self.stretches
         return t
     }
 
@@ -768,6 +847,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             AppDelegate.shared.updateSettings { $0.jumps = jumps }
             self?.refresh()
         }
+        t.identifier = Self.stretches
         jumpsTable = t
         return t
     }
@@ -1213,7 +1293,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             doc.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             doc.topAnchor.constraint(equalTo: clip.topAnchor),
             doc.widthAnchor.constraint(equalTo: clip.widthAnchor),
-            locationScroll.widthAnchor.constraint(equalToConstant: 420),
+            locationScroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 400),
         ])
         locationScrollHeight = locationScroll.heightAnchor.constraint(equalToConstant: 30)
         locationScrollHeight?.isActive = true
@@ -1221,6 +1301,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         section.orientation = .vertical
         section.alignment = .leading
         section.spacing = 8
+        section.identifier = Self.stretches
+        locationScroll.trailingAnchor.constraint(equalTo: section.trailingAnchor).isActive = true
         locationSection = section
         let pane = paneView(title: "Colours", rows: [
             labeledPicker(
@@ -1372,7 +1454,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         window.contentView = pane
         window.toolbar?.selectedItemIdentifier = .init(id)
         resizeToFit(pane)
+        let wasVisible = window.isVisible
         window.orderFront(nil)
+        if !wasVisible { fitToolbar() }
         pane.layoutSubtreeIfNeeded()
         return pane
     }
@@ -1498,18 +1582,75 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     /// QA: a pane laid out off screen at the window's width, never shown (QA never brings Filee forward).
     func qaPane(_ id: String) -> NSView? {
-        guard let pane = panes[id], pane.window == nil, let stack = pane.subviews.first as? NSStackView else { return nil }
+        guard let pane = panes[id] as? SettingsPane, pane.window == nil else { return nil }
         refresh()
-        pane.setFrameSize(NSSize(width: 480, height: stack.fittingSize.height))
+        pane.setFrameSize(NSSize(width: Self.minSize.width, height: pane.stack.fittingSize.height))
         pane.layoutSubtreeIfNeeded()
         return pane
     }
 
+    /// The height for a pane: its whole content, up to the screen (it scrolls past that). Once the user has sized the
+    /// window themselves, every pane keeps that size. The width is never changed here.
     private func resizeToFit(_ pane: NSView?) {
-        guard let window, let stack = pane?.subviews.first as? NSStackView else { return }
-        let maxH = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? window.contentMaxSize.height
-        let height = min(max(stack.fittingSize.height, window.contentMinSize.height), min(maxH, window.contentMaxSize.height))
-        window.setContentSize(NSSize(width: 480, height: height))
+        guard let window, let pane = pane as? SettingsPane else { return }
+        if let userSize {
+            window.setContentSize(userSize)
+            return
+        }
+        let width = window.contentRect(forFrameRect: window.frame).width
+        let chrome = window.frame.height - window.contentRect(forFrameRect: window.frame).height
+        let maxH = ((window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) - chrome
+        let height = min(max(pane.stack.fittingSize.height, Self.minSize.height), maxH)
+        window.setContentSize(NSSize(width: width, height: height))
+    }
+
+    /// QA: for each pane at the window's current size, whether all of its content can be reached — it fits, or the
+    /// pane scrolls to its last row — and nothing is drawn past the right edge.
+    func qaPanesReachable() -> [String: Bool] {
+        guard let window else { return [:] }
+        let size = window.contentRect(forFrameRect: window.frame).size
+        var out: [String: Bool] = [:]
+        for (id, view) in panes {
+            guard let pane = view as? SettingsPane else { continue }
+            let wasShown = window.contentView === pane
+            if !wasShown { pane.setFrameSize(size) }
+            pane.layoutSubtreeIfNeeded()
+            let need = pane.stack.fittingSize
+            let doc = pane.scroll.documentView?.frame.size ?? .zero
+            let visible = pane.scroll.contentView.bounds.size
+            let tallEnough = doc.height + 0.5 >= need.height
+            let scrollsOrFits = need.height <= visible.height + 0.5 || pane.scroll.hasVerticalScroller
+            let wideEnough = need.width <= visible.width + 0.5
+            out[id] = tallEnough && scrollsOrFits && wideEnough
+        }
+        return out
+    }
+
+    /// QA: the window's content size, set as a drag of its edge would (and remembered, as the drag's end is).
+    func qaResize(to size: NSSize) {
+        guard let window else { return }
+        // A drag stops at the minimum; setContentSize alone doesn't.
+        window.setContentSize(NSSize(width: max(size.width, Self.minSize.width), height: max(size.height, Self.minSize.height)))
+        windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: window))
+    }
+
+    var qaContentSize: NSSize? { window.map { $0.contentRect(forFrameRect: $0.frame).size } }
+
+    /// QA: as on a first launch, each pane sets the height again and the width fits the toolbar.
+    func qaForgetSize() {
+        userSize = nil
+        guard let window else { return }
+        window.setContentSize(NSSize(width: Self.defaultWidth, height: window.contentRect(forFrameRect: window.frame).height))
+        if window.isVisible { fitToolbar() }
+        resizeToFit(window.contentView)
+    }
+
+    /// QA: the widths of the Favourites and Jumps lists, laid out in the Sidebar pane at the window's width.
+    var qaListWidths: [CGFloat] {
+        guard let window, let pane = panes["sidebar"] else { return [] }
+        if window.contentView !== pane { pane.setFrameSize(window.contentRect(forFrameRect: window.frame).size) }
+        pane.layoutSubtreeIfNeeded()
+        return [favouritesTable, jumpsTable].compactMap { $0?.frame.width }
     }
 }
 
@@ -1546,7 +1687,8 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.widthAnchor.constraint(equalToConstant: 432).isActive = true
+        // At least 400 wide; in a pane it stretches with the window (`SettingsWindowController.stretches`).
+        scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 400).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 120).isActive = true
 
         let add = NSButton(title: "+", target: self, action: #selector(addRow(_:)))
@@ -1573,6 +1715,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
+            scroll.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor),
@@ -1641,4 +1784,18 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) { updateButtons() }
+}
+
+/// 1 Settings pane: its rows in a vertical stack, inside a scroll view that fills the window.
+final class SettingsPane: NSView {
+    let stack: NSStackView
+    let scroll: NSScrollView
+
+    init(stack: NSStackView, scroll: NSScrollView) {
+        self.stack = stack
+        self.scroll = scroll
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }

@@ -322,6 +322,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: State
 
+    /// The size a resizable panel was left at (state.json `panelSizes`), clamped to its minimum and the screen it opens on.
+    func panelSize(_ id: String, min: NSSize, screen: NSScreen?) -> NSSize? {
+        guard let saved = PanelSize.parse(state.panelSizes[id]) else { return nil }
+        let room = (screen ?? NSScreen.main)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        let c = PanelSize.clamp(saved, min: (Double(min.width), Double(min.height)),
+                                max: (Double(room.width), Double(room.height)))
+        return NSSize(width: c.width, height: c.height)
+    }
+
+    /// Drops a panel's remembered size (QA: the next open uses the panel's own size).
+    func forgetPanelSize(_ id: String) {
+        guard state.panelSizes.removeValue(forKey: id) != nil else { return }
+        scheduleSave()
+    }
+
+    /// Remembers a panel's size after the user resizes it (written with the rest of state.json).
+    func rememberPanelSize(_ id: String, _ size: NSSize) {
+        let text = PanelSize.text(width: Double(size.width), height: Double(size.height))
+        guard state.panelSizes[id] != text else { return }
+        state.panelSizes[id] = text
+        scheduleSave()
+    }
+
     func scheduleSave() {
         LiveState.publish()
         saveWork?.cancel()

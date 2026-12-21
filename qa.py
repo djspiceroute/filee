@@ -1558,7 +1558,59 @@ def settings_suite(fx: dict) -> list:
         {"op": "settingsSet", "key": "clearRecent"},
         {"op": "expect", "label": "Clear Recent Folders empties Recent", "recent": 0},
     ]
+    steps += resizable_panels_steps(fx)
     return steps
+
+
+def resizable_panels_steps(fx: dict) -> list:
+    """Settings, Get Info and Batch Rename are resizable (DJ, 21st December 2026): each opens whole, scrolls instead of
+    clipping, stops at a minimum, and keeps the size it was left at in state.json (panelSizes). Shot in light and dark."""
+    A = fx["A"]
+    return [
+        # Settings: every toolbar tab shows at the first-open width, and every pane can be reached.
+        {"op": "settingsShow", "pane": "general"},
+        {"op": "settingsFit", "label": "Settings opens wide enough for every tab, every pane whole or scrolling"},
+        {"op": "settingsShots", "pane": "general", "name": "panels-settings-default", "keepOpen": True},
+        # At its minimum every pane still scrolls to its last row (a 1280x800 laptop shows far more than this).
+        {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [480, 240],
+         "label": "Settings stops at its minimum, 480 x 240"},
+        {"op": "settingsFit", "toolbar": False, "label": "at the minimum every pane scrolls to its last row"},
+        {"op": "settingsShots", "pane": "appearance", "name": "panels-settings-minimum", "keepOpen": True},
+        # Wider and taller: the lists stretch, the size is kept, and every pane keeps the user's size.
+        {"op": "panelSize", "panel": "settings", "size": [1000, 640], "expect": [1000, 640], "saved": "{1000, 640}",
+         "label": "Settings resizes and state.json keeps the size"},
+        {"op": "settingsFit", "listsAtLeast": 900, "label": "at 1000 wide the Favourites and Jumps lists stretch"},
+        {"op": "settingsShots", "pane": "sidebar", "name": "panels-settings-wide-sidebar", "keepOpen": True},
+        {"op": "settingsShow", "pane": "appearance"},
+        {"op": "panelSize", "panel": "settings", "expect": [1000, 640], "label": "another pane keeps the size the user chose"},
+        {"op": "settingsShots", "pane": "colours", "name": "panels-settings-wide-colours"},
+        {"op": "panelSize", "panel": "settings", "forget": True},
+        # Get Info.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["IMG02.png"]},
+        {"op": "bar", "id": "info"},
+        {"op": "wait", "ms": 500},
+        {"op": "panelSize", "panel": "info", "size": [620, 640], "expect": [620, 640], "saved": "{620, 640}",
+         "label": "Get Info resizes and state.json keeps the size"},
+        {"op": "shots", "target": "info", "name": "panels-info-wide"},
+        {"op": "panelSize", "panel": "info", "size": [100, 100], "expect": [320, 240], "label": "Get Info stops at 320 x 240"},
+        {"op": "infoClose"},
+        {"op": "panelSize", "panel": "info", "forget": True},
+        # Batch Rename: the fields stay, the list of names grows with the sheet.
+        {"op": "select", "pane": 0, "names": ["IMG01.png", "IMG02.png", "IMG03.png"]},
+        {"op": "key", "keys": "cmd+r"},
+        {"op": "wait", "ms": 400},
+        {"op": "panelSize", "panel": "rename", "size": [1000, 700], "expect": [1000, 700], "listAtLeast": [950, 480],
+         "label": "Batch Rename resizes and its list of names grows"},
+        {"op": "renameFill", "base": "YYMMDD-world-summit-ai"},
+        {"op": "shots", "target": "rename", "name": "panels-rename-wide"},
+        {"op": "panelSize", "panel": "rename", "size": [500, 300], "expect": [760, 400], "label": "Batch Rename stops at 760 x 400"},
+        {"op": "renameCancel"},
+        {"op": "wait", "ms": 300},
+        {"op": "panelSize", "panel": "rename", "saved": "{760, 400}", "label": "closing Batch Rename keeps its size"},
+        {"op": "panelSize", "panel": "rename", "forget": True},
+        {"op": "expect", "label": "Cancel renamed nothing", "exists": [A + "/IMG01.png", A + "/IMG02.png", A + "/IMG03.png"]},
+    ]
 
 
 def actions_suite(fx: dict) -> list:

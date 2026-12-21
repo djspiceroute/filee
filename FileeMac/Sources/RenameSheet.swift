@@ -20,6 +20,9 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     private var plan = RenamePlan(entries: [])
     private var dates: [String: Date?] = [:]
 
+    /// The fields and buttons are laid out for 760 points; below 400 the list would show only a few rows.
+    static let minSize = NSSize(width: 760, height: 400)
+
     static let modes = ["Sequence", "Find and replace", "Prefix capture date (YYMMDD-)", "Prefix today's date (YYMMDD-)", "Slugify", "lower case", "UPPER CASE", "Title Case"]
 
     static func show(for paths: [String], in browser: BrowserWindowController, mode: RenameMode? = nil) {
@@ -29,16 +32,22 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
             s.modeChanged()
         }
         current = s
-        browser.window?.beginSheet(s.sheet) { _ in current = nil }
+        browser.window?.beginSheet(s.sheet) { _ in
+            AppDelegate.shared.rememberPanelSize("rename", s.sheet.contentRect(forFrameRect: s.sheet.frame).size)
+            current = nil
+        }
         s.sheet.makeFirstResponder(s.field1)
     }
 
     private init(paths: [String], browser: BrowserWindowController) {
         self.paths = paths
         self.browser = browser
-        sheet = FileeWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 520), styleMask: [.titled], backing: .buffered, defer: true)
+        sheet = FileeWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 520), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         super.init()
         build()
+        // Resizable: a long list of names, or long names, get more room. The fields keep their place; the list grows.
+        sheet.contentMinSize = Self.minSize
+        if let size = AppDelegate.shared.panelSize("rename", min: Self.minSize, screen: browser.window?.screen) { sheet.setContentSize(size) }
         update()
     }
 
@@ -89,6 +98,15 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         renameButton.action = #selector(apply)
         renameButton.keyEquivalent = "\r"
         renameButton.frame = NSRect(x: 644, y: 464, width: 96, height: 30)
+        // The content view is flipped: .maxYMargin keeps a view at the top, .minYMargin at the bottom.
+        v.autoresizingMask = [.width, .height]
+        for top in [title, modePopup, field1, field2, regexBox, caseBox] as [NSView] { top.autoresizingMask = [.maxYMargin] }
+        help.autoresizingMask = [.width, .maxYMargin]
+        scroll.autoresizingMask = [.width, .height]
+        summary.autoresizingMask = [.width, .minYMargin]
+        cancel.autoresizingMask = [.minXMargin, .minYMargin]
+        renameButton.autoresizingMask = [.minXMargin, .minYMargin]
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         for sub in [title, modePopup, field1, field2, regexBox, caseBox, help, scroll, summary, cancel, renameButton] as [NSView] { v.addSubview(sub) }
         modeChanged()
     }
@@ -189,6 +207,19 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     }
 
     static func qaCancel() { current?.cancel() }
+
+    /// QA: the open sheet's content size, set as a drag of its edge would; nil with no sheet open.
+    static func qaResize(to size: NSSize) -> Bool {
+        guard let s = current else { return false }
+        s.sheet.setContentSize(NSSize(width: max(size.width, minSize.width), height: max(size.height, minSize.height)))
+        return true
+    }
+
+    static var qaContentSize: NSSize? { current.map { $0.sheet.contentRect(forFrameRect: $0.sheet.frame).size } }
+
+    /// QA: the list of names, whose frame grows with the sheet; and the sheet's content to draw.
+    static var qaListSize: NSSize? { current?.table.enclosingScrollView?.frame.size }
+    static var qaContentView: NSView? { current?.sheet.contentView }
 
     /// For QA: fill the sheet and apply without clicks.
     static func qaApply(base: String) -> Bool {

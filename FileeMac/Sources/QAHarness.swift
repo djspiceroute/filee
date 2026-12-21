@@ -601,6 +601,64 @@ final class QAHarness {
             record(step)
             done()
 
+        case "panelSize":
+            // A resizable panel ("panel": settings, info or rename) set to "size" [w, h] as a drag of its edge would.
+            // Records its content size and what state.json keeps; "expect" [w, h] checks the size it ended at
+            // (a size under the minimum stops at the minimum). Rename also records its list's size ("list").
+            let id = step["panel"] as? String ?? "settings"
+            if step["forget"] as? Bool == true {
+                // Back to the panel's own size, as on a first launch: later suites draw it as they always have.
+                AppDelegate.shared.forgetPanelSize(id)
+                if id == "settings" { SettingsWindowController.shared.qaForgetSize() }
+                record(step)
+                done()
+                return
+            }
+            let want = (step["size"] as? [NSNumber]).flatMap { $0.count == 2 ? NSSize(width: $0[0].doubleValue, height: $0[1].doubleValue) : nil }
+            var ok = true
+            var size: NSSize?
+            var extra: [String: Any] = [:]
+            switch id {
+            case "settings":
+                if let want { SettingsWindowController.shared.qaResize(to: want) }
+                size = SettingsWindowController.shared.qaContentSize
+            case "info":
+                if let want { InfoPanel.shared.qaResize(to: want) }
+                size = InfoPanel.shared.qaContentSize
+            case "rename":
+                if let want { ok = RenameSheet.qaResize(to: want) }
+                size = RenameSheet.qaContentSize
+                if let l = RenameSheet.qaListSize { extra["list"] = [l.width, l.height] }
+            default: ok = false
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                if let s = size { extra["size"] = [s.width, s.height] }
+                extra["saved"] = AppDelegate.shared.state.panelSizes[id] ?? ""
+                if let e = step["expect"] as? [NSNumber], e.count == 2 {
+                    ok = ok && size.map { abs($0.width - CGFloat(e[0].doubleValue)) <= 1 && abs($0.height - CGFloat(e[1].doubleValue)) <= 1 } == true
+                }
+                if let l = step["listAtLeast"] as? [NSNumber], l.count == 2, let have = RenameSheet.qaListSize {
+                    ok = ok && have.width >= CGFloat(l[0].doubleValue) && have.height >= CGFloat(l[1].doubleValue)
+                }
+                if let saved = step["saved"] as? String { ok = ok && AppDelegate.shared.state.panelSizes[id] == saved }
+                self.record(step, ok: ok, extra)
+                done()
+            }
+
+        case "settingsFit":
+            // Settings at its current size: every toolbar tab shows (none behind »), and every pane's content can be
+            // reached (it fits, or the pane scrolls to its last row). "toolbar": false skips the tab check.
+            let ctl = SettingsWindowController.shared
+            let reach = ctl.qaPanesReachable()
+            let allTabs = ctl.qaToolbarAllVisible
+            var ok = !reach.isEmpty && reach.values.allSatisfy { $0 }
+            if step["toolbar"] as? Bool != false { ok = ok && allTabs }
+            // "listsAtLeast": the Favourites and Jumps lists stretched to at least this width.
+            if let w = step["listsAtLeast"] as? NSNumber { ok = ok && ctl.qaListWidths.allSatisfy { $0 >= CGFloat(w.doubleValue) } && !ctl.qaListWidths.isEmpty }
+            record(step, ok: ok, ["toolbarAllVisible": allTabs, "unreachable": reach.filter { !$0.value }.map(\.key).sorted(),
+                                  "lists": ctl.qaListWidths])
+            done()
+
         case "demoVolumes":
             // [{"name", "free", "local", "internal"}]: the sidebar shows these instead of the mounted volumes.
             let list = step["volumes"] as? [[String: Any]] ?? []
@@ -1817,10 +1875,12 @@ final class QAHarness {
         return map[key] ?? 0
     }
 
-    /// "target": "info" draws the Get Info panel, "settings" the Settings window, else the browser window.
+    /// "target": "info" draws the Get Info panel, "settings" the Settings window, "rename" the Batch Rename sheet,
+    /// else the browser window.
     private func shotTarget(_ step: [String: Any]) -> NSView? {
         switch step["target"] as? String {
         case "info": return InfoPanel.shared.qaContentView
+        case "rename": return RenameSheet.qaContentView
         case "settings": return SettingsWindowController.shared.window?.contentView
         default: return nil
         }
@@ -1828,7 +1888,7 @@ final class QAHarness {
 
     /// The Settings window leaves its background to the window: cacheDisplay draws it clear, so it gets a fill.
     private func shotBackground(_ step: [String: Any]) -> NSColor? {
-        step["target"] as? String == "settings" ? .windowBackgroundColor : nil
+        ["settings", "rename"].contains(step["target"] as? String ?? "") ? .windowBackgroundColor : nil
     }
 
     /// `background`: a colour painted under the view first, for views that leave the window to draw their

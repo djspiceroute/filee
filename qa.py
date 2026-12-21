@@ -2752,14 +2752,14 @@ def queue_suite(fx: dict) -> list:
     locked = Path(A).parent / "Locked" / "locked.bin"
     locked.write_bytes(b"locked")
     locked.chmod(0)
-    ms = 2500
+    ms = 4000
     return [
         {"op": "navigate", "pane": 0, "path": B},
         {"op": "navigate", "pane": 1, "path": A},
         {"op": "queue", "disks": {A: "SSD-A", B: "SSD-B", pics: "SSD-P", C: "SSD-C"}, "jobs": 0, "headerShown": False},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt", A + "/beta.md", A + "/IMG01.png"], "into": B, "pauseMs": ms},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": ms},
-        {"op": "startTransfer", "mode": "copy", "paths": [pics + "/photo-0.png", pics + "/photo-1.png"], "into": C, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [pics + "/photo-0.png", pics + "/photo-1.png"], "into": C, "pauseMs": 2 * ms},
         {"op": "wait", "ms": 200},
         {"op": "queue", "label": "1 copy per disk: the 2nd to B waits, the copy to another disk runs",
          "states": ["running", "waiting", "running"], "rows": 3,
@@ -2830,7 +2830,8 @@ def queue_suite(fx: dict) -> list:
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": C, "pauseMs": 1200},
         {"op": "queue", "label": "History off: no History tab, nothing kept", "tabs": ["Queue · 2"], "states": ["running", "waiting"]},
         {"op": "waitTransfers"},
-        {"op": "queue", "history": 0},
+        # Off writes nothing new; the 3 kept from before (the quit's copy and the 2 with the queue off) stay.
+        {"op": "queue", "label": "History off: nothing new kept", "history": 3},
         {"op": "settingsShots", "pane": "actions", "name": "queue-06-settings-off"},
         {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": False}, "label": "the switches follow settings.json"},
         {"op": "settings", "set": {"transferHistory": True}},

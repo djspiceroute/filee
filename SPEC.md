@@ -363,7 +363,7 @@ Default actions at first launch, as examples: open in TextEdit, compare 2 files 
 - **Window menu**: Transfers (⌥⌘L), Transfer History, Pause All Transfers, Resume All Transfers (palette too).
 - **Quit and eject** (SPEC 5.6) count waiting and paused jobs; Wait, Then Quit or Eject resumes the paused ones, Cancel Copies cancels the waiting ones too. Queued jobs that hadn't started aren't journaled: a crash forgets them (History doesn't list them either).
 - `filee status` (live.json): `transfers` (every job), `transfers_waiting`, `transfers_paused`.
-- Settings > Actions: `transferQueue` (Queue copies: 1 per disk at a time; off, every copy starts at once, Pause still works) and `transferHistory` (Keep a history of transfers; off, no History tab and nothing written), both on by default. QA suite `queue`.
+- Settings > Actions: `transferQueue` (Queue copies: 1 per disk at a time; off, every copy starts at once, Pause still works) and `transferHistory` (Keep a history of transfers; off, no History tab and nothing new written; what was kept stays until Clear History), both on by default. QA suite `queue`.
 
 ---
 

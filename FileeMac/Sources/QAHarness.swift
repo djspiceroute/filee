@@ -545,6 +545,8 @@ final class QAHarness {
         case "actionSwitches":
             // Settings > Actions: the 3 switches as drawn, against "on" (key -> Bool).
             _ = SettingsWindowController.shared.qaPane("actions")
+            // qaPane refreshes only a pane not yet in a window: settingsShots may have put it in one.
+            SettingsWindowController.shared.refresh()
             let drawn = SettingsWindowController.shared.qaActionSwitches
             let want = step["on"] as? [String: Bool] ?? [:]
             record(step, ok: want.allSatisfy { drawn[$0.key] == $0.value }, ["switches": drawn])

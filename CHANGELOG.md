@@ -10,6 +10,11 @@ this file is the human-readable summary of it.
 
 - **Go > Connect to Server…** is now ⌘K, as in Finder. The command palette
   moved from ⌘K to ⇧⌘P (it was free); ⇧⌘P in the palette closes it again.
+- QA memory budgets now check the memory Filee holds: the footprint without
+  freed memory malloc still keeps. QA's own 2x screenshots left 40-80 MB of
+  it, so the menus suite failed at 162-165 MB (125 MB budget) with 44 MB live.
+  Each screenshot's bitmap is also freed as soon as its PNG is written. Reports
+  show both numbers (`memoryMB` is the footprint, `memoryHeldMB` what's held).
 
 ## 2026-12-20
 

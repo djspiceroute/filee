@@ -704,6 +704,11 @@ final class QAHarness {
                     case "cloudBadges": return s.cloudBadges == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     case "groupBy": return s.groupBy == v as? String
+                    case "comparePanes": return s.comparePanes == v as? Bool
+                    case "compareSizes": return s.compareSizes == v as? Bool
+                    case "compareDates": return s.compareDates == v as? Bool
+                    case "compareIgnoreCase": return s.compareIgnoreCase == v as? Bool
+                    case "compareDifferencesOnly": return s.compareDifferencesOnly == v as? Bool
                     default: return true
                     }
                 }
@@ -1720,6 +1725,15 @@ final class QAHarness {
             v.window?.appearance = nil
             finish()
 
+        case "compareBar":
+            // A click on a button of a pane's compare bar: "select" (Select Differences), "only" (Differences Only), "end".
+            let p = pane(step)
+            let ok = CompareQA.click(step["click"] as? String ?? "", pane: p)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok, ["compare": CompareQA.observed(self.wc), "selected": self.names(p.selectedItems)])
+                done()
+            }
+
         case "contextPick":
             // A right-click menu item on the selection (or the empty area with "empty": true), picked as a click does.
             let p = pane(step)
@@ -2398,6 +2412,7 @@ final class QAHarness {
             return ["memory_mb": mb(AppDelegate.memoryHeld()), "footprint_mb": mb(AppDelegate.memoryFootprint()),
                     "malloc_freed_kept_mb": mb(AppDelegate.mallocFreedKept()), "malloc_in_use_mb": mb(AppDelegate.mallocInUse())]
         }
+        if step.keys.contains(where: { $0.hasPrefix("compare") }) { return ["compare": CompareQA.observed(wc)] }
         let p = pane(step)
         var widths: [String: Double] = [:]
         if let list = p.fileView as? ListView {
@@ -2440,6 +2455,7 @@ final class QAHarness {
             ok = ok && t.allSatisfy { (try? String(contentsOfFile: $0.key.expandingHome, encoding: .utf8)) == $0.value }
         }
         ok = ok && checkGroups(step, p)
+        ok = ok && CompareQA.check(step, window: wc)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         // "fileText": {path: text}: each file holds exactly that text (which copy won a clash).
@@ -2581,6 +2597,8 @@ final class QAHarness {
                 case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
                 case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
                 case "groupBy": ok = ok && st.groupBy == v as? String
+                case "comparePanes": ok = ok && st.comparePanes == v as? Bool
+                case "compareDifferencesOnly": ok = ok && st.compareDifferencesOnly == v as? Bool
                 default: ok = false
                 }
             }

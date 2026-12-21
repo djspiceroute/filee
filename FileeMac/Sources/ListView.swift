@@ -251,6 +251,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         styleChanged()
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
         // Pane resized: the columns fit again.
         scroll.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak self] _ in
@@ -639,6 +640,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
             cell.showCloud(CloudStatusCache.shared.badge(for: it))
+            cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
             return cell
         }
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? TextCellView) ?? {
@@ -910,6 +912,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         cell.name.textColor = Theme.fg
         // The whole column for the new name: the cloud badge comes back when the row draws again.
         cell.showCloud(nil)
+        cell.compare.show(nil, size: NameCellView.cloudSize)
         cell.layoutSubtreeIfNeeded()
         outline.window?.makeFirstResponder(cell.name)
         if let editor = cell.name.currentEditor() {

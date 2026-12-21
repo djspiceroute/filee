@@ -8,6 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Compare Panes** (View > Compare Panes, the top bar's Compare button, the
+  empty-space right-click menu): each item is marked only here, newer, older
+  or different next to the other pane's folder, by name, size and date; the
+  same items fade. A bar under each pane counts them and offers Select
+  Differences and Differences Only. It follows both panes as they change.
+  Metadata only, never a sync. Settings > Compare. `qa.py --only compare`.
 - **Copy verification** (Settings > Actions > Verify copies, off by default):
   Moves and replaces checks a move to another disk before the original is
   deleted, and a Replace before the old item goes to the Trash; Every copy

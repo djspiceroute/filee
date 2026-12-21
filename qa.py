@@ -1687,6 +1687,161 @@ def build_group_fixtures(base: Path) -> str:
     return str(g)
 
 
+def build_compare_fixtures(base: Path) -> tuple:
+    """Folders CL and CR for the compare suite (SPEC 3.8): the same names in both, one only on each side, a newer copy,
+    a file of another size with the same date, a name that differs only in case, a folder on both sides with other
+    dates, a folder on one side that is a file on the other, and an invisible file on the left only."""
+    out = []
+    t0 = time.time() - 3 * 86400
+    for side in ("CL", "CR"):
+        d = base / side
+        if d.exists():
+            shutil.rmtree(d)
+        d.mkdir(parents=True)
+        out.append(d)
+    cl, cr = out
+
+    def write(path: Path, size: int, when: float) -> None:
+        path.write_bytes(b"x" * size)
+        os.utime(path, (when, when))
+
+    for d in (cl, cr):
+        write(d / "same.txt", 100, t0)
+        write(d / "newer.pdf", 400, t0 + (86400 if d == cl else 0))
+        write(d / "size.csv", 200 if d == cl else 300, t0)
+        (d / "Shared").mkdir()
+        os.utime(d / "Shared", (t0 + (0 if d == cl else 9000),) * 2)
+    write(cl / "Report.PDF", 50, t0)
+    write(cr / "report.pdf", 50, t0)
+    write(cl / "only-left.md", 10, t0)
+    write(cr / "only-right.key", 10, t0)
+    write(cl / ".hidden-left", 10, t0)
+    (cl / "Notes").mkdir()
+    write(cr / "Notes", 10, t0)
+    return str(cl), str(cr)
+
+
+def compare_suite(fx: dict) -> list:
+    """Compare Panes (roadmap item 8, SPEC 3.8): the 2 panes' folders by name, presence, size and date, metadata only.
+    Turned on from the top bar, View > Compare Panes and the empty-space right-click menu; each row marked only here,
+    newer, older or different (the same faded); the compare bar's Select Differences, Differences Only and End; it
+    follows changes on disk, another folder and the Settings rules, and ends with 1 pane. Shots in light and dark
+    (compare-<n>-light.png, -dark.png)."""
+    CL, CR = fx.get("CL", ""), fx.get("CR", "")
+    if not CL:
+        return []
+    left = {"same.txt": "same", "newer.pdf": "newer", "size.csv": "differs", "Report.PDF": "same", "Shared": "same",
+            "Notes": "differs", "only-left.md": "onlyHere"}
+    right = {"same.txt": "same", "newer.pdf": "older", "size.csv": "differs", "report.pdf": "same", "Shared": "same",
+             "Notes": "differs", "only-right.key": "onlyHere"}
+    drawn_left = {k: ("faded" if v == "same" else v) for k, v in left.items()}
+    drawn_right = {k: ("faded" if v == "same" else v) for k, v in right.items()}
+    none_left = {k: "none" for k in left}
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    return [
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "off at first: no bar, no marks", "compareOn": False, "compareMarks": {"0": none_left}},
+        {"op": "menu", "path": ["View", "Compare Panes"], "enabled": True, "checked": False,
+         "label": "View > Compare Panes is there, unchecked"},
+        # The mouse route: the top bar's Compare button (Panes capsule).
+        {"op": "bar", "id": "comparePanes", "label": "the top bar's Compare button, clicked"},
+        {"op": "expect", "label": "on: a bar under each pane's path", "compareOn": True},
+        {"op": "expect", "label": "left pane: only here, newer, different, same (case and folders by name only)",
+         "compareMarks": {"0": left}},
+        {"op": "expect", "label": "right pane: the mirror image", "compareMarks": {"1": right}},
+        {"op": "expect", "label": "the invisible file isn't compared", "compareMarks": {"0": {".hidden-left": "none"}}},
+        {"op": "expect", "label": "each row draws its mark after the name; the same items fade",
+         "compareDrawn": {"0": drawn_left, "1": drawn_right}},
+        {"op": "expect", "label": "the bars count them",
+         "compareSummary": {"0": "1 only here · 1 newer · 2 differ · 3 same", "1": "1 only here · 1 older · 2 differ · 3 same"}},
+        {"op": "expect", "label": "the top bar's Compare button is lit", "barOn": {"comparePanes": True}},
+        {"op": "menu", "path": ["View", "Compare Panes"], "checked": True, "label": "View > Compare Panes is checked"},
+        shots("compare-01-marks"),
+        # Select Differences, from each pane's bar.
+        {"op": "compareBar", "pane": 0, "click": "select", "label": "left bar: Select Differences"},
+        {"op": "expect", "label": "the 4 differences on the left are selected",
+         "compareSelected": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md"]}},
+        {"op": "compareBar", "pane": 1, "click": "select", "label": "right bar: Select Differences"},
+        {"op": "expect", "label": "and on the right", "compareSelected": {"1": ["newer.pdf", "size.csv", "Notes", "only-right.key"]}},
+        {"op": "menu", "path": ["View", "Select Differences"], "enabled": True, "label": "View > Select Differences is enabled"},
+        # Differences Only, from the bar's checkbox: both panes hide what is the same.
+        {"op": "compareBar", "pane": 1, "click": "only", "label": "Differences Only, ticked"},
+        {"op": "expect", "label": "only the differences show, in both panes",
+         "compareVisible": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md"],
+                            "1": ["newer.pdf", "size.csv", "Notes", "only-right.key"]}},
+        {"op": "menu", "path": ["View", "Show Differences Only"], "checked": True, "label": "View > Show Differences Only is checked"},
+        shots("compare-02-differences-only"),
+        # A change on disk compares again: a new file, and same.txt rewritten on the right (newer, another size).
+        {"op": "touch", "path": CR + "/late.txt", "bytes": 5},
+        {"op": "touch", "path": CR + "/same.txt", "bytes": 7},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "the new file is only on the right, same.txt is now older on the left (and shows)",
+         "compareMarks": {"1": {"late.txt": "onlyHere", "same.txt": "newer"}, "0": {"same.txt": "older"}},
+         "compareVisible": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md", "same.txt"]}},
+        # The empty-space right-click menu: Compare > Differences Only, off again.
+        {"op": "contextPick", "pane": 0, "empty": True, "has": ["Compare", "Compare Panes", "Select Differences", "Differences Only"],
+         "pick": "Compare > Differences Only", "label": "right-click > Compare > Differences Only, unticked"},
+        {"op": "expect", "label": "every item shows again", "compareVisible": {"0": list(left) + [], "1": list(right) + ["late.txt"]}},
+        # The rules come from Settings > Compare (settings.json).
+        {"op": "settings", "set": {"compareDates": False}},
+        {"op": "expect", "label": "dates off: newer.pdf is the same, same.txt differs by size",
+         "compareMarks": {"0": {"newer.pdf": "same", "same.txt": "differs"}}},
+        {"op": "settings", "set": {"compareDates": True, "compareIgnoreCase": False}},
+        {"op": "expect", "label": "case counts: Report.PDF and report.pdf are 2 items",
+         "compareMarks": {"0": {"Report.PDF": "onlyHere", "newer.pdf": "newer"}, "1": {"report.pdf": "onlyHere"}}},
+        {"op": "settings", "set": {"compareIgnoreCase": True}},
+        {"op": "expect", "label": "case ignored again", "compareMarks": {"0": {"Report.PDF": "same"}}},
+        # Another folder: compared again. The same folder in both panes: the bar says so.
+        {"op": "navigate", "pane": 0, "path": CR},
+        {"op": "expect", "label": "both panes on 1 folder: a note, no marks, nothing to select",
+         "compareNote": "same folder", "compareMarks": {"0": {"late.txt": "none"}}, "compareSelectEnabled": {"0": False}},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "expect", "label": "back to CL: compared again", "compareMarks": {"0": {"only-left.md": "onlyHere"}}},
+        # The other views draw the marks too.
+        {"op": "command", "id": "viewThumbnails"},
+        shots("compare-03-thumbnails"),
+        {"op": "command", "id": "viewColumns"},
+        {"op": "expect", "label": "columns: the marks too", "compareDrawn": {"0": {"only-left.md": "onlyHere"}}},
+        shots("compare-04-columns"),
+        {"op": "command", "id": "viewList"},
+        # End: the bar's ✕.
+        {"op": "compareBar", "pane": 0, "click": "end", "label": "the bar's ✕ ends it"},
+        {"op": "expect", "label": "off: bars gone, no marks, nothing faded", "compareOn": False,
+         "compareMarks": {"0": none_left}, "compareDrawn": {"0": {k: "none" for k in left}}},
+        # On from the menu, then 1 pane ends it.
+        {"op": "menu", "path": ["View", "Compare Panes"], "press": True, "label": "View > Compare Panes, clicked"},
+        {"op": "expect", "label": "on again", "compareOn": True},
+        {"op": "command", "id": "singlePane"},
+        {"op": "expect", "label": "1 pane: Compare Panes ends", "compareOn": False},
+        {"op": "command", "id": "dualPane"},
+        # From the right-click menu, and Settings > Compare turns the feature off (and ends it).
+        {"op": "contextPick", "pane": 0, "empty": True, "pick": "Compare > Compare Panes", "label": "right-click > Compare > Compare Panes"},
+        {"op": "expect", "label": "on from the right-click menu", "compareOn": True},
+        {"op": "settingsShots", "pane": "compare", "name": "compare-05-settings"},
+        {"op": "settingsSet", "key": "comparePanes", "value": False},
+        {"op": "expect", "label": "Settings off: ended, the button greyed", "compareOn": False,
+         "settingsAre": {"comparePanes": False}, "barEnabled": {"comparePanes": False}},
+        {"op": "contextPick", "pane": 0, "empty": True, "lacks": ["Compare", "Compare Panes"],
+         "label": "and out of the right-click menu"},
+        {"op": "settingsSet", "key": "comparePanes", "value": True},
+        # Differences Only from the start (Settings).
+        {"op": "settings", "set": {"compareDifferencesOnly": True}},
+        {"op": "bar", "id": "comparePanes", "label": "Compare, with Differences Only from Settings"},
+        {"op": "expect", "label": "starts with only the differences", "compareOn": True,
+         "compareVisible": {"0": ["newer.pdf", "size.csv", "Notes", "only-left.md", "same.txt"]}},
+        {"op": "settings", "set": {"compareDifferencesOnly": False}},
+        {"op": "bar", "id": "comparePanes", "label": "the Compare button again: off"},
+        {"op": "expect", "label": "off, and every item back", "compareOn": False, "compareVisible": {"0": list(left)}},
+        {"op": "expect", "label": "memory under 125 MB after comparing", "memoryBelowMB": 125},
+    ]
+
+
 def groups_suite(fx: dict) -> list:
     """Group By (roadmap item 15, SPEC 3 Group By): the list's rows under collapsible headers by Kind, Date Modified,
     Size or Tags, from View > Group By, the Sort button's menu, the right-click menus and Settings > Browser. A header
@@ -2451,6 +2606,7 @@ def suites(fx: dict) -> dict:
         "info": info_suite(fx),
         "select": select_suite(fx),
         "groups": groups_suite(fx),
+        "compare": compare_suite(fx),
         "recovery": recovery_suite(fx),
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
@@ -2783,7 +2939,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "cloud", "finder", "access", "workspaces"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "compare", "navigation", "cloud", "finder", "access", "workspaces"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -2872,7 +3028,7 @@ def resizable_panels_steps(fx: dict) -> list:
          "label": "searching \"zip\" finds Open zips in Filee under Features"},
         {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
          "label": "a search with no match empties the list and keeps the pane"},
-        {"op": "settingsFind", "query": "", "listed": ["general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes",
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare",
                                                        "navigation", "cloud", "search", "icons", "colours", "features", "actions", "finder"],
          "label": "clearing the search lists every section again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
@@ -4013,6 +4169,8 @@ def main():
                 fx["G"] = build_group_fixtures(base / "fixtures")
             if name == "workspaces":
                 write_workspace_state(home, fx)
+            if name == "compare":
+                fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)

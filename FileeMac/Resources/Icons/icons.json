@@ -5,6 +5,9 @@
  "arrow.down.doc": {
   "icon": "file-arrow-down"
  },
+ "arrow.left.arrow.right": {
+  "icon": "arrows-left-right"
+ },
  "arrow.right": {
   "icon": "arrow-right"
  },
@@ -17,6 +20,9 @@
  },
  "arrow.up.arrow.down": {
   "icon": "arrows-down-up"
+ },
+ "arrow.up.circle": {
+  "icon": "arrow-circle-up"
  },
  "arrow.uturn.backward": {
   "icon": "arrow-u-up-left"
@@ -161,6 +167,9 @@
  },
  "network": {
   "icon": "network"
+ },
+ "notequal.circle": {
+  "icon": "not-equals"
  },
  "paintbrush": {
   "icon": "paint-brush"

@@ -376,6 +376,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     static var demoFreeSpace: String?
     // Type-to-filter shows what you type at the top of the pane: the query, a blinking caret, the count.
     let filterBar = ColorView(Theme.accentSoft)
+    /// Compare Panes (SPEC 3.8): this pane's counts and buttons, under the path while it's on.
+    let compareBar = CompareBar()
     private let filterStripe = ColorView(Theme.accent)
     private let filterIcon = NSImageView()
     let filterLabel = label("", size: 15, weight: .bold, color: Theme.fg)
@@ -491,6 +493,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         filterClear.target = self
         for v in [filterStripe, filterIcon, filterLabel, filterCaret, filterHint, filterClear] as [NSView] { filterBar.addSubview(v) }
         filterBar.isHidden = true
+        compareBar.onSelect = { [weak self] in
+            guard let self else { return }
+            self.window.compareSelectDifferences(in: self)
+        }
+        compareBar.onOnly = { [weak self] on in self?.window.setCompareDifferencesOnly(on) }
+        compareBar.onEnd = { [weak self] in self?.window.endCompare() }
         messageLabel.alignment = .center
         messageLabel.maximumNumberOfLines = 3
         messageLabel.lineBreakMode = .byWordWrapping
@@ -510,7 +518,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         searchSwitch.action = #selector(searchSwitchChanged)
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, compareBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
@@ -766,8 +774,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         let top = tabTop + tabRowH + pathH
         headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
-        let filterH: CGFloat = filterBar.isHidden ? 0 : 34
-        filterBar.frame = NSRect(x: 0, y: top, width: b.width, height: filterH)
+        let compareH: CGFloat = compareBar.isHidden ? 0 : CompareBar.height
+        compareBar.frame = NSRect(x: 0, y: top, width: b.width, height: compareH)
+        let filterH: CGFloat = (filterBar.isHidden ? 0 : 34) + compareH
+        filterBar.frame = NSRect(x: 0, y: top + compareH, width: b.width, height: filterH - compareH)
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
@@ -1259,6 +1269,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             if !m.query.isEmpty {
                 messageLabel.stringValue = "No match for “\(m.query)”"
                 action = ("Clear Filter", { [weak self] in self?.clearFilter() })
+            } else if !m.compareHide.isEmpty {
+                // Compare Panes' Differences Only hid every item: all of them are in the other pane too.
+                messageLabel.stringValue = "Everything here is the same in the other pane"
+                action = ("Show All", { [weak self] in self?.window.setCompareDifferencesOnly(false) })
             } else if m.types != .all, !m.items.isEmpty {
                 messageLabel.stringValue = "No \(m.types.title) files here"
                 action = ("Show All Files", { [weak self] in self?.setTypeFilter(.all) })

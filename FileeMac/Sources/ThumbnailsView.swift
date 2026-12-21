@@ -38,6 +38,8 @@ final class ThumbItem: NSCollectionViewItem {
     let name = NSTextField(labelWithString: "")
     let dot = ColorView(Theme.accent)
     let cloud = CloudBadgeView()
+    /// Compare Panes' mark, in the top left corner (the new-today dot moves right of it).
+    let compare = CompareBadgeView()
     var path = ""
     var activePane = true
 
@@ -57,6 +59,7 @@ final class ThumbItem: NSCollectionViewItem {
         v.addSubview(name)
         v.addSubview(dot)
         v.addSubview(cloud)
+        v.addSubview(compare)
         view = v
         imageView = thumb
         textField = name
@@ -68,13 +71,22 @@ final class ThumbItem: NSCollectionViewItem {
         let labelH: CGFloat = 34
         thumb.frame = NSRect(x: 6, y: 6, width: b.width - 12, height: b.height - labelH - 10)
         name.frame = NSRect(x: 4, y: b.height - labelH, width: b.width - 8, height: labelH - 2)
-        dot.frame = NSRect(x: 8, y: 8, width: 8, height: 8)
+        compare.frame = NSRect(x: 6, y: 6, width: 16, height: 16)
+        dot.frame = NSRect(x: compare.isHidden ? 8 : 26, y: 8, width: 8, height: 8)
         cloud.frame = NSRect(x: b.width - 22, y: 6, width: 16, height: 16)
     }
 
     /// Cloud status in the tile's top right corner (SPEC 3, Cloud status).
     func showCloud(_ badge: CloudStatus.Badge?) {
         cloud.show(badge, size: 16, selected: isSelected && activePane)
+    }
+
+    func showCompare(_ path: String, owner: AnyObject?) {
+        let e = CompareMarks.entry(for: path, owner: owner)
+        compare.show(e, size: 16, selected: isSelected && activePane)
+        if e?.mark == .same { view.alphaValue = min(view.alphaValue, 0.55) }
+        view.toolTip = e?.mark == .same ? e?.detail : nil
+        view.needsLayout = true
     }
 
     override var isSelected: Bool { didSet { updateSelection() } }
@@ -91,6 +103,7 @@ final class ThumbItem: NSCollectionViewItem {
         view.layer?.borderColor = Theme.accent.cgColor
         name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
         cloud.setSelected(isSelected && activePane)
+        compare.setSelected(isSelected && activePane)
     }
 }
 
@@ -229,6 +242,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         scroll.borderType = .noBorder
         updateSize()
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
     }
 
     var root: NSView { scroll }
@@ -284,6 +298,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
+        cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
         cell.activePane = activePane
         cell.updateSelection()
         let size = thumbSize
@@ -372,6 +387,8 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         for case let cell as ThumbItem in grid.visibleItems() where paths.contains(cell.path) {
             guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
             cell.showCloud(CloudStatusCache.shared.badge(for: items[ip.item]))
+            cell.view.alphaValue = CutState.contains(cell.path) ? 0.45 : 1
+            cell.showCompare(cell.path, owner: CompareMarks.owner(of: delegate))
         }
     }
 

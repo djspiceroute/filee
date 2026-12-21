@@ -155,6 +155,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var dualPane = true
     private(set) var sidebarVisible = true
     private(set) var showHidden = false
+    /// Compare Panes (SPEC 3.8), while it's on.
+    var compare: CompareSession?
     var sidebar: SidebarController!
     /// The top bar (TopBar): the window's toolbar of capsules. View > Show or Hide Toolbar, Settings > Window.
     let topBar = TopBar()
@@ -420,6 +422,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func paneContentChanged(_ pane: PaneController) {
         guard panes.count == 2 else { return }
+        compare?.refresh()
         if pane === activePane {
             updateTitle()
             refreshCommandBar()
@@ -783,6 +786,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "selectAll":
             pane.focusContent()
             NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: pane.fileView.focusTarget, from: nil)
+        case "comparePanes": toggleCompare()
+        case "compareSelectDifferences":
+            guard compare != nil else { return beep() }
+            compareSelectDifferences(in: pane)
+        case "compareDifferencesOnly":
+            guard let c = compare else { return beep() }
+            setCompareDifferencesOnly(!c.differencesOnly)
         case "selectPattern":
             guard !pane.folderModel.visible.isEmpty else { return beep() }
             SelectPatternSheet.show(in: self, pane: pane)
@@ -888,6 +898,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func setDual(_ dual: Bool) {
+        // Compare Panes needs both panes on screen.
+        if !dual { endCompare() }
         dualPane = dual
         layoutAll()
         for p in panes { p.activeChanged() }
@@ -1257,6 +1269,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "transferHistory": return Theme.settings.transferHistory
         case "updateWorkspace": return AppDelegate.shared.currentWorkspace != nil
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
+        // On: it can always be ended. Off: 2 folders (a single pane turns dual), not search results.
+        case "comparePanes":
+            return compare != nil || (Theme.settings.comparePanes && !panes.contains { $0.folderModel.isSearch })
+        case "compareSelectDifferences":
+            guard let c = compare, c.note == nil else { return false }
+            return c.result.counts(activePaneIndex).differences > 0
+        case "compareDifferencesOnly": return compare != nil
         case "groupBy": return activePane.tab.view == .list
         case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false
         case "expandGroups": return (activePane.fileView as? ListView)?.hasFoldedGroups ?? false
@@ -1288,6 +1307,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "toggleTransfers": return transfersVisible
         case "togglePreview": return previewVisible
         case "toggleFilter": return activePane.filterOn
+        case "comparePanes": return compare != nil
+        case "compareDifferencesOnly": return compare?.differencesOnly ?? false
         default: return false
         }
     }
@@ -1481,6 +1502,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Select All", "selectAll")
             add("Select by Pattern…", "selectPattern")
             add("Invert Selection", "invertSelection")
+            if Theme.settings.comparePanes {
+                // Compare Panes (SPEC 3.8): on and off, and what it offers while it's on.
+                let compare = NSMenu()
+                compare.autoenablesItems = false
+                add("Compare Panes", "comparePanes", to: compare)
+                compare.items.last?.state = isOn("comparePanes") ? .on : .off
+                add("Select Differences", "compareSelectDifferences", to: compare)
+                add("Differences Only", "compareDifferencesOnly", to: compare)
+                compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
+                submenu("Compare", compare)
+            }
             menu.addItem(.separator())
             add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
             if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }
@@ -1694,6 +1726,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // Its compare marks go with it: no other window draws them, no stale badge later.
+        endCompare()
         AppDelegate.shared.saveState()
         AppDelegate.shared.windowClosed(self)
     }

@@ -570,7 +570,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Make Panes Equal Width", "equalPanes"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
             sortBy, sep(),
-            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"), cmd("Show or Hide Path Bar", "togglePathBar"),
+            cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"),
+            cmd("Toolbar Labels", "toggleToolbarLabels"), cmd("Customize Toolbar…", "customizeToolbar"), cmd("Show or Hide Path Bar", "togglePathBar"),
             cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
             cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
@@ -681,7 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let m = w.activePane.folderModel
                 let arg = info.count > 1 ? info[1] : ""
                 item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
-            case "togglePathBar", "toggleTransfers", "toggleToolbar", "togglePreview", "toggleSidebar":
+            case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar":
                 item.state = w.isOn(info[0]) ? .on : .off
             default: break
             }

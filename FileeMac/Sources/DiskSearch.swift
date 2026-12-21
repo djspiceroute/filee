@@ -65,7 +65,8 @@ final class DiskSearch {
         self.query = query
         // No in: folder: Settings > Search says where (every local disk, home, or the folder it starts from).
         var scopes = query.scopes
-        if scopes.isEmpty {
+        // A tag without in: (the sidebar's Tags) lists every file with it, as Finder does: the whole Mac.
+        if scopes.isEmpty, query.tags.isEmpty {
             switch Theme.settings.searchScope {
             case "home": scopes = [NSHomeDirectory()]
             case "folder": scopes = [spec.base]

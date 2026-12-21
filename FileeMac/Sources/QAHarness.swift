@@ -131,6 +131,9 @@ final class QAHarness {
         }
     }
 
+    /// After a click that navigates: the active pane's listing, now, so the next step sees it.
+    private func p0Load() { wc.activePane.folderModel.load(sync: true) }
+
     private func menuTitles(_ menu: NSMenu) -> [String] {
         menu.items.flatMap { item -> [String] in
             var titles = [item.title]
@@ -421,6 +424,12 @@ final class QAHarness {
                     case "deleteImmediately": return s.deleteImmediately == v as? Bool
                     case "shareMenu": return s.shareMenu == v as? Bool
                     case "connectToServer": return s.connectToServer == v as? Bool
+                    case "driveBar": return s.driveBar == v as? Bool
+                    case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
+                    case "sidebarLocations": return s.sidebarLocations == v as? Bool
+                    case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
+                    case "sidebarRecent": return s.sidebarRecent == v as? Bool
+                    case "sidebarTags": return s.sidebarTags == v as? Bool
                     default: return true
                     }
                 }
@@ -609,6 +618,11 @@ final class QAHarness {
                 return (path: v["path"] as? String ?? "/Volumes/" + name,
                         info: SidebarController.VolumeInfo(name: name, free: v["free"] as? String ?? "", isLocal: v["local"] as? Bool ?? true,
                                                  isInternal: v["internal"] as? Bool ?? false))
+            }
+            // Locations' cloud folders: these ([{"provider", "account", "path"}]), or none, never this Mac's accounts.
+            wc.sidebar.demoClouds = (step["clouds"] as? [[String: Any]] ?? []).map { c in
+                CloudLocation.Entry(path: (c["path"] as? String ?? "/").expandingHome, provider: c["provider"] as? String ?? "",
+                                    account: c["account"] as? String ?? "")
             }
             // The panes show the startup volume's made-up free space, not this Mac's.
             PaneController.demoFreeSpace = list.first { $0["path"] as? String == "/" }?["free"] as? String
@@ -943,6 +957,66 @@ final class QAHarness {
             }
             extra["tabs"] = p.tabs.map { ($0.path as NSString).lastPathComponent }
             record(step, ok: ok, extra)
+            done()
+
+        case "sidebarOpen":
+            // A click on a sidebar row by name ("row") in a section ("section": "Locations", "Tags", "Recent").
+            let ok = wc.sidebar.qaOpen(step["row"] as? String ?? "", in: step["section"] as? String ?? "Locations")
+            p0Load()
+            record(step, ok: ok, ["path": wc.activePane.path, "search": wc.activePane.folderModel.search?.text ?? ""])
+            done()
+
+        case "sidebarMenu":
+            // A sidebar row's right-click menu: its items ("items", exact) and the one picked.
+            guard let menu = wc.sidebar.qaMenu(step["row"] as? String ?? "", in: step["section"] as? String ?? "Locations") else {
+                record(step, ok: false); done(); return
+            }
+            let titles = menuTitles(menu)
+            var ok = true
+            if let want = step["items"] as? [String] { ok = titles == want }
+            if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
+            p0Load()
+            record(step, ok: ok, ["items": titles, "path": wc.activePane.path])
+            done()
+
+        case "drive":
+            // The drive bar of a pane: "click" a drive by name, "drop" paths on it, or its right-click "menu" (and "pick").
+            let p = pane(step)
+            let name = step["name"] as? String ?? ""
+            var ok: Bool
+            var extra: [String: Any] = [:]
+            switch step["action"] as? String ?? "click" {
+            case "drop":
+                ok = p.driveBar.qaDrop((step["paths"] as? [String] ?? []).map { $0.expandingHome }, on: name, copy: step["copy"] as? Bool ?? true)
+                if step["refused"] as? Bool == true { ok = !ok }
+            case "menu":
+                if let menu = p.driveBar.qaMenu(name) {
+                    extra["items"] = menuTitles(menu)
+                    ok = (step["items"] as? [String]).map { $0 == menuTitles(menu) } ?? true
+                    if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
+                } else { ok = false }
+            default:
+                ok = p.driveBar.qaClick(name)
+            }
+            p.folderModel.load(sync: true)
+            extra["path"] = p.path
+            extra["drives"] = p.driveBar.qaShown
+            record(step, ok: ok, extra)
+            done()
+
+        case "recentMenu":
+            // Go > Recent Folders, filled as when it opens: its items ("items" exact, "starts") and the one picked.
+            guard let go = NSApp.mainMenu?.item(withTitle: "Go")?.submenu, let menu = go.item(withTitle: "Recent Folders")?.submenu else {
+                record(step, ok: false); done(); return
+            }
+            RecentFoldersMenu.shared.fill(menu)
+            let titles = menu.items.map(\.title)
+            var ok = true
+            if let want = step["items"] as? [String] { ok = titles == want }
+            if let want = step["starts"] as? [String] { ok = ok && Array(titles.prefix(want.count)) == want }
+            if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
+            p0Load()
+            record(step, ok: ok, ["items": titles, "path": wc.activePane.path])
             done()
 
         case "sidebarButton":
@@ -1408,6 +1482,56 @@ final class QAHarness {
     }
 
     /// The pane polish options (SPEC 3, pane polish): the active edge, sizes, type-filter buttons, calm motion.
+    /// Navigation (SPEC 3 and 6, Keep list PR 5): the sidebar's sections and rows, the drive bar, the path's ▾ menus.
+    private func checkNavigation(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        let sb = wc.sidebar!
+        if let want = step["sidebarSections"] as? [String] { ok = ok && sb.qaSections == want }
+        if let want = step["sidebarRows"] as? [String: [String]] {
+            for (section, rows) in want { ok = ok && sb.qaRows(section) == rows }
+        }
+        if let want = step["sidebarRowsStart"] as? [String: [String]] {
+            for (section, rows) in want { ok = ok && Array(sb.qaRows(section).prefix(rows.count)) == rows }
+        }
+        if let want = step["sidebarRowsEnd"] as? [String: [String]] {
+            for (section, rows) in want { ok = ok && Array(sb.qaRows(section).suffix(rows.count)) == rows }
+        }
+        if let want = step["sidebarRowsLack"] as? [String: [String]] {
+            for (section, rows) in want { ok = ok && !sb.qaRows(section).contains(where: rows.contains) }
+        }
+        if let c = step["cloudCell"] as? [String: Any], let name = c["name"] as? String {
+            // A cloud row: its grey account on the right, its icon (the accent cloud, or the provider's own) and tooltip.
+            let section = c["section"] as? String ?? "Locations"
+            guard let cell = sb.qaCell(name, in: section) else { return false }
+            if let d = c["detail"] as? String { ok = ok && (cell.detail?.stringValue ?? "") == d }
+            if let accent = c["accent"] as? Bool {
+                ok = ok && (cell.icon.contentTintColor == Theme.accent) == accent && (cell.icon.image?.isTemplate ?? false) == accent
+            }
+            if let tip = c["tooltipStarts"] as? String { ok = ok && (cell.toolTip ?? "").hasPrefix(tip) }
+        }
+        if let want = step["drives"] as? [String] { ok = ok && p.driveBar.qaNames == want }
+        if let want = step["drivesShown"] as? [String] { ok = ok && p.driveBar.qaShown == want }
+        if let want = step["drivesOverflow"] as? [String] { ok = ok && p.driveBar.qaOverflow == want }
+        if let want = step["drivesEjectable"] as? [String] { ok = ok && p.driveBar.qaEjectable == want }
+        if let want = step["driveCurrent"] as? String { ok = ok && p.driveBar.qaCurrentName == want }
+        if let want = step["driveBar"] as? Bool {
+            p.container.layoutSubtreeIfNeeded()
+            // Shown: 26 px above the tabs, the tabs below it. Hidden: the tabs right under the pane's top bar.
+            ok = ok && p.driveBar.isHidden == !want
+                && (want ? p.driveBar.frame.height == DriveBar.height && p.tabStrip.frame.minY >= p.driveBar.frame.maxY : p.tabStrip.frame.minY <= 3)
+        }
+        if let want = step["searchScopeTitle"] as? String { ok = ok && p.folderModel.diskSearch?.scopeTitle == want }
+        if let want = step["trailingArrow"] as? Bool { ok = ok && p.crumbs.qaTrailingArrow == want }
+        if let want = step["volumeMemory"] as? [String: String] {
+            let m = AppDelegate.shared.state.volumeFolders
+            for (k, v) in want { ok = ok && m[k.expandingHome] == canonicalFolder(v.expandingHome) }
+        }
+        if let want = step["recentFirst"] as? [String] {
+            ok = ok && Array(AppDelegate.shared.state.recent.map(\.expandingHome).prefix(want.count)) == want.map { canonicalFolder($0.expandingHome) }
+        }
+        return ok
+    }
+
     private func checkPanePolish(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
         func same(_ a: NSColor, _ b: NSColor) -> Bool {
@@ -1529,6 +1653,10 @@ final class QAHarness {
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "sidebarSections": wc.sidebar.qaSections,
+                "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
+                "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
+                "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
                 "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10,
                 "memoryHeldMB": (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10]
     }
@@ -1539,6 +1667,7 @@ final class QAHarness {
         if let e = step["exists"] as? String { ok = ok && FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["exists"] as? [String] { ok = ok && e.allSatisfy { FileManager.default.fileExists(atPath: $0.expandingHome) } }
         ok = ok && checkPanePolish(step, p)
+        ok = ok && checkNavigation(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         if let s = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == s }

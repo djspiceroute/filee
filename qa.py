@@ -512,6 +512,8 @@ def colours_suite(fx: dict) -> list:
     """The Location colours theme (SPEC 3, Location colours): each pane in the colour of its place, set from the Settings window's Colours
     pane, shot in light and dark. A made-up volume "Backup" is a fixture folder (demoVolumes), so no real disk shows."""
     A, B = fx["A"], fx["B"]
+    if not A:
+        return []  # without fixtures, Path("").parent is the current folder: never make folders there
     backup = str(Path(A).parent / "Backup")
     acme = str(Path(A).parent / "Clients" / "Acme")
     clients = str(Path(A).parent / "Clients")
@@ -860,6 +862,146 @@ def topbar_suite(fx: dict) -> list:
         {"op": "window", "width": 1400, "height": 900},
         {"op": "wait", "ms": 300},
         {"op": "barLayout", "label": "back at 1400 px: every default group in the bar", "maxOverflow": 0},
+    ]
+
+
+def navigation_suite(fx: dict) -> list:
+    """Navigation (SPEC 3 and 6; DJ's Keep list, PR 5): the drive bar above each pane's tabs, Locations (cloud folders,
+    disks, the Trash), Recent folders in the sidebar and Go > Recent Folders, Tags, the path bar's ▾ folder menus, and a
+    Settings > Navigation switch for each. Made-up drives and cloud folders (demoVolumes): no real disk or account shows.
+    The tag search runs on the whole Mac, so no screenshot is taken of its results."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    base = Path(A).parent
+    backup = base / "Backup"
+    (backup / "Photos").mkdir(parents=True, exist_ok=True)
+    clouds = base / "Clouds"
+    for d in ("Dropbox", "GoogleDrive-demo@example.com"):
+        (clouds / d).mkdir(parents=True, exist_ok=True)
+    backup, photos = str(backup), str(backup / "Photos")
+    volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+               {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
+    demo_clouds = [{"provider": "Dropbox", "account": "", "path": str(clouds / "Dropbox")},
+                   {"provider": "Google Drive", "account": "demo@example.com", "path": str(clouds / "GoogleDrive-demo@example.com")}]
+    sections = ["Favourites", "Locations", "Recent", "Tags", "Drop Stack"]
+    on = {"driveBar": True, "pathFolderMenus": True, "sidebarLocations": True, "locationProviderIcons": False,
+          "sidebarRecent": True, "sidebarTags": True}
+    return [
+        {"op": "settings", "set": on},
+        {"op": "demoVolumes", "volumes": volumes, "clouds": demo_clouds},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "memory under 125 MB with the drive bars and the new sidebar", "memoryBelowMB": 125},
+
+        # Locations: the cloud folders, then the disks, then the Trash; Recent and Tags under them.
+        {"op": "expect", "label": "the sidebar: Favourites, Locations, Recent, Tags, Drop Stack", "sidebarSections": sections},
+        {"op": "expect", "label": "Locations: the cloud folders, then the disks, then the Trash (no AirDrop)",
+         "sidebarRows": {"Locations": ["Dropbox", "Google Drive", "Macintosh HD", "Backup", "Trash"]}},
+        {"op": "expect", "label": "a cloud folder: 1 accent cloud, the account in grey, the full name on hover",
+         "cloudCell": {"name": "Google Drive", "detail": "demo@example.com", "accent": True,
+                       "tooltipStarts": "Google Drive (demo@example.com)"}},
+        {"op": "expect", "label": "Tags: Finder's colours in Finder's order", "sidebarRowsStart": {"Tags": ["Red", "Orange", "Yellow"]}},
+        {"op": "shots", "name": "nav-01-sidebar"},
+        {"op": "sidebarOpen", "section": "Locations", "row": "Dropbox"},
+        {"op": "expect", "label": "a click on a cloud folder opens it", "path": str(clouds / "Dropbox")},
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # The drive bar: the sidebar's disks above each pane's tabs.
+        {"op": "expect", "label": "the drive bar is above the tabs, with the sidebar's disks", "driveBar": True,
+         "drives": ["Macintosh HD", "Backup"], "driveCurrent": "Macintosh HD"},
+        {"op": "expect", "label": "the other pane has its own drive bar", "pane": 1, "driveBar": True, "driveCurrent": "Macintosh HD"},
+        {"op": "drive", "pane": 0, "name": "Backup"},
+        {"op": "expect", "label": "a click on a drive never opened goes to its top", "path": backup, "driveCurrent": "Backup"},
+        {"op": "navigate", "pane": 0, "path": photos},
+        {"op": "drive", "pane": 0, "name": "Macintosh HD"},
+        {"op": "expect", "label": "a click on the startup disk goes back to the last folder there", "path": A,
+         "driveCurrent": "Macintosh HD"},
+        {"op": "drive", "pane": 0, "name": "Backup"},
+        {"op": "expect", "label": "and Backup back to its last folder", "path": photos, "volumeMemory": {backup: photos}},
+        {"op": "drive", "pane": 0, "name": "Backup"},
+        {"op": "expect", "label": "a second click on the drive it's on goes to its top", "path": backup},
+        # A tab brought to the front counts as the last folder shown on its drive (Codex, PR 27).
+        {"op": "navigate", "pane": 0, "path": photos},
+        {"op": "addTabs", "pane": 0, "count": 1},
+        {"op": "navigate", "pane": 0, "path": backup},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 0, "label": "back to the Photos tab"},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "drive", "pane": 0, "name": "Backup"},
+        {"op": "expect", "label": "the drive goes back to the folder of the tab last shown on it", "path": photos},
+        {"op": "tab", "pane": 0, "action": "close", "tab": 1},
+        {"op": "expect", "label": "1 tab again", "tabs": 1},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "drop", "paths": [A + "/alpha.txt"], "copy": True},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "files dropped on a drive are copied onto it", "exists": [backup + "/alpha.txt", A + "/alpha.txt"]},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "drop", "paths": [backup + "/alpha.txt"], "refused": True},
+        {"op": "expect", "label": "a drop onto the folder that already holds the file is refused", "exists": backup + "/alpha.txt"},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu",
+         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder"]},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "pick": "Open in Other Pane"},
+        {"op": "expect", "label": "a drive's right-click Open in Other Pane", "pane": 1, "path": backup, "driveCurrent": "Backup"},
+        {"op": "shots", "name": "nav-02-drive-bar"},
+
+        # Recent: 1 list for both panes, newest first, in the sidebar and in Go > Recent Folders.
+        {"op": "expect", "label": "Recent: the folders both panes showed, newest first",
+         "recentFirst": [backup, photos, A], "sidebarRowsStart": {"Recent": ["Backup", "Photos", "A"]}},
+        {"op": "recentMenu", "starts": ["Backup", "Photos", "A"], "pick": "A"},
+        {"op": "expect", "label": "Go > Recent Folders opens a folder in the active pane", "path": A},
+        {"op": "sidebarMenu", "section": "Recent", "row": "Photos", "pick": "Remove from Recent"},
+        {"op": "expect", "label": "Recent: right-click Remove from Recent", "sidebarRowsLack": {"Recent": ["Photos"]}},
+        {"op": "sidebarOpen", "section": "Recent", "row": "Backup"},
+        {"op": "expect", "label": "a click on a recent folder opens it", "path": backup},
+        {"op": "sidebarButton", "tip": "Clear the recent folders"},
+        {"op": "expect", "label": "the Recent heading's ✕ clears the list", "sidebarRows": {"Recent": []}},
+        {"op": "recentMenu", "items": ["No Recent Folders"]},
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # Tags: a click lists the files with that tag, from Spotlight, on the whole Mac.
+        {"op": "sidebarMenu", "section": "Tags", "row": "Red", "items": ["Show Files Tagged “Red”", "Show Them in the Other Pane"]},
+        {"op": "sidebarOpen", "section": "Tags", "row": "Red"},
+        {"op": "expect", "label": "a click on Red: a Spotlight search for tag:Red on the whole Mac", "isSearch": True,
+         "searchText": "tag:Red", "searchEngine": "spotlight", "searchScopeTitle": "Whole Mac"},
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # The Trash in Locations takes drops.
+        {"op": "sidebarDrop", "paths": [A + "/beta.md"], "row": "~/.Trash"},
+        {"op": "expect", "label": "files dropped on the Trash go to the Trash", "missing": A + "/beta.md"},
+
+        # The path bar's folder menus: the › after a folder lists the folders inside it, the current folder's too.
+        {"op": "expect", "label": "a › follows the current folder", "trailingArrow": True},
+        {"op": "crumbMenu", "title": "A", "contains": ["sub"], "pick": "sub"},
+        {"op": "expect", "label": "the › after the current folder lists its folders; a pick opens it", "path": A + "/sub"},
+        {"op": "crumbMenu", "title": "A", "contains": ["sub"]},
+        {"op": "expect", "label": "the › after a parent lists the folders beside this one", "path": A + "/sub"},
+        {"op": "shots", "name": "nav-03-path-menus"},
+
+        # A Settings > Navigation switch for each.
+        {"op": "settingsShots", "pane": "navigation", "name": "nav-04-settings"},
+        {"op": "settingsSet", "key": "driveBar", "value": False},
+        {"op": "expect", "label": "Settings > Navigation: the drive bar off, the tabs move up", "driveBar": False},
+        {"op": "settingsSet", "key": "pathFolderMenus", "value": False},
+        {"op": "expect", "label": "Settings > Navigation: no › after the current folder", "trailingArrow": False},
+        {"op": "settingsSet", "key": "sidebarLocations", "value": False},
+        {"op": "expect", "label": "Settings > Navigation: Volumes (the disks only) instead of Locations",
+         "sidebarRows": {"Volumes": ["Macintosh HD", "Backup"]}},
+        {"op": "settingsSet", "key": "sidebarRecent", "value": False},
+        {"op": "settingsSet", "key": "sidebarTags", "value": False},
+        {"op": "expect", "label": "Settings > Navigation: Recent and Tags off",
+         "sidebarSections": ["Favourites", "Volumes", "Drop Stack"]},
+        {"op": "shots", "name": "nav-05-all-off"},
+        {"op": "settingsShots", "pane": "navigation", "name": "nav-06-settings-off"},
+        {"op": "settingsSet", "key": "sidebarLocations", "value": True},
+        {"op": "settingsSet", "key": "locationProviderIcons", "value": True},
+        {"op": "expect", "label": "Provider icons in Locations: the icon macOS gives the folder, not the accent cloud",
+         "cloudCell": {"name": "Google Drive", "accent": False}},
+        {"op": "settingsSet", "key": "locationProviderIcons", "value": False},
+        {"op": "settingsSet", "key": "driveBar", "value": True},
+        {"op": "settingsSet", "key": "pathFolderMenus", "value": True},
+        {"op": "settingsSet", "key": "sidebarRecent", "value": True},
+        {"op": "settingsSet", "key": "sidebarTags", "value": True},
+        {"op": "expect", "label": "all back on from Settings", "sidebarSections": sections, "driveBar": True, "trailingArrow": True,
+         "cloudCell": {"name": "Google Drive", "accent": True}},
     ]
 
 
@@ -1613,6 +1755,7 @@ def suites(fx: dict) -> dict:
         "topbar": topbar_suite(fx),
         "actions": actions_suite(fx),
         "menus": menus_suite(fx),
+        "navigation": navigation_suite(fx),
     }
 
 
@@ -1624,7 +1767,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "finder"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.

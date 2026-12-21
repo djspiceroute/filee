@@ -1567,19 +1567,35 @@ def resizable_panels_steps(fx: dict) -> list:
     clipping, stops at a minimum, and keeps the size it was left at in state.json (panelSizes). Shot in light and dark."""
     A = fx["A"]
     return [
-        # Settings: every toolbar tab shows at the first-open width, and every pane can be reached.
+        # Settings: a list of sections down the left (DJ's pick, option C): every section is listed and every pane
+        # can be reached at the first-open size.
+        {"op": "panelSize", "panel": "settings", "forget": True},
         {"op": "settingsShow", "pane": "general"},
-        {"op": "settingsFit", "label": "Settings opens wide enough for every tab, every pane whole or scrolling"},
+        {"op": "settingsFit", "label": "Settings lists every section, every pane whole or scrolling"},
         {"op": "settingsShots", "pane": "general", "name": "panels-settings-default", "keepOpen": True},
-        # At its minimum every pane still scrolls to its last row (a 1280x800 laptop shows far more than this).
-        {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [480, 240],
-         "label": "Settings stops at its minimum, 480 x 240"},
-        {"op": "settingsFit", "toolbar": False, "label": "at the minimum every pane scrolls to its last row"},
+        # A click on a section's row shows its pane, and the window takes the pane's name.
+        {"op": "settingsFind", "query": "", "click": "appearance", "shown": "appearance",
+         "label": "a click on Appearance in the list shows the Appearance pane"},
+        # The search field narrows the list to the panes that hold the words, and shows the first match.
+        {"op": "settingsFind", "query": "spotlight", "listed": ["search"], "shown": "search",
+         "label": "searching \"spotlight\" lists Search alone and shows it"},
+        {"op": "settingsShots", "pane": "search", "name": "panels-settings-search", "keepOpen": True},
+        {"op": "settingsFind", "query": "zip", "listed": ["features"], "shown": "features",
+         "label": "searching \"zip\" finds Open zips in Filee under Features"},
+        {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
+         "label": "a search with no match empties the list and keeps the pane"},
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "browser", "sidebar", "panes",
+                                                       "search", "icons", "colours", "features", "actions", "finder"],
+         "label": "clearing the search lists every section again"},
+        # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
+        {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [680, 240],
+         "label": "Settings stops at its minimum, 680 x 240"},
+        {"op": "settingsFit", "label": "at the minimum the list and every pane scroll to their last row"},
         {"op": "settingsShots", "pane": "appearance", "name": "panels-settings-minimum", "keepOpen": True},
         # Wider and taller (sizes that fit CI's 1024 x 768 screen: AppKit keeps a window on its screen): the lists stretch, the size is kept, and every pane keeps the user's size.
         {"op": "panelSize", "panel": "settings", "size": [900, 500], "expect": [900, 500], "saved": "{900, 500}",
          "label": "Settings resizes and state.json keeps the size"},
-        {"op": "settingsFit", "listsAtLeast": 800, "label": "at 900 wide the Favourites and Jumps lists stretch"},
+        {"op": "settingsFit", "listsAtLeast": 600, "label": "at 900 wide the Favourites and Jumps lists stretch"},
         {"op": "settingsShots", "pane": "sidebar", "name": "panels-settings-wide-sidebar", "keepOpen": True},
         {"op": "settingsShow", "pane": "appearance"},
         {"op": "panelSize", "panel": "settings", "expect": [900, 500], "label": "another pane keeps the size the user chose"},

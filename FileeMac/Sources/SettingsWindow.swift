@@ -2,18 +2,23 @@ import AppKit
 import FileeCore
 import UniformTypeIdentifiers
 
-/// The Settings window (⌘,): a toolbar of panes (General / Window / Browser / Sidebar / Features /
-/// Appearance / Finder). Every control writes the same key the menus, the command bar and
+/// The Settings window (⌘,): a sidebar of sections down the left, grouped under headings, with a search field on top
+/// (DJ's pick, 21st December 2026: a list never runs out of room, where a toolbar hid tabs behind »). Every control
+/// writes the same key the menus, the command bar and
 /// settings.json use: settings.json keys go through `AppDelegate.updateSettings`, the window layout
 /// (state.json) goes through the active window's own commands, so a menu item and its Settings
 /// control never disagree.
-final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
     static let shared = SettingsWindowController()
 
-    /// The narrowest Settings can be: the captions (408 wide) plus the pane's margins; the lists start at 400.
-    static let minSize = NSSize(width: 480, height: 240)
-    /// The width a first open starts from, widened until every toolbar tab shows (`fitToolbar`).
-    static let defaultWidth: CGFloat = 720
+    /// The sections' list down the left.
+    static let sidebarWidth: CGFloat = 200
+    /// The narrowest a pane can be: the captions (408 wide) plus its margins; the lists start at 400.
+    static let paneMinWidth: CGFloat = 480
+    /// The narrowest and shortest Settings can be: the list and the narrowest pane. Both scroll past that.
+    static let minSize = NSSize(width: sidebarWidth + paneMinWidth, height: 240)
+    /// The size a first open starts at (it fits a 1024 x 768 screen).
+    static let defaultSize = NSSize(width: 820, height: 560)
 
     private var panes: [String: NSView] = [:]
     private var defaultBrowserSwitch: NSSwitch?
@@ -91,31 +96,37 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private let locationRowsMaxHeight: CGFloat = 260
     private var locationSection: NSView?
 
+    // The sections' list (option C)
+    private let sectionTable = NSTableView()
+    private let searchField = NSSearchField()
+    /// Where the current pane sits, right of the list.
+    private let detail = NSView()
+    /// The list's rows: a heading, or a pane by its id. Rebuilt by the search field.
+    private enum SectionRow: Equatable { case heading(String), pane(String) }
+    private var sectionRows: [SectionRow] = []
+    /// The pane shown now.
+    private(set) var currentPane = "general"
+    /// Every pane's words (its name, its group, its labels, captions and popup items), for the search field.
+    private var searchText: [String: String] = [:]
+
     private init() {
-        let window = FileeWindow(contentRect: NSRect(x: 0, y: 0, width: Self.defaultWidth, height: 300),
+        let window = FileeWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Settings"
         window.isReleasedWhenClosed = false
-        // Resizable (DJ, 21st December 2026): every tab of the toolbar shows, and every pane scrolls instead of
-        // clipping. The size the user leaves it at is kept in state.json (`panelSizes.settings`).
+        // Resizable (DJ, 21st December 2026): the list and every pane scroll instead of clipping. The size the user
+        // leaves it at is kept in state.json (`panelSizes.settings`).
         window.contentMinSize = Self.minSize
-        window.setContentSize(NSSize(width: Self.defaultWidth, height: 300))
         super.init(window: window)
         window.delegate = self
-        let toolbar = NSToolbar(identifier: "SettingsToolbar")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconAndLabel
-        if #available(macOS 11.0, *) { window.toolbarStyle = .preference }
-        window.toolbar = toolbar
-        // After the toolbar: the restored size leaves room for it on the screen.
+        window.contentView = buildRoot()
         if let saved = AppDelegate.shared.panelSize("settings", min: Self.minSize, window: window) {
-            userSize = saved
             window.setContentSize(saved)
         }
         buildPanes()
-        toolbar.selectedItemIdentifier = .init("general")
-        window.contentView = panes["general"]
-        resizeToFit(panes["general"])
+        indexPanes()
+        reloadSections()
+        showPane("general")
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -128,42 +139,22 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let wasVisible = window?.isVisible == true
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
-        if !wasVisible {
-            fitToolbar()
-            window?.center()
-        }
+        if !wasVisible { window?.center() }
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// The size the user dragged the window to (state.json), nil until they do: until then each pane sets the height.
-    private var userSize: NSSize?
-
     func windowDidEndLiveResize(_ notification: Notification) {
         guard let window else { return }
-        let size = window.contentRect(forFrameRect: window.frame).size
-        userSize = size
-        AppDelegate.shared.rememberPanelSize("settings", size)
+        AppDelegate.shared.rememberPanelSize("settings", window.contentRect(forFrameRect: window.frame).size)
     }
 
-    /// Widens the window until no toolbar tab hides behind the overflow chevron (», which a mouse user might never
-    /// open), up to the screen. Only while the user hasn't chosen a width of their own.
-    private func fitToolbar() {
-        guard userSize == nil, let window, let toolbar = window.toolbar else { return }
-        let maxW = (window.screen ?? NSScreen.main)?.visibleFrame.width ?? 1440
-        var size = window.contentRect(forFrameRect: window.frame).size
-        window.layoutIfNeeded()
-        // visibleItems is nil before the toolbar is laid out: then nothing is known to hide, and the width stays.
-        while let shown = toolbar.visibleItems, shown.count < toolbar.items.count, size.width + 40 <= maxW {
-            size.width += 40
-            window.setContentSize(size)
-            window.layoutIfNeeded()
-        }
-    }
-
-    /// QA: whether every toolbar tab shows (none behind the » chevron).
-    var qaToolbarAllVisible: Bool {
-        guard let toolbar = window?.toolbar else { return false }
-        return (toolbar.visibleItems?.count ?? 0) == toolbar.items.count
+    /// QA: whether every section is in the list (the search field empty) and every row can be reached: it fits, or
+    /// the list scrolls to it.
+    var qaSectionsAllListed: Bool {
+        let listed = listedPanes
+        guard Set(listed) == Set(panes.keys), let scroll = sectionTable.enclosingScrollView else { return false }
+        sectionTable.layoutSubtreeIfNeeded()
+        return sectionTable.frame.height <= scroll.contentView.bounds.height + 0.5 || scroll.hasVerticalScroller
     }
 
     /// Settings can change behind the window's back (a menu item, the command bar, a drag of the
@@ -601,7 +592,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let doc = FlippedView()
         doc.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: Self.minSize.width, height: 300))
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: Self.paneMinWidth, height: 300))
         scroll.documentView = doc
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -1110,12 +1101,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     // MARK: QA
 
-    /// QA: a pane, as a click on its toolbar item picks it. The window stays off screen: QA never takes the front.
-    func qaShowPane(_ id: String) {
-        window?.contentView = panes[id]
-        window?.toolbar?.selectedItemIdentifier = .init(id)
-        resizeToFit(panes[id])
-    }
+    /// QA: a pane, as a click on its row in the list picks it. The window stays off screen: QA never takes the front.
+    func qaShowPane(_ id: String) { showPane(id) }
 
     /// QA: a Search pane popup set to an item, and its action sent, as a click does.
     func qaPickSearch(_ control: String, index: Int) -> Bool {
@@ -1375,7 +1362,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         locationScrollHeight?.constant = min(locationRows.fittingSize.height, locationRowsMaxHeight)
         // The rows only show in the Location theme: dimmed in the accent theme, still there to set up first.
         locationSection?.alphaValue = Theme.locationTheme ? 1 : 0.55
-        if window?.contentView === panes["colours"] { resizeToFit(panes["colours"]) }
     }
 
     @objc private func changeColourTheme(_ sender: NSPopUpButton) {
@@ -1449,16 +1435,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     /// QA (qa.py): shows a pane without taking the focus (QA never activates Filee) and returns its view to draw.
     func qaShow(pane id: String) -> NSView? {
-        guard let pane = panes[id], let window else { return nil }
+        guard panes[id] != nil, let window, let root = window.contentView else { return nil }
         refresh()
-        window.contentView = pane
-        window.toolbar?.selectedItemIdentifier = .init(id)
-        resizeToFit(pane)
-        let wasVisible = window.isVisible
+        showPane(id)
         window.orderFront(nil)
-        if !wasVisible { fitToolbar() }
-        pane.layoutSubtreeIfNeeded()
-        return pane
+        root.layoutSubtreeIfNeeded()
+        return root
     }
 
     /// QA: sets 1 control as a click would, and sends its action. False when the key is unknown.
@@ -1519,9 +1501,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     var qaLocationTitles: [String] { locationEntries.map(\.title) }
 
-    // MARK: NSToolbarDelegate
+    // MARK: Sections
 
-    private let toolbarInfo: [(String, String, String)] = [
+    /// Each pane: id, name, icon.
+    private let paneInfo: [(String, String, String)] = [
         ("general", "General", "filee.mark"),
         ("window", "Window", "macwindow"),
         ("browser", "Browser", "safari"),
@@ -1536,38 +1519,201 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ("finder", "Finder", "folder"),
     ]
 
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarInfo.map { .init($0.0) }
+    /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
+    private let sectionGroups: [(String, [String])] = [
+        ("Filee", ["general", "window", "appearance"]),
+        ("Browsing", ["browser", "sidebar", "panes", "search"]),
+        ("Look", ["icons", "colours"]),
+        ("Power tools", ["features", "actions", "finder"]),
+    ]
+
+    private func paneName(_ id: String) -> String { paneInfo.first { $0.0 == id }?.1 ?? id }
+
+    /// The window's content: the list (search field on top) on the left, the pane on the right.
+    private func buildRoot() -> NSView {
+        let size = Self.defaultSize
+        let root = NSView(frame: NSRect(origin: .zero, size: size))
+        let side = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: Self.sidebarWidth, height: size.height))
+        side.material = .sidebar
+        side.blendingMode = .behindWindow
+        side.autoresizingMask = [.height, .maxXMargin]
+        let top: CGFloat = 10
+        searchField.frame = NSRect(x: 10, y: size.height - top - 28, width: Self.sidebarWidth - 20, height: 28)
+        searchField.autoresizingMask = [.minYMargin]
+        searchField.placeholderString = "Search settings"
+        searchField.target = self
+        searchField.action = #selector(searchChanged(_:))
+        searchField.setAccessibilityLabel("Search settings")
+        side.addSubview(searchField)
+        let col = NSTableColumn(identifier: .init("section"))
+        col.resizingMask = .autoresizingMask
+        sectionTable.addTableColumn(col)
+        sectionTable.headerView = nil
+        sectionTable.style = .sourceList
+        sectionTable.backgroundColor = .clear
+        sectionTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        sectionTable.dataSource = self
+        sectionTable.delegate = self
+        sectionTable.setAccessibilityLabel("Settings sections")
+        let list = NSScrollView(frame: NSRect(x: 0, y: 0, width: Self.sidebarWidth, height: size.height - top - 28 - 8))
+        list.documentView = sectionTable
+        list.hasVerticalScroller = true
+        list.autohidesScrollers = true
+        list.drawsBackground = false
+        list.borderType = .noBorder
+        list.autoresizingMask = [.height]
+        side.addSubview(list)
+        root.addSubview(side)
+        let edge = NSBox(frame: NSRect(x: Self.sidebarWidth - 1, y: 0, width: 1, height: size.height))
+        edge.boxType = .separator
+        edge.autoresizingMask = [.height, .maxXMargin]
+        root.addSubview(edge)
+        detail.frame = NSRect(x: Self.sidebarWidth, y: 0, width: size.width - Self.sidebarWidth, height: size.height)
+        detail.autoresizingMask = [.width, .height]
+        root.addSubview(detail)
+        return root
     }
 
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+    /// Shows a pane right of the list and selects its row.
+    private func showPane(_ id: String) {
+        guard let pane = panes[id] else { return }
+        currentPane = id
+        if pane.superview !== detail {
+            detail.subviews.forEach { $0.removeFromSuperview() }
+            pane.frame = detail.bounds
+            pane.autoresizingMask = [.width, .height]
+            detail.addSubview(pane)
+        }
+        window?.title = paneName(id)
+        selectRow(of: id)
     }
 
-    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+    private func selectRow(of id: String) {
+        if let row = sectionRows.firstIndex(of: .pane(id)) {
+            if sectionTable.selectedRow != row { sectionTable.selectRowIndexes([row], byExtendingSelection: false) }
+        } else {
+            sectionTable.deselectAll(nil)
+        }
     }
 
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        guard let info = toolbarInfo.first(where: { $0.0 == identifier.rawValue }) else { return nil }
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = info.1
-        item.image = Icons.feature(info.2, size: 24, line: .labelColor) ?? Icons.symbol(info.2, size: 24)
-        item.target = self
-        item.action = #selector(selectPane(_:))
-        return item
+    /// Every pane's words, gathered once its rows exist: labels, captions, button titles and popup items.
+    private func indexPanes() {
+        func words(_ v: NSView) -> [String] {
+            var out: [String] = []
+            if let f = v as? NSTextField, !f.isEditable { out.append(f.stringValue) }
+            else if let p = v as? NSPopUpButton { out += p.itemTitles }
+            else if let b = v as? NSButton { out.append(b.title) }
+            return out + v.subviews.flatMap(words)
+        }
+        for (id, pane) in panes {
+            let group = sectionGroups.first { $0.1.contains(id) }?.0 ?? ""
+            searchText[id] = Self.fold(([paneName(id), group] + words(pane)).joined(separator: " "))
+        }
     }
 
-    @objc private func selectPane(_ sender: NSToolbarItem) {
-        let pane = panes[sender.itemIdentifier.rawValue]
-        window?.contentView = pane
-        window?.toolbar?.selectedItemIdentifier = sender.itemIdentifier
-        resizeToFit(pane)
+    private static func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+
+    /// The panes whose words hold every word of `query`, in the list's order. An empty query lists them all.
+    func panesMatching(_ query: String) -> [String] {
+        let terms = Self.fold(query).split(whereSeparator: \.isWhitespace).map(String.init)
+        return sectionGroups.flatMap(\.1).filter { id in
+            panes[id] != nil && terms.allSatisfy { searchText[id]?.contains($0) == true }
+        }
     }
 
-    /// Sizes the window to the pane's own content height, clamped to the screen — General's 1 switch
-    /// and Appearance's ~10 controls don't fit the same fixed size.
+    /// The list, with only the panes that match the search field (and their headings).
+    private func reloadSections() {
+        let shown = Set(panesMatching(searchField.stringValue))
+        sectionRows = sectionGroups.flatMap { group -> [SectionRow] in
+            let ids = group.1.filter { shown.contains($0) }
+            return ids.isEmpty ? [] : [.heading(group.0)] + ids.map { .pane($0) }
+        }
+        sectionTable.reloadData()
+        selectRow(of: currentPane)
+    }
+
+    /// Each keystroke narrows the list; when the pane shown drops out, the first match is shown instead.
+    @objc private func searchChanged(_ sender: NSSearchField) {
+        reloadSections()
+        let matches = panesMatching(sender.stringValue)
+        if !matches.contains(currentPane), let first = matches.first { showPane(first) }
+    }
+
+    /// The panes in the list now, in order.
+    private var listedPanes: [String] {
+        sectionRows.compactMap { row -> String? in
+            if case .pane(let id) = row { return id }
+            return nil
+        }
+    }
+
+    /// QA: types a query into the search field as a user would; returns the panes listed and the pane shown.
+    func qaSearch(_ query: String) -> (listed: [String], shown: String) {
+        searchField.stringValue = query
+        searchChanged(searchField)
+        let listed = listedPanes
+        return (listed, currentPane)
+    }
+
+    /// QA: picks a section as a click on its row does.
+    func qaClickSection(_ id: String) -> Bool {
+        guard let row = sectionRows.firstIndex(of: .pane(id)) else { return false }
+        sectionTable.selectRowIndexes([row], byExtendingSelection: false)
+        return currentPane == id
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { sectionRows.count }
+
+    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
+        if case .heading = sectionRows[row] { return true }
+        return false
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !self.tableView(tableView, isGroupRow: row) }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        self.tableView(tableView, isGroupRow: row) ? 26 : 28
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        switch sectionRows[row] {
+        case .heading(let title):
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 11, weight: .semibold)
+            label.textColor = .secondaryLabelColor
+            return label
+        case .pane(let id):
+            let info = paneInfo.first { $0.0 == id }
+            let cell = NSTableCellView()
+            let icon = NSImageView(image: info.flatMap { Icons.feature($0.2, size: 16, line: .labelColor) ?? Icons.symbol($0.2, size: 16) } ?? NSImage())
+            icon.contentTintColor = .controlAccentColor
+            let label = NSTextField(labelWithString: info?.1 ?? id)
+            label.lineBreakMode = .byTruncatingTail
+            for v in [icon, label] as [NSView] {
+                v.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(v)
+            }
+            cell.imageView = icon
+            cell.textField = label
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+                icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 16),
+                icon.heightAnchor.constraint(equalToConstant: 16),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -4),
+                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            ])
+            return cell
+        }
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let row = sectionTable.selectedRow
+        guard row >= 0, row < sectionRows.count, case .pane(let id) = sectionRows[row], id != currentPane else { return }
+        showPane(id)
+    }
+
     /// QA: whether the Open zips in Filee switch is on, nil before the panes exist.
     var qaOpenZipsSwitchOn: Bool? { openZipsSwitch.map { $0.state == .on } }
 
@@ -1584,36 +1730,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     func qaPane(_ id: String) -> NSView? {
         guard let pane = panes[id] as? SettingsPane, pane.window == nil else { return nil }
         refresh()
-        pane.setFrameSize(NSSize(width: Self.minSize.width, height: pane.stack.fittingSize.height))
+        pane.setFrameSize(NSSize(width: Self.paneMinWidth, height: pane.stack.fittingSize.height))
         pane.layoutSubtreeIfNeeded()
         return pane
-    }
-
-    /// The height for a pane: its whole content, up to the screen (it scrolls past that). Once the user has sized the
-    /// window themselves, every pane keeps that size. The width is never changed here.
-    private func resizeToFit(_ pane: NSView?) {
-        guard let window, let pane = pane as? SettingsPane else { return }
-        if let userSize {
-            window.setContentSize(userSize)
-            return
-        }
-        let width = window.contentRect(forFrameRect: window.frame).width
-        let chrome = window.frame.height - window.contentRect(forFrameRect: window.frame).height
-        let maxH = ((window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) - chrome
-        let height = min(max(pane.stack.fittingSize.height, Self.minSize.height), maxH)
-        window.setContentSize(NSSize(width: width, height: height))
     }
 
     /// QA: for each pane at the window's current size, whether all of its content can be reached — it fits, or the
     /// pane scrolls to its last row — and nothing is drawn past the right edge.
     func qaPanesReachable() -> [String: Bool] {
-        guard let window else { return [:] }
-        let size = window.contentRect(forFrameRect: window.frame).size
+        guard window != nil else { return [:] }
+        detail.layoutSubtreeIfNeeded()
+        let size = detail.bounds.size
         var out: [String: Bool] = [:]
         for (id, view) in panes {
             guard let pane = view as? SettingsPane else { continue }
-            let wasShown = window.contentView === pane
-            if !wasShown { pane.setFrameSize(size) }
+            if pane.superview !== detail { pane.setFrameSize(size) }
             pane.layoutSubtreeIfNeeded()
             let need = pane.stack.fittingSize
             let doc = pane.scroll.documentView?.frame.size ?? .zero
@@ -1636,19 +1767,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     var qaContentSize: NSSize? { window.map { $0.contentRect(forFrameRect: $0.frame).size } }
 
-    /// QA: as on a first launch, each pane sets the height again and the width fits the toolbar.
-    func qaForgetSize() {
-        userSize = nil
-        guard let window else { return }
-        window.setContentSize(NSSize(width: Self.defaultWidth, height: window.contentRect(forFrameRect: window.frame).height))
-        if window.isVisible { fitToolbar() }
-        resizeToFit(window.contentView)
-    }
+    /// QA: back to the size of a first launch.
+    func qaForgetSize() { window?.setContentSize(Self.defaultSize) }
 
     /// QA: the widths of the Favourites and Jumps lists, laid out in the Sidebar pane at the window's width.
     var qaListWidths: [CGFloat] {
-        guard let window, let pane = panes["sidebar"] else { return [] }
-        if window.contentView !== pane { pane.setFrameSize(window.contentRect(forFrameRect: window.frame).size) }
+        guard window != nil, let pane = panes["sidebar"] else { return [] }
+        detail.layoutSubtreeIfNeeded()
+        if pane.superview !== detail { pane.setFrameSize(detail.bounds.size) }
         pane.layoutSubtreeIfNeeded()
         return [favouritesTable, jumpsTable].compactMap { $0?.frame.width }
     }

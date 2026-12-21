@@ -646,17 +646,28 @@ final class QAHarness {
             }
 
         case "settingsFit":
-            // Settings at its current size: every toolbar tab shows (none behind »), and every pane's content can be
-            // reached (it fits, or the pane scrolls to its last row). "toolbar": false skips the tab check.
+            // Settings at its current size: every section is in the list (it fits, or the list scrolls to it), and
+            // every pane's content can be reached (it fits, or the pane scrolls to its last row).
             let ctl = SettingsWindowController.shared
             let reach = ctl.qaPanesReachable()
-            let allTabs = ctl.qaToolbarAllVisible
-            var ok = !reach.isEmpty && reach.values.allSatisfy { $0 }
-            if step["toolbar"] as? Bool != false { ok = ok && allTabs }
+            let allSections = ctl.qaSectionsAllListed
+            var ok = !reach.isEmpty && reach.values.allSatisfy { $0 } && allSections
             // "listsAtLeast": the Favourites and Jumps lists stretched to at least this width.
             if let w = step["listsAtLeast"] as? NSNumber { ok = ok && ctl.qaListWidths.allSatisfy { $0 >= CGFloat(w.doubleValue) } && !ctl.qaListWidths.isEmpty }
-            record(step, ok: ok, ["toolbarAllVisible": allTabs, "unreachable": reach.filter { !$0.value }.map(\.key).sorted(),
+            record(step, ok: ok, ["sectionsAllListed": allSections, "unreachable": reach.filter { !$0.value }.map(\.key).sorted(),
                                   "lists": ctl.qaListWidths])
+            done()
+
+        case "settingsFind":
+            // The Settings search field: "query" typed as a user would. "listed" checks the sections left in the list
+            // (in order), "shown" the pane shown. Then "click" picks a section's row as a mouse click does.
+            let ctl = SettingsWindowController.shared
+            let found = ctl.qaSearch(step["query"] as? String ?? "")
+            var ok = true
+            if let want = step["listed"] as? [String] { ok = ok && found.listed == want }
+            if let want = step["shown"] as? String { ok = ok && found.shown == want }
+            if let id = step["click"] as? String { ok = ok && ctl.qaClickSection(id) }
+            record(step, ok: ok, ["listed": found.listed, "shown": ctl.currentPane, "title": ctl.window?.title ?? ""])
             done()
 
         case "demoVolumes":

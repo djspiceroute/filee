@@ -156,6 +156,15 @@ Every column fits its content, every time the folder loads or changes. The name 
 
 A file or folder added to its folder today shows a red dot before its name. "Today" starts at 00:00 local time; at midnight every pane refreshes, so the markers reset each day. Date added comes from the file system (`ATTR_CMN_ADDEDTIME`), with the creation date as fallback. Nothing is written to disk. Nic turns off the 2 Hazel red-tag rules.
 
+### 3.4.1 Cloud status (roadmap R7, DJ, 21st December 2026)
+
+In a cloud folder (iCloud Drive and every File Provider cloud: Dropbox, Google Drive, OneDrive, Proton Drive, Box…) a small badge after the name, and in a thumbnail's top right corner, says the item's sync state. One per row, the most urgent first: sync error (red), conflict (orange), downloading, uploading (accent), in the cloud only, shared (grey). A file on this Mac and synced shows none. The tooltip and VoiceOver say what it means.
+
+- One code path for every provider: the public ubiquitous URL keys. Provider-only decorations (OneDrive's Shared, Finder Sync badges) can't be read by other apps and aren't shown.
+- Cloud-only is free: `SF_DATALESS` from the listing's `ATTR_CMN_FLAGS`. The other states cost about 1.7 ms a file, so they're read in the background only for the rows a view draws in a folder under `~/Library/CloudStorage` or `~/Library/Mobile Documents` (`~/Dropbox` links there), never a whole folder; a download or upload on screen is read again every 1.5 s.
+- **Download Now** (the contents aren't here, or are older) and **Remove Download** (a downloaded item whose changes are all in the cloud) in the right-click menu, File menu, palette and the top bar's Cloud capsule (Customize Toolbar). Each appears only when it has something to do. Remove Download is `evictUbiquitousItem`: the local copy goes, the file stays in the cloud. Never a delete; an item uploading, in conflict or failing keeps its copy.
+- A cloud-only file's thumbnail is its type icon: Quick Look would download it.
+- Settings > Cloud: `cloudBadges` and `cloudDownloads`, both on.
 
 ### 3.5 Size Browser (phase 1.5)
 

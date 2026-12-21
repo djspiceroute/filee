@@ -24,6 +24,8 @@ final class QAHarness {
         let out = URL(fileURLWithPath: env["FILEE_QA_OUT"] ?? NSTemporaryDirectory() + "filee-qa")
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         isRunning = true
+        // QA never reads, downloads or evicts a real cloud file: the `cloudStatus` op feeds the badges instead.
+        CloudStatusCache.shared.source = StubCloudSource()
         _ = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Filee QA")
         instance = QAHarness(steps: steps, out: out)
         // A tiling window manager (Nic runs Amethyst) resizes new windows to a screen tile: 1920x2129 cost the
@@ -524,6 +526,8 @@ final class QAHarness {
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
+                    case "cloudBadges": return s.cloudBadges == v as? Bool
+                    case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     default: return true
                     }
                 }
@@ -1545,6 +1549,27 @@ final class QAHarness {
             record(step, ok: true, ["motion": Theme.motion])
             done()
 
+        case "cloudStatus":
+            // QA's stand-in for macOS's cloud keys (fixtures can't be real cloud files): "folder" counts as a cloud
+            // folder, "states" sets each name's state there (cloudOnly, synced, downloading, uploading, conflict, error,
+            // shared, local). The panes draw again, as after a reload. "calls" in expect lists what the commands asked.
+            let stub = (CloudStatusCache.shared.source as? StubCloudSource) ?? StubCloudSource()
+            let folder = (step["folder"] as? String ?? pane(step).path).expandingHome
+            stub.folders.insert(folder)
+            stub.folders.insert(canonicalFolder(folder))
+            for (name, state) in step["states"] as? [String: String] ?? [:] {
+                let status = Self.cloudState(state)
+                stub.set((folder as NSString).appendingPathComponent(name), status)
+                stub.set((canonicalFolder(folder) as NSString).appendingPathComponent(name), status)
+            }
+            if CloudStatusCache.shared.source !== stub { CloudStatusCache.shared.source = stub }
+            CloudStatusCache.shared.forgetAll()
+            for p in wc.panes { p.styleChanged() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.record(step, ["reads": CloudStatusCache.shared.readCount])
+                done()
+            }
+
         case "rowFill":
             // A copy halfway through 1 item, for its row's fill: "names" in the pane's folder and "fraction"; no fraction clears.
             let p = pane(step)
@@ -1718,6 +1743,71 @@ final class QAHarness {
     }
 
     /// The list's row and cells for a name in the pane's folder.
+    static func cloudState(_ s: String) -> CloudStatus {
+        switch s {
+        case "cloudOnly": return CloudStatus(isCloudOnly: true, isUploaded: true)
+        case "downloading": return CloudStatus(isCloudOnly: true, isDownloading: true, isUploaded: true)
+        case "uploading": return CloudStatus(isCurrent: true, isUploading: true)
+        case "conflict": return CloudStatus(isCurrent: true, isUploaded: true, hasConflict: true)
+        case "error": return CloudStatus(isCurrent: true, hasError: true)
+        case "shared": return CloudStatus(isCurrent: true, isUploaded: true, isShared: true)
+        case "synced": return CloudStatus(isCurrent: true, isUploaded: true)
+        default: return .local
+        }
+    }
+
+    /// Cloud status (SPEC 3): the badge each row of the list draws (name -> badge, "" for none), the tooltip of
+    /// each, what Download Now and Remove Download asked macOS for, and how many statuses were read.
+    private func checkCloud(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        if let want = step["cloudBadges"] as? [String: String] {
+            for (name, badge) in want {
+                guard let r = listRow(p, name) else { ok = false; continue }
+                let col = r.list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+                guard col >= 0, let cell = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? NameCellView else {
+                    ok = false
+                    continue
+                }
+                cell.layoutSubtreeIfNeeded()
+                let shown = cell.cloud.isHidden ? "" : (cell.cloud.badge?.rawValue ?? "")
+                ok = ok && shown == badge
+                // A badge sits after the name, inside the cell, with its tooltip.
+                if !badge.isEmpty {
+                    ok = ok && cell.cloud.toolTip == cell.cloud.badge?.title && cell.cloud.frame.maxX <= cell.bounds.width + 0.5
+                        && cell.cloud.frame.minX >= cell.name.frame.maxX
+                }
+            }
+        }
+        if let want = step["cloudCalls"] as? [String] {
+            ok = ok && ((CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? []) == want
+        }
+        if let most = step["cloudReadsAtMost"] as? Int { ok = ok && CloudStatusCache.shared.readCount <= most }
+        if let least = step["cloudReadsAtLeast"] as? Int { ok = ok && CloudStatusCache.shared.readCount >= least }
+        if let want = step["canRun"] as? [String: Bool] {
+            for (id, v) in want { ok = ok && wc.canRun(id) == v }
+        }
+        if let want = step["thumbCloud"] as? [String: String], let t = p.fileView as? ThumbnailsView {
+            let shown = t.qaCloudBadges
+            for (name, badge) in want { ok = ok && (shown[name] ?? "missing") == badge }
+        }
+        return ok
+    }
+
+    /// Every list row's badge (name -> badge), for the report.
+    private func cloudBadgesShown(_ p: PaneController) -> [String: String] {
+        guard let list = p.fileView as? ListView else { return [:] }
+        let col = list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+        guard col >= 0 else { return [:] }
+        var out: [String: String] = [:]
+        for r in 0..<min(list.outline.numberOfRows, 60) {
+            guard let node = list.outline.item(atRow: r) as? ListNode,
+                  let cell = list.outline.view(atColumn: col, row: r, makeIfNecessary: false) as? NameCellView,
+                  !cell.cloud.isHidden, let b = cell.cloud.badge else { continue }
+            out[node.item.name] = b.rawValue
+        }
+        return out
+    }
+
     private func listRow(_ p: PaneController, _ name: String) -> (row: FileRowView, index: Int, list: ListView)? {
         guard let list = p.fileView as? ListView else { return nil }
         guard let i = (0..<list.outline.numberOfRows).first(where: { (list.outline.item(atRow: $0) as? ListNode)?.item.name == name }),
@@ -1898,6 +1988,9 @@ final class QAHarness {
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
                 "sidebarSections": wc.sidebar.qaSections,
+                "cloudReads": CloudStatusCache.shared.readCount,
+                "cloudCalls": (CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? [],
+                "cloudBadges": cloudBadgesShown(p),
                 "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
@@ -1912,6 +2005,7 @@ final class QAHarness {
         if let e = step["exists"] as? [String] { ok = ok && e.allSatisfy { FileManager.default.fileExists(atPath: $0.expandingHome) } }
         ok = ok && checkPanePolish(step, p)
         ok = ok && checkNavigation(step, p)
+        ok = ok && checkCloud(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         if let s = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == s }

@@ -764,6 +764,129 @@ def panes_suite(fx: dict) -> list:
     ]
 
 
+def cloud_suite(fx: dict) -> list:
+    """Cloud status (SPEC 3, Cloud status; roadmap R7): the badge of each sync state, in the list and the thumbnails;
+    only the rows on screen are read; Download Now and Remove Download from the right-click menu, the File menu and the
+    top bar, each offered only when it has something to do; a local folder offers neither; a Settings switch for each.
+    QA can't make real cloud files and must never download or evict one: the `cloudStatus` op stands in for macOS's
+    keys, and the commands only record what they would ask macOS for."""
+    B = fx["B"]
+    if not fx["A"]:
+        return []  # listing the suite names only: no fixtures to build
+    root = Path(fx["A"]).parent.parent / "cloud-fixture"
+    cloud = root / "Dropbox"
+    many = root / "Many"
+    (cloud / "Team folder").mkdir(parents=True, exist_ok=True)
+    many.mkdir(parents=True, exist_ok=True)
+    states = {"Brief.pdf": "cloudOnly", "Budget 2027.xlsx": "downloading", "Draft.docx": "uploading", "Notes.md": "conflict",
+              "Plan.txt": "error", "Team folder": "shared", "Synced.txt": "synced"}
+    for name in states:
+        if name != "Team folder":
+            (cloud / name).write_text(name + "\n", encoding="utf-8")
+    for i in range(600):
+        (many / f"file-{i:04d}.txt").write_text("x", encoding="utf-8")
+    badges = {"Brief.pdf": "cloudOnly", "Budget 2027.xlsx": "downloading", "Draft.docx": "uploading", "Notes.md": "conflict",
+              "Plan.txt": "error", "Team folder": "shared", "Synced.txt": ""}
+    on = {"cloudBadges": True, "cloudDownloads": True}
+    return [
+        {"op": "settings", "set": on},
+        {"op": "navigate", "pane": 1, "path": B},
+        # 1. 600 cloud files: only the rows on screen are read (about 1.7 ms each on a real File Provider folder).
+        {"op": "navigate", "pane": 0, "path": str(many)},
+        {"op": "cloudStatus", "pane": 0, "folder": str(many), "states": {f"file-{i:04d}.txt": "cloudOnly" for i in range(600)}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "600 cloud-only files: the rows on screen show the badge", "cloudBadges": {"file-0000.txt": "cloudOnly", "file-0010.txt": "cloudOnly"}},
+        {"op": "expect", "label": "and only those rows were read, not the whole folder", "cloudReadsAtLeast": 10, "cloudReadsAtMost": 150},
+
+        # 2. Each state's badge after the name, with its tooltip; a synced file shows none.
+        {"op": "navigate", "pane": 0, "path": str(cloud)},
+        {"op": "cloudStatus", "pane": 0, "folder": str(cloud), "states": states},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "a badge for cloud-only, downloading, uploading, conflict, error and shared; none when synced", "cloudBadges": badges},
+        {"op": "select", "pane": 0, "names": ["Notes.md"]},
+        {"op": "shots", "name": "cloud-01-badges"},
+        {"op": "key", "keys": "cmd+3"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "the thumbnails show the same badges in each tile's corner", "thumbCloud": badges},
+        {"op": "shots", "name": "cloud-02-thumbnails"},
+        {"op": "key", "keys": "cmd+5"},
+        {"op": "wait", "ms": 400},
+
+        # 3. Download Now: only for what isn't downloaded. Picked from the right-click menu.
+        {"op": "select", "pane": 0, "names": ["Brief.pdf"]},
+        {"op": "contextPick", "pane": 0, "has": ["Download Now"], "lacks": ["Remove Download"], "pick": "Download Now",
+         "label": "a cloud-only file offers Download Now, not Remove Download"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Download Now asked macOS to download it; synced now, the badge goes",
+         "cloudCalls": ["download Brief.pdf"], "cloudBadges": {"Brief.pdf": ""}, "statusContains": "Downloading 1 item"},
+
+        # 4. Remove Download: a synced file's local copy is freed (evicted, never deleted); it stays in the cloud.
+        {"op": "select", "pane": 0, "names": ["Synced.txt"]},
+        {"op": "contextPick", "pane": 0, "has": ["Remove Download"], "lacks": ["Download Now"], "pick": "Remove Download",
+         "label": "a downloaded, synced file offers Remove Download"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Remove Download evicted it: cloud-only now, the file still there",
+         "cloudCalls": ["download Brief.pdf", "removeDownload Synced.txt"], "cloudBadges": {"Synced.txt": "cloudOnly"},
+         "exists": str(cloud / "Synced.txt"), "statusContains": "stays in the cloud"},
+        {"op": "shots", "name": "cloud-03-after-commands"},
+
+        # 5. A file with changes still to upload (or in conflict) keeps its copy: neither command is offered.
+        {"op": "select", "pane": 0, "names": ["Draft.docx"]},
+        {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"],
+         "label": "an uploading file offers neither: its local changes are never thrown away"},
+        {"op": "select", "pane": 0, "names": ["Notes.md", "Draft.docx", "Synced.txt"]},
+        {"op": "contextPick", "pane": 0, "has": ["Download Now"], "lacks": ["Remove Download"],
+         "label": "a mixed selection offers only what applies to some of it"},
+        # Remove Download on a mix from the File menu: only the safe ones would go; here none are, so nothing is asked.
+        {"op": "select", "pane": 0, "names": ["Notes.md", "Draft.docx"]},
+        {"op": "mainMenu", "menu": "File", "has": ["Download Now", "Remove Download"], "enabled": ["Download Now", "Remove Download"],
+         "label": "File > Download Now and Remove Download, enabled in a cloud folder"},
+        {"op": "menu", "path": ["File", "Remove Download"], "press": True},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Remove Download leaves a conflict and an upload alone, and says so",
+         "cloudCalls": ["download Brief.pdf", "removeDownload Synced.txt"], "statusContains": "Nothing to remove"},
+
+        # 6. The top bar's Cloud buttons (Customize Toolbar), the mouse route.
+        {"op": "toolbarItems", "add": ["cloud"]},
+        {"op": "cloudStatus", "pane": 0, "folder": str(cloud), "states": {"Brief.pdf": "cloudOnly"}},
+        {"op": "select", "pane": 0, "names": ["Brief.pdf"]},
+        {"op": "expect", "label": "the Cloud buttons can run on a cloud selection", "canRun": {"cloudDownload": True, "cloudRemoveDownload": True}},
+        {"op": "bar", "id": "cloudDownload"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the top bar's Download button downloads it",
+         "cloudCalls": ["download Brief.pdf", "removeDownload Synced.txt", "download Brief.pdf"], "cloudBadges": {"Brief.pdf": ""}},
+        {"op": "shots", "name": "cloud-04-top-bar"},
+
+        # 7. A local folder: no badge, no command.
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "selectAll", "pane": 0},
+        {"op": "expect", "label": "a local folder: the Cloud buttons are greyed", "canRun": {"cloudDownload": False, "cloudRemoveDownload": False}},
+        {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"], "label": "and the right-click menu has neither"},
+        {"op": "toolbarItems", "remove": ["cloud"]},
+
+        # 8. A switch for each in Settings > Cloud, driven as a click.
+        {"op": "navigate", "pane": 0, "path": str(cloud)},
+        {"op": "cloudStatus", "pane": 0, "folder": str(cloud), "states": states},
+        {"op": "wait", "ms": 500},
+        {"op": "settingsShots", "pane": "cloud", "name": "cloud-05-settings"},
+        {"op": "settingsSet", "key": "cloudBadges", "value": False},
+        {"op": "expect", "label": "Settings > Cloud: badges off", "cloudBadges": {k: "" for k in badges}},
+        {"op": "settingsSet", "key": "cloudDownloads", "value": False},
+        {"op": "select", "pane": 0, "names": ["Brief.pdf"]},
+        {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"], "label": "Settings > Cloud: the commands off"},
+        {"op": "mainMenu", "menu": "File", "lacks": ["Download Now", "Remove Download"], "label": "and hidden in the File menu"},
+        {"op": "expect", "label": "and greyed in the top bar", "canRun": {"cloudDownload": False}},
+        {"op": "shots", "name": "cloud-06-off"},
+        {"op": "settingsSet", "key": "cloudBadges", "value": True},
+        {"op": "settingsSet", "key": "cloudDownloads", "value": True},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "both back on from Settings", "cloudBadges": badges, "canRun": {"cloudDownload": True}},
+        {"op": "wait", "ms": 3000},
+        {"op": "measure", "pane": 0},
+        {"op": "expect", "label": "memory under 125 MB", "memoryBelowMB": 125},
+    ]
+
+
 def icons_suite(fx: dict) -> list:
     """Interface icons (SPEC 3, Icons): Phosphor and the Filee symbols, the duotone accents, the weight rule and the SF
     Symbols fallback, each set from Settings > Icons and shot in light and dark (the window and 3x close-ups of the
@@ -1930,6 +2053,7 @@ def suites(fx: dict) -> dict:
         "select": select_suite(fx),
         "recovery": recovery_suite(fx),
         "access": access_suite(fx),
+        "cloud": cloud_suite(fx),
     }
 
 
@@ -2006,7 +2130,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "finder", "access"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "cloud", "finder", "access"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -2096,7 +2220,7 @@ def resizable_panels_steps(fx: dict) -> list:
         {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
          "label": "a search with no match empties the list and keeps the pane"},
         {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "access", "browser", "sidebar", "panes",
-                                                       "navigation", "search", "icons", "colours", "features", "actions", "finder"],
+                                                       "navigation", "cloud", "search", "icons", "colours", "features", "actions", "finder"],
          "label": "clearing the search lists every section again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
         {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [680, 240],

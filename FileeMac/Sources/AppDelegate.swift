@@ -351,9 +351,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A folder shown in either pane: first in Recent (1 list for both panes), and the drive bar's last folder on its volume.
     func addRecent(_ path: String) {
         state.recent = RecentFolders.add(path.abbreviatingHome, to: state.recent)
-        let roots = windows.first?.sidebar?.volumeRows.map(\.path) ?? ["/"]
-        state.volumeFolders = VolumeMemory.remember(path, roots: roots, in: state.volumeFolders)
+        rememberDrive(path)
         for w in windows { w.sidebar.reload() }
+        scheduleSave()
+    }
+
+    /// The drive bar's memory: this folder is the last one shown on its drive (a navigation, or a tab brought to the front).
+    func rememberDrive(_ path: String) {
+        // Before the first window's sidebar has its disks, every folder would count as the startup disk's.
+        guard let roots = windows.first?.sidebar?.volumeRows.map(\.path) else { return }
+        let memory = VolumeMemory.remember(path, roots: roots, in: state.volumeFolders)
+        guard memory != state.volumeFolders else { return }
+        state.volumeFolders = memory
         scheduleSave()
     }
 

@@ -889,6 +889,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         attach(folderModel)
         setView(tab.view, focus: false)
         loadCurrent(select: tab.savedSelection)
+        if !folderModel.isSearch { AppDelegate.shared.rememberDrive(tab.path) }
     }
 
     /// `select`: paths to select once the new tab's folder is listed (mirrors `navigate(to:select:)`).

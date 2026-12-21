@@ -8,6 +8,10 @@ final class FolderModel {
     /// Sorted, hidden files removed (unless shown), filter applied. What the views draw.
     private(set) var visible: [FileItem] = []
     private(set) var error: String?
+    /// Why the folder couldn't be listed (nil when it was): `.privacy` shows Grant Access… (SPEC 3.6).
+    private(set) var refusal: FolderAccess.Refusal?
+    /// QA: folders listed as macOS privacy refuses them (EPERM), since QA can't answer a real prompt.
+    static var qaDenied = Set<String>()
     private(set) var loaded = false
     private(set) var loadMilliseconds = 0
     /// Index in `visible` of the best filter match.
@@ -89,21 +93,27 @@ final class FolderModel {
         generation += 1
         let gen = generation
         let p = path
+        let denied = !Self.qaDenied.isEmpty && Self.qaDenied.contains(canonicalFolder(p))
         let work = { [weak self] in
             let start = ProcessInfo.processInfo.systemUptime
             var result: [FileItem] = []
             var err: String?
+            var refusal: FolderAccess.Refusal?
             do {
+                if denied { throw POSIXError(.EPERM) }
                 result = try DirectoryLister.list(p)
             } catch let e as POSIXError {
-                // EPERM: macOS privacy (TCC) blocks Filee. EACCES: the folder's own permissions block this user.
-                switch e.code {
-                case .EPERM: err = "Filee has no access to this folder. Grant it in System Settings > Privacy & Security > Files and Folders, or Full Disk Access."
-                case .EACCES: err = "You don't have permission to open this folder. Its permissions block your user: Get Info (⌘I) shows them."
-                case .ENOENT: err = "This folder no longer exists."
+                // EPERM: macOS privacy (TCC) blocks Filee: the pane offers Grant Access…, never Full Disk Access.
+                // EACCES: the folder's own permissions block this user.
+                refusal = FolderAccess.refusal(errno: e.code.rawValue)
+                switch refusal ?? .other {
+                case .privacy: err = "Filee can't see this folder yet"
+                case .permissions: err = "You don't have permission to open this folder. Its permissions block your user: Get Info (⌘I) shows them."
+                case .missing: err = "This folder no longer exists."
                 default: err = e.localizedDescription
                 }
             } catch {
+                refusal = .other
                 err = error.localizedDescription
             }
             let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
@@ -111,6 +121,7 @@ final class FolderModel {
                 guard let self, gen == self.generation else { return }
                 self.items = result
                 self.error = err
+                self.refusal = refusal
                 self.loaded = true
                 self.loadMilliseconds = ms
                 self.folderSizes = self.folderSizes.filter { k, _ in result.contains { $0.path == k } }

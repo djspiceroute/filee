@@ -506,6 +506,8 @@ final class QAHarness {
                     case "sizeThreeDigits": return s.sizeThreeDigits == v as? Bool
                     case "largeTypeFilter": return s.largeTypeFilter == v as? Bool
                     case "calmMotion": return s.calmMotion == v as? Bool
+                    case "emptyFolderHelp": return s.emptyFolderHelp == v as? Bool
+                    case "dividerGrip": return s.dividerGrip == v as? Bool
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
@@ -549,6 +551,26 @@ final class QAHarness {
                 }
             }
             poll()
+
+        case "folderAccess":
+            // Per-folder access (SPEC 3.6). QA can't answer macOS's prompt, so "deny" lists a folder as macOS privacy
+            // refuses it (EPERM), "grant" keeps a folder as Grant Access… would (a security-scoped bookmark, no panel),
+            // "revoke" forgets it as Settings > Folder Access's − does. The panes then list again.
+            if let d = step["deny"] as? String { FolderModel.qaDenied.insert(canonicalFolder(d.expandingHome)) }
+            if let a = step["allow"] as? String { FolderModel.qaDenied.remove(canonicalFolder(a.expandingHome)) }
+            var ok = true
+            if let g = step["grant"] as? String {
+                let path = canonicalFolder(g.expandingHome)
+                ok = FolderGrants.shared.add(URL(fileURLWithPath: path, isDirectory: true))
+                // A granted folder is no longer refused, like a real grant.
+                FolderModel.qaDenied = FolderModel.qaDenied.filter { FolderAccess.covering($0, in: [path]) == nil }
+            }
+            if let r = step["revoke"] as? String { FolderGrants.shared.remove(canonicalFolder(r.expandingHome)) }
+            for w in AppDelegate.shared.windows {
+                for p in w.panes { p.folderModel.load(sync: true) }
+            }
+            record(step, ok: ok, ["grants": FolderGrants.shared.paths, "denied": Array(FolderModel.qaDenied)])
+            done()
 
         case "expect":
             record(step, ok: check(step), observed(step))
@@ -608,6 +630,10 @@ final class QAHarness {
             case "copy": wc.copy(nil)
             case "cut": wc.cut(nil)
             case "paste": wc.paste(nil)
+            case "clear":
+                // Another app emptied the clipboard: Paste in an empty folder goes away.
+                Clipboard.board.clearContents()
+                wc.clipboardChanged()
             default: break
             }
             record(step)
@@ -932,6 +958,13 @@ final class QAHarness {
                           "memory_peak_mb": (Double(AppDelegate.memoryFootprintPeak()) / 1_048_576).rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
             done()
 
+        case "dividerGrip":
+            // The pointer over the line between the panes (`hover`), or a double-click on it (`doubleClick`).
+            if let h = step["hover"] as? Bool { wc.qaDividerHover(h) }
+            if step["doubleClick"] as? Bool == true { wc.qaDividerDoubleClick() }
+            record(step)
+            done()
+
         case "dragDivider":
             // The divider between the panes, dragged (the handle's path) to `at` points from the left of the panes' room,
             // or to `fraction` of it.
@@ -1200,10 +1233,12 @@ final class QAHarness {
             done()
 
         case "messageAction":
-            // A click on the button under the empty-folder message.
+            // A click on a button under the message: `index` 0 (default) is the first, 1 the second (Paste).
             let p = pane(step)
-            let title = p.qaMessageAction
-            let ok = p.qaRunMessageAction()
+            let i = (step["index"] as? NSNumber)?.intValue ?? 0
+            let titles = p.qaMessageActions
+            let title = i < titles.count ? titles[i] : ""
+            let ok = p.qaRunMessageAction(index: i)
             record(step, ok: ok, ["action": title])
             done()
 
@@ -2086,6 +2121,12 @@ final class QAHarness {
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
         if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
+        if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
+        if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }
+        if let inside = step["messageButtonsInside"] as? Bool { ok = ok && p.qaMessageButtonsInside == inside }
+        if let on = step["dividerGrip"] as? Bool { ok = ok && (wc.qaDividerGrip != nil) == on }
+        if step["dividerGripPlaced"] as? Bool == true { ok = ok && wc.qaDividerGripPlaced }
+        if let hot = step["dividerGripHot"] as? Bool { ok = ok && wc.qaDividerGripHot == hot }
         if let c = step["cutChip"] as? String {
             ok = ok && (c.isEmpty ? wc.statusBar.cutLabel.isHidden : (!wc.statusBar.cutLabel.isHidden && wc.statusBar.cutLabel.stringValue.contains(c)))
         }
@@ -2156,6 +2197,17 @@ final class QAHarness {
         if let want = step["iconWeights"] as? [String: String] {
             // Point size -> the weight drawn at it ({"16": "bold", "24": "regular"}).
             ok = ok && want.allSatisfy { k, w in Double(k).map { Icons.weight(for: CGFloat($0)) == w } ?? false }
+        }
+        // Per-folder access (SPEC 3.6): why the pane's folder isn't listed, the folders
+        // kept in state.json, the link Open Privacy Settings opened.
+        if let r = step["refusal"] as? String { ok = ok && (p.folderModel.refusal?.rawValue ?? "") == r }
+        if let want = step["grants"] as? [String] {
+            ok = ok && FolderGrants.shared.paths == want.map { canonicalFolder($0.expandingHome) }
+                && Set(AppDelegate.shared.state.folderGrants.keys) == Set(FolderGrants.shared.paths)
+        }
+        if let u = step["privacyURL"] as? String { ok = ok && FolderGrants.qaOpenedURL == u }
+        if let want = step["settingsAccessRows"] as? [String] {
+            ok = ok && SettingsWindowController.shared.qaAccessRows == want.map { canonicalFolder($0.expandingHome) }
         }
         return ok
     }

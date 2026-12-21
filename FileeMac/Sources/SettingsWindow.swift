@@ -63,6 +63,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var sizeThreeDigitsSwitch: NSSwitch?
     private var largeTypeFilterSwitch: NSSwitch?
     private var calmMotionSwitch: NSSwitch?
+    private var emptyFolderHelpSwitch: NSSwitch?
+    private var dividerGripSwitch: NSSwitch?
     // Navigation pane
     private var driveBarSwitch: NSSwitch?
     private var pathMenusSwitch: NSSwitch?
@@ -97,6 +99,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     // Sidebar pane
     private var favouritesTable: SettingsListTable?
     private var jumpsTable: SettingsListTable?
+    // Folder Access pane
+    private var accessTable: SettingsListTable?
     // Colours pane
     private var colourThemePopup: NSPopUpButton?
     private let locationRows = NSStackView()
@@ -215,6 +219,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sizeThreeDigitsSwitch?.state = Theme.settings.sizeThreeDigits ? .on : .off
         largeTypeFilterSwitch?.state = Theme.settings.largeTypeFilter ? .on : .off
         calmMotionSwitch?.state = Theme.settings.calmMotion ? .on : .off
+        emptyFolderHelpSwitch?.state = Theme.settings.emptyFolderHelp ? .on : .off
+        dividerGripSwitch?.state = Theme.settings.dividerGrip ? .on : .off
         driveBarSwitch?.state = Theme.settings.driveBar ? .on : .off
         pathMenusSwitch?.state = Theme.settings.pathFolderMenus ? .on : .off
         locationsSwitch?.state = Theme.settings.sidebarLocations ? .on : .off
@@ -232,6 +238,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
+        accessTable?.rows = FolderGrants.shared.paths.map { [$0.abbreviatingHome] }
         refreshColours()
         refreshLayout()
     }
@@ -323,6 +330,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             captioned(buttonRow(titles: ["Make Panes Equal Width"], actions: [#selector(equalPanes(_:))]),
                       caption: "Also a double-click on the line between the panes, or View > Make Panes Equal Width. "
                         + "These apply to the front window and come back at the next launch."),
+        ])
+        panes["access"] = paneView(title: "Folder Access", rows: [
+            captioned(accessEditor(),
+                      caption: "Filee never asks for Full Disk Access. macOS asks once for each protected folder (Desktop, "
+                        + "Documents, Downloads, other disks) the first time a pane opens it. If you chose Don't Allow, the pane "
+                        + "offers Grant Access…: pick the folder and Filee keeps it here. + adds one ahead of time; − forgets one."),
+            captioned(buttonRow(titles: ["Open Privacy Settings"], actions: [#selector(openPrivacySettings(_:))]),
+                      caption: "System Settings > Privacy & Security > Files & Folders: the switches macOS keeps for Filee."),
         ])
         panes["finder"] = paneView(title: "Finder", rows: [
             labeledSwitch(
@@ -519,6 +534,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.calmMotion,
                 store: { self.calmMotionSwitch = $0 },
                 action: #selector(toggleCalmMotion(_:))),
+            labeledSwitch(
+                title: "Paste and New Folder in empty folders",
+                caption: "An empty folder says where to drop files, with a New Folder button and, while the clipboard "
+                    + "holds files, Paste 3 Items (Move 3 Items Here after a cut). Off: \u{201C}Empty folder\u{201D} and New Folder.",
+                initial: Theme.settings.emptyFolderHelp,
+                store: { self.emptyFolderHelpSwitch = $0 },
+                action: #selector(toggleEmptyFolderHelp(_:))),
+            labeledSwitch(
+                title: "Grip on the pane divider",
+                caption: "3 dots in the middle of the line between the 2 panes show it can be dragged. "
+                    + "The pointer turns to \u{2194} over the line; a double-click splits the panes 50/50.",
+                initial: Theme.settings.dividerGrip,
+                store: { self.dividerGripSwitch = $0 },
+                action: #selector(toggleDividerGrip(_:))),
         ])
         panes["navigation"] = paneView(title: "Navigation", rows: [
             labeledSwitch(
@@ -927,6 +956,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return t
     }
 
+    /// Folder Access: the folders granted with Grant Access… (FolderGrants), 1 per row, not edited in place.
+    private func accessEditor() -> NSView {
+        let t = SettingsListTable(title: "Folders Filee may open", columns: [("Folder", 400)], reorderable: false, editable: false)
+        t.rows = FolderGrants.shared.paths.map { [$0.abbreviatingHome] }
+        t.onAdd = { [weak self] in self?.chooseFolder { url in
+            FolderGrants.shared.add(url)
+            self?.refresh()
+            AppDelegate.shared.windows.forEach { $0.folderAccessChanged() }
+        } }
+        t.onChange = { [weak self] rows in
+            let kept = Set(rows.map { $0[0].expandingHome })
+            for p in FolderGrants.shared.paths where !kept.contains(p) { FolderGrants.shared.remove(p) }
+            self?.refresh()
+        }
+        accessTable = t
+        t.identifier = Self.stretches
+        return t
+    }
+
+    @objc private func openPrivacySettings(_ sender: Any?) { FolderGrants.openPrivacySettings() }
+
     private func chooseFolder(_ then: @escaping (URL) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1265,6 +1315,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.calmMotion = sender.state == .on }
     }
 
+    @objc private func toggleEmptyFolderHelp(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.emptyFolderHelp = sender.state == .on }
+    }
+
+    @objc private func toggleDividerGrip(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.dividerGrip = sender.state == .on }
+    }
+
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
@@ -1584,6 +1642,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "sizeThreeDigits": return flip(sizeThreeDigitsSwitch)
         case "largeTypeFilter": return flip(largeTypeFilterSwitch)
         case "calmMotion": return flip(calmMotionSwitch)
+        case "emptyFolderHelp": return flip(emptyFolderHelpSwitch)
+        case "dividerGrip": return flip(dividerGripSwitch)
         case "driveBar": return flip(driveBarSwitch)
         case "pathFolderMenus": return flip(pathMenusSwitch)
         case "sidebarLocations": return flip(locationsSwitch)
@@ -1609,6 +1669,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
             if key == "favourites", let rows = value as? [[String]] { favouritesTable?.commit(rows); return true }
             if key == "jumps", let rows = value as? [[String]] { jumpsTable?.commit(rows); return true }
+            if key == "accessRows", let rows = value as? [String], let t = accessTable { t.commit(rows.map { [$0.abbreviatingHome] }); return true }
             return false
         }
     }
@@ -1630,6 +1691,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     var qaLocationTitles: [String] { locationEntries.map(\.title) }
+    /// QA: the folders Settings > Folder Access lists, as paths.
+    var qaAccessRows: [String] { accessTable?.rows.map { $0[0].expandingHome } ?? [] }
 
     // MARK: Sections
 
@@ -1648,11 +1711,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
+        ("access", "Folder Access", "lock.open"),
     ]
 
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
-        ("Filee", ["general", "window", "appearance"]),
+        ("Filee", ["general", "window", "appearance", "access"]),
         ("Browsing", ["browser", "sidebar", "panes", "navigation", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
@@ -1935,7 +1999,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 }
 
-/// An editable 2-column list with + and − buttons (and ↑ ↓ when `reorderable`): Favourites and Jumps.
+/// An editable 2-column list with + and − buttons (and ↑ ↓ when `reorderable`): Favourites, Jumps and Folder Access
+/// (`editable` false: rows change only through + and −).
 /// Every edit hands the whole list to `onChange`; + asks `onAdd` (a folder chooser).
 final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegate {
     var rows: [[String]] = [] { didSet { if !editing { table.reloadData() } } }
@@ -1946,7 +2011,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let removeButton: NSButton
     private var moveButtons: [NSButton] = []
 
-    init(title: String, columns: [(String, CGFloat)], reorderable: Bool) {
+    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true) {
         removeButton = NSButton(title: "−", target: nil, action: nil)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -1955,7 +2020,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
             let c = NSTableColumn(identifier: .init("c\(i)"))
             c.title = name
             c.width = width
-            c.isEditable = true
+            c.isEditable = editable
             table.addTableColumn(c)
         }
         table.dataSource = self

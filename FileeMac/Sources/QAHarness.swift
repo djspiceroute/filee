@@ -1154,10 +1154,10 @@ final class QAHarness {
             func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
             quietTheme("light")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step))
+                self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
                 quietTheme("dark")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step))
+                    self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
                     quietTheme(before)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                         self.record(step)
@@ -1326,7 +1326,8 @@ final class QAHarness {
                     NSColor.windowBackgroundColor.setFill()
                     pixels.fill()
                 }
-                rep.draw(in: pixels)
+                // Over the fill, not a copy: draw(in:) copies clear pixels too (the top bar's glass leaves them clear).
+                rep.draw(in: pixels, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
                 NSGraphicsContext.restoreGraphicsState()
                 if let png = flat.representation(using: .png, properties: [:]) {
                     try? png.write(to: out.appendingPathComponent("\(name)-\(suffix).png"))
@@ -1933,9 +1934,11 @@ final class QAHarness {
 
     /// `background`: a colour painted under the view first, for views that leave the window to draw their
     /// background (the Settings panes): cacheDisplay leaves those pixels clear, and dark text vanished on them.
-    private func screenshot(_ name: String, of target: NSView? = nil, background: NSColor? = nil) {
-        // The whole window: the theme frame, so the top bar (the toolbar, in the title bar) is in the picture.
-        guard let view = target ?? wc.window?.contentView?.superview ?? wc.window?.contentView else { return }
+    private func screenshot(_ name: String, of target: NSView? = nil, background: NSColor? = nil, frame: Bool = false) {
+        // frame: the whole window, the theme frame, so the top bar (the toolbar, in the title bar) is in the picture
+        // ("shots"). It draws slower than the content view: a plain "screenshot" step keeps the content view, so a
+        // message pill (5 s) is still up for the steps after it.
+        guard let view = target ?? (frame ? wc.window?.contentView?.superview : nil) ?? wc.window?.contentView else { return }
         guard var rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         if let background, let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide,

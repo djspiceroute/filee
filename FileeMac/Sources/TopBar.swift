@@ -401,7 +401,7 @@ final class TopBarTitle: NSView {
     let name = label("", size: 13, weight: .bold, color: Theme.fg)
     let path = label("", size: 11, color: Theme.muted)
     let copyButton = TopBarTitleButton(symbol: "doc.on.doc", tip: "Copy the full path")
-    static let width: CGFloat = 300
+    static let width: CGFloat = 240
 
     override init(frame: NSRect) {
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 36))

@@ -754,17 +754,16 @@ def topbar_suite(fx: dict) -> list:
     A, B = fx["A"], fx["B"]
 
     def shots(name: str) -> list:
+        # The window and a 3x close-up of the bar, each in light and dark. (windowShot, macOS's own picture with the
+        # glass, isn't used: with Stage Manager on, a window in the background is captured as its tilted thumbnail.)
         return [{"op": "shots", "name": name},
-                {"op": "closeUp", "target": "topBar", "name": name + "-bar"},
-                {"op": "theme", "theme": "light", "quiet": True},
-                {"op": "windowShot", "name": name + "-glass-light"},
-                {"op": "theme", "theme": "dark", "quiet": True},
-                {"op": "windowShot", "name": name + "-glass-dark"}]
+                {"op": "closeUp", "target": "topBar", "name": name + "-bar"}]
 
     return [
         {"op": "settings", "set": {"toolbarLabels": False}},
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": []},
         {"op": "expect", "label": "the default bar: Back/Forward, the folder, views, Sort, files, Filee, panes, filter",
          "topBarOrder": ["nav", "title", "flexible", "views", "sort", "files", "filee", "panes", "filter"]},
         {"op": "expect", "label": "the folder's name and its path in the bar, the panes below it", "titleBar": True},

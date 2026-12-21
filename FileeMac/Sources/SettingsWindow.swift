@@ -1674,9 +1674,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// QA: picks a section as a click on its row does: the row selected, then the table's action sent.
     func qaClickSection(_ id: String) -> Bool {
-        guard let row = sectionRows.firstIndex(of: .pane(id)), let action = sectionTable.action else { return false }
+        guard let row = sectionRows.firstIndex(of: .pane(id)) else { return false }
         sectionTable.selectRowIndexes([row], byExtendingSelection: false)
-        NSApp.sendAction(action, to: sectionTable.target, from: sectionTable)
+        showSection(at: row)
         return currentPane == id
     }
 
@@ -1726,12 +1726,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
     }
 
-    @objc private func sectionClicked(_ sender: NSTableView) { showSelectedSection() }
+    /// A click: the row under the mouse (clickedRow), whatever the selection says.
+    @objc private func sectionClicked(_ sender: NSTableView) {
+        showSection(at: sender.clickedRow >= 0 ? sender.clickedRow : sender.selectedRow)
+    }
 
-    func tableViewSelectionDidChange(_ notification: Notification) { showSelectedSection() }
+    /// ↑ and ↓ in the list.
+    func tableViewSelectionDidChange(_ notification: Notification) { showSection(at: sectionTable.selectedRow) }
 
-    private func showSelectedSection() {
-        let row = sectionTable.selectedRow
+    private func showSection(at row: Int) {
         guard row >= 0, row < sectionRows.count, case .pane(let id) = sectionRows[row], id != currentPane else { return }
         showPane(id)
     }

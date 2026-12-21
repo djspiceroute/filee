@@ -1733,7 +1733,7 @@ def resizable_panels_steps(fx: dict) -> list:
         # Get Info.
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "select", "pane": 0, "names": ["IMG02.png"]},
-        {"op": "bar", "id": "info"},
+        {"op": "key", "keys": "cmd+i"},  # the settings suite hides the top bar earlier
         {"op": "wait", "ms": 500},
         {"op": "panelSize", "panel": "info", "size": [600, 520], "expect": [600, 520], "saved": "{600, 520}",
          "label": "Get Info resizes and state.json keeps the size"},

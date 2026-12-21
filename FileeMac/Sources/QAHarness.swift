@@ -501,6 +501,8 @@ final class QAHarness {
                     case "searchScope": return s.searchScope == v as? String
                     case "searchEngine": return s.searchEngine == v as? String
                     case "searchLimit": return s.searchLimit == (v as? NSNumber)?.intValue
+                    case "searchContentsSwitch": return s.searchContentsSwitch == v as? Bool
+                    case "selectPatternMode": return s.selectPatternMode == v as? String
                     case "colourTheme": return s.colourTheme == v as? String
                     case "locationColours": return s.locationColours == v as? [String: String]
                     case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
@@ -1329,6 +1331,8 @@ final class QAHarness {
             let p = pane(step)
             wc.activate(pane: p.index)
             if step["path"] as? Bool == true { p.editPath() } else { p.editSearch(prefill: step["prefill"] as? String) }
+            // "contents": a click on the Names / Contents switch beside the box first.
+            if let c = step["contents"] as? Bool { clickSearchSwitch(p, contents: c) }
             guard let editor = p.pathField.currentEditor() as? NSTextView else { record(step, ok: false, ["error": "no editor"]); done(); return }
             if let t = step["text"] as? String { editor.string = t }
             _ = p.control(p.pathField, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
@@ -1336,6 +1340,51 @@ final class QAHarness {
 
         case "waitSearch":
             waitSearch(step, pane(step), done: done)
+
+        case "searchSwitch":
+            // The Names / Contents switch beside an open search box, clicked: "contents": true or false.
+            let p = pane(step)
+            let shown = !p.searchSwitch.isHidden
+            if shown { clickSearchSwitch(p, contents: step["contents"] as? Bool ?? true) }
+            // A turn later: the box must still be edited (it closed on the click once).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let ok = shown && p.editingSearch && p.pathField.currentEditor() != nil
+                self.record(step, ok: ok, ["segment": p.searchSwitch.selectedSegment, "editing": p.editingSearch,
+                                           "firstResponder": String(describing: self.wc.window?.firstResponder.map { type(of: $0) })])
+                done()
+            }
+
+        case "selectPattern":
+            // Edit > Select by Pattern…: opened if it isn't ("open": "menu" clicks the menu item, else the command),
+            // filled as typed ("text", "regex", "add", "caseSensitive"), counted, drawn ("shot", light and dark), then
+            // "apply": true clicks Select, "cancel": true clicks Cancel.
+            let p = pane(step)
+            wc.activate(pane: p.index)
+            if !SelectPatternSheet.isOpen { _ = wc.perform("selectPattern") }
+            var ok = SelectPatternSheet.isOpen
+            if let t = step["text"] as? String {
+                ok = ok && SelectPatternSheet.qaFill(t, regex: step["regex"] as? Bool == true, add: step["add"] as? Bool == true,
+                                                     caseSensitive: step["caseSensitive"] as? Bool == true)
+            }
+            let status = SelectPatternSheet.qaStatus ?? "", button = SelectPatternSheet.qaButtonTitle ?? ""
+            if let want = step["statusContains"] as? String { ok = ok && status.contains(want) }
+            if let want = step["button"] as? String { ok = ok && button == want }
+            func finish() {
+                if step["apply"] as? Bool == true { ok = SelectPatternSheet.qaApply() && ok }
+                if step["cancel"] as? Bool == true { SelectPatternSheet.qaCancel() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    self.record(step, ok: ok, ["status": status, "button": button, "selected": self.names(p.selectedItems)])
+                    done()
+                }
+            }
+            guard let name = step["shot"] as? String, let v = SelectPatternSheet.qaContentView else { return finish() }
+            for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                v.window?.appearance = NSAppearance(named: look)
+                v.layoutSubtreeIfNeeded()
+                screenshot(name + "-" + suffix, of: v, background: .windowBackgroundColor)
+            }
+            v.window?.appearance = nil
+            finish()
 
         case "contextPick":
             // A right-click menu item on the selection (or the empty area with "empty": true), picked as a click does.
@@ -2085,6 +2134,8 @@ final class QAHarness {
                 case "searchScope": ok = ok && st.searchScope == v as? String
                 case "searchEngine": ok = ok && st.searchEngine == v as? String
                 case "searchLimit": ok = ok && st.searchLimit == (v as? NSNumber)?.intValue
+                case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
+                case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
                 default: ok = false
                 }
             }
@@ -2093,6 +2144,13 @@ final class QAHarness {
         if let e = step["searchEngine"] as? String { ok = ok && p.folderModel.diskSearch?.engine.rawValue == e }
         if let t = step["searchText"] as? String { ok = ok && p.folderModel.search?.text == t }
         if let e = step["searchEditing"] as? Bool { ok = ok && p.editingSearch == e && p.pathField.isEditable == e }
+        if let v = step["searchSwitchShown"] as? Bool {
+            // Shown: beside the box, inside the pane, not over the field.
+            let f = p.searchSwitch.frame
+            ok = ok && p.searchSwitch.isHidden == !v
+                && (!v || (f.width > 60 && f.maxX <= p.container.bounds.width && f.minX >= p.pathField.frame.maxX))
+        }
+        if let v = step["searchSwitchSegment"] as? Int { ok = ok && p.searchSwitch.selectedSegment == v }
         if let f = step["fieldContains"] as? String { ok = ok && !p.pathField.isHidden && p.pathField.stringValue.contains(f) }
         if let c = step["listColumns"] as? [String], let list = p.fileView as? ListView {
             ok = ok && list.outline.tableColumns.map(\.identifier.rawValue) == c
@@ -2358,6 +2416,12 @@ final class QAHarness {
             "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
         ]
         return map[key] ?? 0
+    }
+
+    /// The Names / Contents switch, clicked: its segment set and its action sent, as a click does.
+    private func clickSearchSwitch(_ p: PaneController, contents: Bool) {
+        p.searchSwitch.selectedSegment = contents ? 1 : 0
+        if let action = p.searchSwitch.action { NSApp.sendAction(action, to: p.searchSwitch.target, from: p.searchSwitch) }
     }
 
     /// "target": "info" draws the Get Info panel, "settings" the Settings window, "rename" the Batch Rename sheet,

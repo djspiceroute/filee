@@ -670,6 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSMenuItem(title: "Copy", action: #selector(BrowserWindowController.copy(_:)), keyEquivalent: "c"),
             NSMenuItem(title: "Paste", action: #selector(BrowserWindowController.paste(_:)), keyEquivalent: "v"),
             NSMenuItem(title: "Select All", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a"),
+            cmd("Select by Pattern…", "selectPattern"), cmd("Invert Selection", "invertSelection"),
             sep(),
             cmd("Copy Path", "copyPath"), cmd("Copy Path with ~", "copyTildePath"), cmd("Copy Name", "copyName"),
             cmd("Copy as Markdown Link", "copyMarkdownLink"), sep(),

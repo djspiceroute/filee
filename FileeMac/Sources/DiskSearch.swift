@@ -96,7 +96,7 @@ final class DiskSearch {
     deinit { stop() }
 
     /// A network share: Spotlight indexes none by default.
-    private static func isLocal(_ path: String) -> Bool {
+    static func isLocal(_ path: String) -> Bool {
         (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? true
     }
 

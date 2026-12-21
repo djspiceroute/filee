@@ -9,7 +9,8 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 ```
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
                   undo records), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
-                  query language, its Spotlight predicate, LocalMatcher and SearchWalker),
+                  query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
+                  SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
                   Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
                   RecentFolders; FinderTags), FolderAccess (SPEC 3.6: refusal kinds, Grant Access…'s folder, the Files & Folders link).
@@ -35,6 +36,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   FileeCore's ServerAddress),
                   CloudBadges (SPEC 3.4.1: CloudStatusCache reads on-screen rows' cloud status in the background; the
                   source is macOS or QA's StubCloudSource; FileeCore's CloudStatus holds the badge and command rules),
+                  SelectPatternSheet (Edit > Select by Pattern…, ⌃⌘A: the count as you type, matched off the main thread),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler

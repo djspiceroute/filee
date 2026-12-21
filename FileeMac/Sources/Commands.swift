@@ -133,6 +133,9 @@ enum CommandCatalog {
         .init(id: "terminalHere", title: "Open Ghostty Here", key: "ctrl+cmd+t", args: nil),
         .init(id: "makeSymlink", title: "Make Symbolic Link", key: nil, args: nil),
         .init(id: "selectAll", title: "Select All", key: "cmd+a", args: nil),
+        // Roadmap item 4. The mockup's ⌘+ is Zoom In, so ⌃⌘A (free; next to Select All's ⌘A).
+        .init(id: "selectPattern", title: "Select by Pattern…", key: "ctrl+cmd+a", args: nil),
+        .init(id: "invertSelection", title: "Invert Selection", key: nil, args: nil),
         // Drop stack
         .init(id: "stackAdd", title: "Add to Drop Stack", key: "ctrl+cmd+d", args: nil),
         .init(id: "stackCopyHere", title: "Copy Drop Stack Here", key: nil, args: nil),

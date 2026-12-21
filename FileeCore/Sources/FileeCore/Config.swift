@@ -71,6 +71,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var searchEngine: String
     /// Results shown at most (1,000 to 20,000): the count says when there are more.
     public var searchLimit: Int
+    /// The search field's Names / Contents switch (roadmap item 5): Contents sends plain words as `text:`.
+    public var searchContentsSwitch: Bool
+    /// Edit > Select by Pattern… starts with "wildcard" (`*.pdf`) or "regex" (a regular expression).
+    public var selectPatternMode: String
     /// "accent" (default): the macOS accent colour everywhere. "location": each pane takes the colour of its folder or
     /// volume (LocationColours). Not state.json's `theme`, which is light or dark.
     public var colourTheme: String
@@ -172,6 +176,8 @@ public struct Settings: Codable, Equatable, Sendable {
         searchScope = "mac"
         searchEngine = "spotlight"
         searchLimit = 5000
+        searchContentsSwitch = true
+        selectPatternMode = "wildcard"
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
@@ -235,6 +241,8 @@ public struct Settings: Codable, Equatable, Sendable {
         searchScope = ["mac", "home", "folder"].contains(scope ?? "") ? scope! : d.searchScope
         searchEngine = try c.decodeIfPresent(String.self, forKey: .searchEngine) == "walk" ? "walk" : d.searchEngine
         searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
+        searchContentsSwitch = try c.decodeIfPresent(Bool.self, forKey: .searchContentsSwitch) ?? d.searchContentsSwitch
+        selectPatternMode = try c.decodeIfPresent(String.self, forKey: .selectPatternMode) == "regex" ? "regex" : d.selectPatternMode
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
@@ -274,6 +282,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // jumps: ⌘J then the letter goes to the folder. defaultView: list, columns or thumbnails.
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
+        // searchContentsSwitch: the Names / Contents switch on the search field. selectPatternMode: wildcard or regex.
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.

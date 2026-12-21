@@ -2466,7 +2466,8 @@ def menuicons_suite(fx: dict) -> list:
     the empty area, a group header, a path crumb's folder, a tab, a sidebar row and a drive has a Phosphor icon (each
     through Icons.symbol), except the choices of a list (Sort By's keys, Group By's groups), which keep their check
     mark. The menu bar stays text only. Settings > Icons > Icons in right-click menus turns them off and on. Each menu
-    shot open on screen, in light and dark (menuicons-<n>-light.png, -dark.png: needs Screen Recording)."""
+    drawn off screen with its items' own icons, in light and dark (menuicons-<n>-light.png, -dark.png); Locations'
+    provider marks in a window shot."""
     A, B = fx["A"], fx["B"]
     clouds = [("Dropbox", "", "Dropbox"), ("Google Drive", "demo@example.com", "GoogleDrive-demo@example.com"),
               ("iCloud Drive", "", "iCloud Drive"), ("OneDrive", "Personal", "OneDrive-Personal"),
@@ -2478,8 +2479,7 @@ def menuicons_suite(fx: dict) -> list:
         return {"op": "menuIcons", "menu": menu, "iconsAtLeast": at_least, "label": label, **kw}
 
     def shots(name: str, menu: str, **kw) -> list:
-        return [{"op": "theme", "theme": "light", "quiet": True}, {"op": "menuShot", "name": name + "-light", "menu": menu, **kw},
-                {"op": "theme", "theme": "dark", "quiet": True}, {"op": "menuShot", "name": name + "-dark", "menu": menu, **kw}]
+        return [{"op": "menuShot", "name": name, "menu": menu, **kw}]
 
     return [
         {"op": "navigate", "pane": 1, "path": B},
@@ -2504,7 +2504,7 @@ def menuicons_suite(fx: dict) -> list:
         {"op": "wait", "ms": 800},
         {"op": "expect", "label": "memory under 125 MB with the menus built", "memoryBelowMB": 125},
 
-        # The menus as macOS draws them, light and dark.
+        # The menus, light and dark.
         *shots("menuicons-01-file", "selection"),
         {"op": "select", "pane": 0, "names": ["sub"]},
         *shots("menuicons-02-folder", "selection"),
@@ -2522,7 +2522,6 @@ def menuicons_suite(fx: dict) -> list:
         {"op": "settingsSet", "key": "menuIcons", "value": True},
         {"op": "expect", "label": "settings.json: menuIcons true", "settingsAre": {"menuIcons": True}},
         check("switched on again: the icons are back", "selection", 25),
-        {"op": "theme", "theme": "light", "quiet": True},
 
         # Locations: Google Drive, Dropbox, OneDrive and Proton Drive in their own line marks, iCloud the plain cloud
         # (made-up cloud folders: no real account shows).
@@ -3638,17 +3637,14 @@ def worst_suite(fx: dict) -> list:
 
 def window_shots(out: Path, stop: threading.Event):
     """The windowShot op: macOS's own picture of the window (the toolbar's glass, the traffic lights), which the app's
-    cacheDisplay can't draw. The app writes <name>.capture with its window number (or "R:x,y,w,h", a part of the
-    screen: menuShot); this writes <name>.png and removes the request. Without Screen Recording permission screencapture fails and the step reports captured: false."""
+    cacheDisplay can't draw. The app writes <name>.capture with its window number; this writes <name>.png and removes
+    the request. Without Screen Recording permission screencapture fails and the step reports captured: false."""
     while not stop.is_set():
         for req in out.glob("*.capture"):
             try:
                 wid = req.read_text(encoding="utf-8").strip()
                 png = req.with_suffix(".png")
-                # "R:x,y,w,h": a part of the screen (top-left origin, points), for a menu, whose glass and items macOS
-                # draws in more than 1 window.
-                how = ["-R", wid[2:]] if wid.startswith("R:") else ["-o", "-l", wid]
-                subprocess.run(["screencapture", "-x", *how, str(png)], timeout=10,
+                subprocess.run(["screencapture", "-x", "-o", "-l", wid, str(png)], timeout=10,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.TimeoutExpired):
                 pass

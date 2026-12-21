@@ -138,17 +138,19 @@ final class ClashTests: XCTestCase {
         // Shoot, then Sub inside it, then a.jpg: never .DS_Store.
         XCTAssertEqual(clashes.map(\.name), ["Shoot", "Sub", "a.jpg"])
         XCTAssertEqual(clashes.dropFirst().allSatisfy(\.insideMerge), true)
-        XCTAssertEqual(names("dst/Shoot"), [".DS_Store", "Sub", "a.jpg", "kept.jpg", "only-here.jpg"])
+        // macOS may rewrite or drop the folder's own .DS_Store when the old a.jpg goes to the Trash: only check
+        // that the copy's never replaced it.
+        XCTAssertEqual(names("dst/Shoot").filter { $0 != ".DS_Store" }, ["Sub", "a.jpg", "kept.jpg", "only-here.jpg"])
         XCTAssertEqual(names("dst/Shoot/Sub"), ["deep.txt", "other.txt"])
         XCTAssertEqual(text("dst/Shoot/a.jpg"), "a new")
-        XCTAssertEqual(text("dst/Shoot/.DS_Store"), "there's")
+        XCTAssertNotEqual(text("dst/Shoot/.DS_Store"), "copy's")
         XCTAssertEqual(t.results, [path("dst/Shoot")])
         XCTAssertTrue(t.errors.isEmpty, "\(t.errors)")
         XCTAssertEqual(names("src/Shoot"), [".DS_Store", "Sub", "a.jpg", "only-here.jpg"], "a copy leaves the source alone")
 
         // Undo takes away only what the merge added, and brings back the replaced a.jpg.
         _ = try record.revert()
-        XCTAssertEqual(names("dst/Shoot"), [".DS_Store", "Sub", "a.jpg", "kept.jpg"])
+        XCTAssertEqual(names("dst/Shoot").filter { $0 != ".DS_Store" }, ["Sub", "a.jpg", "kept.jpg"])
         XCTAssertEqual(names("dst/Shoot/Sub"), ["other.txt"])
         XCTAssertEqual(text("dst/Shoot/a.jpg"), "a old")
     }

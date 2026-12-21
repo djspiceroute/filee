@@ -41,6 +41,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var deleteNowSwitch: NSSwitch?
     private var shareMenuSwitch: NSSwitch?
     private var connectServerSwitch: NSSwitch?
+    private var transferRecoverySwitch: NSSwitch?
+    private var safeQuitSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -99,6 +101,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     // Sidebar pane
     private var favouritesTable: SettingsListTable?
     private var jumpsTable: SettingsListTable?
+    // Folder Access pane
+    private var accessTable: SettingsListTable?
     // Colours pane
     private var colourThemePopup: NSPopUpButton?
     private let locationRows = NSStackView()
@@ -196,6 +200,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
         toolbarLabelsSwitch?.state = Theme.settings.toolbarLabels ? .on : .off
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
+        transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
+        safeQuitSwitch?.state = Theme.settings.safeQuit ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -236,6 +242,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
+        accessTable?.rows = FolderGrants.shared.paths.map { [$0.abbreviatingHome] }
         refreshColours()
         refreshLayout()
     }
@@ -327,6 +334,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             captioned(buttonRow(titles: ["Make Panes Equal Width"], actions: [#selector(equalPanes(_:))]),
                       caption: "Also a double-click on the line between the panes, or View > Make Panes Equal Width. "
                         + "These apply to the front window and come back at the next launch."),
+        ])
+        panes["access"] = paneView(title: "Folder Access", rows: [
+            captioned(accessEditor(),
+                      caption: "Filee never asks for Full Disk Access. macOS asks once for each protected folder (Desktop, "
+                        + "Documents, Downloads, other disks) the first time a pane opens it. If you chose Don't Allow, the pane "
+                        + "offers Grant Access…: pick the folder and Filee keeps it here. + adds one ahead of time; − forgets one."),
+            captioned(buttonRow(titles: ["Open Privacy Settings"], actions: [#selector(openPrivacySettings(_:))]),
+                      caption: "System Settings > Privacy & Security > Files & Folders: the switches macOS keeps for Filee."),
         ])
         panes["finder"] = paneView(title: "Finder", rows: [
             labeledSwitch(
@@ -454,6 +469,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.connectToServer,
                 store: { self.connectServerSwitch = $0 },
                 action: #selector(toggleConnectToServer(_:))),
+            labeledSwitch(
+                title: "Recover copies after a crash",
+                caption: "Each copy and move keeps a small record while it runs. If Filee or the Mac stops part way, "
+                    + "the next launch shows what stopped, with Remove Partial Copy and Resume. Never on another disk "
+                    + "mounted at the same path.",
+                initial: Theme.settings.transferRecovery,
+                store: { self.transferRecoverySwitch = $0 },
+                action: #selector(toggleTransferRecovery(_:))),
+            labeledSwitch(
+                title: "Ask before quitting or ejecting during copies",
+                caption: "Quit, or an eject of a disk a copy or move uses, asks first: Wait, Then Quit, or Cancel Copies, "
+                    + "which stops them cleanly. A disk ejected outside Filee stops its copies at once. Off: Filee quits "
+                    + "straight away and ejecting cancels the copies.",
+                initial: Theme.settings.safeQuit,
+                store: { self.safeQuitSwitch = $0 },
+                action: #selector(toggleSafeQuit(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -948,6 +979,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return t
     }
 
+    /// Folder Access: the folders granted with Grant Access… (FolderGrants), 1 per row, not edited in place.
+    private func accessEditor() -> NSView {
+        let t = SettingsListTable(title: "Folders Filee may open", columns: [("Folder", 400)], reorderable: false, editable: false)
+        t.rows = FolderGrants.shared.paths.map { [$0.abbreviatingHome] }
+        t.onAdd = { [weak self] in self?.chooseFolder { url in
+            FolderGrants.shared.add(url)
+            self?.refresh()
+            AppDelegate.shared.windows.forEach { $0.folderAccessChanged() }
+        } }
+        t.onChange = { [weak self] rows in
+            let kept = Set(rows.map { $0[0].expandingHome })
+            for p in FolderGrants.shared.paths where !kept.contains(p) { FolderGrants.shared.remove(p) }
+            self?.refresh()
+        }
+        accessTable = t
+        t.identifier = Self.stretches
+        return t
+    }
+
+    @objc private func openPrivacySettings(_ sender: Any?) { FolderGrants.openPrivacySettings() }
+
     private func chooseFolder(_ then: @escaping (URL) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1067,6 +1119,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func toggleShareMenu(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
+    }
+
+    @objc private func toggleTransferRecovery(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferRecovery = sender.state == .on }
+    }
+
+    @objc private func toggleSafeQuit(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.safeQuit = sender.state == .on }
     }
 
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
@@ -1626,6 +1686,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
         case "connectToServer": return flip(connectServerSwitch)
+        case "transferRecovery": return flip(transferRecoverySwitch)
+        case "safeQuit": return flip(safeQuitSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -1640,6 +1702,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
             if key == "favourites", let rows = value as? [[String]] { favouritesTable?.commit(rows); return true }
             if key == "jumps", let rows = value as? [[String]] { jumpsTable?.commit(rows); return true }
+            if key == "accessRows", let rows = value as? [String], let t = accessTable { t.commit(rows.map { [$0.abbreviatingHome] }); return true }
             return false
         }
     }
@@ -1661,6 +1724,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     var qaLocationTitles: [String] { locationEntries.map(\.title) }
+    /// QA: the folders Settings > Folder Access lists, as paths.
+    var qaAccessRows: [String] { accessTable?.rows.map { $0[0].expandingHome } ?? [] }
 
     // MARK: Sections
 
@@ -1680,11 +1745,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
+        ("access", "Folder Access", "lock.open"),
     ]
 
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
-        ("Filee", ["general", "window", "appearance"]),
+        ("Filee", ["general", "window", "appearance", "access"]),
         ("Browsing", ["browser", "sidebar", "panes", "navigation", "cloud", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
@@ -1906,7 +1972,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
-        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch)] {
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
+                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out
@@ -1966,7 +2033,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 }
 
-/// An editable 2-column list with + and − buttons (and ↑ ↓ when `reorderable`): Favourites and Jumps.
+/// An editable 2-column list with + and − buttons (and ↑ ↓ when `reorderable`): Favourites, Jumps and Folder Access
+/// (`editable` false: rows change only through + and −).
 /// Every edit hands the whole list to `onChange`; + asks `onAdd` (a folder chooser).
 final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegate {
     var rows: [[String]] = [] { didSet { if !editing { table.reloadData() } } }
@@ -1977,7 +2045,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let removeButton: NSButton
     private var moveButtons: [NSButton] = []
 
-    init(title: String, columns: [(String, CGFloat)], reorderable: Bool) {
+    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true) {
         removeButton = NSButton(title: "−", target: nil, action: nil)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -1986,7 +2054,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
             let c = NSTableColumn(identifier: .init("c\(i)"))
             c.title = name
             c.width = width
-            c.isEditable = true
+            c.isEditable = editable
             table.addTableColumn(c)
         }
         table.dataSource = self

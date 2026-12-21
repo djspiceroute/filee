@@ -140,6 +140,9 @@
  "list.bullet": {
   "icon": "list-bullets"
  },
+ "lock.open": {
+  "icon": "lock-key-open"
+ },
  "macwindow": {
   "icon": "app-window"
  },

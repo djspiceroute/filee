@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var launched = false
     let launchStart = ProcessInfo.processInfo.systemUptime
     private(set) var launchMilliseconds = 0
+    /// Set once the transfers a quit waited for have stopped: the next quit goes through (SPEC 5.6).
+    var quitWhenIdle = false
+    /// QA: a quit that waited would have gone through now.
+    var qaWouldQuit = false
 
     var activeWindow: BrowserWindowController? { lastKey ?? windows.first }
 
@@ -40,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         var t = Profile.mark("launch: willFinish → didFinish", launchStart)
+        // Folders granted with Grant Access… open again before any pane lists them.
+        FolderGrants.shared.restore()
         let w = BrowserWindowController(state: state)
         t = Profile.mark("launch: window", t)
         windows.append(w)
@@ -65,8 +71,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         GlobalHotKey.shared.register()
         scheduleMidnight()
         if !qa { NSApp.activate(ignoringOtherApps: true) }
+        OperationCenter.shared.offerRecovery(in: w)
         QAHarness.startIfRequested()
         LiveState.publish()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // QA ends its own runs: the question is checked through quitDecision(qaAnswer:), never shown.
+        if ProcessInfo.processInfo.environment["FILEE_QA"] != nil { return .terminateNow }
+        return quitDecision()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -726,6 +739,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
             }
         }
+    }
+
+    /// Grant Access… (FolderGrants): the granted folders' bookmarks, written with the rest of state.json.
+    func setFolderGrants(_ grants: [String: Data]) {
+        guard state.folderGrants != grants else { return }
+        state.folderGrants = grants
+        scheduleSave()
     }
 
     /// Connect to Server's recent list (state.json), newest first, without passwords.

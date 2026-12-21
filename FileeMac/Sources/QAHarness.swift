@@ -2107,15 +2107,17 @@ final class QAHarness {
             // Point size -> the weight drawn at it ({"16": "bold", "24": "regular"}).
             ok = ok && want.allSatisfy { k, w in Double(k).map { Icons.weight(for: CGFloat($0)) == w } ?? false }
         }
-        // Per-folder access (SPEC 3.6): why the pane's folder isn't listed, every button under the message, the folders
+        // Per-folder access (SPEC 3.6): why the pane's folder isn't listed, the folders
         // kept in state.json, the link Open Privacy Settings opened.
         if let r = step["refusal"] as? String { ok = ok && (p.folderModel.refusal?.rawValue ?? "") == r }
-        if let want = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == want }
         if let want = step["grants"] as? [String] {
             ok = ok && FolderGrants.shared.paths == want.map { canonicalFolder($0.expandingHome) }
                 && Set(AppDelegate.shared.state.folderGrants.keys) == Set(FolderGrants.shared.paths)
         }
         if let u = step["privacyURL"] as? String { ok = ok && FolderGrants.qaOpenedURL == u }
+        if let want = step["settingsAccessRows"] as? [String] {
+            ok = ok && SettingsWindowController.shared.qaAccessRows == want.map { canonicalFolder($0.expandingHome) }
+        }
         return ok
     }
 

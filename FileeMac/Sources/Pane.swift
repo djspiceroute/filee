@@ -640,6 +640,29 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         return clipboardCache.count
     }
 
+    /// The pane macOS privacy refused (SPEC 3.6): "Filee can't see this folder yet", then a greyer, calm line.
+    private static func refusedText(name: String) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.paragraphSpacing = 3
+        let a = NSMutableAttributedString(string: "Filee can't see this folder yet\n",
+                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+        a.append(NSAttributedString(string: "macOS keeps “\(name.singleLine)” private until you allow it. Nothing is broken.",
+                                    attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+        return a
+    }
+
+    /// Grant Access…: an open panel on the protected folder (FolderGrants); once it's granted, every refused pane lists again.
+    private func grantAccess() {
+        let path = folderModel.path
+        FolderGrants.shared.ask(for: path, window: container.window) { [weak self] granted in
+            guard let self else { return }
+            AppDelegate.shared.windows.forEach { $0.folderAccessChanged() }
+            if !granted { self.window.toast.show("That folder doesn't cover “\((path as NSString).lastPathComponent.singleLine)”",
+                                                 detail: "Choose the folder Grant Access… opens on.", error: true) }
+        }
+    }
+
     /// "This folder is empty", then a greyer "Drop files here, or" over the buttons.
     private static var emptyHelpText: NSAttributedString {
         let para = NSMutableParagraphStyle()
@@ -1127,10 +1150,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         } else if let err = m.error {
             messageLabel.stringValue = err
             messageLabel.isHidden = false
-            // Most often macOS privacy (Files and Folders, Full Disk Access): the settings are 1 click away.
-            action = ("Open Privacy Settings", {
-                if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(u) }
-            })
+            if m.refusal == .privacy {
+                // macOS privacy refused the folder (SPEC 3.6): a calm note, Grant Access… for this folder alone, and the
+                // Files & Folders settings. Never Full Disk Access.
+                messageLabel.attributedStringValue = Self.refusedText(name: (FolderAccess.grantTarget(for: m.path) as NSString).lastPathComponent)
+                actions = [("Grant Access…", { [weak self] in self?.grantAccess() }),
+                           ("Open Privacy Settings", { FolderGrants.openPrivacySettings() })]
+                images = ["lock.open", nil]
+            }
         } else if m.visible.isEmpty {
             if !m.query.isEmpty {
                 messageLabel.stringValue = "No match for “\(m.query)”"

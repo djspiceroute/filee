@@ -93,7 +93,7 @@ final class FolderModel {
         generation += 1
         let gen = generation
         let p = path
-        let denied = Self.qaDenied.contains(p)
+        let denied = !Self.qaDenied.isEmpty && Self.qaDenied.contains(canonicalFolder(p))
         let work = { [weak self] in
             let start = ProcessInfo.processInfo.systemUptime
             var result: [FileItem] = []

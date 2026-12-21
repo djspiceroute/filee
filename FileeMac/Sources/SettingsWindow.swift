@@ -1639,6 +1639,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
             if key == "favourites", let rows = value as? [[String]] { favouritesTable?.commit(rows); return true }
             if key == "jumps", let rows = value as? [[String]] { jumpsTable?.commit(rows); return true }
+            if key == "accessRows", let rows = value as? [String], let t = accessTable { t.commit(rows.map { [$0.abbreviatingHome] }); return true }
             return false
         }
     }
@@ -1660,6 +1661,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     var qaLocationTitles: [String] { locationEntries.map(\.title) }
+    /// QA: the folders Settings > Folder Access lists, as paths.
+    var qaAccessRows: [String] { accessTable?.rows.map { $0[0].expandingHome } ?? [] }
 
     // MARK: Sections
 

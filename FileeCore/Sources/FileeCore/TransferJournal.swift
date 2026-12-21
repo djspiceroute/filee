@@ -63,7 +63,7 @@ public struct JournalState: Codable, Equatable, Sendable {
     public var bytesTotal: Int64
     /// Indexes before `cursor` that failed: Resume tries them again. At most `JournalWriter.failedLimit`.
     public var failed: [Int]
-    /// Set for an item inside a folder being merged (SPEC 5.7): that item's own source. The merged folder at
+    /// Set for an item inside a folder being merged (SPEC 5.8): that item's own source. The merged folder at
     /// `cursor` isn't done until its merge ends, so Resume starts it again (it asks about what's already there).
     public var itemSource: String?
 
@@ -109,7 +109,7 @@ public final class JournalWriter: @unchecked Sendable {
         try? data.write(to: planURL, options: .atomic)
     }
 
-    /// `itemSource`: an item inside a folder being merged (SPEC 5.7), whose own source recovery looks at.
+    /// `itemSource`: an item inside a folder being merged (SPEC 5.8), whose own source recovery looks at.
     public func begin(item index: Int, target: String, landing: String, itemSource: String? = nil) {
         state.cursor = index
         state.phase = .copying

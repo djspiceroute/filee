@@ -115,12 +115,16 @@ public final class Transfer: @unchecked Sendable {
     public let cancel = CancelToken()
     /// Called on the transfer's thread. Return the choice for 1 conflicting name. `applyToAll` is the user's tick.
     public var resolveConflict: ((String) -> (ConflictChoice, Bool))?
-    /// Like `resolveConflict`, with both items' details (the clash sheet, SPEC 5.7). Asked first when set.
+    /// Like `resolveConflict`, with both items' details (the clash sheet, SPEC 5.8). Asked first when set.
     public var resolveClash: ((Clash) -> (ConflictChoice, Bool))?
     public var onProgress: ((OperationProgress) -> Void)?
 
     public private(set) var errors: [String] = []
     public private(set) var results: [String] = []
+    /// The sources not done when the transfer ended (failed, stopped or never started): what Retry copies again.
+    public private(set) var unfinished: [String] = []
+    /// Pause and Resume (SPEC 5.7): the transfer waits between items and inside a copy while paused.
+    public let pause = PauseGate()
 
     /// Where the transfer records what it's doing, so a crash can be recovered (SPEC 5.6). Nil: no record.
     public var journal: TransferJournal?
@@ -191,6 +195,9 @@ public final class Transfer: @unchecked Sendable {
         /// Moves across volumes that copied but couldn't remove their source: copies, as far as undo is concerned.
         var copiedNotMoved: [String] = []
         var bytesBefore: Int64 = 0
+        /// The items done or skipped: every other one is `unfinished` at the end.
+        var settled = Set<Int>()
+        defer { unfinished = sources.enumerated().filter { !settled.contains($0.offset) }.map(\.element) }
 
         // The transfer's own clashes, counted up front for the sheet's "Do this for the other 4 clashes".
         var clashesLeft = sources.filter { s in
@@ -198,7 +205,7 @@ public final class Transfer: @unchecked Sendable {
             return t != s && Self.exists(t)
         }.count
 
-        // A stack of work: the transfer's own items, and the children of a folder being merged (SPEC 5.7), which
+        // A stack of work: the transfer's own items, and the children of a folder being merged (SPEC 5.8), which
         // keep their parent's index. A merged folder's children go on top, then a marker that ends the merge.
         var work: [WorkItem] = sources.enumerated().reversed().map { WorkItem(index: $0.offset, source: $0.element, folder: destinationFolder) }
         var mergeFailed: Set<Int> = []
@@ -222,6 +229,8 @@ public final class Transfer: @unchecked Sendable {
                     record?.begin(item: index, target: "", landing: "")
                 } else {
                     record?.finishItem(failed: mergeFailed.contains(index))
+                    // A merge with a failed item inside stays unfinished: Retry merges it again.
+                    if !mergeFailed.contains(index) { settled.insert(index) }
                     results.append(merged)
                     bytesBefore = item.base + sizes[index]
                     progress.bytesDone = bytesBefore
@@ -234,6 +243,7 @@ public final class Transfer: @unchecked Sendable {
                 let until = Date().addingTimeInterval(pauseBeforeEachItem)
                 while Date() < until, !cancel.isCancelled { Thread.sleep(forTimeInterval: 0.02) }
             }
+            pause.wait(cancel: cancel)
             if cancel.isCancelled { break }
             if let want = destinationVolume, volumeID(destinationFolder) != want {
                 stoppedReason = "The destination disk changed: Filee stopped rather than copy onto another disk"
@@ -263,6 +273,7 @@ public final class Transfer: @unchecked Sendable {
                 } else {
                     progress.itemsDone += 1
                     record?.skip(item: index)
+                    settled.insert(index)
                 }
             }
 
@@ -347,7 +358,9 @@ public final class Transfer: @unchecked Sendable {
             // A merged folder's items weren't sized one by one: their progress counts on from the folder's start.
             let itemBytes = item.child ? 0 : sizes[index]
             var lastDone: Int64 = 0
-            let report: (Int64) -> Void = { done in
+            let report: (Int64) -> Void = { [pause = self.pause, cancel = self.cancel] done in
+                // Called from copyfile's callback: waiting here pauses the copy mid-file.
+                pause.wait(cancel: cancel)
                 lastDone = done
                 var p = progress
                 p.bytesDone = base + done
@@ -363,6 +376,7 @@ public final class Transfer: @unchecked Sendable {
                     bytesBefore += lastDone
                 } else {
                     record?.finishItem(failed: failed)
+                    if !failed { settled.insert(index) }
                     bytesBefore += sizes[index]
                     progress.itemsDone += 1
                     progress.currentFraction = 1

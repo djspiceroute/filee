@@ -75,6 +75,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var searchContentsSwitch: Bool
     /// Edit > Select by Pattern… starts with "wildcard" (`*.pdf`) or "regex" (a regular expression).
     public var selectPatternMode: String
+    /// The list view's Group By for a folder that has none of its own (none, kind, date, size or tags). View > Group By
+    /// sets a folder's own, kept in state.json like its sort.
+    public var groupBy: String
     /// "accent" (default): the macOS accent colour everywhere. "location": each pane takes the colour of its folder or
     /// volume (LocationColours). Not state.json's `theme`, which is light or dark.
     public var colourTheme: String
@@ -127,9 +130,13 @@ public struct Settings: Codable, Equatable, Sendable {
     public var transferRecovery: Bool
     /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
     public var safeQuit: Bool
-    /// The name-clash sheet (SPEC 5.7) shows both items side by side: preview, kind, date and size, which one is newer.
+    /// The name-clash sheet (SPEC 5.8) shows both items side by side: preview, kind, date and size, which one is newer.
     /// Off: a short question with the same answers.
     public var clashSheetDetails: Bool
+    /// The transfer queue (SPEC 5.7): 1 copy or move per disk at a time, the others wait in order. Off: all at once.
+    public var transferQueue: Bool
+    /// Window > Transfers keeps the last 100 transfers in a History tab, with Retry (`run/transfer-history.json`).
+    public var transferHistory: Bool
     /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
@@ -189,6 +196,7 @@ public struct Settings: Codable, Equatable, Sendable {
         searchLimit = 5000
         searchContentsSwitch = true
         selectPatternMode = "wildcard"
+        groupBy = "none"
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
@@ -207,6 +215,8 @@ public struct Settings: Codable, Equatable, Sendable {
         transferRecovery = true
         safeQuit = true
         clashSheetDetails = true
+        transferQueue = true
+        transferHistory = true
         driveBar = true
         pathFolderMenus = true
         sidebarLocations = true
@@ -258,6 +268,7 @@ public struct Settings: Codable, Equatable, Sendable {
         searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
         searchContentsSwitch = try c.decodeIfPresent(Bool.self, forKey: .searchContentsSwitch) ?? d.searchContentsSwitch
         selectPatternMode = try c.decodeIfPresent(String.self, forKey: .selectPatternMode) == "regex" ? "regex" : d.selectPatternMode
+        groupBy = GroupBy(rawValue: try c.decodeIfPresent(String.self, forKey: .groupBy) ?? "")?.rawValue ?? d.groupBy
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
@@ -277,6 +288,8 @@ public struct Settings: Codable, Equatable, Sendable {
         transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
         safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
         clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
+        transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
+        transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
         pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations
@@ -303,6 +316,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
         // searchContentsSwitch: the Names / Contents switch on the search field. selectPatternMode: wildcard or regex.
+        // groupBy: the list's groups for folders without their own: none, kind, date, size or tags (Settings > Browser).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
@@ -338,6 +352,9 @@ public struct FolderView: Codable, Equatable, Sendable {
     public var view: ViewMode?
     public var sort: SortKey?
     public var ascending: Bool?
+    /// View > Group By for this folder (the list view): a GroupBy raw value. A string, so a value this build doesn't
+    /// know can't make state.json unreadable.
+    public var group: String?
     public var thumbnailSize: Double?
     public init() {}
 }
@@ -438,6 +455,7 @@ public final class ConfigStore: @unchecked Sendable {
     public var logsURL: URL { home.appendingPathComponent("logs") }
     /// Running copies and moves, for recovery after a crash (SPEC 5.6).
     public var journalURL: URL { home.appendingPathComponent("run/journal") }
+    public var transferHistoryURL: URL { home.appendingPathComponent("run/transfer-history.json") }
 
     public init(home: URL? = nil) {
         if let home {

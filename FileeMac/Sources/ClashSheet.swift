@@ -2,7 +2,7 @@ import AppKit
 import FileeCore
 import QuickLookThumbnailing
 
-/// The name-clash sheet (SPEC 5.7, roadmap item 10): the item being copied and the one already there side by side,
+/// The name-clash sheet (SPEC 5.8, roadmap item 10): the item being copied and the one already there side by side,
 /// each with its preview, kind, date and size, and which is newer. Skip, Keep Both, Keep Newer (2 folders: Merge),
 /// Replace, Stop, and "Do this for the other N clashes". A window sheet, not an app-modal alert: the transfer waits
 /// on its own thread, the window and its other panes keep working, and QA can read and press it.

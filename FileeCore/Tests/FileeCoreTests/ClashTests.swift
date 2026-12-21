@@ -1,7 +1,7 @@
 import XCTest
 @testable import FileeCore
 
-/// The name-clash sheet's answers (SPEC 5.7): Keep Newer, Merge for folders, Apply to all, what the sheet is told.
+/// The name-clash sheet's answers (SPEC 5.8): Keep Newer, Merge for folders, Apply to all, what the sheet is told.
 final class ClashTests: XCTestCase {
     var root: String!
     let fm = FileManager.default

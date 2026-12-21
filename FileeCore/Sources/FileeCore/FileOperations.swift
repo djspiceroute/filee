@@ -43,7 +43,7 @@ public enum ConflictChoice: String, Codable, Sendable {
     public var forItems: ConflictChoice { self == .merge ? .keepNewer : self }
 }
 
-/// 1 name clash: the item being copied or moved, and the one already there (SPEC 5.7).
+/// 1 name clash: the item being copied or moved, and the one already there (SPEC 5.8).
 public struct Clash: Sendable, Equatable {
     public struct Side: Sendable, Equatable {
         public var path: String

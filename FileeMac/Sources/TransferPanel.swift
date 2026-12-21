@@ -1,8 +1,9 @@
 import AppKit
 import FileeCore
 
-/// Copy and move progress above the status bar: 1 row per running transfer, with a bar, speed,
-/// time left and a cancel button. A finished row stays 2 s at 100%, then goes.
+/// Copy and move progress above the status bar: 1 row per transfer, with a bar, speed, time left, a cancel
+/// button and the queue's button (Pause, Resume, Move Up, Retry; SPEC 5.7). A finished row stays 2 s at 100%,
+/// then goes. With 2 or more rows, or opened from Window > Transfers, a header switches Queue and History.
 final class TransferPanel: FlippedView {
     static let rowHeight: CGFloat = 56
 
@@ -15,6 +16,29 @@ final class TransferPanel: FlippedView {
         var fraction: Double = 0 { didSet { needsLayout = true } }
         let started = ProcessInfo.processInfo.systemUptime
         var finished = false
+        /// Waiting or paused: progress updates don't overwrite the row's words.
+        var held = false
+        /// The queue's button for this row (Pause, Resume, Move Up, Retry), hidden when nil.
+        private(set) var action: TitleButton?
+        /// The right-click menu: the same commands as the button, and more.
+        var menuProvider: (() -> NSMenu?)?
+
+        func setAction(_ title: String?, _ run: (() -> Void)?) {
+            action?.removeFromSuperview()
+            action = nil
+            if let title, let run {
+                let b = TitleButton(title: title, handler: run)
+                b.controlSize = .small
+                b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+                b.bezelStyle = .rounded
+                b.sizeToFit()
+                addSubview(b)
+                action = b
+            }
+            needsLayout = true
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? super.menu(for: event) }
 
         /// A failed row stays until its ✕ is clicked: the same button, which cancels while the transfer runs.
         var onDismiss: (() -> Void)?
@@ -44,8 +68,14 @@ final class TransferPanel: FlippedView {
             let detailW = min(w * 0.45, textWidth(detail.stringValue, font: detail.font!) + 8)
             title.frame = NSRect(x: 14, y: 9, width: w - detailW - 60, height: 17)
             detail.frame = NSRect(x: w - detailW - 40, y: 10, width: detailW, height: 15)
-            track.frame = NSRect(x: 14, y: 32, width: w - 54, height: 8)
-            fill.frame = NSRect(x: 14, y: 32, width: max(8, (w - 54) * CGFloat(fraction)), height: 8)
+            var barW = w - 54
+            if let a = action {
+                let size = a.fittingSize
+                a.frame = NSRect(x: w - 40 - size.width, y: (36 - size.height / 2).rounded(), width: size.width, height: size.height)
+                barW -= size.width + 10
+            }
+            track.frame = NSRect(x: 14, y: 32, width: max(20, barW), height: 8)
+            fill.frame = NSRect(x: 14, y: 32, width: max(8, max(20, barW) * CGFloat(fraction)), height: 8)
             cancel.frame = NSRect(x: w - 32, y: 27, width: 18, height: 18)
         }
     }
@@ -99,6 +129,57 @@ final class TransferPanel: FlippedView {
         }
     }
 
+    /// 1 finished transfer in History: what happened, when, why it failed, and Retry.
+    final class HistoryRow: FlippedView {
+        static let height: CGFloat = 44
+        let title = label("", size: 12.5, weight: .bold, color: Theme.fg)
+        let detail = label("", size: 11.5, color: Theme.muted)
+        let id: String
+        private(set) var retry: TitleButton?
+        var menuProvider: (() -> NSMenu?)?
+
+        init(_ e: TransferHistoryEntry, onRetry: (() -> Void)?) {
+            id = e.id
+            super.init(frame: .zero)
+            title.stringValue = (e.outcome == .done ? "✅ " : "❌ ") + e.title
+            title.toolTip = e.title
+            detail.stringValue = e.detail(base1000: Theme.settings.sizeUnitBase1000)
+            detail.toolTip = e.errors.joined(separator: "\n")
+            for l in [title, detail] {
+                l.lineBreakMode = .byTruncatingTail
+                addSubview(l)
+            }
+            if let onRetry {
+                let b = TitleButton(title: "Retry", handler: onRetry)
+                b.controlSize = .small
+                b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+                b.bezelStyle = .rounded
+                b.bezelColor = Theme.accent
+                b.sizeToFit()
+                b.toolTip = e.unfinishedCount == 1 ? "Copy the item that wasn't done again" : "Copy the \(e.unfinishedCount.formatted()) items that weren't done again"
+                addSubview(b)
+                retry = b
+            }
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? super.menu(for: event) }
+
+        override func layout() {
+            super.layout()
+            var right = bounds.width - 14
+            if let b = retry {
+                let size = b.fittingSize
+                right -= size.width
+                b.frame = NSRect(x: right, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+                right -= 8
+            }
+            title.frame = NSRect(x: 14, y: 6, width: max(40, right - 14), height: 17)
+            detail.frame = NSRect(x: 14, y: 24, width: max(40, right - 14), height: 15)
+        }
+    }
+
     private(set) var rows: [ObjectIdentifier: Row] = [:]
     private var order: [ObjectIdentifier] = []
     private(set) var recoveries: [String: RecoveryRow] = [:]
@@ -111,17 +192,136 @@ final class TransferPanel: FlippedView {
     var pinned = false {
         didSet {
             guard pinned != oldValue else { return }
-            emptyChanged()
+            if !pinned && order.count < 2 { showingHistory = false }
+            headerChanged()
             onHeightChange?()
         }
     }
 
     static let emptyHeight: CGFloat = 36
+    static let headerHeight: CGFloat = 30
+    /// History shows this many rows, then scrolls.
+    static let historyRowsShown = 5
+
+    // MARK: Header: Queue · N | History · M (SPEC 5.7)
+
+    /// History instead of the queue's rows (the header's switch, Window > Transfer History).
+    private(set) var showingHistory = false
+    /// What History lists, newest first (OperationCenter's history).
+    var historyEntries: () -> [TransferHistoryEntry] = { [] }
+    /// Whether History is offered (Settings > Actions > Keep a history of transfers).
+    var historyEnabled: () -> Bool = { false }
+    /// How many jobs run and how many are paused, for Pause All and Resume All.
+    var queueCounts: () -> (active: Int, paused: Int) = { (0, 0) }
+    var onPauseAll: (() -> Void)?
+    var onResumeAll: (() -> Void)?
+    var onClearHistory: (() -> Void)?
+    var onRetry: ((TransferHistoryEntry) -> Void)?
+    var historyMenu: ((TransferHistoryEntry) -> NSMenu?)?
+    /// History was picked while the panel wasn't pinned: pin it, so it doesn't close under the pointer.
+    var onWantPinned: (() -> Void)?
+
+    private lazy var tabs: NSSegmentedControl = {
+        let c = NSSegmentedControl(labels: ["Queue", "History"], trackingMode: .selectOne, target: self, action: #selector(tabPicked(_:)))
+        c.controlSize = .small
+        c.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        c.selectedSegment = 0
+        c.setToolTip("The copies and moves running or waiting, 1 per disk at a time", forSegment: 0)
+        c.setToolTip("The last 100 copies and moves, with what failed and why", forSegment: 1)
+        return c
+    }()
+    private lazy var pauseAllButton = smallButton("Pause All") { [weak self] in self?.onPauseAll?() }
+    private lazy var resumeAllButton = smallButton("Resume All") { [weak self] in self?.onResumeAll?() }
+    private lazy var clearHistoryButton = smallButton("Clear History") { [weak self] in self?.onClearHistory?() }
+    private lazy var headerClose = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers (⌥⌘L)") { [weak self] in
+        self?.onClose?()
+    }
+    private let historyScroll: NSScrollView = {
+        let s = NSScrollView()
+        s.hasVerticalScroller = true
+        s.drawsBackground = false
+        s.autohidesScrollers = true
+        s.documentView = FlippedView()
+        return s
+    }()
+    private(set) var historyRows: [HistoryRow] = []
+    private let historyEmpty = label("No copies or moves yet", size: 12, color: Theme.muted)
+
+    private func smallButton(_ title: String, _ run: @escaping () -> Void) -> TitleButton {
+        let b = TitleButton(title: title, handler: run)
+        b.controlSize = .small
+        b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        b.bezelStyle = .rounded
+        b.sizeToFit()
+        return b
+    }
+
+    var headerShown: Bool { pinned || order.count >= 2 || showingHistory }
+
+    @objc private func tabPicked(_ sender: NSSegmentedControl) { show(history: sender.selectedSegment == 1) }
+
+    /// Queue or History. History pins the panel first.
+    func show(history: Bool) {
+        let want = history && historyEnabled()
+        if want && !pinned { onWantPinned?() }
+        showingHistory = want
+        if want { historyChanged() }
+        headerChanged()
+        onHeightChange?()
+    }
+
+    /// The history changed (a transfer ended, Clear History, a setting): rows made again.
+    func historyChanged() {
+        guard showingHistory else {
+            headerChanged()
+            return
+        }
+        historyRows.forEach { $0.removeFromSuperview() }
+        let entries = historyEntries()
+        historyRows = entries.map { e in
+            let row = HistoryRow(e, onRetry: e.canRetry ? { [weak self] in self?.onRetry?(e) } : nil)
+            row.menuProvider = { [weak self] in self?.historyMenu?(e) }
+            return row
+        }
+        let doc = historyScroll.documentView!
+        for r in historyRows { doc.addSubview(r) }
+        headerChanged()
+        onHeightChange?()
+    }
+
+    /// The header's words and buttons as things stand.
+    func headerChanged() {
+        if showingHistory && !historyEnabled() { showingHistory = false }
+        let shown = headerShown
+        let counts = queueCounts()
+        tabs.segmentCount = historyEnabled() ? 2 : 1
+        tabs.setLabel("Queue · \(counts.active.formatted())", forSegment: 0)
+        if tabs.segmentCount == 2 { tabs.setLabel("History · \(historyEntries().count.formatted())", forSegment: 1) }
+        tabs.selectedSegment = showingHistory ? 1 : 0
+        tabs.sizeToFit()
+        tabs.isHidden = !shown
+        pauseAllButton.isHidden = !shown || showingHistory || counts.active - counts.paused == 0
+        resumeAllButton.isHidden = !shown || showingHistory || counts.paused == 0
+        clearHistoryButton.isHidden = !shown || !showingHistory || historyEntries().isEmpty
+        headerClose.isHidden = !shown || !pinned
+        historyScroll.isHidden = !showingHistory
+        historyEmpty.isHidden = !showingHistory || !historyEntries().isEmpty
+        for r in rows.values { r.isHidden = showingHistory }
+        emptyChanged()
+    }
+
+    private var historyHeight: CGFloat {
+        let n = historyRows.count
+        return n == 0 ? Self.emptyHeight : CGFloat(min(n, Self.historyRowsShown)) * HistoryRow.height
+    }
 
     var height: CGFloat {
+        let header = headerShown ? Self.headerHeight : 0
+        let recovery = CGFloat(recoveryOrder.count) * Self.rowHeight
+        if showingHistory { return 1 + header + recovery + historyHeight }
         let n = order.count + recoveryOrder.count
-        if n == 0 { return pinned ? Self.emptyHeight + 1 : 0 }
-        return CGFloat(n) * Self.rowHeight + 1
+        if n == 0 { return pinned ? header + Self.emptyHeight + 1 : 0 }
+        return header + CGFloat(n) * Self.rowHeight + 1
     }
 
     /// Shows the recovery row with this id (replacing one already there).
@@ -175,17 +375,17 @@ final class TransferPanel: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        addSubview(topLine)
-        addSubview(emptyLabel)
-        addSubview(closeButton)
-        emptyChanged()
+        for v in [topLine, emptyLabel, closeButton, tabs, pauseAllButton, resumeAllButton, clearHistoryButton, headerClose,
+                  historyScroll, historyEmpty] as [NSView] { addSubview(v) }
+        headerChanged()
         appearanceChanged()
     }
 
     private func emptyChanged() {
-        let shown = pinned && order.isEmpty && recoveryOrder.isEmpty
+        let shown = pinned && !showingHistory && order.isEmpty && recoveryOrder.isEmpty
         emptyLabel.isHidden = !shown
-        closeButton.isHidden = !shown
+        // The header has its own ✕ while it shows.
+        closeButton.isHidden = !shown || headerShown
         needsLayout = true
     }
 
@@ -197,33 +397,137 @@ final class TransferPanel: FlippedView {
 
     override func layout() {
         super.layout()
-        topLine.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 1)
-        emptyLabel.frame = NSRect(x: 14, y: 1 + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, bounds.width - 60), height: 16)
-        closeButton.frame = NSRect(x: bounds.width - 32, y: 1 + ((Self.emptyHeight - 18) / 2).rounded(), width: 18, height: 18)
+        let w = bounds.width
+        topLine.frame = NSRect(x: 0, y: 0, width: w, height: 1)
+        var y: CGFloat = 1
+        if headerShown {
+            let mid = y + Self.headerHeight / 2
+            tabs.frame.origin = NSPoint(x: 14, y: (mid - tabs.frame.height / 2).rounded())
+            var right = w - 14
+            if pinned {
+                headerClose.frame = NSRect(x: w - 32, y: (mid - 9).rounded(), width: 18, height: 18)
+                right = w - 40
+            }
+            for b in [pauseAllButton, resumeAllButton, clearHistoryButton] where !b.isHidden {
+                let size = b.fittingSize
+                right -= size.width
+                b.frame = NSRect(x: right, y: (mid - size.height / 2).rounded(), width: size.width, height: size.height)
+                right -= 6
+            }
+            y += Self.headerHeight
+        }
+        emptyLabel.frame = NSRect(x: 14, y: y + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, w - 60), height: 16)
+        closeButton.frame = NSRect(x: w - 32, y: y + ((Self.emptyHeight - 18) / 2).rounded(), width: 18, height: 18)
         for (i, id) in recoveryOrder.enumerated() {
-            recoveries[id]?.frame = NSRect(x: 0, y: 1 + CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+            recoveries[id]?.frame = NSRect(x: 0, y: y + CGFloat(i) * Self.rowHeight, width: w, height: Self.rowHeight)
         }
-        let first = recoveryOrder.count
+        y += CGFloat(recoveryOrder.count) * Self.rowHeight
+        if showingHistory {
+            historyScroll.frame = NSRect(x: 0, y: y, width: w, height: historyHeight)
+            historyEmpty.frame = NSRect(x: 14, y: y + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, w - 60), height: 16)
+            let rowW = historyScroll.contentSize.width
+            historyScroll.documentView?.frame = NSRect(x: 0, y: 0, width: rowW, height: CGFloat(historyRows.count) * HistoryRow.height)
+            for (i, r) in historyRows.enumerated() {
+                r.frame = NSRect(x: 0, y: CGFloat(i) * HistoryRow.height, width: rowW, height: HistoryRow.height)
+            }
+            return
+        }
         for (i, id) in order.enumerated() {
-            rows[id]?.frame = NSRect(x: 0, y: 1 + CGFloat(first + i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+            rows[id]?.frame = NSRect(x: 0, y: y + CGFloat(i) * Self.rowHeight, width: w, height: Self.rowHeight)
         }
+    }
+
+    // MARK: Queue rows (SPEC 5.7)
+
+    /// A row for a job that hasn't started (or is paused): its words, an empty or held bar, no speed.
+    func hold(_ key: AnyObject, title: String, detail: String, fraction: Double? = nil, onCancel: @escaping () -> Void) {
+        let row = ensureRow(key, onCancel: onCancel)
+        row.held = true
+        row.title.stringValue = title
+        row.detail.stringValue = detail
+        if let fraction { row.fraction = fraction }
+        row.fill.color = Theme.muted
+        row.needsLayout = true
+    }
+
+    /// The job runs (again): progress fills the row.
+    func release(_ key: AnyObject) {
+        guard let row = rows[ObjectIdentifier(key)] else { return }
+        row.held = false
+        row.fill.color = Theme.accent
+    }
+
+    func setAction(_ key: AnyObject, _ title: String?, _ run: (() -> Void)?) { rows[ObjectIdentifier(key)]?.setAction(title, run) }
+
+    func setMenu(_ key: AnyObject, _ provider: @escaping () -> NSMenu?) { rows[ObjectIdentifier(key)]?.menuProvider = provider }
+
+    /// The rows in the queue's order (after Move Up, Move to Top…). Keys without a row are left out.
+    func reorder(_ keys: [AnyObject]) {
+        let ids = keys.map { ObjectIdentifier($0) }.filter { rows[$0] != nil }
+        let rest = order.filter { !ids.contains($0) }
+        order = ids + rest
+        needsLayout = true
+    }
+
+    /// QA: the rows as shown, top first: title, detail, the queue's button.
+    var qaRows: [(title: String, detail: String, action: String?)] {
+        order.compactMap { id in rows[id].map { ($0.title.stringValue, $0.detail.stringValue, $0.action?.title) } }
+    }
+
+    /// QA: a click on the queue's button of the row at `index`.
+    func qaPressAction(row index: Int) -> String? {
+        guard index < order.count, let b = rows[order[index]]?.action else { return nil }
+        let title = b.title
+        b.performClick(nil)
+        return title
+    }
+
+    /// QA: a click on a History row's Retry, a header button, or the header's switch.
+    func qaPressHistoryRetry(_ index: Int) -> Bool {
+        guard index < historyRows.count, let b = historyRows[index].retry else { return false }
+        b.performClick(nil)
+        return true
+    }
+
+    var qaHistoryRows: [(title: String, detail: String, retry: Bool)] {
+        historyRows.map { ($0.title.stringValue, $0.detail.stringValue, $0.retry != nil) }
+    }
+
+    var qaHeader: [String: Any] {
+        ["shown": headerShown && !tabs.isHidden, "tabs": (0..<tabs.segmentCount).map { tabs.label(forSegment: $0) ?? "" },
+         "history": showingHistory, "pauseAll": !pauseAllButton.isHidden, "resumeAll": !resumeAllButton.isHidden,
+         "clearHistory": !clearHistoryButton.isHidden]
+    }
+
+    func qaPressHeader(_ title: String) -> Bool {
+        switch title {
+        case "Queue": show(history: false)
+        case "History": show(history: true)
+        case "Pause All" where !pauseAllButton.isHidden: pauseAllButton.performClick(nil)
+        case "Resume All" where !resumeAllButton.isHidden: resumeAllButton.performClick(nil)
+        case "Clear History" where !clearHistoryButton.isHidden: clearHistoryButton.performClick(nil)
+        default: return false
+        }
+        return true
+    }
+
+    private func ensureRow(_ key: AnyObject, onCancel: @escaping () -> Void) -> Row {
+        let id = ObjectIdentifier(key)
+        if let r = rows[id] { return r }
+        let row = Row(onCancel: onCancel)
+        rows[id] = row
+        order.append(id)
+        row.isHidden = showingHistory
+        addSubview(row)
+        headerChanged()
+        onHeightChange?()
+        return row
     }
 
     /// Shows or updates the row of 1 transfer. `onCancel` is used when the row is created.
     func update(_ key: AnyObject, _ p: OperationProgress, onCancel: @escaping () -> Void) {
-        let id = ObjectIdentifier(key)
-        let row: Row
-        if let r = rows[id] {
-            row = r
-        } else {
-            row = Row(onCancel: onCancel)
-            rows[id] = row
-            order.append(id)
-            addSubview(row)
-            emptyChanged()
-            onHeightChange?()
-        }
-        guard !row.finished else { return }
+        let row = ensureRow(key, onCancel: onCancel)
+        guard !row.finished, !row.held else { return }
         row.fraction = p.fraction
         var title = "\(p.title) \(min(p.itemsDone + 1, p.itemsTotal).formatted()) of \(p.itemsTotal.formatted())"
         if !p.currentName.isEmpty { title += " · \(p.currentName)" }
@@ -234,10 +538,18 @@ final class TransferPanel: FlippedView {
 
     /// Fills the bar, shows the result, removes the row after 2 s (5 s for an error).
     /// `sticky`: a failure stays, with its full text selectable, until its ✕ is clicked.
-    func finish(_ key: AnyObject, text: String, error: Bool, sticky: Bool = false) {
+    /// `retry`: a failed row offers Retry (the items not done), on the row and in its right-click menu.
+    func finish(_ key: AnyObject, text: String, error: Bool, sticky: Bool = false, retry: (() -> Void)? = nil) {
         let id = ObjectIdentifier(key)
         guard let row = rows[id] else { return }
         row.finished = true
+        row.held = false
+        row.setAction(retry == nil ? nil : "Retry", retry)
+        if let retry {
+            row.menuProvider = { TransferPanel.menu([("Retry", retry)]) }
+        } else {
+            row.menuProvider = nil
+        }
         row.fraction = error ? row.fraction : 1
         row.fill.color = error ? Theme.danger : Theme.success
         row.title.stringValue = text
@@ -249,7 +561,7 @@ final class TransferPanel: FlippedView {
             row.removeFromSuperview()
             self.rows[id] = nil
             self.order.removeAll { $0 == id }
-            self.emptyChanged()
+            self.headerChanged()
             self.onHeightChange?()
         }
         if sticky {
@@ -261,6 +573,19 @@ final class TransferPanel: FlippedView {
         }
         row.cancel.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 5 : 2)) { remove() }
+    }
+
+    /// A right-click menu of closures (nil entries are separators).
+    static func menu(_ items: [(String, () -> Void)?]) -> NSMenu {
+        let m = NSMenu()
+        for item in items {
+            guard let (title, run) = item else {
+                m.addItem(.separator())
+                continue
+            }
+            m.addItem(ClosureMenuItem(title: title, handler: run))
+        }
+        return m
     }
 
     /// "1.2 GB of 4.0 GB · 85 MB/s · 31 s left"

@@ -96,9 +96,18 @@ final class QAHarness {
 
     /// Runs the item with this title (in submenus too), as a click in the open menu does. Nil title: nothing picked.
     @discardableResult
+    /// "Group By > Size" picks Size inside the Group By submenu only (Sort By has a Size too).
     private func pick(_ menu: NSMenu, _ title: String?) -> Bool {
         guard let title else { return true }
         menu.update()
+        if let r = title.range(of: " > ") {
+            let parent = String(title[..<r.lowerBound]), rest = String(title[r.upperBound...])
+            for item in menu.items {
+                if item.title == parent, let sub = item.submenu, pick(sub, rest) { return true }
+                if let sub = item.submenu, item.title != parent, pick(sub, title) { return true }
+            }
+            return false
+        }
         for (i, item) in menu.items.enumerated() {
             if item.title == title, item.isEnabled, item.submenu == nil {
                 menu.performActionForItem(at: i)
@@ -493,16 +502,70 @@ final class QAHarness {
             record(step, ok: ok, ["pressed": press, "title": rows[i].title, "detail": rows[i].detail])
             done()
 
+        case "queue":
+            // The transfer queue (SPEC 5.7). First what to do, then what to check, on the active window's panel:
+            // "disks" {folder: name} makes folders stand for other disks; "press" clicks the queue's button on row
+            // "row" (default 0); "header" clicks Queue, History, Pause All, Resume All or Clear History; "retry"
+            // clicks Retry on History row n; "move" [row, to] reorders. Checks: "jobs", "states" (queue order),
+            // "rows" (count), "titles"/"details"/"actions" (prefix match per row), "history" (count), "historyTitle"
+            // (first row contains), "headerShown", "tabs", "showingHistory", "pauseAll", "resumeAll", "menu" (titles of
+            // row 0's right-click menu).
+            let ops = OperationCenter.shared
+            let panel = wc.transfers
+            if let d = step["disks"] as? [String: String] {
+                ops.qaDisks = Dictionary(uniqueKeysWithValues: d.map { ($0.key.expandingHome, $0.value) })
+            }
+            var pressed: Any = NSNull()
+            var ok = true
+            if let press = step["press"] as? String {
+                let got = panel.qaPressAction(row: step["row"] as? Int ?? 0)
+                ok = ok && got == press
+                pressed = got as Any
+            }
+            if let h = step["header"] as? String { ok = ok && panel.qaPressHeader(h) }
+            if let n = step["retry"] as? Int { ok = ok && panel.qaPressHistoryRetry(n) }
+            if let m = step["move"] as? [Int], m.count == 2, m[0] < ops.jobs.count { ops.moveJob(ops.jobs[m[0]].id, to: m[1]) }
+            let rows = panel.qaRows
+            let hist = panel.qaHistoryRows
+            let header = panel.qaHeader
+            let states = ops.jobs.map(\.state.rawValue)
+            let menu = ops.jobs.first.flatMap { ops.menu(for: $0) }?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? []
+            func prefixes(_ want: [String]?, _ got: [String]) -> Bool {
+                guard let want else { return true }
+                return want.count <= got.count && zip(want, got).allSatisfy { $1.hasPrefix($0) || $1.contains($0) }
+            }
+            if let n = step["jobs"] as? Int { ok = ok && ops.jobs.count == n }
+            if let want = step["states"] as? [String] { ok = ok && states == want }
+            if let n = step["rows"] as? Int { ok = ok && rows.count == n }
+            ok = ok && prefixes(step["titles"] as? [String], rows.map { $0.title })
+            ok = ok && prefixes(step["details"] as? [String], rows.map { $0.detail })
+            if let want = step["actions"] as? [String] { ok = ok && want == rows.map { $0.action ?? "" } }
+            if let n = step["history"] as? Int { ok = ok && ops.history.entries.count == n }
+            if let t = step["historyTitle"] as? String { ok = ok && (hist.first?.title.contains(t) ?? false) }
+            if let b = step["historyRetry"] as? Bool { ok = ok && (hist.first?.retry ?? false) == b }
+            for key in ["headerShown", "showingHistory", "pauseAll", "resumeAll", "clearHistory"] {
+                let k = key == "headerShown" ? "shown" : key == "showingHistory" ? "history" : key
+                if let b = step[key] as? Bool { ok = ok && (header[k] as? Bool) == b }
+            }
+            if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
+            if let want = step["menu"] as? [String] { ok = ok && menu == want }
+            record(step, ok: ok, ["pressed": pressed, "states": states, "menu": menu, "header": header,
+                                  "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
+                                  "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
+            done()
+
         case "actionSwitches":
             // Settings > Actions: the 3 switches as drawn, against "on" (key -> Bool).
             _ = SettingsWindowController.shared.qaPane("actions")
+            // qaPane refreshes only a pane not yet in a window: settingsShots may have put it in one.
+            SettingsWindowController.shared.refresh()
             let drawn = SettingsWindowController.shared.qaActionSwitches
             let want = step["on"] as? [String: Bool] ?? [:]
             record(step, ok: want.allSatisfy { drawn[$0.key] == $0.value }, ["switches": drawn])
             done()
 
         case "clash":
-            // The name-clash sheet (SPEC 5.7). "source" and "target": shows a sheet for those 2 items (nothing is
+            // The name-clash sheet (SPEC 5.8). "source" and "target": shows a sheet for those 2 items (nothing is
             // copied; "mode" copy or move, "remaining" the count). Without them: waits up to "ms" for the sheet a
             // running transfer put up. "expect": values its words must contain ({"sourceBadge": "NEWER"}, "buttons"
             // a list to equal). "shot": Light and Dark pictures. "press": a button's title, "all" the tick.
@@ -604,6 +667,8 @@ final class QAHarness {
                     case "transferRecovery": return s.transferRecovery == v as? Bool
                     case "safeQuit": return s.safeQuit == v as? Bool
                     case "clashSheetDetails": return s.clashSheetDetails == v as? Bool
+                    case "transferQueue": return s.transferQueue == v as? Bool
+                    case "transferHistory": return s.transferHistory == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
                     case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
                     case "sidebarLocations": return s.sidebarLocations == v as? Bool
@@ -615,6 +680,7 @@ final class QAHarness {
                     case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
                     case "cloudBadges": return s.cloudBadges == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
+                    case "groupBy": return s.groupBy == v as? String
                     default: return true
                     }
                 }
@@ -1952,6 +2018,47 @@ final class QAHarness {
                 done()
             }
 
+        case "groupHeader":
+            // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
+            // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
+            let p = pane(step)
+            if let i = step["settingsIndex"] as? Int {
+                let ok = SettingsWindowController.shared.qaPickGroupBy(i)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["groupBy": Theme.settings.groupBy]); done() }
+                return
+            }
+            guard let list = p.fileView as? ListView, let title = step["title"] as? String, let row = list.qaHeaderRow(title),
+                  let w = list.outline.window else {
+                record(step, ok: false, ["error": "no such header", "groups": (p.fileView as? ListView)?.qaGroups ?? []]); done(); return
+            }
+            let o = list.outline
+            let r = o.rect(ofRow: row)
+            let at = o.convert(NSPoint(x: r.minX + 40, y: r.midY), to: nil)
+            let before = o.selectedRowIndexes
+            var ok = true
+            var info: [String: Any] = [:]
+            if step["rightClick"] as? Bool == true {
+                let ev = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: 0,
+                                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                let menu = ev.flatMap { o.menu(for: $0) }
+                let shown = menu.map(visibleTitles) ?? []
+                ok = menu != nil && (step["has"] as? [String] ?? []).allSatisfy(shown.contains)
+                    && o.selectedRowIndexes == before
+                if let m = menu { ok = ok && pick(m, step["pick"] as? String) }
+                info["items"] = shown
+            } else {
+                let flags: NSEvent.ModifierFlags = step["option"] as? Bool == true ? [.option] : []
+                let ev = NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: flags, timestamp: 0,
+                                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                if let ev { o.mouseDown(with: ev) } else { ok = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                info["groups"] = list.qaGroups
+                info["selected"] = self.names(p.selectedItems)
+                self.record(step, ok: ok, info)
+                done()
+            }
+
         case "addLocationFolder":
             // The Add Folder… button after the open panel's choice.
             SettingsWindowController.shared.addLocationColour(path: (step["path"] as? String ?? "").expandingHome)
@@ -2111,6 +2218,26 @@ final class QAHarness {
         return ok
     }
 
+    /// Group By (roadmap item 15): the headers as drawn, the folder's Group By, and that a header is never a file target.
+    private func checkGroups(_ step: [String: Any], _ p: PaneController) -> Bool {
+        let list = p.fileView as? ListView
+        var ok = true
+        if let g = step["groups"] as? [String] { ok = ok && list?.qaGroups == g }
+        if let g = step["groupBy"] as? String { ok = ok && p.folderModel.groupBy.rawValue == g }
+        if let g = step["grouped"] as? Bool { ok = ok && (list?.isGrouped ?? false) == g }
+        if step["noHeaderSelected"] as? Bool == true, let o = list?.outline {
+            ok = ok && !o.selectedRowIndexes.contains { o.item(atRow: $0) is GroupHeader }
+        }
+        if let t = step["dropOnHeaderGoesHere"] as? String {
+            // A drop on the header goes to the folder the pane shows, never to a file or a group.
+            ok = ok && list?.qaHeaderRow(t).map { list!.qaDropFolder(onRow: $0) == p.targetFolder } == true
+        }
+        if let g = step["savedGroup"] as? String {
+            ok = ok && AppDelegate.shared.folderView(for: p.path)?.group == g
+        }
+        return ok
+    }
+
     private func checkPanePolish(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
         func same(_ a: NSColor, _ b: NSColor) -> Bool {
@@ -2239,6 +2366,8 @@ final class QAHarness {
                 "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
+                "groups": (p.fileView as? ListView)?.qaGroups ?? [], "groupBy": p.folderModel.groupBy.rawValue,
+                "rows": (p.fileView as? ListView)?.outline.numberOfRows ?? -1,
                 "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10,
                 "memoryHeldMB": (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10]
     }
@@ -2251,6 +2380,7 @@ final class QAHarness {
         ok = ok && checkPanePolish(step, p)
         ok = ok && checkNavigation(step, p)
         ok = ok && checkCloud(step, p)
+        ok = ok && checkGroups(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         // "fileText": {path: text}: each file holds exactly that text (which copy won a clash).
@@ -2391,6 +2521,7 @@ final class QAHarness {
                 case "searchLimit": ok = ok && st.searchLimit == (v as? NSNumber)?.intValue
                 case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
                 case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
+                case "groupBy": ok = ok && st.groupBy == v as? String
                 default: ok = false
                 }
             }

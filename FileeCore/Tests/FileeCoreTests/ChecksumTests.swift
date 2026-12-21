@@ -25,17 +25,15 @@ final class ChecksumTests: XCTestCase {
 
     /// Bytes that differ from chunk to chunk, so a skipped or repeated chunk changes the digest.
     func bytes(_ n: Int) -> Data {
-        var d = Data(count: n)
-        d.withUnsafeMutableBytes { raw in
-            var x: UInt32 = 2_463_534_242
-            for i in 0..<n {
-                x ^= x << 13
-                x ^= x >> 17
-                x ^= x << 5
-                raw[i] = UInt8(truncatingIfNeeded: x)
-            }
+        var out = [UInt8](repeating: 0, count: n)
+        var x: UInt32 = 2_463_534_242
+        for i in 0..<n {
+            x ^= x << 13
+            x ^= x >> 17
+            x ^= x << 5
+            out[i] = UInt8(truncatingIfNeeded: x)
         }
-        return d
+        return Data(out)
     }
 
     // MARK: Digests

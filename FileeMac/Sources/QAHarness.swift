@@ -664,9 +664,10 @@ final class QAHarness {
             let ctl = SettingsWindowController.shared
             let found = ctl.qaSearch(step["query"] as? String ?? "")
             var ok = true
+            // The click first: "shown" checks the pane after it.
+            if let id = step["click"] as? String { ok = ctl.qaClickSection(id) }
             if let want = step["listed"] as? [String] { ok = ok && found.listed == want }
-            if let want = step["shown"] as? String { ok = ok && found.shown == want }
-            if let id = step["click"] as? String { ok = ok && ctl.qaClickSection(id) }
+            if let want = step["shown"] as? String { ok = ok && ctl.currentPane == want }
             record(step, ok: ok, ["listed": found.listed, "shown": ctl.currentPane, "title": ctl.window?.title ?? ""])
             done()
 

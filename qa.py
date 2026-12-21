@@ -2724,6 +2724,7 @@ def suites(fx: dict) -> dict:
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
+        "quick": quick_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
         "workspaces": workspaces_suite(fx),
@@ -3591,6 +3592,108 @@ def verify_suite(fx: dict) -> list:
         {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: nothing is checked, even a copy that differs"},
         {"op": "settingsSet", "key": "verifyAlgorithm", "value": "md5"},
         {"op": "verifyPickers", "want": {"verifyAlgorithm": "md5"}, "label": "Verify with: MD5"},
+    ]
+
+
+def quick_suite(fx: dict) -> list:
+    """Quick Actions (SPEC 5.10, roadmap R17): each action shows only for the files it works on (mixed selections: only
+    what works for all), each makes a new file next to the original, and Make Video Smaller runs in the transfer queue
+    with Pause and Resume. The app makes the fixtures (PDFs of scans, photos with a location, an H.264 video)."""
+    A = fx["A"]
+    if not A:
+        return []
+    # Outside A and B: the other suites count A's files.
+    Q = str(Path(A).parent / "Quick")
+    qa_menu = lambda label, names, has=None, lacks=None: [
+        {"op": "select", "pane": 0, "names": names},
+        {"op": "expect", "label": label, **({"menuContains": has} if has else {}), **({"menuExcludes": lacks} if lacks else {})},
+    ]
+    pdf_only = ["Resize Images", "Remove Photo Location", "Convert to JPEG", "Make Video Smaller", "Create PDF from Selection"]
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "quick", "fixtures": Q, "pane": 0},
+        {"op": "navigate", "pane": 0, "path": Q},
+        *qa_menu("a PDF: Shrink PDF only", ["scan.pdf"], ["Quick Actions", "Shrink PDF"], pdf_only + ["Combine into One PDF"]),
+        *qa_menu("2 PDFs: Combine into One PDF too", ["scan.pdf", "letter.pdf"], ["Shrink PDF", "Combine into One PDF"], pdf_only),
+        *qa_menu("a JPEG: Resize, Remove Location, Create PDF; no Convert to JPEG", ["photo.jpg"],
+                 ["Resize Images", "Medium (1600 px)", "Remove Photo Location", "Create PDF from Selection"],
+                 ["Convert to JPEG", "Shrink PDF", "Make Video Smaller"]),
+        *qa_menu("a PNG and a JPEG: Convert to JPEG for both", ["photo.jpg", "pic.png"], ["Convert to JPEG (2 files)", "Resize Images"]),
+        *qa_menu("a video: Make Video Smaller only", ["clip.mov"], ["Make Video Smaller"],
+                 ["Shrink PDF", "Resize Images", "Convert to JPEG"]),
+        *qa_menu("a PDF and a photo together: no Quick Actions", ["scan.pdf", "photo.jpg"], None, ["Quick Actions"]),
+        *qa_menu("a video and a PDF together: no Quick Actions", ["clip.mov", "letter.pdf"], None, ["Quick Actions"]),
+        *qa_menu("a text file: no Quick Actions", ["notes.txt"], None, ["Quick Actions"]),
+        {"op": "select", "pane": 0, "names": ["clip.mov"]},
+        {"op": "quick", "label": "Make Video Smaller's sizes, each with its estimate (1080p is already the size)",
+         "videoTitles": ["1080p · already 1080p or smaller", "720p · about ", "480p · about "]},
+
+        {"op": "select", "pane": 0, "names": ["scan.pdf"]},
+        {"op": "quick", "run": "quick.shrinkPDF", "said": "Shrank 1 item"},
+        {"op": "quick", "label": "Shrink PDF writes scan (smaller).pdf, both pages", "file": Q + "/scan (smaller).pdf", "pages": 2},
+        {"op": "select", "pane": 0, "names": ["plain.pdf"]},
+        {"op": "quick", "run": "quick.shrinkPDF", "said": "plain.pdf is already as small as it gets",
+         "label": "a PDF without images gains nothing: skipped, with why"},
+        {"op": "expect", "label": "no smaller copy of it", "missing": Q + "/plain (smaller).pdf"},
+        {"op": "select", "pane": 0, "names": ["scan.pdf", "letter.pdf"]},
+        {"op": "quick", "run": "quick.combinePDFs", "said": "Combined"},
+        {"op": "quick", "label": "Combine into One PDF: 3 pages", "file": Q + "/Combined.pdf", "pages": 3},
+        {"op": "select", "pane": 0, "names": ["photo.jpg"]},
+        {"op": "quick", "run": "quick.resizeImages", "args": "640", "said": "Resized 1 item"},
+        {"op": "quick", "label": "Resize to Tiny: 640 x 320, keeps the metadata", "file": Q + "/photo (640 px).jpg",
+         "pixels": [640, 320], "location": True},
+        {"op": "select", "pane": 0, "names": ["photo.jpg", "pic.png"]},
+        {"op": "quick", "run": "quick.resizeImages", "args": "1024", "said": "pic.png is already 1024 px or smaller",
+         "label": "Resize skips an image already that small, and says so"},
+        {"op": "select", "pane": 0, "names": ["photo.jpg", "pic.png"]},
+        {"op": "quick", "run": "quick.removeLocation", "said": "Removed the location from 2 items"},
+        {"op": "quick", "label": "Remove Photo Location: the JPEG copy has none", "file": Q + "/photo (no location).jpg",
+         "location": False, "pixels": [2000, 1000]},
+        {"op": "quick", "label": "Remove Photo Location: the PNG copy has none", "file": Q + "/pic (no location).png", "location": False},
+        {"op": "quick", "label": "the originals keep their location", "file": Q + "/photo.jpg", "location": True},
+        {"op": "command", "id": "undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Undo takes the 2 new files away", "missing": [Q + "/photo (no location).jpg", Q + "/pic (no location).png"],
+         "exists": [Q + "/photo.jpg", Q + "/pic.png"]},
+        {"op": "shots", "name": "quick-01-new-files"},
+
+        # Make Video Smaller: in the transfer queue, with Pause and Resume.
+        {"op": "select", "pane": 0, "names": ["clip.mov"]},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720", "pauseMs": 8000},
+        {"op": "queue", "label": "Make Video Smaller runs in the queue", "states": ["running"],
+         "titles": ["Make Video Smaller"], "actions": ["Pause"]},
+        {"op": "shots", "name": "quick-02-video-running"},
+        {"op": "queue", "press": "Pause", "row": 0, "label": "Pause", "states": ["paused"],
+         "titles": ["Paused · Make Video Smaller: “clip.mov”"], "actions": ["Resume"]},
+        {"op": "shots", "name": "quick-03-video-paused"},
+        {"op": "queue", "press": "Resume", "row": 0, "label": "Resume", "states": ["running"]},
+        {"op": "waitTransfers", "ms": 90000},
+        {"op": "quick", "label": "clip (720p).mov: 1280 x 720", "file": Q + "/clip (720p).mov", "pixels": [1280, 720]},
+        {"op": "queue", "label": "the row says it's done", "titles": ["✅ Make Video Smaller: made 1 item"]},
+        {"op": "shots", "name": "quick-04-video-done"},
+        {"op": "queue", "header": "History", "label": "History keeps it, without a copy Retry", "showingHistory": True,
+         "historyTitle": "Make Video Smaller: “clip.mov” done", "historyRetry": False},
+        {"op": "shots", "name": "quick-05-history"},
+        {"op": "queue", "header": "Queue", "showingHistory": False},
+        {"op": "select", "pane": 0, "names": ["clip (720p).mov"]},
+        {"op": "quick", "label": "the 720p copy: 720p is now already the size",
+         "videoTitles": ["1080p · already", "720p · already", "480p · about "]},
+
+        # Settings > Actions: Quick Actions off hides the submenu; Convert to JPEG and Create PDF go back to Tools.
+        {"op": "settings", "set": {"quickActions": False}},
+        {"op": "wait", "ms": 600},
+        *qa_menu("Quick Actions off: no submenu", ["scan.pdf"], None, ["Quick Actions", "Shrink PDF"]),
+        *qa_menu("Quick Actions off: an image still has Convert to JPEG in Tools", ["pic.png"],
+                 ["Tools", "Convert to JPEG", "Create PDF from Selection"], ["Quick Actions"]),
+        {"op": "select", "pane": 0, "names": ["scan.pdf"]},
+        {"op": "quick", "run": "quick.shrinkPDF", "said": "Quick Actions are off", "label": "the command says where to turn it on"},
+        {"op": "actionSwitches", "on": {"quickActions": False}, "label": "the switch follows settings.json"},
+        {"op": "settingsShots", "pane": "actions", "name": "quick-06-settings-off"},
+        {"op": "settings", "set": {"quickActions": True}},
+        {"op": "wait", "ms": 600},
+        {"op": "actionSwitches", "on": {"quickActions": True}, "label": "Settings > Actions: Quick Actions on by default"},
+        {"op": "settingsShots", "pane": "actions", "name": "quick-07-settings"},
+        {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
     ]
 
 

@@ -49,7 +49,7 @@ final class OperationCenter {
 
     var readOnly: Bool { ProcessInfo.processInfo.environment["FILEE_READONLY"] == "1" }
 
-    private func refuseIfReadOnly() -> Bool {
+    func refuseIfReadOnly() -> Bool {
         if readOnly { window?.showMessage("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true) }
         return readOnly
     }

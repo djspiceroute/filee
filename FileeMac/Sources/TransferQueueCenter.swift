@@ -35,6 +35,7 @@ final class TransferJob {
     var what: String {
         let t = transfer
         let items = t.sources.count == 1 ? "“\((t.sources[0] as NSString).lastPathComponent.singleLine)”" : Format.items(t.sources.count)
+        if let title = t.workTitle { return "\(title): \(items)" }
         return "\(t.mode == .copy ? "Copy" : "Move") \(items) to \(OperationCenter.placeName(t.destinationFolder))"
     }
 }
@@ -52,7 +53,7 @@ extension OperationCenter {
         let needsLane = !(t.mode == .move && disks == [dest])
         let job = TransferJob(t, disks: disks, needsLane: needsLane, panel: panel, completion: completion)
         jobs.append(job)
-        panel?.update(t, OperationProgress(title: t.mode == .copy ? "Copying" : "Moving", currentName: "", itemsDone: 0,
+        panel?.update(t, OperationProgress(title: t.workTitle ?? (t.mode == .copy ? "Copying" : "Moving"), currentName: "", itemsDone: 0,
                                            itemsTotal: t.sources.count, bytesDone: 0, bytesTotal: 0)) { [weak self] in
             self?.cancelJob(job.id)
         }
@@ -141,7 +142,8 @@ extension OperationCenter {
         let stopped = stopReasons.removeValue(forKey: ObjectIdentifier(t))
         if let record { undoStack.push(record) }
         let verb = t.mode == .copy ? "Copied" : "Moved"
-        let retry: (() -> Void)? = t.unfinished.isEmpty ? nil : { [weak self, weak panel] in
+        // A Quick Action's job (SPEC 5.10) is started again from its menu, not retried as a copy.
+        let retry: (() -> Void)? = t.unfinished.isEmpty || t.work != nil ? nil : { [weak self, weak panel] in
             self?.retry(t.mode, t.unfinished, into: folder, panel: panel)
         }
         let unfinished = startedNever ? t.sources : t.unfinished
@@ -161,6 +163,11 @@ extension OperationCenter {
             outcome = .cancelled
             let text = "Cancelled after \(t.results.count.formatted()) of \(t.sources.count.formatted())"
             panel?.finish(t, text: text, error: true)
+        } else if let title = t.workTitle {
+            outcome = .done
+            var text = t.results.isEmpty ? "\(title): nothing to do" : "✅ \(title): made \(Format.items(t.results.count))"
+            if !t.skippedNotes.isEmpty { text += " · " + t.skippedNotes.prefix(2).joined(separator: " · ") }
+            panel?.finish(t, text: text, error: false, sticky: !t.skippedNotes.isEmpty)
         } else {
             outcome = .done
             var text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
@@ -170,14 +177,14 @@ extension OperationCenter {
         }
         var errors = t.errors
         if let stopped { errors.insert(stopped, at: 0) }
-        remember(TransferHistoryEntry(mode: t.mode == .copy ? "copy" : "move", sources: t.sources, destination: folder,
+        remember(TransferHistoryEntry(mode: t.workTitle ?? (t.mode == .copy ? "copy" : "move"), sources: t.sources, destination: folder,
                                       destinationName: Self.placeName(folder), outcome: outcome,
                                       started: job.startedAt ?? job.added, ended: Date(),
                                       bytes: t.lastProgress?.bytesDone ?? 0, itemsDone: t.results.count, errors: errors,
                                       unfinished: unfinished))
         if !startedNever {
             let sourceFolders = Array(Set(t.sources.map { ($0 as NSString).deletingLastPathComponent }))
-            touched([folder] + (t.mode == .move ? sourceFolders : []))
+            touched([folder] + (t.mode == .move && t.work == nil ? sourceFolders : []))
             job.completion?(t.results)
         }
         guard pump else { return }

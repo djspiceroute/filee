@@ -1555,6 +1555,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sectionTable.dataSource = self
         sectionTable.delegate = self
         sectionTable.setAccessibilityLabel("Settings sections")
+        // A click shows the pane at once; ↑ and ↓ go through tableViewSelectionDidChange.
+        sectionTable.target = self
+        sectionTable.action = #selector(sectionClicked(_:))
         let list = NSScrollView(frame: NSRect(x: 0, y: 0, width: Self.sidebarWidth, height: size.height - top - 28 - 8))
         list.documentView = sectionTable
         list.hasVerticalScroller = true
@@ -1655,10 +1658,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return (listed, currentPane)
     }
 
-    /// QA: picks a section as a click on its row does.
+    /// QA: picks a section as a click on its row does: the row selected, then the table's action sent.
     func qaClickSection(_ id: String) -> Bool {
-        guard let row = sectionRows.firstIndex(of: .pane(id)) else { return false }
+        guard let row = sectionRows.firstIndex(of: .pane(id)), let action = sectionTable.action else { return false }
         sectionTable.selectRowIndexes([row], byExtendingSelection: false)
+        NSApp.sendAction(action, to: sectionTable.target, from: sectionTable)
         return currentPane == id
     }
 
@@ -1708,7 +1712,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) {
+    @objc private func sectionClicked(_ sender: NSTableView) { showSelectedSection() }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { showSelectedSection() }
+
+    private func showSelectedSection() {
         let row = sectionTable.selectedRow
         guard row >= 0, row < sectionRows.count, case .pane(let id) = sectionRows[row], id != currentPane else { return }
         showPane(id)

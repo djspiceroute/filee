@@ -54,7 +54,9 @@ PROFILE="${FILEE_NOTARY_PROFILE:-filee}"
 # Mode. The identity must be in the keychain, or codesign fails halfway through.
 MODE=adhoc
 if [[ "$IDENTITY" != "-" ]]; then
-  if ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
+  # Read the whole output first: under pipefail, grep -q exiting early can SIGPIPE the writer and fail the pipe.
+  IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+  if ! grep -qF "\"$IDENTITY\"" <<< "$IDENTITIES"; then
     fail "signing identity not in the keychain: $IDENTITY" \
       "security find-identity -v -p codesigning lists the ones you have"
   fi
@@ -135,7 +137,8 @@ else
   [[ "$SIG" == *"Authority=$IDENTITY"* ]] || fail "the app isn't signed with $IDENTITY" "rebuild without --skip-build"
   [[ "$SIG" == *"Timestamp="* ]] || fail "the app's signature has no secure timestamp" "notarisation requires it"
 fi
-codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "com.apple.security.automation.apple-events" \
+ENTITLEMENTS="$(codesign -d --entitlements - "$APP" 2>/dev/null || true)"
+grep -q "com.apple.security.automation.apple-events" <<< "$ENTITLEMENTS" \
   || fail "the app's entitlements are missing com.apple.security.automation.apple-events"
 
 rm -rf "$OUT"

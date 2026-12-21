@@ -165,7 +165,8 @@ filee tabs --json                     # every pane's tabs
 ## Facts
 
 - 21st December 2026: QA's `memoryBelowMB` checks `AppDelegate.memoryHeld()` (footprint minus malloc's freed-but-kept
-  memory), not the raw footprint. A 2x QA screenshot is a 20 MB bitmap; freed, it stayed in the footprint and failed
+  memory: the footprint outside malloc's regions plus malloc's in-use bytes), not the raw footprint. size_allocated - size_in_use
+  is not that: it counts freed pages macOS already took back, and read 0 MB. A 2x QA screenshot is a 20 MB bitmap; freed, it stayed in the footprint and failed
   the menus suite at 162-165 MB with 44 MB live (`heap`). The paste-Undo blamed for it cost 0.7 MB.
 
 - 15th December 2026 (DJ's choice): the idle budget with 2 panes and 5 tabs is 125 MB, not 120 MB. The command bar and

@@ -1430,7 +1430,7 @@ final class QAHarness {
         if step["memoryBelowMB"] != nil {
             let mb = { (b: UInt64) in (Double(b) / 1_048_576).rounded() }
             return ["memory_mb": mb(AppDelegate.memoryHeld()), "footprint_mb": mb(AppDelegate.memoryFootprint()),
-                    "malloc_freed_kept_mb": mb(AppDelegate.mallocFreedKept())]
+                    "malloc_freed_kept_mb": mb(AppDelegate.mallocFreedKept()), "malloc_in_use_mb": mb(AppDelegate.mallocInUse())]
         }
         let p = pane(step)
         var widths: [String: Double] = [:]

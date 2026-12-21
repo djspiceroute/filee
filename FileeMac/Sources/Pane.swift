@@ -1546,9 +1546,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     /// The sort this folder should show now, after settings.json changed or the folder forgot its own.
+    /// A search keeps the sort given to it: it isn't kept anywhere, so a settings change must not replace it.
     func applySavedSort() {
         let m = folderModel
-        let sort = AppDelegate.shared.sort(for: m.isSearch ? nil : m.path).order
+        guard !m.isSearch else { return }
+        let sort = AppDelegate.shared.sort(for: m.path).order
         guard sort.key != m.sortKey || sort.ascending != m.ascending else { return }
         m.sortKey = sort.key
         m.ascending = sort.ascending
@@ -1558,9 +1560,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// Sort By > Reset to Default Sort: forget this folder's own sort.
     func resetSort() {
         guard !folderModel.isSearch else { return }
-        AppDelegate.shared.forgetSort(for: folderModel.path)
-        applySavedSort()
-        window.refreshCommandBar()
+        let path = folderModel.path
+        AppDelegate.shared.forgetSort(for: path)
+        // Every pane showing this folder, in every window, follows its rule or the default again.
+        for w in AppDelegate.shared.windows {
+            for p in w.panes where !p.folderModel.isSearch && p.folderModel.path == path { p.applySavedSort() }
+            w.refreshCommandBar()
+        }
     }
 
     /// View > Group By (roadmap item 15): this folder's groups, remembered like its sort. A search's aren't kept.

@@ -1743,10 +1743,16 @@ def sorts_suite(fx: dict) -> list:
         # Direction is kept too.
         {"op": "command", "id": "sort", "args": "ascending", "label": "palette: Sort Ascending"},
         {"op": "expect", "label": "oldest first, kept", "savedSort": "modified ascending", "visibleNames": ["Inbox"] + by_name},
-        # Reset: the folder follows the default again.
+        # Reset: the folder follows the default again, in both panes when both show it.
+        {"op": "navigate", "pane": 1, "path": S},
+        {"op": "expect", "pane": 1, "label": "pane 2 opens S in its own sort", "sort": "modified", "ascending": True},
         {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "press": True, "label": "View > Sort By > Reset to Default Sort"},
-        {"op": "expect", "label": "S forgot its sort: Name again", "sort": "name", "ascending": True, "sortSource": "default",
+        {"op": "expect", "pane": 0, "label": "S forgot its sort: Name again", "sort": "name", "ascending": True, "sortSource": "default",
          "savedSort": "none", "visibleNames": ["Inbox"] + by_name},
+        {"op": "expect", "pane": 1, "label": "… and pane 2 showing S too", "sort": "name", "ascending": True,
+         "visibleNames": ["Inbox"] + by_name},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": S},
         # A folderSorts rule (as Downloads has): Inbox newest first without a click.
         {"op": "settings", "set": {"folderSorts": {inbox: "modified descending", "~/Downloads": "added descending"}}},
         {"op": "navigate", "pane": 0, "path": inbox},

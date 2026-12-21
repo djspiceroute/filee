@@ -451,6 +451,12 @@ final class QAHarness {
             if let v = step["enabled"] as? Bool { ok = ok && item.isEnabled == v }
             if let v = step["checked"] as? Bool { ok = ok && (item.state == .on) == v }
             if let v = step["titlePrefix"] as? String { ok = ok && item.title.hasPrefix(v) }
+            // "key": the shortcut as the key map writes it ("cmd+k", "shift+cmd+p").
+            if let v = step["key"] as? String {
+                let m = item.keyEquivalentModifierMask
+                let mods = (m.contains(.control) ? "ctrl+" : "") + (m.contains(.option) ? "alt+" : "") + (m.contains(.shift) ? "shift+" : "") + (m.contains(.command) ? "cmd+" : "")
+                ok = ok && mods + item.keyEquivalent.lowercased() == v
+            }
             let info: [String: Any] = ["title": item.title, "enabled": item.isEnabled, "checked": item.state == .on,
                                        "key": item.keyEquivalent, "siblings": parent.items.map(\.title)]
             if step["press"] as? Bool == true {
@@ -1807,6 +1813,12 @@ final class QAHarness {
     /// `background`: a colour painted under the view first, for views that leave the window to draw their
     /// background (the Settings panes): cacheDisplay leaves those pixels clear, and dark text vanished on them.
     private func screenshot(_ name: String, of target: NSView? = nil, background: NSColor? = nil) {
+        // The 2x window bitmap and its PNG are QA's own: free them when the shot is written, not at the end of a
+        // run-loop turn that may never come before the next memory check (the menus suite read 162-165 MB against 125).
+        autoreleasepool { screenshotNow(name, of: target, background: background) }
+    }
+
+    private func screenshotNow(_ name: String, of target: NSView?, background: NSColor?) {
         guard let view = target ?? wc.window?.contentView else { return }
         guard var rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)

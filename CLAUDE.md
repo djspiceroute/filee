@@ -89,6 +89,7 @@ cd FileeCore && swift test
 - ⌘O opens the path bar, like ⌘L and ⌘G (Nic, 27th October 2026): a folder path opens the folder, a file path selects the file in its folder. ↩ alone opens the selection.
 - ⌘I is Get Info (Nic, 24th October 2026). ⌃⌘I, the old key, still works.
 - ⌥⌘↑ shows the enclosing folder in the other pane (Nic, 15th October 2026). ⌥⌘← and ⌥⌘→ stay Collapse All and Expand All.
+- ⌘K is Connect to Server, as in Finder (DJ, 21st December 2026). The command palette is ⇧⌘P.
 - ⌘0 resets the zoom to the default size (`fontSize`, 14 pt). ⌘B, not ⌘0, toggles the sidebar. Tab names use the file list font and zoom with it.
 - Nic's global App Shortcuts: ⇧⌘F is Find, ⌥⌘F is Bring All to Front. Filee has neither menu item, so the key map gets both.
 - ⌘D and ⌘F are Copy and Paste through Nic's global App Shortcuts on the **Edit > Copy** and **Edit > Paste** menu titles. Never bind ⌘D or ⌘F in the key map, never rename those menu items.

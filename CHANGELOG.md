@@ -6,6 +6,16 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-21
+
+- **⌘K is Go > Connect to Server…**, as in Finder. The command palette moves
+  to **⇧⌘P** (⇧⌘P again, ⌘W, ⌘. or Esc closes it).
+- QA: the `menus` suite's memory check failed at 162-165 MB against 125.
+  The first paste Undo looked guilty but costs under 1 MB: the QA `shots`
+  step's 2x window bitmaps and PNGs (20 MB each) hold the memory. They now
+  free in an autorelease pool; the suite passes most runs (84-108 MB) but
+  still fails some (140-174 MB): malloc hands the freed blocks back late.
+
 ## 2026-12-20
 
 - New look for icons: the interface uses Phosphor icons (MIT, credited in
@@ -19,7 +29,7 @@ this file is the human-readable summary of it.
 - File actions: **Delete Immediately** (File menu, right-click, ⌥⌘⌫) asks
   first with Cancel as the default button and refuses the home folder and
   volumes; a **Share** menu (AirDrop, Mail, Messages…) in the right-click
-  menu and the File menu; **Go > Connect to Server…** (⇧⌘K) mounts SMB, AFP,
+  menu and the File menu; **Go > Connect to Server…** (⌘K since 21st December) mounts SMB, AFP,
   NFS and FTP through macOS and keeps 10 recent servers without passwords.
   A new Settings > Actions pane has a switch for each. New `actions` QA
   suite, light and dark.

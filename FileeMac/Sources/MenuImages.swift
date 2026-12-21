@@ -14,8 +14,8 @@ import FileeCore
 /// images always show), and builds with SDKs that don't declare it.
 enum MenuImages {
     private static let key = "preferredImageVisibility"
-    /// NSMenuItem.ImageVisibility's raw values (macOS 27 SDK, NSMenuItem.h): automatic 0, hidden 1, visible 2.
-    static let rawHidden = 1, rawVisible = 2
+    /// NSMenuItem.ImageVisibility's raw values (macOS 27 SDK, NSMenuItem.h): automatic 0, visible 1, hidden 2.
+    static let rawHidden = 2, rawVisible = 1
 
     /// This macOS has the property (macOS 27 and later).
     static let supported = NSMenuItem.instancesRespond(to: NSSelectorFromString("setPreferredImageVisibility:"))

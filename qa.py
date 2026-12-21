@@ -1754,7 +1754,7 @@ def groups_suite(fx: dict) -> list:
         {"op": "expect", "label": "… and on another", "dropOnHeaderGoesHere": "Movies"},
         # The other mouse paths: the empty area's right-click, the Sort button's menu, the palette's command.
         {"op": "contextPick", "empty": True, "has": ["Group By", "None", "Kind", "Date Modified", "Size", "Tags"],
-         "pick": "Size", "label": "right-click the empty area: Group By > Size"},
+         "pick": "Group By > Size", "label": "right-click the empty area: Group By > Size"},
         {"op": "expect", "label": "size bands, largest first, folders first",
          "groups": ["Folders · 1", "Medium (1 to 100 MB) · 5", "Tiny (under 100 KB) · 1", "Zero bytes · 1"], "groupBy": "size"},
         shots("groups-03-size"),

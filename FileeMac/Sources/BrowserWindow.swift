@@ -1221,7 +1221,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         case "groupBy": return activePane.tab.view == .list
-        case "collapseGroups", "expandGroups": return (activePane.fileView as? ListView)?.isGrouped ?? false
+        case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false
+        case "expandGroups": return (activePane.fileView as? ListView)?.hasFoldedGroups ?? false
         default: return true
         }
     }

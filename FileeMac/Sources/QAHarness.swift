@@ -93,9 +93,18 @@ final class QAHarness {
 
     /// Runs the item with this title (in submenus too), as a click in the open menu does. Nil title: nothing picked.
     @discardableResult
+    /// "Group By > Size" picks Size inside the Group By submenu only (Sort By has a Size too).
     private func pick(_ menu: NSMenu, _ title: String?) -> Bool {
         guard let title else { return true }
         menu.update()
+        if let r = title.range(of: " > ") {
+            let parent = String(title[..<r.lowerBound]), rest = String(title[r.upperBound...])
+            for item in menu.items {
+                if item.title == parent, let sub = item.submenu, pick(sub, rest) { return true }
+                if let sub = item.submenu, item.title != parent, pick(sub, title) { return true }
+            }
+            return false
+        }
         for (i, item) in menu.items.enumerated() {
             if item.title == title, item.isEnabled, item.submenu == nil {
                 menu.performActionForItem(at: i)

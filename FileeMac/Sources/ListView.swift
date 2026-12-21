@@ -510,6 +510,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 
     var isGrouped: Bool { !headers.isEmpty }
+    /// Collapse All Groups is lit while a group is open; Expand All Groups while one is folded.
+    var canCollapseAll: Bool { headers.contains { !collapsedGroups.contains($0.id) } }
+    var hasFoldedGroups: Bool { headers.contains { collapsedGroups.contains($0.id) } }
 
     /// A header's right-click: fold or open it and every group, then the empty area's menu (Group By, Sort By, New…).
     private func headerMenu(for h: GroupHeader) -> NSMenu {

@@ -1127,7 +1127,16 @@ final class QAHarness {
             guard let link = links.first(where: { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.path == want }) else {
                 record(step, ok: false, ["links": links.map(\.absoluteString)]); done(); return
             }
-            let ok = InfoPanel.shared.qaClick(link)
+            var ok = InfoPanel.shared.qaClick(link)
+            // "then": a 2nd link clicked in the same main-queue turn, before any background result can arrive
+            // (Calculate then Cancel: a 48 MB checksum takes less than the 0.2 s wait).
+            if let then = step["then"] as? String {
+                if let next = InfoPanel.shared.qaLinks.first(where: { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.path == then }) {
+                    ok = InfoPanel.shared.qaClick(next) && ok
+                } else {
+                    ok = false
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 self.pane(step).folderModel.load(sync: true)
                 self.record(step, ok: ok, ["links": links.map(\.absoluteString)])

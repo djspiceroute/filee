@@ -760,8 +760,7 @@ def info_suite(fx: dict) -> list:
         # A big file: Cancel stops it; a new Get Info forgets the old digest.
         *info(["Hero loop.mov"]),
         {"op": "expect", "label": "a new Get Info starts again at Calculate", "infoContains": ["Calculate"], "infoLacks": [sha1]},
-        {"op": "infoLink", "link": "checksum"},
-        {"op": "infoLink", "link": "cancelChecksum"},
+        {"op": "infoLink", "link": "checksum", "then": "cancelChecksum"},
         {"op": "waitChecksum", "state": "idle", "label": "Cancel stops the checksum"},
         {"op": "expect", "label": "after Cancel: Calculate again, no digest", "infoContains": ["Calculate"], "infoLacks": [zeros]},
         {"op": "infoLink", "link": "checksum"},

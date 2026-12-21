@@ -225,8 +225,13 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             r.fullName = ws.summary + "\n" + ws.folders.joined(separator: "\n")
             return r
         }
-        sections = [favouritesSection] + (s.sidebarWorkspaces ? [workspacesSection] : []) + [volumesSection] + (s.sidebarRecent ? [recentSection] : []) + (s.sidebarTags ? [tagsSection] : [])
-            + [stackSection]
+        var shown: [Section] = [favouritesSection]
+        if s.sidebarWorkspaces { shown.append(workspacesSection) }
+        shown.append(volumesSection)
+        if s.sidebarRecent { shown.append(recentSection) }
+        if s.sidebarTags { shown.append(tagsSection) }
+        shown.append(stackSection)
+        sections = shown
         // A favourite on a volume shows the volume's icon.
         let styles = Dictionary(volumes.map { ($0.path, $0.volumeStyle) }, uniquingKeysWith: { a, _ in a })
         func styleFavourites(_ rows: [Row]) {

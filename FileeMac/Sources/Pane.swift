@@ -1112,8 +1112,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// The tabs as a workspace keeps them (SPEC 3.7): each with its view and sort. A search tab keeps its folder.
     var workspaceState: PaneState {
-        PaneState(tabs: tabs.map {
-            TabState(path: $0.path.abbreviatingHome, view: $0.view, sort: $0.folder.sortKey, ascending: $0.folder.ascending)
+        PaneState(tabs: tabs.map { t in
+            // A tab not shown since a workspace opened hasn't put its saved sort on its folder yet: keep that one.
+            let o = t.sortOverride.flatMap { $0.path == t.path ? $0 : nil }
+            return TabState(path: t.path.abbreviatingHome, view: t.view, sort: o?.key ?? t.folder.sortKey,
+                            ascending: o?.ascending ?? t.folder.ascending)
         }, activeTab: activeTab)
     }
 
@@ -1130,6 +1133,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             let p = canonicalFolder(t.path.expandingHome)
             let model = TabModel(path: p, view: t.view ?? AppDelegate.shared.view(for: p))
             if let key = t.sort { model.sortOverride = (path: p, key: key, ascending: t.ascending ?? true) }
+            // The saved view stays: image folders don't switch to thumbnails on their own (autoThumbnails).
+            if t.view != nil { model.viewPinnedPath = p }
             return model
         }
         activeTab = -1
@@ -1291,7 +1296,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// Image folders open as thumbnails on the first visit when no view was saved (SPEC 3.1).
     private func autoThumbnails(_ m: FolderModel) {
-        guard !m.isSearch, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
+        guard !m.isSearch, tab.viewPinnedPath != m.path, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
               m.visible.count >= 4 else { return }
         let images: Set<String> = ["jpg", "jpeg", "png", "heic", "gif", "webp", "tif", "tiff", "bmp", "svg", "avif"]
         let count = m.visible.filter { images.contains($0.ext) }.count

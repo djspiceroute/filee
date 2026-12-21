@@ -90,9 +90,15 @@ public enum WorkspaceList {
     public static func unique(_ base: String, in list: [Workspace]) -> String {
         let b = clean(base) ?? "Workspace"
         guard index(of: b, in: list) != nil else { return b }
+        // The number always fits: the base gives up room so the name stays within maxNameLength.
+        func numbered(_ n: Int) -> String {
+            let suffix = " \(n)"
+            let room = String(b.prefix(maxNameLength - suffix.count)).trimmingCharacters(in: .whitespaces)
+            return room + suffix
+        }
         var n = 2
-        while index(of: "\(b) \(n)", in: list) != nil { n += 1 }
-        return "\(b) \(n)"
+        while index(of: numbered(n), in: list) != nil { n += 1 }
+        return numbered(n)
     }
 
     /// Save Workspace…'s suggestion: the active pane's folder name ("Clients"), made unique.

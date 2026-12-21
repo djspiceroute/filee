@@ -21,6 +21,12 @@ final class WorkspacesTests: XCTestCase {
         XCTAssertEqual(WorkspaceList.suggestedName(activeFolder: "/Users/me/Clients", in: list), "Clients 3")
         XCTAssertEqual(WorkspaceList.suggestedName(activeFolder: "/", in: []), "Macintosh HD")
         XCTAssertEqual(WorkspaceList.index(of: "CLIÉNTS", in: list), 0)
+        let long = String(repeating: "n", count: WorkspaceList.maxNameLength)
+        let next = WorkspaceList.unique(long, in: [ws(long)])
+        XCTAssertEqual(next.count, WorkspaceList.maxNameLength, "the number fits inside the length limit")
+        XCTAssertTrue(next.hasSuffix(" 2"))
+        XCTAssertEqual(WorkspaceList.clean(next), next, "saving it doesn't cut the number off")
+        XCTAssertNil(WorkspaceList.index(of: next, in: [ws(long)]))
     }
 
     func testSavingReplacesInPlaceOrAppends() {

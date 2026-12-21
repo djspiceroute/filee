@@ -1169,10 +1169,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             guard let self else { return }
             let app = AppDelegate.shared!
             let list = WorkspaceList.edited(app.state.workspaces, before: self.workspaceRowNames, after: rows.map { $0.first ?? "" })
-            // The current workspace follows a rename (same place in the list).
+            // The current workspace follows a rename in its own cell (the same number of rows); deleted, there is none.
             var current = app.state.currentWorkspace
             if let c = current, WorkspaceList.index(of: c, in: list) == nil,
-               let old = self.workspaceRowNames.firstIndex(where: { WorkspaceList.same($0, c) }), old < rows.count,
+               rows.count == self.workspaceRowNames.count,
+               let old = self.workspaceRowNames.firstIndex(where: { WorkspaceList.same($0, c) }),
                let renamed = WorkspaceList.clean(rows[old].first ?? ""), WorkspaceList.index(of: renamed, in: list) != nil {
                 current = renamed
             }

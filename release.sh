@@ -76,7 +76,7 @@ if [[ "$MODE" == developer-id ]]; then
 fi
 
 DIRTY=false
-if git rev-parse --git-dir >/dev/null 2>&1 && [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+if git rev-parse --git-dir >/dev/null 2>&1 && [[ -n "$(git status --porcelain)" ]]; then
   DIRTY=true
 fi
 

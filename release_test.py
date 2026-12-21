@@ -221,6 +221,13 @@ class ReleaseTest(unittest.TestCase):
         p = self.run_release(STUB_SIG="adhoc")  # ad hoc only warns
         self.assertEqual(p.returncode, 0, p.stderr)
 
+    def test_untracked_source_is_dirty(self):
+        with open(os.path.join(self.repo, "New.swift"), "w") as f:
+            f.write("// not committed\n")
+        p = self.run_release(**self.developer_id())
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("uncommitted changes", p.stderr)
+
     def test_check(self):
         p = self.run_release("--check", **self.developer_id())
         self.assertEqual(p.returncode, 0, p.stderr)

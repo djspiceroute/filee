@@ -18,6 +18,11 @@ this file is the human-readable summary of it.
   copies again only the items that weren't done. Quit or eject that waits
   resumes a paused copy. Settings > Actions: `transferQueue`,
   `transferHistory`. `qa.py --only queue`.
+- **Tabs shrink before they hide.** A pane's tabs now share the strip's
+  room exactly (margins, gaps and the + counted) before any goes behind the
+  » chevron. Since the larger type filter (PR 22) narrowed the strip, 4 tabs
+  in a half-width pane hid 1 by a few pixels (the worst suite's
+  "4 tabs fit" check, failing on main since 20th December).
 - macOS 27.3 fixes. **Square window corners** are gated by macOS version:
   Filee answers AppKit's private corner question only on a release its
   corners suite passed on (26.0 to 27.3.x). Anywhere else the windows keep

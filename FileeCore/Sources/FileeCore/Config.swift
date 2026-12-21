@@ -89,6 +89,11 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Calm motion (150 ms, no bounce): a dragged row lifts, the spring-loading ring pulses, a copied row fills with
     /// the copy's progress. Always off while System Settings > Accessibility > Display > Reduce motion is on.
     public var calmMotion: Bool
+    /// An empty folder shows an icon, "Drop files here, or" and 2 buttons: New Folder, and Paste (N items) while the
+    /// clipboard holds files. Off: "Empty folder" and New Folder alone.
+    public var emptyFolderHelp: Bool
+    /// 3 dots in the middle of the line between the 2 panes: it can be dragged (↔), a double-click splits 50/50.
+    public var dividerGrip: Bool
     /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
     public var iconSet: String
     /// Phosphor's weight: "auto" (default: Bold at 16 points and below, Regular above), "regular" or "bold".
@@ -163,6 +168,8 @@ public struct Settings: Codable, Equatable, Sendable {
         sizeThreeDigits = true
         largeTypeFilter = true
         calmMotion = true
+        emptyFolderHelp = true
+        dividerGrip = true
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
@@ -220,6 +227,8 @@ public struct Settings: Codable, Equatable, Sendable {
         sizeThreeDigits = try c.decodeIfPresent(Bool.self, forKey: .sizeThreeDigits) ?? d.sizeThreeDigits
         largeTypeFilter = try c.decodeIfPresent(Bool.self, forKey: .largeTypeFilter) ?? d.largeTypeFilter
         calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
+        emptyFolderHelp = try c.decodeIfPresent(Bool.self, forKey: .emptyFolderHelp) ?? d.emptyFolderHelp
+        dividerGrip = try c.decodeIfPresent(Bool.self, forKey: .dividerGrip) ?? d.dividerGrip
         iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
@@ -248,6 +257,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
+        // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.

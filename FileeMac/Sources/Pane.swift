@@ -382,9 +382,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private var filterArmed = false
     private var caretTimer: Timer?
     let messageLabel = label("", size: 13, color: Theme.muted)
-    /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder, Open Privacy Settings).
-    private let messageAction = NSButton(title: "", target: nil, action: nil)
-    private var messageActionRun: (() -> Void)?
+    /// Above the message, only in an empty folder (settings.json `emptyFolderHelp`): where files can be dropped.
+    private let messageIcon = NSImageView()
+    /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder and Paste, Open Privacy Settings),
+    /// up to 2 side by side, centred, the first the main one.
+    private let messageButtons: [NSButton] = (0..<2).map { _ in NSButton(title: "", target: nil, action: nil) }
+    private var messageActions: [(String, () -> Void)] = []
+    /// The empty-folder message with its Paste button shows: a clipboard change sets the buttons again.
+    private var emptyHelpShown = false
     let contentHost = FlippedView()
 
     unowned let window: BrowserWindowController
@@ -485,13 +490,20 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageLabel.maximumNumberOfLines = 3
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
-        messageAction.bezelStyle = .rounded
-        messageAction.target = self
-        messageAction.action = #selector(clickMessageAction)
-        messageAction.isHidden = true
+        for (i, b) in messageButtons.enumerated() {
+            b.bezelStyle = .rounded
+            b.tag = i
+            b.target = self
+            b.action = #selector(clickMessageAction(_:))
+            b.imagePosition = .imageLeading
+            b.isHidden = true
+        }
+        messageIcon.imageScaling = .scaleProportionallyUpOrDown
+        messageIcon.contentTintColor = Theme.muted
+        messageIcon.isHidden = true
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction, activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
@@ -556,15 +568,23 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
     }
 
-    /// QA: the button under the empty-folder message ("" when none shows), a click on it, and the history menus.
-    var qaMessageAction: String { messageAction.isHidden ? "" : messageAction.title }
-    func qaRunMessageAction() -> Bool {
-        guard !messageAction.isHidden else { return false }
+    /// QA: the first button under the message ("" when none shows), every button's title, a click on one (`index`),
+    /// whether the empty folder's icon shows, and the history menus.
+    var qaMessageAction: String { qaMessageActions.first ?? "" }
+    var qaMessageActions: [String] { messageButtons.filter { !$0.isHidden }.map(\.title) }
+    var qaMessageIcon: Bool { !messageIcon.isHidden }
+    /// QA: every shown message button lies inside the pane (a narrow pane stacks them).
+    var qaMessageButtonsInside: Bool {
+        messageButtons.filter { !$0.isHidden }.allSatisfy { container.bounds.contains($0.frame) }
+    }
+    func qaRunMessageAction(index: Int = 0) -> Bool {
+        guard index < messageButtons.count, !messageButtons[index].isHidden else { return false }
+        let button = messageButtons[index]
         // A real click must reach it: a hit test at its centre lands on the button, not on a view above it.
-        let centre = NSPoint(x: messageAction.frame.midX, y: messageAction.frame.midY)
+        let centre = NSPoint(x: button.frame.midX, y: button.frame.midY)
         guard let hit = container.hitTest(container.superview?.convert(centre, from: container) ?? centre),
-              hit === messageAction || hit.isDescendant(of: messageAction) else { return false }
-        clickMessageAction()
+              hit === button || hit.isDescendant(of: button) else { return false }
+        clickMessageAction(button)
         return true
     }
 
@@ -574,10 +594,65 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         return menu
     }
 
-    @objc private func clickMessageAction() {
+    @objc private func clickMessageAction(_ sender: NSButton) {
+        guard sender.tag < messageActions.count else { return }
         window.activate(pane: index)
-        messageActionRun?()
+        messageActions[sender.tag].1()
         focusContent()
+    }
+
+    /// Sets the buttons under the message (2 at most) and their icons, then lays them out.
+    private func setMessageActions(_ actions: [(String, () -> Void)], images: [String?] = []) {
+        messageActions = Array(actions.prefix(messageButtons.count))
+        for (i, b) in messageButtons.enumerated() {
+            b.isHidden = i >= messageActions.count
+            b.title = i < messageActions.count ? messageActions[i].0 : ""
+            b.image = i < images.count ? images[i].flatMap { Icons.symbol($0) } : nil
+            b.setAccessibilityLabel(b.title)
+        }
+        if !messageActions.isEmpty { layout() }
+    }
+
+    /// The empty folder's buttons: New Folder, then Paste while the clipboard holds files (Move … Here after a cut).
+    private func emptyFolderActions() -> ([(String, () -> Void)], [String?]) {
+        var actions: [(String, () -> Void)] = [("New Folder", { [weak self] in _ = self?.window.perform("newFolder") })]
+        var images: [String?] = ["folder.badge.plus"]
+        let n = Self.clipboardFileCount
+        if n > 0 {
+            let what = n == 1 ? "1 Item" : "\(n.formatted()) Items"
+            actions.append((CutState.validCount > 0 ? "Move \(what) Here" : "Paste \(what)", { [weak self] in self?.window.paste(nil) }))
+            images.append("doc.on.clipboard")
+        }
+        return (actions, images)
+    }
+
+    /// The clipboard changed (Copy, Cut, Filee back in front): Paste in an empty folder shows, hides or counts again.
+    func clipboardChanged() {
+        guard emptyHelpShown else { return }
+        let (actions, images) = emptyFolderActions()
+        setMessageActions(actions, images: images)
+    }
+
+    /// File URLs on the clipboard, read again only when it changes (its change count).
+    private static var clipboardCache: (change: Int, count: Int) = (-1, 0)
+    static var clipboardFileCount: Int {
+        let pb = Clipboard.board
+        if pb.changeCount != clipboardCache.change {
+            let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            clipboardCache = (pb.changeCount, urls?.count ?? 0)
+        }
+        return clipboardCache.count
+    }
+
+    /// "This folder is empty", then a greyer "Drop files here, or" over the buttons.
+    private static var emptyHelpText: NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.paragraphSpacing = 3
+        let a = NSMutableAttributedString(string: "This folder is empty\n",
+                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+        a.append(NSAttributedString(string: "Drop files here, or", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+        return a
     }
 
     @objc private func clickClearFilter() {
@@ -656,9 +731,27 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
-        messageLabel.frame = NSRect(x: 30, y: top + filterH + 60, width: max(0, b.width - 60), height: 60)
-        let aw = max(120, textWidth(messageAction.title, font: messageAction.font ?? Theme.ui(13)) + 36)
-        messageAction.frame = NSRect(x: ((b.width - aw) / 2).rounded(), y: top + filterH + 124, width: aw, height: 28)
+        let iconShown = !messageIcon.isHidden
+        messageIcon.frame = NSRect(x: ((b.width - 32) / 2).rounded(), y: top + filterH + 36, width: 32, height: 32)
+        messageLabel.frame = NSRect(x: 30, y: top + filterH + (iconShown ? 76 : 60), width: max(0, b.width - 60), height: iconShown ? 42 : 60)
+        // The buttons side by side, centred as a group, 10 px apart. In a pane too narrow for that (240 pt at the least)
+        // they stack, centred, each as wide as the pane allows: never past its edges, where clicks would miss them.
+        let shown = messageButtons.filter { !$0.isHidden }
+        let widths = shown.map { max(120, textWidth($0.title, font: $0.font ?? Theme.ui(13)) + 36 + ($0.image == nil ? 0 : 22)) }
+        let room = max(0, b.width - 20)
+        let row = widths.reduce(0, +) + CGFloat(max(0, shown.count - 1)) * 10
+        if row <= room {
+            var bx = ((b.width - row) / 2).rounded()
+            for (button, w) in zip(shown, widths) {
+                button.frame = NSRect(x: bx, y: top + filterH + 124, width: w, height: 28)
+                bx += w + 10
+            }
+        } else {
+            for (i, (button, w)) in zip(shown, widths).enumerated() {
+                let bw = min(w, room)
+                button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: top + filterH + 124 + CGFloat(i) * 36, width: bw, height: 28)
+            }
+        }
         // Over everything else, from the bar at the top to the bottom: nothing moves when it shows.
         activeEdge.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)
         // Shown again (View > Show Path Bar): the crumbs or the search title come back as they were.
@@ -1020,6 +1113,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         if reloaded { autoThumbnails(m) }
         var action: (String, () -> Void)?
+        var actions: [(String, () -> Void)]?
+        var images: [String?] = []
+        var emptyHelp = false
         if let s = m.diskSearch {
             if let err = m.error {
                 messageLabel.stringValue = err
@@ -1056,6 +1152,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             } else if m.types != .all, !m.items.isEmpty {
                 messageLabel.stringValue = "No \(m.types.title) files here"
                 action = ("Show All Files", { [weak self] in self?.setTypeFilter(.all) })
+            } else if Theme.settings.emptyFolderHelp {
+                // An icon, "Drop files here, or", New Folder and Paste (items 32, SPEC 3.1).
+                messageLabel.attributedStringValue = Self.emptyHelpText
+                let help = emptyFolderActions()
+                actions = help.0
+                images = help.1
+                emptyHelp = true
             } else {
                 messageLabel.stringValue = "Empty folder"
                 action = ("New Folder", { [weak self] in _ = self?.window.perform("newFolder") })
@@ -1064,10 +1167,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         } else {
             messageLabel.isHidden = true
         }
-        messageAction.isHidden = action == nil
-        messageAction.title = action?.0 ?? ""
-        messageActionRun = action?.1
-        if action != nil { layout() }
+        emptyHelpShown = emptyHelp
+        messageIcon.image = emptyHelp ? Icons.symbol("tray.and.arrow.down", size: 32) : nil
+        messageIcon.isHidden = !emptyHelp
+        setMessageActions(actions ?? action.map { [$0] } ?? [], images: images)
         // An empty folder, an unreadable one or a filter with no match changes no selection, so AppKit sends no
         // notice: the status bar kept the last folder's selection ("34 selected").
         if !fileView.hasSelection { window.selectionChanged(in: self) }
@@ -1360,6 +1463,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabStrip.isHidden = Theme.settings.hideSingleTabBar && tabStrip.titles.count <= 1
         // activePaneEdge, on or off.
         activeChanged()
+        // emptyFolderHelp, on or off (a Settings switch), or a cut: the empty folder's message and buttons again.
+        if folderModel.visible.isEmpty, folderModel.error == nil, !folderModel.isSearch { modelChanged(reloaded: false) }
         layout()
     }
 

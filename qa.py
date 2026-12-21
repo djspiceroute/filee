@@ -3638,14 +3638,17 @@ def worst_suite(fx: dict) -> list:
 
 def window_shots(out: Path, stop: threading.Event):
     """The windowShot op: macOS's own picture of the window (the toolbar's glass, the traffic lights), which the app's
-    cacheDisplay can't draw. The app writes <name>.capture with its window number; this writes <name>.png and removes
-    the request. Without Screen Recording permission screencapture fails and the step reports captured: false."""
+    cacheDisplay can't draw. The app writes <name>.capture with its window number (or "R:x,y,w,h", a part of the
+    screen: menuShot); this writes <name>.png and removes the request. Without Screen Recording permission screencapture fails and the step reports captured: false."""
     while not stop.is_set():
         for req in out.glob("*.capture"):
             try:
                 wid = req.read_text(encoding="utf-8").strip()
                 png = req.with_suffix(".png")
-                subprocess.run(["screencapture", "-x", "-o", "-l", wid, str(png)], timeout=10,
+                # "R:x,y,w,h": a part of the screen (top-left origin, points), for a menu, whose glass and items macOS
+                # draws in more than 1 window.
+                how = ["-R", wid[2:]] if wid.startswith("R:") else ["-o", "-l", wid]
+                subprocess.run(["screencapture", "-x", *how, str(png)], timeout=10,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.TimeoutExpired):
                 pass

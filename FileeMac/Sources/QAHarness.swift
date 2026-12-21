@@ -197,17 +197,16 @@ final class QAHarness {
         }
     }
 
-    /// The window number of a menu of Filee's open on screen: AppKit's own menu window (in NSApp.windows, at the pop-up
-    /// menu level or a menu class), else the window server's list. Nil when none is.
-    static func menuWindowNumber() -> Int? {
+    /// The part of the screen an open menu of Filee's covers, as qa.py's window shooter takes it ("R:x,y,w,h", points,
+    /// top-left origin), with room for its shadow. macOS 26 draws a menu in 2 windows (its items, and the glass under
+    /// them), so 1 window's picture is blank: the screen's is what a person sees. Nil when no menu is open.
+    static func menuScreenRect() -> String? {
         let menuLevel = NSWindow.Level.popUpMenu.rawValue
-        if let w = NSApp.windows.first(where: { $0.isVisible && ($0.level.rawValue == menuLevel || String(describing: type(of: $0)).contains("Menu")) }) {
-            return w.windowNumber
-        }
-        guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let pid = (ProcessInfo.processInfo.processIdentifier as NSNumber).intValue
-        return list.first { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.intValue == pid
-            && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == menuLevel }?[kCGWindowNumber as String] as? Int
+        let menus = NSApp.windows.filter { $0.isVisible && $0.level.rawValue == menuLevel }
+        guard let first = menus.first, let primary = NSScreen.screens.first else { return nil }
+        let r = menus.dropFirst().reduce(first.frame) { $0.union($1.frame) }.insetBy(dx: -16, dy: -16)
+        let top = primary.frame.maxY - r.maxY
+        return "R:\(Int(r.minX)),\(Int(top)),\(Int(r.width)),\(Int(r.height))"
     }
 
     /// QA: Filee's windows while a menu shot waits (class and level), to tell why no menu window was found.
@@ -876,8 +875,8 @@ final class QAHarness {
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
                 layers.formUnion(Self.ownWindowLayers())
                 if !asked, elapsed > 0.5 {
-                    if let wid = Self.menuWindowNumber() {
-                        try? "\(wid)".write(to: request, atomically: true, encoding: .utf8)
+                    if let rect = Self.menuScreenRect() {
+                        try? rect.write(to: request, atomically: true, encoding: .utf8)
                         asked = true
                     } else if elapsed > 3 { t.invalidate(); menu.cancelTracking() }
                 }

@@ -26,6 +26,8 @@ final class ClashSheet: NSObject {
     static let compactSize = NSSize(width: 600, height: 290)
     static func showsApplyBox(_ clash: Clash) -> Bool { clash.insideMerge || clash.remaining > 0 }
     private var size: NSSize { Self.showsApplyBox(clash) ? Self.minSize : Self.compactSize }
+    /// Each height remembers its own size: a taller sheet's size would leave the short one an empty strip.
+    private var sizeKey: String { Self.showsApplyBox(clash) ? "clashSheet" : "clashSheetCompact" }
 
     /// Shows the sheet on `window` (or as a panel of its own without one) and calls `done` once, on main.
     @discardableResult
@@ -50,7 +52,7 @@ final class ClashSheet: NSObject {
         panel.title = "Name clash"
         panel.contentMinSize = size
         build()
-        if let saved = AppDelegate.shared.panelSize("clashSheet", min: size, window: panel) { panel.setContentSize(saved) }
+        if let saved = AppDelegate.shared.panelSize(sizeKey, min: size, window: panel) { panel.setContentSize(saved) }
         loadThumbnails()
     }
 
@@ -253,7 +255,7 @@ final class ClashSheet: NSObject {
         guard let done = answer else { return }
         answer = nil
         let tick = !applyBox.isHidden && (all ?? (applyBox.state == .on))
-        AppDelegate.shared.rememberPanelSize("clashSheet", panel.contentRect(forFrameRect: panel.frame).size)
+        AppDelegate.shared.rememberPanelSize(sizeKey, panel.contentRect(forFrameRect: panel.frame).size)
         if let parent = panel.sheetParent { parent.endSheet(panel) } else { panel.orderOut(nil) }
         Self.open.removeAll { $0 === self }
         done(choice, choice == .stop ? false : tick)
@@ -271,6 +273,8 @@ final class ClashSheet: NSObject {
         out["apply"] = applyBox.isHidden ? "" : applyBox.title
         out["applyOn"] = applyBox.state == .on
         out["bothFolders"] = clash.bothFolders
+        // Without the box, the sheet is the short height: no empty strip above or below the buttons.
+        out["compact"] = abs(panel.contentRect(forFrameRect: panel.frame).height - Self.compactSize.height) < 1
         out["attached"] = panel.sheetParent != nil
         out["tooltips"] = Dictionary(buttons.map { ($0.1.title, $0.1.toolTip ?? "") }, uniquingKeysWith: { a, _ in a })
         return out

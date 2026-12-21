@@ -80,6 +80,9 @@ public enum QuickWork {
             throw failed("Resize", name, "not a readable image")
         }
         guard max(w, h) > longestSide else { return .skipped("\(name) is already \(longestSide) px or smaller") }
+        // An animated GIF or a multipage TIFF: resizing would keep only the first frame or page.
+        let frames = CGImageSourceGetCount(source)
+        guard frames == 1 else { return .skipped("\(name) has \(frames) frames or pages: left as it is") }
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -242,27 +245,29 @@ public enum QuickWork {
         guard writer.canAdd(videoIn) else { throw failed("Make Video Smaller", name, "can't write the picture") }
         writer.add(videoIn)
 
-        // The sound as it is (AAC stays AAC): passed through, not encoded again.
-        var audio: (AVAssetReaderTrackOutput, AVAssetWriterInput)?
-        if let a = loaded.1.first {
+        // Every sound track as it is (AAC stays AAC): passed through, not encoded again. A track that can't be kept
+        // stops the video rather than leave it out.
+        var audio: [(out: AVAssetReaderTrackOutput, input: AVAssetWriterInput)] = []
+        for a in loaded.1 {
             let out = AVAssetReaderTrackOutput(track: a, outputSettings: nil)
             let hints = try blocking { try await a.load(.formatDescriptions) }
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: hints.first)
             input.expectsMediaDataInRealTime = false
-            if reader.canAdd(out), writer.canAdd(input) {
-                reader.add(out)
-                writer.add(input)
-                audio = (out, input)
+            guard reader.canAdd(out), writer.canAdd(input) else {
+                throw failed("Make Video Smaller", name, "sound track \(audio.count + 1) can't be kept")
             }
+            reader.add(out)
+            writer.add(input)
+            audio.append((out, input))
         }
         guard reader.startReading() else { throw failed("Make Video Smaller", name, reader.error?.localizedDescription ?? "can't be read") }
         guard writer.startWriting() else { throw failed("Make Video Smaller", name, writer.error?.localizedDescription ?? "can't be written") }
         writer.startSession(atSourceTime: .zero)
 
         var videoDone = false
-        var audioDone = audio == nil
+        var audioDone = Array(repeating: false, count: audio.count)
         var broken = false
-        while !(videoDone && audioDone) {
+        while !(videoDone && !audioDone.contains(false)) {
             pause?.wait(cancel: cancel)
             if cancel.isCancelled || broken || reader.status == .failed || writer.status == .failed { break }
             var moved = false
@@ -276,12 +281,12 @@ public enum QuickWork {
                 }
                 moved = true
             }
-            if let (out, input) = audio, !audioDone && input.isReadyForMoreMediaData {
+            for (i, (out, input)) in audio.enumerated() where !audioDone[i] && input.isReadyForMoreMediaData {
                 if let sample = out.copyNextSampleBuffer() {
                     broken = broken || !input.append(sample)
                 } else {
                     input.markAsFinished()
-                    audioDone = true
+                    audioDone[i] = true
                 }
                 moved = true
             }
@@ -394,8 +399,8 @@ public enum QuickFixtures {
         ctx.closePDF()
     }
 
-    /// An H.264 .mov (or .mp4) of moving noise at a high bit rate, with no sound.
-    public static func video(_ path: String, width: Int, height: Int, seconds: Double, fps: Int = 24) throws {
+    /// An H.264 .mov (or .mp4) of moving noise at a high bit rate, with `soundTracks` AAC tracks of a tone.
+    public static func video(_ path: String, width: Int, height: Int, seconds: Double, fps: Int = 24, soundTracks: Int = 0) throws {
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: path.hasSuffix(".mp4") ? .mp4 : .mov)
@@ -409,8 +414,47 @@ public enum QuickFixtures {
             kCVPixelBufferHeightKey as String: height,
         ])
         writer.add(input)
+        let rate = 44_100
+        var sounds: [AVAssetWriterInput] = []
+        for _ in 0..<soundTracks {
+            let a = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000,
+            ])
+            a.expectsMediaDataInRealTime = false
+            writer.add(a)
+            sounds.append(a)
+        }
         guard writer.startWriting() else { throw writer.error ?? OperationError.failed("Fixture", path) }
         writer.startSession(atSourceTime: .zero)
+        for (n, a) in sounds.enumerated() {
+            let total = Int(seconds * Double(rate))
+            var asbd = AudioStreamBasicDescription(mSampleRate: Double(rate), mFormatID: kAudioFormatLinearPCM,
+                                                   mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+                                                   mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1,
+                                                   mBitsPerChannel: 16, mReserved: 0)
+            var format: CMAudioFormatDescription?
+            CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil,
+                                           extensions: nil, formatDescriptionOut: &format)
+            var start = 0
+            while start < total, let format {
+                let count = min(4096, total - start)
+                var pcm = [Int16](repeating: 0, count: count)
+                for i in 0..<count { pcm[i] = Int16(8000 * sin(Double(start + i) * 2 * .pi * Double(440 * (n + 1)) / Double(rate))) }
+                var block: CMBlockBuffer?
+                CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: count * 2, blockAllocator: nil,
+                                                   customBlockSource: nil, offsetToData: 0, dataLength: count * 2, flags: 0, blockBufferOut: &block)
+                guard let block else { break }
+                pcm.withUnsafeBytes { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: count * 2) }
+                var sample: CMSampleBuffer?
+                CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: count,
+                                                                     presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: CMTimeScale(rate)),
+                                                                     packetDescriptions: nil, sampleBufferOut: &sample)
+                while !a.isReadyForMoreMediaData { usleep(1_000) }
+                if let sample { a.append(sample) }
+                start += count
+            }
+            a.markAsFinished()
+        }
         var seed: UInt32 = 12345
         let frames = Int(seconds * Double(fps))
         for f in 0..<frames {

@@ -310,4 +310,18 @@ final class ClashTests: XCTestCase {
         XCTAssertEqual(interrupted.remaining, [path("src/A"), path("src/later.txt")])
         XCTAssertEqual(interrupted.unfinishedReplace?.target, path("dst/A/x.txt"))
     }
+
+    func testMergeLeavesTheFolderThereItsOwnDSStore() throws {
+        // No Replace (nothing goes to the Trash): the .DS_Store already there is untouched, never asked about.
+        touch("src/Shoot/.DS_Store", "copy's")
+        touch("src/Shoot/new.jpg", "new")
+        touch("dst/Shoot/.DS_Store", "there's")
+        let t = Transfer(mode: .copy, sources: [path("src/Shoot")], into: path("dst"))
+        var asked: [String] = []
+        t.resolveClash = { c in asked.append(c.name); return (.merge, false) }
+        _ = try XCTUnwrap(t.run())
+        XCTAssertEqual(asked, ["Shoot"])
+        XCTAssertEqual(text("dst/Shoot/.DS_Store"), "there's")
+        XCTAssertEqual(names("dst/Shoot"), [".DS_Store", "new.jpg"])
+    }
 }

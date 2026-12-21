@@ -527,7 +527,7 @@ final class QAHarness {
                 for (k, want) in step["expect"] as? [String: Any] ?? [:] {
                     let have = seen[k]
                     let match: Bool
-                    if let w = want as? String { match = (have as? String)?.contains(w) == true } else if let w = want as? [String] {
+                    if let w = want as? String { match = w.isEmpty ? (have as? String) == "" : (have as? String)?.contains(w) == true } else if let w = want as? [String] {
                         match = (have as? [String]) == w
                     } else if let w = want as? Bool { match = (have as? Bool) == w } else { match = false }
                     if !match { ok = false; misses.append(k) }

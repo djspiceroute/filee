@@ -19,6 +19,7 @@ final class ClashSheet: NSObject {
     private var labels: [String: NSTextField] = [:]
     private var thumbs: [NSImageView] = []
     private var answer: ((ConflictChoice, Bool) -> Void)?
+    private weak var defaultButton: NSButton?
 
     static let minSize = NSSize(width: 600, height: 336)
 
@@ -207,12 +208,16 @@ final class ClashSheet: NSObject {
             b.toolTip = tooltip(c)
             b.autoresizingMask = [.minXMargin]
             // ↩ is Keep Both: nothing is lost whatever was chosen without reading.
-            if c == .keepBoth { b.keyEquivalent = "\r" }
+            if c == .keepBoth {
+                b.keyEquivalent = "\r"
+                defaultButton = b
+            }
             if c == .replace { b.hasDestructiveAction = true }
             buttons.insert((c, b), at: 0)
             v.addSubview(b)
         }
         v.frame.size.height = Self.minSize.height
+        if let b = defaultButton?.cell as? NSButtonCell { panel.defaultButtonCell = b }
     }
 
     /// Previews: Quick Look thumbnails in the background, the icon until then (and for folders).
@@ -256,7 +261,8 @@ final class ClashSheet: NSObject {
         var out: [String: Any] = [:]
         for (k, l) in labels { out[k] = l.stringValue }
         out["buttons"] = buttons.map { $0.1.title }
-        out["defaultButton"] = buttons.first { $0.1.keyEquivalent == "\r" }?.1.title ?? ""
+        // The button ↩ presses: the window's default button cell.
+        out["defaultButton"] = panel.defaultButtonCell?.title ?? ""
         out["apply"] = applyBox.isHidden ? "" : applyBox.title
         out["applyOn"] = applyBox.state == .on
         out["bothFolders"] = clash.bothFolders

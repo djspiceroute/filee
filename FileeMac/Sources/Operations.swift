@@ -22,6 +22,19 @@ final class OperationCenter {
     var qaNoTrashFolders: Set<String> = []
     /// Set by QA: answers the "Delete immediately?" question without a dialog.
     var qaConfirmDelete: Bool?
+    /// Set by QA: a pause before each item of a transfer, so a step finds it still running.
+    var qaPauseBeforeItem: TimeInterval = 0
+
+    /// The record of running transfers, for recovery after a crash (SPEC 5.6).
+    lazy var journal = TransferJournal(folder: AppDelegate.shared.config.journalURL)
+    /// Run when the transfers they wait for have stopped: a quit or an eject that chose to wait (SPEC 5.6).
+    var waiters: [(ready: () -> Bool, run: () -> Void)] = []
+    /// Why a transfer was stopped from outside (its disk is being ejected), shown on its row.
+    var stopReasons: [ObjectIdentifier: String] = [:]
+
+    init() {
+        watchUnmounts()
+    }
 
     private var window: BrowserWindowController? { AppDelegate.shared.activeWindow }
 
@@ -47,6 +60,8 @@ final class OperationCenter {
     func transfer(_ mode: Transfer.Mode, _ sources: [String], into folder: String, completion: (([String]) -> Void)? = nil) {
         guard !sources.isEmpty, !refuseIfReadOnly() else { return }
         let t = Transfer(mode: mode, sources: sources, into: folder)
+        if Theme.settings.transferRecovery { t.journal = journal }
+        t.pauseBeforeEachItem = qaPauseBeforeItem
         t.resolveConflict = { [weak self] name in
             if let c = self?.autoConflict ?? Theme.settings.defaultConflictChoice { return (c, true) }
             var answer: (ConflictChoice, Bool) = (.stop, false)
@@ -85,11 +100,14 @@ final class OperationCenter {
                 fill(nil)
                 guard let self else { return }
                 self.running.removeAll { $0 === t }
+                let stopped = self.stopReasons.removeValue(forKey: ObjectIdentifier(t))
                 LiveState.publish()
                 if let record { self.undoStack.push(record) }
                 let verb = mode == .copy ? "Copied" : "Moved"
                 // The transfer row already shows the result in place — no need for a second, duplicate toast.
-                if !t.errors.isEmpty {
+                if let stopped {
+                    panel?.finish(t, text: "⏏ \(stopped) · \(Format.items(t.results.count)) done", error: true, sticky: true)
+                } else if !t.errors.isEmpty {
                     let text = "❌ " + t.errors.prefix(3).joined(separator: " · ")
                     panel?.finish(t, text: text, error: true, sticky: true)
                 } else if t.cancel.isCancelled {
@@ -101,6 +119,7 @@ final class OperationCenter {
                 }
                 self.touched([folder] + (mode == .move ? sourceFolders : []))
                 completion?(t.results)
+                self.runWaiters()
             }
         }
     }

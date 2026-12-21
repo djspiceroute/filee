@@ -22,6 +22,10 @@ final class ClashSheet: NSObject {
     private weak var defaultButton: NSButton?
 
     static let minSize = NSSize(width: 600, height: 336)
+    /// Without the "Do this for the other N clashes" box (nothing else to answer) the buttons move up into its row.
+    static let compactSize = NSSize(width: 600, height: 290)
+    static func showsApplyBox(_ clash: Clash) -> Bool { clash.insideMerge || clash.remaining > 0 }
+    private var size: NSSize { Self.showsApplyBox(clash) ? Self.minSize : Self.compactSize }
 
     /// Shows the sheet on `window` (or as a panel of its own without one) and calls `done` once, on main.
     @discardableResult
@@ -41,12 +45,12 @@ final class ClashSheet: NSObject {
         self.clash = clash
         self.mode = mode
         answer = done
-        panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.minSize), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.showsApplyBox(clash) ? Self.minSize : Self.compactSize), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         super.init()
         panel.title = "Name clash"
-        panel.contentMinSize = Self.minSize
+        panel.contentMinSize = size
         build()
-        if let size = AppDelegate.shared.panelSize("clashSheet", min: Self.minSize, window: panel) { panel.setContentSize(size) }
+        if let saved = AppDelegate.shared.panelSize("clashSheet", min: size, window: panel) { panel.setContentSize(saved) }
         loadThumbnails()
     }
 
@@ -186,12 +190,13 @@ final class ClashSheet: NSObject {
         applyBox.frame = NSRect(x: 20, y: 236, width: w - 40, height: 20)
         applyBox.autoresizingMask = [.width]
         // Only when there is something else it would answer.
-        applyBox.isHidden = !clash.insideMerge && clash.remaining == 0
+        applyBox.isHidden = !Self.showsApplyBox(clash)
+        let buttonY: CGFloat = applyBox.isHidden ? 238 : 284
         v.addSubview(applyBox)
 
         let stop = NSButton(title: "Stop", target: self, action: #selector(press(_:)))
         stop.keyEquivalent = "\u{1b}"
-        stop.frame = NSRect(x: 20, y: 284, width: 84, height: 30)
+        stop.frame = NSRect(x: 20, y: buttonY, width: 84, height: 30)
         stop.toolTip = tooltip(.stop)
         stop.autoresizingMask = [.maxXMargin]
         buttons.append((.stop, stop))
@@ -203,7 +208,7 @@ final class ClashSheet: NSObject {
             b.sizeToFit()
             let bw = max(84, b.frame.width + 8)
             x -= bw
-            b.frame = NSRect(x: x, y: 284, width: bw, height: 30)
+            b.frame = NSRect(x: x, y: buttonY, width: bw, height: 30)
             x -= 8
             b.toolTip = tooltip(c)
             b.autoresizingMask = [.minXMargin]
@@ -216,7 +221,7 @@ final class ClashSheet: NSObject {
             buttons.insert((c, b), at: 0)
             v.addSubview(b)
         }
-        v.frame.size.height = Self.minSize.height
+        v.frame.size.height = size.height
         if let b = defaultButton?.cell as? NSButtonCell { panel.defaultButtonCell = b }
     }
 

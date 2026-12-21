@@ -197,19 +197,22 @@ final class QAHarness {
         }
     }
 
-    /// The window number of a menu of Filee's open on screen (the pop-up menu level), nil when none is.
+    /// The window number of a menu of Filee's open on screen: AppKit's own menu window (in NSApp.windows, at the pop-up
+    /// menu level or a menu class), else the window server's list. Nil when none is.
     static func menuWindowNumber() -> Int? {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let pid = Int(ProcessInfo.processInfo.processIdentifier)
-        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        return list.first { ($0[kCGWindowOwnerPID as String] as? Int) == pid && ($0[kCGWindowLayer as String] as? Int) == level }?[kCGWindowNumber as String] as? Int
+        let menuLevel = NSWindow.Level.popUpMenu.rawValue
+        if let w = NSApp.windows.first(where: { $0.isVisible && ($0.level.rawValue == menuLevel || String(describing: type(of: $0)).contains("Menu")) }) {
+            return w.windowNumber
+        }
+        guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        let pid = (ProcessInfo.processInfo.processIdentifier as NSNumber).intValue
+        return list.first { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.intValue == pid
+            && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == menuLevel }?[kCGWindowNumber as String] as? Int
     }
 
-    /// The window layers of Filee's windows on screen (QA: what a menu shot saw).
-    static func ownWindowLayers() -> [Int] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
-        let pid = Int(ProcessInfo.processInfo.processIdentifier)
-        return list.filter { ($0[kCGWindowOwnerPID as String] as? Int) == pid }.compactMap { $0[kCGWindowLayer as String] as? Int }
+    /// QA: Filee's windows while a menu shot waits (class and level), to tell why no menu window was found.
+    static func ownWindowLayers() -> [String] {
+        NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))@\($0.level.rawValue)" }
     }
 
     /// Every item of a menu and its submenus.
@@ -868,7 +871,7 @@ final class QAHarness {
             try? FileManager.default.removeItem(at: png)
             let start = ProcessInfo.processInfo.systemUptime
             var asked = false
-            var layers = Set<Int>()
+            var layers = Set<String>()
             let timer = Timer(timeInterval: 0.1, repeats: true) { t in
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
                 layers.formUnion(Self.ownWindowLayers())

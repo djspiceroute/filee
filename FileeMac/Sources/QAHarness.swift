@@ -888,7 +888,9 @@ final class QAHarness {
                 return img === Icons.symbol(name, size: MenuImages.iconSize)
             }
             let choices = items.filter { MenuIcons.isChoice(command: MenuImages.command(of: $0)) }
-            let missing = items.filter { $0.image == nil && !MenuIcons.isChoice(command: MenuImages.command(of: $0)) }.map(\.title)
+            // A greyed line that only says something (Sort By's "Kept for This Folder") is a label, not an item: no icon.
+            let missing = items.filter { $0.image == nil && !MenuIcons.isChoice(command: MenuImages.command(of: $0))
+                && ($0.action != nil || $0.submenu != nil) }.map(\.title)
             let choiceWithIcon = choices.filter { $0.image != nil }.map(\.title)
             let bar = NSApp.mainMenu.map { allItems($0).filter { !$0.isSeparatorItem } } ?? []
             let barOurs = bar.filter { item in

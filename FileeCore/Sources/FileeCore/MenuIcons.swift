@@ -46,6 +46,13 @@ public enum MenuIcons {
         "toggleFavouritePath": "star",
         "folderSizes": "chart.pie",
         "collapseGroups": "arrow.down.right.and.arrow.up.left", "expandGroups": "arrow.up.left.and.arrow.down.right",
+        // Quick Actions (SPEC 5.10), by file type.
+        "quick.shrinkPDF": "arrow.down.doc", "quick.combinePDFs": "doc.on.doc", "quick.resizeImages": "photo.fill",
+        "quick.removeLocation": "map", "quick.makeVideoSmaller": "film",
+        // Sort per folder (roadmap item 39) and Compare Panes (SPEC 3.8).
+        "sortReset": "arrow.uturn.backward", "sortUseAsDefault": "checkmark.square",
+        "comparePanes": "notequal.circle", "compareSelectDifferences": "checkmark.square",
+        "compareDifferencesOnly": "line.3.horizontal.decrease",
     ]
 
     /// Items without a command (folder, sidebar, tab and drive menus; submenu titles), by title: the title without
@@ -74,6 +81,10 @@ public enum MenuIcons {
         // Submenus.
         "New": "plus.circle", "View": "square.grid.2x2", "Sort By": "arrow.up.arrow.down", "Group By": "square.stack",
         "Copy As": "link", "Naming": "textformat", "Tools": "wrench.and.screwdriver", "Share": "square.and.arrow.up",
+        "Quick Actions": "bolt", "Resize Images": "photo.fill", "Make Video Smaller": "film", "Compare": "notequal.circle",
+        // A workspace's sidebar row (SPEC 3.7).
+        "Open Workspace": "arrow.up.right.square", "Update with This Window": "arrow.clockwise",
+        "Rename": "character.cursor.ibeam", "Delete Workspace": "trash", "Manage Workspaces": "gearshape",
     ]
 
     /// Commands whose items are 1 choice of a list: no icon, the check mark says which is on.

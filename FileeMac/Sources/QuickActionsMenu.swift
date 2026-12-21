@@ -66,7 +66,6 @@ extension BrowserWindowController {
             let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = [id] + (args.map { [$0] } ?? [])
-            it.image = Icons.symbol(Self.quickIcon(id), size: 14)
             target.addItem(it)
         }
         let count = items.count > 1 ? " (\(items.count) files)" : ""
@@ -77,12 +76,10 @@ extension BrowserWindowController {
                 sizes.autoenablesItems = false
                 for s in ImageSize.allCases { add(s.title, a.command, args: String(s.rawValue), to: sizes) }
                 let it = NSMenuItem(title: a.title, action: nil, keyEquivalent: "")
-                it.image = Icons.symbol(Self.quickIcon(a.command), size: 14)
                 it.submenu = sizes
                 menu.addItem(it)
             case .makeVideoSmaller:
                 let it = NSMenuItem(title: a.title, action: nil, keyEquivalent: "")
-                it.image = Icons.symbol(Self.quickIcon(a.command), size: 14)
                 it.submenu = videoSizesMenu(items.map(\.path))
                 menu.addItem(it)
             case .convertToJPEG:
@@ -92,7 +89,6 @@ extension BrowserWindowController {
             }
         }
         let item = NSMenuItem(title: "Quick Actions", action: nil, keyEquivalent: "")
-        item.image = Icons.symbol("bolt", size: 14)
         item.submenu = menu
         return item
     }
@@ -116,26 +112,12 @@ extension BrowserWindowController {
             let it = NSMenuItem(title: t.title, action: #selector(runCommand(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = [QuickAction.makeVideoSmaller.command, String(t.rawValue)]
-            it.image = Icons.symbol("film", size: 14)
             menu.addItem(it)
             items.append((t, it))
         }
         refresh()
         cache.load(paths) { refresh() }
         return menu
-    }
-
-    static func quickIcon(_ command: String) -> String {
-        switch command {
-        case "quick.shrinkPDF": return "arrow.down.doc"
-        case "quick.combinePDFs": return "doc.on.doc"
-        case "convertToJPEG": return "photo"
-        case "quick.resizeImages": return "photo.fill"
-        case "quick.removeLocation": return "map"
-        case "createPDF": return "doc.text"
-        case "quick.makeVideoSmaller": return "film"
-        default: return "bolt"
-        }
     }
 
     /// Runs a Quick Action on the active pane's selection: "quick.shrinkPDF", "quick.combinePDFs",

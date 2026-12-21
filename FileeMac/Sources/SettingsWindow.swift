@@ -81,6 +81,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var searchScopePopup: NSPopUpButton?
     private var searchEnginePopup: NSPopUpButton?
     private var searchLimitPopup: NSPopUpButton?
+    private var searchContentsSwitchToggle: NSSwitch?
+    private var selectPatternModePopup: NSPopUpButton?
     private let searchScopeOptions = ["mac", "home", "folder"]
     private let searchEngineOptions = ["spotlight", "walk"]
     private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
@@ -235,6 +237,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let idx = searchScopeOptions.firstIndex(of: Theme.settings.searchScope) { searchScopePopup?.selectItem(at: idx) }
         searchEnginePopup?.selectItem(at: Theme.settings.searchEngine == "walk" ? 1 : 0)
         searchLimitPopup?.selectItem(at: searchLimitOptions.lastIndex { $0 <= Theme.settings.searchLimit } ?? 2)
+        searchContentsSwitchToggle?.state = Theme.settings.searchContentsSwitch ? .on : .off
+        selectPatternModePopup?.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
@@ -385,6 +389,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.springLoadedFolders,
                 store: { self.springLoadedSwitch = $0 },
                 action: #selector(toggleSpringLoadedFolders(_:))),
+            labeledPicker(
+                title: "Select by Pattern starts with:",
+                options: [("wildcard", "Wildcards (*.pdf)"), ("regex", "Regular expression")],
+                initial: Theme.settings.selectPatternMode,
+                store: { self.selectPatternModePopup = $0 },
+                action: #selector(changeSelectPatternMode(_:))),
             columnsRow(),
         ])
         panes["sidebar"] = paneView(title: "Sidebar", rows: [
@@ -501,6 +511,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: searchLimitOptions.contains(Theme.settings.searchLimit) ? Theme.settings.searchLimit : 5000,
                 store: { self.searchLimitPopup = $0 },
                 action: #selector(changeSearchLimit(_:))),
+            labeledSwitch(
+                title: "Names / Contents switch",
+                caption: "A switch beside the search box: Contents looks for the words inside files, as typing "
+                    + "text:word does. It uses Spotlight's index, so network shares and temporary folders find nothing.",
+                initial: Theme.settings.searchContentsSwitch,
+                store: { self.searchContentsSwitchToggle = $0 },
+                action: #selector(toggleSearchContentsSwitch(_:))),
             captionRow("Type in the search box (⌥⌘S, or Search in the command bar): words match names, and filters narrow "
                 + "the results: ext:pdf, type:folder, in:~/Projects, size:>10mb, modified:<7d, text:word (inside files, "
                 + "Spotlight only), path:part, re:regex. A walk needs a folder: the whole Mac is always searched with Spotlight. "
@@ -1238,6 +1255,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     @objc private func changeSearchEngine(_ sender: NSPopUpButton) {
         let v = searchEngineOptions[max(0, sender.indexOfSelectedItem)]
         AppDelegate.shared.updateSettings { $0.searchEngine = v }
+    }
+
+    @objc private func toggleSearchContentsSwitch(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.searchContentsSwitch = sender.state == .on }
+    }
+
+    @objc private func changeSelectPatternMode(_ sender: NSPopUpButton) {
+        let v = sender.indexOfSelectedItem == 1 ? "regex" : "wildcard"
+        AppDelegate.shared.updateSettings { $0.selectPatternMode = v }
     }
 
     @objc private func changeSearchLimit(_ sender: NSPopUpButton) {

@@ -750,6 +750,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "selectAll":
             pane.focusContent()
             NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: pane.fileView.focusTarget, from: nil)
+        case "selectPattern":
+            guard !pane.folderModel.visible.isEmpty else { return beep() }
+            SelectPatternSheet.show(in: self, pane: pane)
+        case "invertSelection":
+            guard !pane.folderModel.visible.isEmpty else { return beep() }
+            pane.invertSelection()
         case "stackAdd":
             let sel = pane.selectedItems.map(\.path)
             guard !sel.isEmpty else { return beep() }
@@ -1185,6 +1191,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "up": return activePane.path != "/" || activePane.folderModel.isSearch
         case "showInFolder": return hasSelection && activePane.folderModel.isSearch
         case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
+        case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         default: return true
         }
     }
@@ -1370,6 +1377,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if let sort = commandBarMenu("sortMenu") { submenu("Sort By", sort) }
             add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
             add("Reload", "reload")
+            menu.addItem(.separator())
+            add("Select All", "selectAll")
+            add("Select by Pattern…", "selectPattern")
+            add("Invert Selection", "invertSelection")
             menu.addItem(.separator())
             add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
             if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }

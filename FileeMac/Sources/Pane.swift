@@ -501,9 +501,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageIcon.imageScaling = .scaleProportionallyUpOrDown
         messageIcon.contentTintColor = Theme.muted
         messageIcon.isHidden = true
+        searchSwitch.target = self
+        searchSwitch.action = #selector(searchSwitchChanged)
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
@@ -723,7 +725,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The row tabStrip and typeBar share only fully collapses when both are hidden — typeBar can be
         // showing its type-filter buttons even with a single (hidden) tab, and still needs the row.
         let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabH
-        let countW = min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + 12)
+        // Editing a search: the Names / Contents switch takes the count's place.
+        let switchShown = rowShown && editingSearch && Theme.settings.searchContentsSwitch
+        searchSwitch.isHidden = !switchShown
+        let switchSize = searchSwitch.fittingSize
+        let countW = switchShown ? ceil(switchSize.width) + 12
+            : min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + 12)
         let countH = ceil(Theme.listSize * 1.3)
         let fieldH = (Theme.listSize * 1.35).rounded()
         // Below navMinWidth, Back/Forward/Up step aside and the crumbs/path field take the full row, as before.
@@ -743,7 +750,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
         countLabel.frame = NSRect(x: b.width - countW - 6, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
-        countLabel.isHidden = !rowShown
+        countLabel.isHidden = !rowShown || switchShown
+        if switchShown {
+            searchSwitch.frame = NSRect(x: b.width - countW + 0, y: tabTop + tabRowH + ((pathH - switchSize.height) / 2).rounded(),
+                                        width: ceil(switchSize.width), height: switchSize.height)
+        }
         if !rowShown {
             crumbs.isHidden = true
             pathField.isHidden = true
@@ -1149,6 +1160,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 action = ("Clear Filter", { [weak self] in self?.clearFilter() })
             } else if m.visible.isEmpty, !s.finished {
                 messageLabel.stringValue = "Searching \(s.scopeTitle)…"
+            } else if m.visible.isEmpty, !s.query.text.isEmpty {
+                // Contents (text:): only what Spotlight indexed can be found, so say where it doesn't look.
+                messageLabel.stringValue = "Nothing found inside files for “\(s.spec.text.singleLine)” in \(s.scopeTitle). "
+                    + "Contents come from Spotlight's index: network shares, temporary folders and files it can't read aren't in it."
+                let names = SearchQuery.namesText(s.spec.text)
+                action = ("Search Names Instead", { [weak self] in
+                    self?.search(SearchSpec(text: names, base: s.spec.base))
+                })
             } else if m.visible.isEmpty {
                 messageLabel.stringValue = "Nothing found for “\(s.spec.text.singleLine)” in \(s.scopeTitle)"
                 if s.engine == .spotlight, !s.scopes.isEmpty, !s.query.needsSpotlight {
@@ -1287,6 +1306,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         loadCurrent(select: tab.placeSelection[model.historyKey] ?? [])
         if let problems = model.diskSearch?.query.problems, !problems.isEmpty {
             window.showMessage("Not understood: " + problems.joined(separator: ", "), error: true)
+        } else if let ds = model.diskSearch, !ds.query.text.isEmpty,
+                  let spot = SearchQuery.contentsBlindSpot(scopes: ds.scopes, isLocal: DiskSearch.isLocal) {
+            window.showMessage("Spotlight doesn't index \(spot.abbreviatingHome): words inside its files can't be found",
+                               detail: "Temporary folders and network shares aren't in Spotlight's index. Search names instead.")
         }
         window.stateChanged()
     }
@@ -1306,14 +1329,70 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         syncPathRow()
         pathField.font = Theme.listFont()
         pathField.textColor = Theme.fg
-        pathField.placeholderString = "Search the Mac: name, ext:pdf, in:~/Folder, size:>10mb, modified:<7d, text:word"
-        pathField.stringValue = prefill ?? folderModel.search?.text ?? ""
+        var text = prefill ?? folderModel.search?.text ?? ""
+        // Names / Contents: a search typed as text: words opens on Contents, with the words shown plain.
+        let contents = Theme.settings.searchContentsSwitch && SearchQuery.field(of: text) == .contents
+        if contents { text = SearchQuery.namesText(text) }
+        searchSwitch.selectedSegment = contents ? 1 : 0
+        searchPlaceholder()
+        layout()
+        pathField.stringValue = text
         container.window?.makeFirstResponder(pathField)
         let length = (pathField.stringValue as NSString).length
         pathField.currentEditor()?.selectedRange = prefill == nil ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0)
     }
 
     private(set) var editingSearch = false
+
+    /// The search box's Names / Contents switch (roadmap item 5, settings.json `searchContentsSwitch`). Contents
+    /// sends plain words as text: (inside the files, Spotlight's index). It never takes the keys: the box stays edited.
+    let searchSwitch: NSSegmentedControl = {
+        let c = NSSegmentedControl(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
+        c.selectedSegment = 0
+        c.controlSize = .small
+        c.segmentStyle = .rounded
+        c.refusesFirstResponder = true
+        c.setToolTip("Match the words against file names", forSegment: 0)
+        c.setToolTip("Look for the words inside files (Spotlight's index): the same as typing text:word", forSegment: 1)
+        c.setAccessibilityLabel("Search in names or contents")
+        c.isHidden = true
+        return c
+    }()
+
+    var searchingContents: Bool { Theme.settings.searchContentsSwitch && searchSwitch.selectedSegment == 1 }
+
+    private func searchPlaceholder() {
+        // On the cell: the control's own setter may end an edit in progress (the switch is clicked while typing).
+        (pathField.cell as? NSTextFieldCell)?.placeholderString = searchingContents
+            ? "Words inside files (Spotlight's index), plus filters: ext:pdf, in:~/Folder, modified:<7d"
+            : "Search the Mac: name, ext:pdf, in:~/Folder, size:>10mb, modified:<7d, text:word"
+    }
+
+    @objc private func searchSwitchChanged() {
+        // A click on the switch keeps the box open, whatever in here makes the field editor resign (QA, 21st December
+        // 2026: the box closed on the click, and Return then searched names).
+        switchClickedAt = Date()
+        keepSearchOpen = true
+        defer { keepSearchOpen = false }
+        searchPlaceholder()
+        pathField.needsDisplay = true
+        if searchingContents {
+            window.showMessage("Contents: words inside files, from Spotlight's index",
+                               detail: "Same as typing text:word. Folders Spotlight doesn't index (network shares, temporary folders) find nothing.")
+        }
+        refocusSearch()
+    }
+
+    private var keepSearchOpen = false
+    private var switchClickedAt = Date.distantPast
+
+    /// The box edited again, the caret after the text, if the switch's click took the keys.
+    private func refocusSearch() {
+        guard editingSearch, pathField.isEditable, pathField.currentEditor() == nil else { return }
+        container.window?.makeFirstResponder(pathField)
+        let length = (pathField.stringValue as NSString).length
+        pathField.currentEditor()?.selectedRange = NSRange(location: length, length: 0)
+    }
 
     /// A click on a folder in the path: go there and select the folder we came from, as ⌘↑ does.
     private func goFromCrumb(_ folder: String) {
@@ -1500,6 +1579,26 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     var hasSelection: Bool { fileView.hasSelection }
     var targetFolder: String { fileView.targetFolder }
 
+    /// Select by Pattern: these paths, alone or added to what is selected. The first one scrolls into view.
+    func selectByPattern(_ paths: [String], adding: Bool) {
+        window.activate(pane: index)
+        var all = paths
+        if adding, hasSelection {
+            let have = Set(paths)
+            all = selectedItems.map(\.path).filter { !have.contains($0) } + paths
+        }
+        fileView.select(paths: all, scroll: true)
+        focusContent()
+        window.showMessage("Selected \(Format.items(all.count))")
+    }
+
+    /// Edit > Invert Selection: every name the list shows that isn't selected, and none that is.
+    func invertSelection() {
+        let selected = Set(selectedItems.map(\.path))
+        fileView.select(paths: folderModel.visible.map(\.path).filter { !selected.contains($0) }, scroll: false)
+        focusContent()
+    }
+
     // MARK: Filter (decision 17)
 
     func fileView(typed text: String) -> Bool {
@@ -1608,6 +1707,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     private func endPathEdit() {
         editingSearch = false
+        searchSwitch.isHidden = true
+        defer { layout() }
         pathField.placeholderString = nil
         pathField.isEditable = false
         pathField.isSelectable = false
@@ -1622,7 +1723,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
             if editingSearch {
-                let text = pathField.stringValue
+                let typed = pathField.stringValue
+                let text = searchingContents ? SearchQuery.contentsText(typed) : typed
                 endPathEdit()
                 search(SearchSpec(text: text, base: path))
                 return true
@@ -1662,7 +1764,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        if (obj.object as? NSTextField) === pathField, pathField.isEditable { endPathEdit() }
+        guard (obj.object as? NSTextField) === pathField, pathField.isEditable else { return }
+        if editingSearch, keepSearchOpen || Date().timeIntervalSince(switchClickedAt) < 0.5 {
+            if ProcessInfo.processInfo.environment["FILEE_QA"] != nil {
+                NSLog("QA search box: end of edit after the switch, first responder %@", String(describing: container.window?.firstResponder))
+            }
+            DispatchQueue.main.async { [weak self] in self?.refocusSearch() }
+            return
+        }
+        endPathEdit()
     }
 
     /// Tab completion: the longest common start of the folders that match what is typed.

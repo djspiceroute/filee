@@ -8,6 +8,15 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Edit > Select by Pattern…** (⌃⌘A, also on the empty-space right-click):
+  wildcards (`*.pdf`, `*.jpg; *.png`) or a regular expression, Case sensitive,
+  Add to selection, and the count as you type. Slow regular expressions stop
+  within 1 s instead of hanging. **Edit > Invert Selection** joins it.
+  Settings > Browser: which kind it starts with.
+- **Names / Contents** switch beside the search box: Contents looks for the
+  words inside files (the same as `text:word`), and explains when Spotlight
+  doesn't index the folder, with Search Names Instead. Settings > Search turns
+  the switch off. `qa.py --only select`.
 - **`./release.sh`** makes a release DMG (`build/release/Filee-<version>.dmg`,
   with a `.sha256` and `release.json`). With a Developer ID and a `notarytool`
   keychain profile it signs, notarises and staples the app and the DMG and

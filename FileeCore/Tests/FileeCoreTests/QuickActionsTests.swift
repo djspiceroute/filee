@@ -120,9 +120,10 @@ final class QuickActionsTests: XCTestCase {
         XCTAssertEqual(PDFDocument(url: URL(fileURLWithPath: out))?.pageCount, 2)
         XCTAssertEqual(try digest(src), before, "the original is untouched")
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: dir).contains { $0.hasPrefix(".filee-quick-") })
-        // Shrinking the small one again gains nothing: skipped, nothing written.
-        XCTAssertEqual(try QuickWork.shrinkPDF(out), .skipped("scan (smaller).pdf is already as small as it gets"))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir).filter { !$0.hasPrefix(".") }.count, 2)
+        // A PDF without images has nothing to gain: skipped, nothing written.
+        try QuickFixtures.plainPDF(path("plain.pdf"))
+        XCTAssertEqual(try QuickWork.shrinkPDF(path("plain.pdf")), .skipped("plain.pdf is already as small as it gets"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir).sorted(), ["plain.pdf", "scan (smaller).pdf", "scan.pdf"])
     }
 
     func testCombinePDFsKeepsEveryPageInOrder() throws {

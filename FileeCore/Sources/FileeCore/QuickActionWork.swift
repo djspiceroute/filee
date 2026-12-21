@@ -383,6 +383,17 @@ public enum QuickFixtures {
         ctx.closePDF()
     }
 
+    /// A 1-page PDF of shapes only (no images): nothing for Shrink PDF to gain.
+    public static func plainPDF(_ path: String) throws {
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let ctx = CGContext(URL(fileURLWithPath: path) as CFURL, mediaBox: &box, nil) else { throw OperationError.failed("Fixture", path) }
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.3, blue: 0.8, alpha: 1))
+        ctx.fill(CGRect(x: 72, y: 600, width: 468, height: 120))
+        ctx.endPDFPage()
+        ctx.closePDF()
+    }
+
     /// An H.264 .mov (or .mp4) of moving noise at a high bit rate, with no sound.
     public static func video(_ path: String, width: Int, height: Int, seconds: Double, fps: Int = 24) throws {
         let url = URL(fileURLWithPath: path)

@@ -857,7 +857,7 @@ final class QAHarness {
             done()
 
         case "quick":
-            // Quick Actions (SPEC 5.10). "fixtures": a folder to fill with scan.pdf, letter.pdf, photo.jpg and pic.png
+            // Quick Actions (SPEC 5.10). "fixtures": a folder to fill with scan.pdf, letter.pdf, plain.pdf (no images), photo.jpg and pic.png
             // (both with a location), clip.mov (1920 x 1080, 2 s) and notes.txt. "videoTitles": the right-click menu's
             // Make Video Smaller sizes once their estimates are read (prefix per row). "run": a command id ("args",
             // "pauseMs" before each video), waiting for the work unless it's a video (that's the queue's). "file": a
@@ -868,6 +868,7 @@ final class QAHarness {
                     func f(_ n: String) -> String { (folder as NSString).appendingPathComponent(n) }
                     try QuickFixtures.pdf(f("scan.pdf"), pages: 2)
                     try QuickFixtures.pdf(f("letter.pdf"), pages: 1)
+                    try QuickFixtures.plainPDF(f("plain.pdf"))
                     try QuickFixtures.photo(f("photo.jpg"), width: 2000, height: 1000, gps: true)
                     try QuickFixtures.photo(f("pic.png"), width: 800, height: 600, gps: true, type: .png)
                     try QuickFixtures.video(f("clip.mov"), width: 1920, height: 1080, seconds: 2)

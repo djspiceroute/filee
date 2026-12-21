@@ -504,7 +504,9 @@ final class QAHarness {
         case "verifyPickers":
             // Settings > Actions: Verify copies and Verify with, as drawn, against "want" (verifyCopies,
             // verifyAlgorithm, algorithmEnabled).
+            // refresh(): the pane may already sit in a window (settingsShots), where qaPane leaves it as it is.
             _ = SettingsWindowController.shared.qaPane("actions")
+            SettingsWindowController.shared.refresh()
             let drawn = SettingsWindowController.shared.qaVerifyPickers
             let want = step["want"] as? [String: Any] ?? [:]
             let ok = want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }

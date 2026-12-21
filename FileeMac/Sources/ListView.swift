@@ -202,6 +202,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         buildColumns()
         styleChanged()
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         // Pane resized: the columns fit again.
         scroll.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak self] _ in
@@ -331,6 +332,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             }
         }
         var t = Profile.mark("nodes", t0)
+        // Changed on disk: the cloud statuses on screen are read again as their rows draw.
+        if reloaded, CloudStatusCache.shared.hasEntries { CloudStatusCache.shared.expire(roots.map(\.item.path)) }
         outline.reloadData()
         t = Profile.mark("reloadData", t)
         restoringExpansion = true
@@ -421,6 +424,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             // Cut, waiting for a paste: the whole name fades (Windows Explorer).
             cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
+            cell.showCloud(CloudStatusCache.shared.badge(for: it))
             return cell
         }
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? TextCellView) ?? {
@@ -678,6 +682,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         cell.name.isEditable = true
         cell.name.isSelectable = true
         cell.name.textColor = Theme.fg
+        // The whole column for the new name: the cloud badge comes back when the row draws again.
+        cell.showCloud(nil)
+        cell.layoutSubtreeIfNeeded()
         outline.window?.makeFirstResponder(cell.name)
         if let editor = cell.name.currentEditor() {
             let stem = node.item.isFolder ? node.item.name : node.item.stem
@@ -772,6 +779,19 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     func qaLift(_ paths: [String]) {
         liftedPaths = Set(paths)
         setLifted(true)
+    }
+
+    /// Cloud statuses read in the background: the name cells of those rows on screen draw their badge again.
+    @objc private func cloudChanged(_ n: Notification) {
+        guard editingNode == nil, let paths = n.userInfo?["paths"] as? Set<String> else { return }
+        let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+        let visible = outline.rows(in: outline.visibleRect)
+        guard col >= 0, visible.length > 0 else { return }
+        var rows = IndexSet()
+        for r in visible.location..<NSMaxRange(visible) {
+            if let node = outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
+        }
+        if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: col)) }
     }
 
     /// The copy fill moved on: the rows on screen redraw it.

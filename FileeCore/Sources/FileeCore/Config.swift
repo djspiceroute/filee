@@ -140,6 +140,12 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sidebarRecent: Bool
     /// The sidebar's Tags section: Finder's 7 tag colours; a click lists the files with that tag (Spotlight).
     public var sidebarTags: Bool
+    /// Cloud folders (iCloud Drive and every File Provider cloud: Dropbox, Google Drive, OneDrive…): a badge after the
+    /// name says cloud-only, downloading, uploading, in conflict, failing or shared (SPEC 3, Cloud status).
+    public var cloudBadges: Bool
+    /// Download Now and Remove Download in the right-click menu, the File menu and the top bar. Remove Download only
+    /// frees the local copy (macOS evicts it); it never deletes the file.
+    public var cloudDownloads: Bool
 
     public init() {
         fontName = "System"
@@ -203,6 +209,8 @@ public struct Settings: Codable, Equatable, Sendable {
         locationProviderIcons = false
         sidebarRecent = true
         sidebarTags = true
+        cloudBadges = true
+        cloudDownloads = true
         toolbarLabels = false
         infoChecksums = true
         infoChecksumAlgorithm = ChecksumAlgorithm.sha256.rawValue
@@ -270,6 +278,8 @@ public struct Settings: Codable, Equatable, Sendable {
         locationProviderIcons = try c.decodeIfPresent(Bool.self, forKey: .locationProviderIcons) ?? d.locationProviderIcons
         sidebarRecent = try c.decodeIfPresent(Bool.self, forKey: .sidebarRecent) ?? d.sidebarRecent
         sidebarTags = try c.decodeIfPresent(Bool.self, forKey: .sidebarTags) ?? d.sidebarTags
+        cloudBadges = try c.decodeIfPresent(Bool.self, forKey: .cloudBadges) ?? d.cloudBadges
+        cloudDownloads = try c.decodeIfPresent(Bool.self, forKey: .cloudDownloads) ?? d.cloudDownloads
         toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
         infoChecksums = try c.decodeIfPresent(Bool.self, forKey: .infoChecksums) ?? d.infoChecksums
         let algorithm = try c.decodeIfPresent(String.self, forKey: .infoChecksumAlgorithm)
@@ -295,6 +305,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
         // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
+        // cloudBadges, cloudDownloads: cloud status badges and Download Now / Remove Download (Settings > Cloud).
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
         // infoChecksums, infoChecksumAlgorithm (sha256, sha1 or md5), infoEditPermissions: Get Info (Settings > Features).
 

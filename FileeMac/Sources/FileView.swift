@@ -183,6 +183,8 @@ final class NameCellView: NSTableCellView {
     let dot = ColorView(Theme.accent)
     let icon = NSImageView()
     let name = NSTextField(labelWithString: "")
+    /// Cloud status after the name (SPEC 3, Cloud status): hidden outside cloud folders and when all is synced.
+    let cloud = CloudBadgeView()
     var indent: CGFloat = 0
 
     override init(frame: NSRect) {
@@ -197,8 +199,17 @@ final class NameCellView: NSTableCellView {
         addSubview(dot)
         addSubview(icon)
         addSubview(name)
+        addSubview(cloud)
         imageView = icon
         textField = name
+    }
+
+    /// The size of the cloud badge at the list's zoom.
+    static var cloudSize: CGFloat { min(14, max(10, (Theme.listSize * 0.95).rounded())) }
+
+    func showCloud(_ badge: CloudStatus.Badge?) {
+        cloud.show(badge, size: Self.cloudSize, selected: backgroundStyle == .emphasized)
+        needsLayout = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -211,11 +222,19 @@ final class NameCellView: NSTableCellView {
         icon.frame = NSRect(x: 11, y: (h - iconSize) / 2, width: iconSize, height: iconSize)
         let x = icon.frame.maxX + 6
         let fh = name.intrinsicContentSize.height
-        name.frame = NSRect(x: x, y: (h - fh) / 2, width: max(0, bounds.width - x - 2), height: fh)
+        // The badge sits right after the name (a short name) or at the column's end (a long one, truncated before it).
+        let b = cloud.isHidden ? 0 : Self.cloudSize
+        let room = max(0, bounds.width - x - 2 - (b > 0 ? b + 5 : 0))
+        let nameWidth = b > 0 ? min(room, ceil(name.intrinsicContentSize.width) + 2) : room
+        name.frame = NSRect(x: x, y: (h - fh) / 2, width: nameWidth, height: fh)
+        cloud.frame = NSRect(x: name.frame.maxX + 4, y: (h - b) / 2, width: b, height: b)
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { name.textColor = backgroundStyle == .emphasized ? Theme.accentFillText : Theme.fg }
+        didSet {
+            name.textColor = backgroundStyle == .emphasized ? Theme.accentFillText : Theme.fg
+            cloud.setSelected(backgroundStyle == .emphasized)
+        }
     }
 }
 

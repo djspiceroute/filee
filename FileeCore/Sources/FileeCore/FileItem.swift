@@ -22,10 +22,13 @@ public struct FileItem: Hashable, Sendable {
     public var created: Double
     public var modified: Double
     public var added: Double
+    /// A cloud file or folder whose contents aren't on this Mac (SF_DATALESS): free from the listing's flags, so the
+    /// cloud-only badge shows before the full cloud status has been read.
+    public var isDataless: Bool
 
     public init(name: String, parent: String, kind: Kind, isHidden: Bool = false, isPackage: Bool = false,
                 targetIsDirectory: Bool = false, size: Int64 = 0, entryCount: Int = -1,
-                created: Double = 0, modified: Double = 0, added: Double = 0) {
+                created: Double = 0, modified: Double = 0, added: Double = 0, isDataless: Bool = false) {
         self.name = name
         self.parent = parent
         self.kind = kind
@@ -37,6 +40,7 @@ public struct FileItem: Hashable, Sendable {
         self.created = created
         self.modified = modified
         self.added = added
+        self.isDataless = isDataless
     }
 
     public var path: String { parent == "/" ? "/" + name : parent + "/" + name }

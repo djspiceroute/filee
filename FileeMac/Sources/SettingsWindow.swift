@@ -75,6 +75,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var providerIconsSwitch: NSSwitch?
     private var recentSwitch: NSSwitch?
     private var tagsSwitch: NSSwitch?
+    private var cloudBadgesSwitch: NSSwitch?
+    private var cloudDownloadsSwitch: NSSwitch?
     // Features pane, Size Browser
     private var sizeSkipPrivateSwitch: NSSwitch?
     private var sizeSkipFoldersField: NSTextField?
@@ -237,6 +239,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         providerIconsSwitch?.isEnabled = Theme.settings.sidebarLocations
         recentSwitch?.state = Theme.settings.sidebarRecent ? .on : .off
         tagsSwitch?.state = Theme.settings.sidebarTags ? .on : .off
+        cloudBadgesSwitch?.state = Theme.settings.cloudBadges ? .on : .off
+        cloudDownloadsSwitch?.state = Theme.settings.cloudDownloads ? .on : .off
         sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
         sizeSkipFoldersField?.stringValue = Self.foldersText(Theme.settings.sizeSkipFolders)
         sizeRefreshSlider?.doubleValue = Theme.settings.sizeRefreshDelay
@@ -633,6 +637,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.sidebarTags,
                 store: { self.tagsSwitch = $0 },
                 action: #selector(toggleSidebarTags(_:))),
+        ])
+        // Cloud status (SPEC 3): iCloud Drive and every File Provider cloud, through the same public macOS keys.
+        panes["cloud"] = paneView(title: "Cloud", rows: [
+            labeledSwitch(
+                title: "Cloud status badges",
+                caption: "In iCloud Drive, Dropbox, Google Drive, OneDrive and other cloud folders, an icon after the name "
+                    + "says the file is in the cloud only, downloading, uploading, in conflict, failing to sync or shared. "
+                    + "Files that are on this Mac and synced show none. Only the rows on screen are checked.",
+                initial: Theme.settings.cloudBadges,
+                store: { self.cloudBadgesSwitch = $0 },
+                action: #selector(toggleCloudBadges(_:))),
+            labeledSwitch(
+                title: "Download Now and Remove Download",
+                caption: "In the right-click menu, the File menu and the top bar (right-click it > Customize Toolbar to add "
+                    + "the Cloud buttons). Remove Download frees the space a downloaded file takes; the file stays in the "
+                    + "cloud, and a file with changes still to upload keeps its copy. Nothing is ever deleted.",
+                initial: Theme.settings.cloudDownloads,
+                store: { self.cloudDownloadsSwitch = $0 },
+                action: #selector(toggleCloudDownloads(_:))),
         ])
         // Icons: their own pane, so Appearance still fits a small screen (the panes don't scroll).
         panes["icons"] = paneView(title: "Icons", rows: [
@@ -1367,6 +1390,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.sidebarTags = sender.state == .on }
     }
 
+    @objc private func toggleCloudBadges(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.cloudBadges = sender.state == .on }
+    }
+
+    @objc private func toggleCloudDownloads(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.cloudDownloads = sender.state == .on }
+    }
+
     @objc private func toggleActivePaneEdge(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.activePaneEdge = sender.state == .on }
     }
@@ -1718,6 +1749,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "locationProviderIcons": return flip(providerIconsSwitch)
         case "sidebarRecent": return flip(recentSwitch)
         case "sidebarTags": return flip(tagsSwitch)
+        case "cloudBadges": return flip(cloudBadgesSwitch)
+        case "cloudDownloads": return flip(cloudDownloadsSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
         case "connectToServer": return flip(connectServerSwitch)
@@ -1783,6 +1816,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("appearance", "Appearance", "paintbrush"),
         ("panes", "Panes", "rectangle.split.2x1"),
         ("navigation", "Navigation", "map"),
+        ("cloud", "Cloud", "icloud"),
         ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
@@ -1792,7 +1826,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
         ("Filee", ["general", "window", "appearance", "access"]),
-        ("Browsing", ["browser", "sidebar", "panes", "navigation", "search"]),
+        ("Browsing", ["browser", "sidebar", "panes", "navigation", "cloud", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
     ]

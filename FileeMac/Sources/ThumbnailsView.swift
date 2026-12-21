@@ -37,6 +37,7 @@ final class ThumbItem: NSCollectionViewItem {
     let thumb = NSImageView()
     let name = NSTextField(labelWithString: "")
     let dot = ColorView(Theme.accent)
+    let cloud = CloudBadgeView()
     var path = ""
     var activePane = true
 
@@ -55,6 +56,7 @@ final class ThumbItem: NSCollectionViewItem {
         v.addSubview(thumb)
         v.addSubview(name)
         v.addSubview(dot)
+        v.addSubview(cloud)
         view = v
         imageView = thumb
         textField = name
@@ -67,6 +69,12 @@ final class ThumbItem: NSCollectionViewItem {
         thumb.frame = NSRect(x: 6, y: 6, width: b.width - 12, height: b.height - labelH - 10)
         name.frame = NSRect(x: 4, y: b.height - labelH, width: b.width - 8, height: labelH - 2)
         dot.frame = NSRect(x: 8, y: 8, width: 8, height: 8)
+        cloud.frame = NSRect(x: b.width - 22, y: 6, width: 16, height: 16)
+    }
+
+    /// Cloud status in the tile's top right corner (SPEC 3, Cloud status).
+    func showCloud(_ badge: CloudStatus.Badge?) {
+        cloud.show(badge, size: 16, selected: isSelected && activePane)
     }
 
     override var isSelected: Bool { didSet { updateSelection() } }
@@ -82,6 +90,7 @@ final class ThumbItem: NSCollectionViewItem {
         view.layer?.borderWidth = dropTarget ? 2 : 0
         view.layer?.borderColor = Theme.accent.cgColor
         name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
+        cloud.setSelected(isSelected && activePane)
     }
 }
 
@@ -219,6 +228,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         updateSize()
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
     }
 
     var root: NSView { scroll }
@@ -272,12 +282,14 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.name.stringValue = it.name.singleLine
         cell.name.font = Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1))
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
+        cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.activePane = activePane
         cell.updateSelection()
         let size = thumbSize
         // A 0-byte file has nothing to preview: Quick Look drew a blank tile, the type icon says what it is.
-        if it.isFolder || it.kind == .other || (it.kind == .file && it.size == 0) {
+        // A cloud-only file: its type icon. A Quick Look thumbnail would download it.
+        if it.isFolder || it.kind == .other || (it.kind == .file && it.size == 0) || it.isDataless {
             cell.thumb.image = Icons.icon(for: it, large: true)
         } else {
             let scale = collectionView.window?.backingScaleFactor ?? 2
@@ -343,6 +355,24 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func styleChanged() {
         updateSize()
         grid.reloadData()
+    }
+
+    /// QA: the badge of each tile on screen, by name ("" for none).
+    var qaCloudBadges: [String: String] {
+        var out: [String: String] = [:]
+        for case let cell as ThumbItem in grid.visibleItems() {
+            out[cell.name.stringValue] = cell.cloud.isHidden ? "" : (cell.cloud.badge?.rawValue ?? "")
+        }
+        return out
+    }
+
+    /// Cloud statuses read in the background: the tiles on screen with those paths show their badge again.
+    @objc private func cloudChanged(_ n: Notification) {
+        guard let paths = n.userInfo?["paths"] as? Set<String> else { return }
+        for case let cell as ThumbItem in grid.visibleItems() where paths.contains(cell.path) {
+            guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
+            cell.showCloud(CloudStatusCache.shared.badge(for: items[ip.item]))
+        }
     }
 
     func activeChanged(_ active: Bool) {

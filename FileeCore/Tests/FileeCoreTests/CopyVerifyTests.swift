@@ -107,6 +107,29 @@ final class CopyVerifyTests: XCTestCase {
         XCTAssertThrowsError(try CopyVerifier.verify(path("src/T"), copy: path("dst/T"))) { XCTAssertEqual($0 as? VerifyError, .extra("._b.txt")) }
     }
 
+    func testOriginalSavedWhileTheCopyIsHashedGivesNoVerdict() throws {
+        write("src/a.txt", "first")
+        try FileOps.copyItem(path("src/a.txt"), to: path("dst/a.txt"))
+        CopyVerifier.afterOriginalHashed = { [self] p in
+            CopyVerifier.afterOriginalHashed = nil
+            Thread.sleep(forTimeInterval: 0.01)
+            fm.createFile(atPath: p, contents: Data("second".utf8))
+        }
+        defer { CopyVerifier.afterOriginalHashed = nil }
+        XCTAssertThrowsError(try CopyVerifier.verify(path("src/a.txt"), copy: path("dst/a.txt"))) {
+            XCTAssertEqual($0 as? VerifyError, .changed(""), "a stale digest of the original never passes")
+        }
+    }
+
+    func testFolderDatesPassStopsOnCancel() throws {
+        tree("src/T")
+        try FileOps.copyItem(path("src/T"), to: path("dst/T"))
+        let token = CancelToken()
+        XCTAssertTrue(FileOps.keepFolderDates(path("src/T"), path("dst/T"), cancel: token))
+        token.cancel()
+        XCTAssertFalse(FileOps.keepFolderDates(path("src/T"), path("dst/T"), cancel: token))
+    }
+
     func testCancel() throws {
         tree("src/T")
         try FileOps.copyItem(path("src/T"), to: path("dst/T"))

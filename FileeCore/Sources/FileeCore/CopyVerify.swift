@@ -65,6 +65,9 @@ public enum VerifyError: Error, LocalizedError, Equatable {
 /// a file that changes mid-read gives no verdict rather than a wrong one). Metadata (dates, modes, extended attributes)
 /// is not part of the verdict: some disks can't hold it (exFAT, SMB), and MetadataSnapshot reports it instead.
 public enum CopyVerifier {
+    /// Tests: runs after an original file is hashed, before its copy is (to save the original in between).
+    nonisolated(unsafe) static var afterOriginalHashed: ((String) -> Void)?
+
     /// Throws the first difference. `progress` gets the bytes of the original checked so far.
     public static func verify(_ original: String, copy: String, algorithm: ChecksumAlgorithm = .sha256,
                               cancelled: @escaping () -> Bool = { false }, progress: ((Int64) -> Void)? = nil) throws {
@@ -87,12 +90,16 @@ public enum CopyVerifier {
         switch ka {
         case S_IFREG:
             let base = checked
+            var st = stat()
+            guard lstat(a, &st) == 0 else { throw VerifyError.changed(relative) }
+            let before = Checksum.Stamp(st)
             let da: String
             do {
                 da = try Checksum.file(a, algorithm: algorithm, cancelled: cancelled, progress: { done, _ in progress?(base + done) })
             } catch let e as ChecksumError {
                 throw map(e, relative)
             }
+            afterOriginalHashed?(a)
             let db: String
             do {
                 db = try Checksum.file(b, algorithm: algorithm, cancelled: cancelled)
@@ -103,8 +110,10 @@ public enum CopyVerifier {
                 throw map(e, relative)
             }
             guard da == db else { throw VerifyError.contentDiffers(relative) }
-            var st = stat()
-            if lstat(a, &st) == 0 { checked = base + Int64(st.st_size) }
+            // The original may have been saved while the copy was hashed: its digest would then be stale, and a move
+            // would delete the newer original. The same file, unchanged since before its own read, or no verdict.
+            guard lstat(a, &st) == 0, Checksum.Stamp(st) == before else { throw VerifyError.changed(relative) }
+            checked = base + Int64(st.st_size)
             progress?(checked)
         case S_IFLNK:
             let fm = FileManager.default

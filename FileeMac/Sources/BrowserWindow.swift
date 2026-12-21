@@ -349,6 +349,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         activePane.focusContent()
     }
 
+    /// A folder was granted (Grant Access…, Settings > Folder Access): panes that macOS refused list again.
+    func folderAccessChanged() {
+        for p in panes where p.folderModel.refusal == .privacy { p.folderModel.load() }
+    }
+
     func paneContentChanged(_ pane: PaneController) {
         guard panes.count == 2 else { return }
         if pane === activePane {

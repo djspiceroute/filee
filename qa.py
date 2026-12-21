@@ -1767,7 +1767,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "finder", "access"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -1856,7 +1856,7 @@ def resizable_panels_steps(fx: dict) -> list:
          "label": "searching \"zip\" finds Open zips in Filee under Features"},
         {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
          "label": "a search with no match empties the list and keeps the pane"},
-        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "browser", "sidebar", "panes",
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "access", "browser", "sidebar", "panes",
                                                        "navigation", "search", "icons", "colours", "features", "actions", "finder"],
          "label": "clearing the search lists every section again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).

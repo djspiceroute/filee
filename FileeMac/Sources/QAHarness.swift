@@ -460,6 +460,26 @@ final class QAHarness {
             }
             poll()
 
+        case "folderAccess":
+            // Per-folder access (SPEC 3.6). QA can't answer macOS's prompt, so "deny" lists a folder as macOS privacy
+            // refuses it (EPERM), "grant" keeps a folder as Grant Access… would (a security-scoped bookmark, no panel),
+            // "revoke" forgets it as Settings > Folder Access's − does. The panes then list again.
+            if let d = step["deny"] as? String { FolderModel.qaDenied.insert(canonicalFolder(d.expandingHome)) }
+            if let a = step["allow"] as? String { FolderModel.qaDenied.remove(canonicalFolder(a.expandingHome)) }
+            var ok = true
+            if let g = step["grant"] as? String {
+                let path = canonicalFolder(g.expandingHome)
+                ok = FolderGrants.shared.add(URL(fileURLWithPath: path, isDirectory: true))
+                // A granted folder is no longer refused, like a real grant.
+                FolderModel.qaDenied = FolderModel.qaDenied.filter { FolderAccess.covering($0, in: [path]) == nil }
+            }
+            if let r = step["revoke"] as? String { FolderGrants.shared.remove(canonicalFolder(r.expandingHome)) }
+            for w in AppDelegate.shared.windows {
+                for p in w.panes { p.folderModel.load(sync: true) }
+            }
+            record(step, ok: ok, ["grants": FolderGrants.shared.paths, "denied": Array(FolderModel.qaDenied)])
+            done()
+
         case "expect":
             record(step, ok: check(step), observed(step))
             done()
@@ -2067,6 +2087,15 @@ final class QAHarness {
             // Point size -> the weight drawn at it ({"16": "bold", "24": "regular"}).
             ok = ok && want.allSatisfy { k, w in Double(k).map { Icons.weight(for: CGFloat($0)) == w } ?? false }
         }
+        // Per-folder access (SPEC 3.6): why the pane's folder isn't listed, every button under the message, the folders
+        // kept in state.json, the link Open Privacy Settings opened.
+        if let r = step["refusal"] as? String { ok = ok && (p.folderModel.refusal?.rawValue ?? "") == r }
+        if let want = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == want }
+        if let want = step["grants"] as? [String] {
+            ok = ok && FolderGrants.shared.paths == want.map { canonicalFolder($0.expandingHome) }
+                && Set(AppDelegate.shared.state.folderGrants.keys) == Set(FolderGrants.shared.paths)
+        }
+        if let u = step["privacyURL"] as? String { ok = ok && FolderGrants.qaOpenedURL == u }
         return ok
     }
 

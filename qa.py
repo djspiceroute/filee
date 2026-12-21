@@ -2494,7 +2494,6 @@ def menuicons_suite(fx: dict) -> list:
         check("the empty area: New, View, Sort By, Select by Pattern… with icons; the sort keys without", "empty", 20),
         check("a path crumb's folder menu", "folder", 10),
         check("a tab's menu: Close Tab, Duplicate Tab and the folder's items", "tab", 10),
-        check("a sidebar favourite's menu", "sidebar", 4, row="A", section="Favourites"),
         check("a drive's menu", "drive", 3),
         {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "View > Group By > Kind"},
         check("a group header's menu: Collapse “Images” and the empty area's items", "header", 20, title="Images"),
@@ -2511,7 +2510,6 @@ def menuicons_suite(fx: dict) -> list:
         *shots("menuicons-02-folder", "selection"),
         *shots("menuicons-03-empty", "empty"),
         *shots("menuicons-04-tab", "tab"),
-        *shots("menuicons-05-sidebar", "sidebar", row="A", section="Favourites"),
 
         # Settings > Icons: the switch, as a click.
         {"op": "settingsShow", "pane": "icons"},
@@ -2538,6 +2536,8 @@ def menuicons_suite(fx: dict) -> list:
         *[{"op": "expect", "label": f"{p}: its own mark, in the accent colour", "cloudCell": {"name": p, "icon": icon, "accent": True}}
           for (p, _, _), icon in zip(clouds, ["cloud.dropbox", "cloud.googleDrive", "icloud", "cloud.oneDrive", "cloud.protonDrive"])],
         {"op": "shots", "name": "menuicons-08-cloud-marks"},
+        check("a sidebar cloud folder's menu", "sidebar", 4, row="OneDrive", section="Locations"),
+        *shots("menuicons-05-sidebar", "sidebar", row="OneDrive", section="Locations"),
         {"op": "settings", "set": {"locationProviderIcons": True}},
         {"op": "expect", "label": "Provider icons in Locations on: macOS's own icon instead",
          "cloudCell": {"name": "Google Drive", "accent": False}},

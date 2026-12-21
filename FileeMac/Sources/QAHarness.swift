@@ -205,6 +205,13 @@ final class QAHarness {
         return list.first { ($0[kCGWindowOwnerPID as String] as? Int) == pid && ($0[kCGWindowLayer as String] as? Int) == level }?[kCGWindowNumber as String] as? Int
     }
 
+    /// The window layers of Filee's windows on screen (QA: what a menu shot saw).
+    static func ownWindowLayers() -> [Int] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        return list.filter { ($0[kCGWindowOwnerPID as String] as? Int) == pid }.compactMap { $0[kCGWindowLayer as String] as? Int }
+    }
+
     /// Every item of a menu and its submenus.
     private func allItems(_ menu: NSMenu) -> [NSMenuItem] {
         menu.items.flatMap { [$0] + ($0.submenu.map(allItems) ?? []) }
@@ -827,7 +834,7 @@ final class QAHarness {
             guard let menu = qaContextMenu(step) else { record(step, ok: false, ["error": "no menu"]); done(); return }
             let items = qaMenuItems(menu).filter { !$0.isSeparatorItem && !$0.isHidden && !$0.title.isEmpty }
             let ours = items.filter { item in
-                guard let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title),
+                guard item.tag != ShareMenu.tag, let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title),
                       let img = item.image else { return false }
                 return img === Icons.symbol(name, size: MenuImages.iconSize)
             }
@@ -836,7 +843,7 @@ final class QAHarness {
             let choiceWithIcon = choices.filter { $0.image != nil }.map(\.title)
             let bar = NSApp.mainMenu.map { allItems($0).filter { !$0.isSeparatorItem } } ?? []
             let barOurs = bar.filter { item in
-                guard let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title), let img = item.image else { return false }
+                guard item.tag != ShareMenu.tag, let name = MenuIcons.symbol(command: MenuImages.command(of: item), title: item.title), let img = item.image else { return false }
                 return img === Icons.symbol(name, size: MenuImages.iconSize)
             }.map(\.title)
             let ok: Bool
@@ -861,8 +868,10 @@ final class QAHarness {
             try? FileManager.default.removeItem(at: png)
             let start = ProcessInfo.processInfo.systemUptime
             var asked = false
+            var layers = Set<Int>()
             let timer = Timer(timeInterval: 0.1, repeats: true) { t in
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
+                layers.formUnion(Self.ownWindowLayers())
                 if !asked, elapsed > 0.5 {
                     if let wid = Self.menuWindowNumber() {
                         try? "\(wid)".write(to: request, atomically: true, encoding: .utf8)
@@ -880,7 +889,9 @@ final class QAHarness {
                 menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.minX + 240, y: view.bounds.midY + 200), in: view)
                 timer.invalidate()
                 try? FileManager.default.removeItem(at: request)
-                self.record(step, ["captured": FileManager.default.fileExists(atPath: png.path), "items": menu.numberOfItems])
+                self.record(step, ["captured": FileManager.default.fileExists(atPath: png.path), "items": menu.numberOfItems,
+                                   "openSeconds": ((ProcessInfo.processInfo.systemUptime - start) * 10).rounded() / 10,
+                                   "asked": asked, "layers": layers.sorted()])
                 done()
             }
 

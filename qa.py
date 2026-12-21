@@ -750,6 +750,17 @@ def panes_suite(fx: dict) -> list:
         {"op": "shots", "name": "panes-12-grip-off"},
         {"op": "settingsSet", "key": "dividerGrip", "value": True},
         {"op": "expect", "label": "the grip back on from Settings", "dividerGrip": True, "dividerGripPlaced": True},
+
+        # The narrowest pane (240 pt): New Folder and Paste stack inside it instead of running past its edges.
+        {"op": "dragDivider", "at": 5},
+        {"op": "expect", "label": "a 240 pt pane: both buttons stay inside it", "paneLeft": 240,
+         "messageActions": ["New Folder", "Paste 1 Item"], "messageButtonsInside": True},
+        {"op": "shots", "name": "panes-13-empty-narrow"},
+        {"op": "messageAction", "index": 1},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the stacked Paste still pastes", "exists": empty3 + "/two.txt"},
+        {"op": "dividerGrip", "doubleClick": True},
+        {"op": "expect", "label": "back to 50/50", "paneSplit": 0.5},
     ]
 
 

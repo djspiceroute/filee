@@ -2013,6 +2013,7 @@ final class QAHarness {
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
         if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
         if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }
+        if let inside = step["messageButtonsInside"] as? Bool { ok = ok && p.qaMessageButtonsInside == inside }
         if let on = step["dividerGrip"] as? Bool { ok = ok && (wc.qaDividerGrip != nil) == on }
         if step["dividerGripPlaced"] as? Bool == true { ok = ok && wc.qaDividerGripPlaced }
         if let hot = step["dividerGripHot"] as? Bool { ok = ok && wc.qaDividerGripHot == hot }

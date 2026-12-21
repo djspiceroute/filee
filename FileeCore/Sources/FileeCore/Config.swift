@@ -134,6 +134,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// replaced item goes) or all (every copy too). Checks with SHA-256 by default (`verifyAlgorithm`).
     public var verifyCopies: String
     public var verifyAlgorithm: String
+    /// The name-clash sheet (SPEC 5.8) shows both items side by side: preview, kind, date and size, which one is newer.
+    /// Off: a short question with the same answers.
+    public var clashSheetDetails: Bool
     /// The transfer queue (SPEC 5.7): 1 copy or move per disk at a time, the others wait in order. Off: all at once.
     public var transferQueue: Bool
     /// Window > Transfers keeps the last 100 transfers in a History tab, with Retry (`run/transfer-history.json`).
@@ -217,6 +220,7 @@ public struct Settings: Codable, Equatable, Sendable {
         safeQuit = true
         verifyCopies = VerifyMode.off.rawValue
         verifyAlgorithm = ChecksumAlgorithm.sha256.rawValue
+        clashSheetDetails = true
         transferQueue = true
         transferHistory = true
         driveBar = true
@@ -292,6 +296,7 @@ public struct Settings: Codable, Equatable, Sendable {
         verifyCopies = VerifyMode(rawValue: try c.decodeIfPresent(String.self, forKey: .verifyCopies) ?? "")?.rawValue ?? d.verifyCopies
         verifyAlgorithm = ChecksumAlgorithm(rawValue: try c.decodeIfPresent(String.self, forKey: .verifyAlgorithm) ?? "")?.rawValue
             ?? d.verifyAlgorithm
+        clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
         transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
         transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar

@@ -74,11 +74,11 @@ final class OperationCenter {
         t.verify = VerifyMode(rawValue: Theme.settings.verifyCopies) ?? .off
         t.verifyAlgorithm = ChecksumAlgorithm(rawValue: Theme.settings.verifyAlgorithm) ?? .sha256
         if qaCorruptCopy { t.willVerify = Self.corrupt }
-        t.resolveConflict = { [weak self] name in
+        let askIn = window?.window
+        t.resolveClash = { [weak self, weak t] clash in
             if let c = self?.autoConflict ?? Theme.settings.defaultConflictChoice { return (c, true) }
-            var answer: (ConflictChoice, Bool) = (.stop, false)
-            DispatchQueue.main.sync { answer = Self.askConflict(name: name, folder: folder) }
-            return answer
+            guard let t else { return (.stop, false) }
+            return Self.askClash(clash, mode: mode, in: askIn, cancel: t.cancel)
         }
         // The progress row lives in the window the transfer started from. The queue decides when it starts.
         enqueue(t, panel: window?.transfers, completion: completion)
@@ -108,24 +108,61 @@ final class OperationCenter {
         pumpQueue()
     }
 
-    static func askConflict(name: String, folder: String) -> (ConflictChoice, Bool) {
-        let alert = NSAlert()
-        alert.messageText = "“\(name)” already exists in \((folder as NSString).lastPathComponent)"
-        alert.informativeText = "Replace moves the existing item to the Trash."
-        alert.addButton(withTitle: "Keep Both")
-        alert.addButton(withTitle: "Replace")
-        alert.addButton(withTitle: "Skip")
-        alert.addButton(withTitle: "Stop")
-        alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Apply to all"
-        let r = alert.runModal()
-        let all = alert.suppressionButton?.state == .on
-        switch r {
-        case .alertFirstButtonReturn: return (.keepBoth, all)
-        case .alertSecondButtonReturn: return (.replace, all)
-        case .alertThirdButtonReturn: return (.skip, all)
-        default: return (.stop, false)
+    /// Called on the transfer's thread: asks on main and waits. The clash sheet (SPEC 5.8) on the transfer's window,
+    /// or the short question when `clashSheetDetails` is off. A transfer cancelled meanwhile (its ✕) closes the sheet.
+    static func askClash(_ clash: Clash, mode: Transfer.Mode, in window: NSWindow?, cancel: CancelToken) -> (ConflictChoice, Bool) {
+        let lock = NSLock()
+        var answer: (ConflictChoice, Bool)?
+        let ready = DispatchSemaphore(value: 0)
+        var sheet: ClashSheet?
+        DispatchQueue.main.async {
+            guard Theme.settings.clashSheetDetails else {
+                let a = Self.askConflict(clash, mode: mode)
+                lock.lock()
+                answer = a
+                lock.unlock()
+                ready.signal()
+                return
+            }
+            sheet = ClashSheet.ask(clash, mode: mode, in: window?.isVisible == true ? window : nil) { c, all in
+                lock.lock()
+                answer = (c, all)
+                lock.unlock()
+                ready.signal()
+            }
         }
+        while ready.wait(timeout: .now() + 0.1) == .timedOut {
+            if cancel.isCancelled {
+                DispatchQueue.main.async { sheet?.finish(.stop) }
+            }
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return answer ?? (.stop, false)
+    }
+
+    /// The short question: the same answers as the sheet, without the 2 items' details.
+    static func askConflict(_ clash: Clash, mode: Transfer.Mode) -> (ConflictChoice, Bool) {
+        let alert = NSAlert()
+        alert.messageText = ClashSheet.title(clash)
+        alert.informativeText = "Replace moves the existing item to the Trash."
+        let choices: [ConflictChoice] = [.keepBoth, .replace, .skip, clash.bothFolders ? .merge : .keepNewer, .stop]
+        for c in choices {
+            switch c {
+            case .keepBoth: alert.addButton(withTitle: "Keep Both")
+            case .replace: alert.addButton(withTitle: "Replace")
+            case .skip: alert.addButton(withTitle: "Skip")
+            case .merge: alert.addButton(withTitle: "Merge")
+            case .keepNewer: alert.addButton(withTitle: "Keep Newer")
+            case .stop: alert.addButton(withTitle: "Stop")
+            }
+        }
+        alert.showsSuppressionButton = clash.insideMerge || clash.remaining > 0
+        alert.suppressionButton?.title = "Apply to all"
+        let r = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        let all = alert.suppressionButton?.state == .on
+        let c = choices.indices.contains(r) ? choices[r] : .stop
+        return (c, c == .stop ? false : all)
     }
 
     // MARK: Simple operations (fast: run on main, errors shown)

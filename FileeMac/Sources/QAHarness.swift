@@ -70,6 +70,9 @@ final class QAHarness {
         }
     }
 
+    /// The clash sheets' answers, for sheets a `clash` step put up itself.
+    private var qaClashAnswers: [[String: Any]] = []
+
     private func record(_ step: [String: Any], ok: Bool = true, _ extra: [String: Any] = [:]) {
         var r: [String: Any] = ["op": step["op"] ?? "", "label": step["label"] ?? "", "ok": ok]
         for (k, v) in extra { r[k] = v }
@@ -583,6 +586,57 @@ final class QAHarness {
             if let lacks = step["lacks"] as? String { ok = ok && !text.contains(lacks) }
             record(step, ok: ok, ["text": text])
             done()
+        case "clash":
+            // The name-clash sheet (SPEC 5.8). "source" and "target": shows a sheet for those 2 items (nothing is
+            // copied; "mode" copy or move, "remaining" the count). Without them: waits up to "ms" for the sheet a
+            // running transfer put up. "expect": values its words must contain ({"sourceBadge": "NEWER"}, "buttons"
+            // a list to equal). "shot": Light and Dark pictures. "press": a button's title, "all" the tick.
+            let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 5000) / 1000)
+            if let src = step["source"] as? String, let dst = step["target"] as? String {
+                let c = Clash.read(source: src.expandingHome, target: dst.expandingHome, remaining: step["remaining"] as? Int ?? 0,
+                                   insideMerge: step["insideMerge"] as? Bool ?? false)
+                ClashSheet.ask(c, mode: step["mode"] as? String == "move" ? .move : .copy, in: wc.window) { [weak self] choice, all in
+                    self?.qaClashAnswers.append(["choice": choice.rawValue, "all": all])
+                }
+            }
+            func poll() {
+                guard let sheet = ClashSheet.open.last else {
+                    if Date() < limit { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll); return }
+                    record(step, ok: false, ["error": "no clash sheet"])
+                    done()
+                    return
+                }
+                let seen = sheet.qaState
+                var ok = true
+                var misses: [String] = []
+                for (k, want) in step["expect"] as? [String: Any] ?? [:] {
+                    let have = seen[k]
+                    let match: Bool
+                    if let w = want as? String { match = w.isEmpty ? (have as? String) == "" : (have as? String)?.contains(w) == true } else if let w = want as? [String] {
+                        match = (have as? [String]) == w
+                    } else if let w = want as? Bool { match = (have as? Bool) == w } else { match = false }
+                    if !match { ok = false; misses.append(k) }
+                }
+                if let name = step["shot"] as? String, let v = sheet.panel.contentView {
+                    for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                        sheet.panel.appearance = NSAppearance(named: look)
+                        v.layoutSubtreeIfNeeded()
+                        v.display()
+                        screenshot("\(name)-\(suffix)", of: v, background: .windowBackgroundColor)
+                    }
+                    sheet.panel.appearance = nil
+                }
+                if let title = step["press"] as? String {
+                    if !sheet.qaPress(title, all: step["all"] as? Bool ?? false) { ok = false; misses.append("press \(title)") }
+                }
+                var extra = seen
+                extra["misses"] = misses
+                extra["answers"] = qaClashAnswers
+                extra["open"] = ClashSheet.open.count
+                record(step, ok: ok, extra)
+                done()
+            }
+            poll()
 
         case "autoConflict":
             // Overrides OperationCenter.shared.autoConflict for a step (normally fixed for the run by
@@ -634,6 +688,7 @@ final class QAHarness {
                     case "connectToServer": return s.connectToServer == v as? Bool
                     case "transferRecovery": return s.transferRecovery == v as? Bool
                     case "safeQuit": return s.safeQuit == v as? Bool
+                    case "clashSheetDetails": return s.clashSheetDetails == v as? Bool
                     case "transferQueue": return s.transferQueue == v as? Bool
                     case "transferHistory": return s.transferHistory == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
@@ -2353,6 +2408,10 @@ final class QAHarness {
         ok = ok && checkGroups(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
+        // "fileText": {path: text}: each file holds exactly that text (which copy won a clash).
+        if let t = step["fileText"] as? [String: String] {
+            ok = ok && t.allSatisfy { (try? String(contentsOfFile: $0.key.expandingHome, encoding: .utf8)) == $0.value }
+        }
         if let s = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == s }
         if let n = step["selectedCount"] as? Int { ok = ok && p.selectedItems.count == n }
         if step["selectedLast"] as? Bool == true { ok = ok && names(p.selectedItems) == [p.folderModel.visible.last?.name ?? "?"] }

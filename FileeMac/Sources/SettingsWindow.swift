@@ -48,6 +48,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var safeQuitSwitch: NSSwitch?
     private var verifyCopiesPopup: NSPopUpButton?
     private var verifyAlgorithmPopup: NSPopUpButton?
+    private var clashDetailsSwitch: NSSwitch?
     private var transferQueueSwitch: NSSwitch?
     private var transferHistorySwitch: NSSwitch?
     // Appearance pane
@@ -221,6 +222,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let idx = VerifyMode.allCases.firstIndex(where: { $0.rawValue == Theme.settings.verifyCopies }) { verifyCopiesPopup?.selectItem(at: idx) }
         if let idx = ChecksumAlgorithm.allCases.firstIndex(where: { $0.rawValue == Theme.settings.verifyAlgorithm }) { verifyAlgorithmPopup?.selectItem(at: idx) }
         verifyAlgorithmPopup?.isEnabled = Theme.settings.verifyCopies != VerifyMode.off.rawValue
+        clashDetailsSwitch?.state = Theme.settings.clashSheetDetails ? .on : .off
         transferQueueSwitch?.state = Theme.settings.transferQueue ? .on : .off
         transferHistorySwitch?.state = Theme.settings.transferHistory ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
@@ -455,10 +457,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                       actions: [#selector(editKeybindings(_:)), #selector(editActions(_:))]),
             labeledPicker(
                 title: "Default conflict policy:",
-                options: [(nil, "Always Ask"), (.keepBoth, "Keep Both"), (.replace, "Replace"), (.skip, "Skip")] as [(ConflictChoice?, String)],
+                options: [(nil, "Always Ask"), (.keepBoth, "Keep Both"), (.replace, "Replace"), (.skip, "Skip"),
+                          (.keepNewer, "Keep Newer (folders: Merge)")] as [(ConflictChoice?, String)],
                 initial: Theme.settings.defaultConflictChoice,
                 store: { self.defaultConflictPopup = $0 },
                 action: #selector(changeDefaultConflictChoice(_:))),
+            labeledSwitch(
+                title: "Show both items when names clash",
+                caption: "The question about a name already there shows the one being copied and the one there side by "
+                    + "side: preview, kind, date, size, and which is newer. Off: a short question with the same answers.",
+                initial: Theme.settings.clashSheetDetails,
+                store: { self.clashDetailsSwitch = $0 },
+                action: #selector(toggleClashDetails(_:))),
             labeledSwitch(
                 title: "Size Browser: skip private folders",
                 caption: "Sizing a folder leaves out the ones macOS asks about (Desktop, Documents, Downloads, "
@@ -1284,7 +1294,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
     }
 
-    private let defaultConflictOptions: [ConflictChoice?] = [nil, .keepBoth, .replace, .skip]
+    private let defaultConflictOptions: [ConflictChoice?] = [nil, .keepBoth, .replace, .skip, .keepNewer]
+
+    @objc private func toggleClashDetails(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.clashSheetDetails = sender.state == .on }
+    }
 
     @objc private func changeDefaultConflictChoice(_ sender: NSPopUpButton) {
         guard defaultConflictOptions.indices.contains(sender.indexOfSelectedItem) else { return }
@@ -1873,6 +1887,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             guard let popup, let i = values.firstIndex(of: value as? String ?? ""), let a = popup.action else { return false }
             popup.selectItem(at: i)
             return NSApp.sendAction(a, to: self, from: popup)
+        case "clashSheetDetails": return flip(clashDetailsSwitch)
         case "transferQueue": return flip(transferQueueSwitch)
         case "transferHistory": return flip(transferHistorySwitch)
         case "sidebarWidth":

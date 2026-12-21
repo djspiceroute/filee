@@ -372,7 +372,7 @@ def ux_suite(fx: dict) -> list:
 
         # Empty-folder messages with a button.
         {"op": "navigate", "pane": 0, "path": A + "/made-by-ux"},
-        {"op": "expect", "label": "an empty folder says so and offers New Folder", "messageContains": "Empty folder", "messageAction": "New Folder"},
+        {"op": "expect", "label": "an empty folder says so and offers New Folder", "messageContains": "This folder is empty", "messageAction": "New Folder"},
         shots("ux-18-empty-folder"),
         {"op": "messageAction"},
         {"op": "expect", "label": "the message's New Folder makes one", "exists": A + "/made-by-ux/untitled folder"},
@@ -595,7 +595,16 @@ def panes_suite(fx: dict) -> list:
     folder = str(root)
     three = {"Brand guide.pdf": "8.40 MB", "Budget 2027.xlsx": "84.0 KB", "Contract.pdf": "625 KB",
              "Hero loop.mp4": "48.0 MB", "README.md": "2.90 KB", "notes.txt": "512 B"}
-    on = {"activePaneEdge": True, "sizeThreeDigits": True, "largeTypeFilter": True, "calmMotion": True}
+    on = {"activePaneEdge": True, "sizeThreeDigits": True, "largeTypeFilter": True, "calmMotion": True,
+          "emptyFolderHelp": True, "dividerGrip": True}
+    # Empty folders that help (roadmap 32): 2 empty folders and 2 files to copy and cut, fresh each run.
+    empty, empty2, empty3, clip = root.parent / "Empty", root.parent / "Empty 2", root.parent / "Empty 3", root.parent / "Clip"
+    for d in (empty, empty2, empty3, clip):
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+    (clip / "one.txt").write_text("one", encoding="utf-8")
+    (clip / "two.txt").write_text("two", encoding="utf-8")
+    empty, empty2, empty3, clip = str(empty), str(empty2), str(empty3), str(clip)
     return [
         {"op": "settings", "set": on},
         {"op": "reduceMotion", "value": False},
@@ -680,6 +689,78 @@ def panes_suite(fx: dict) -> list:
         {"op": "settingsSet", "key": "calmMotion", "value": True},
         {"op": "expect", "label": "all 4 back on from Settings", "activeEdge": True, "sizeCells": three, "typeButtonSize": 28, "motion": True},
         {"op": "reduceMotion"},
+
+        # 32. Empty folders that help: an icon, "Drop files here, or", New Folder, and Paste while the clipboard holds files.
+        {"op": "edit", "action": "clear"},
+        {"op": "navigate", "pane": 0, "path": empty},
+        {"op": "expect", "label": "an empty folder: the icon, the message, New Folder alone (nothing on the clipboard)",
+         "messageContains": "This folder is empty", "messageIcon": True, "messageActions": ["New Folder"]},
+        {"op": "shots", "name": "panes-08-empty"},
+        {"op": "navigate", "pane": 0, "path": clip},
+        {"op": "select", "pane": 0, "names": ["one.txt", "two.txt"]},
+        {"op": "edit", "action": "copy"},
+        {"op": "navigate", "pane": 0, "path": empty},
+        {"op": "expect", "label": "2 files copied: Paste 2 Items beside New Folder", "messageContains": "Drop files here, or",
+         "messageActions": ["New Folder", "Paste 2 Items"]},
+        {"op": "shots", "name": "panes-09-empty-paste"},
+        {"op": "messageAction", "index": 1},
+        {"op": "waitIdle"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "Paste 2 Items copies them here, the originals stay",
+         "exists": [empty + "/one.txt", empty + "/two.txt", clip + "/one.txt"], "visible": 2, "messageActions": []},
+        {"op": "navigate", "pane": 0, "path": empty2},
+        {"op": "edit", "action": "clear"},
+        {"op": "expect", "label": "the clipboard emptied elsewhere: Paste goes", "messageActions": ["New Folder"]},
+        {"op": "navigate", "pane": 0, "path": clip},
+        {"op": "select", "pane": 0, "names": ["one.txt"]},
+        {"op": "edit", "action": "cut"},
+        {"op": "navigate", "pane": 0, "path": empty2},
+        {"op": "expect", "label": "1 file cut: Move 1 Item Here", "messageActions": ["New Folder", "Move 1 Item Here"]},
+        {"op": "messageAction", "index": 1},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Move 1 Item Here moves it", "exists": empty2 + "/one.txt", "missing": clip + "/one.txt",
+         "cutChip": ""},
+        {"op": "navigate", "pane": 0, "path": clip},
+        {"op": "select", "pane": 0, "names": ["two.txt"]},
+        {"op": "edit", "action": "copy"},
+        {"op": "navigate", "pane": 0, "path": empty3},
+        {"op": "settingsSet", "key": "emptyFolderHelp", "value": False},
+        {"op": "expect", "label": "Settings > Panes off: \"Empty folder\" and New Folder alone, no icon, no Paste",
+         "messageContains": "Empty folder", "messageIcon": False, "messageActions": ["New Folder"]},
+        {"op": "settingsShots", "pane": "panes", "name": "panes-10-settings-new"},
+        {"op": "settingsSet", "key": "emptyFolderHelp", "value": True},
+        {"op": "expect", "label": "back on from Settings: Paste 1 Item", "messageIcon": True, "messageActions": ["New Folder", "Paste 1 Item"]},
+
+        # 33. The pane divider's grip: 3 dots half way down the line, under the drag strip; the accent under the pointer.
+        {"op": "expect", "label": "the grip sits on the divider, half way down, under the drag strip", "dividerGrip": True,
+         "dividerGripPlaced": True, "dividerGripHot": False},
+        {"op": "dividerGrip", "hover": True},
+        {"op": "expect", "label": "the pointer over the divider lights the grip", "dividerGripHot": True},
+        {"op": "shots", "name": "panes-11-divider-grip"},
+        {"op": "dividerGrip", "hover": False},
+        {"op": "dragDivider", "fraction": 0.3},
+        {"op": "expect", "label": "the grip follows the dragged divider", "paneSplit": 0.3, "dividerGripPlaced": True},
+        {"op": "dividerGrip", "doubleClick": True},
+        {"op": "expect", "label": "a double-click on the divider splits the panes 50/50", "paneSplit": 0.5, "dividerGripPlaced": True},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "expect", "label": "1 pane: no divider, no grip", "dual": False, "dividerGrip": False},
+        {"op": "key", "keys": "cmd+2"},
+        {"op": "settingsSet", "key": "dividerGrip", "value": False},
+        {"op": "expect", "label": "Settings > Panes: the grip off (the divider still drags)", "dual": True, "dividerGrip": False},
+        {"op": "shots", "name": "panes-12-grip-off"},
+        {"op": "settingsSet", "key": "dividerGrip", "value": True},
+        {"op": "expect", "label": "the grip back on from Settings", "dividerGrip": True, "dividerGripPlaced": True},
+
+        # The narrowest pane (240 pt): New Folder and Paste stack inside it instead of running past its edges.
+        {"op": "dragDivider", "at": 5},
+        {"op": "expect", "label": "a 240 pt pane: both buttons stay inside it", "paneLeft": 240,
+         "messageActions": ["New Folder", "Paste 1 Item"], "messageButtonsInside": True},
+        {"op": "shots", "name": "panes-13-empty-narrow"},
+        {"op": "messageAction", "index": 1},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the stacked Paste still pastes", "exists": empty3 + "/two.txt"},
+        {"op": "dividerGrip", "doubleClick": True},
+        {"op": "expect", "label": "back to 50/50", "paneSplit": 0.5},
     ]
 
 
@@ -2339,7 +2420,7 @@ def worst_suite(fx: dict) -> list:
          "messageContains": "permission", "statusBar": "0 items"},
         {"op": "screenshot", "name": "w-locked-light"},
         {"op": "navigate", "pane": 0, "path": fx["empty"]},
-        {"op": "expect", "label": "Empty: 0 items and the empty state", "visible": 0, "countContains": ["0 items"], "messageContains": "Empty folder"},
+        {"op": "expect", "label": "Empty: 0 items and the empty state", "visible": 0, "countContains": ["0 items"], "messageContains": "folder is empty"},
         {"op": "screenshot", "name": "w-empty-light"},
         {"op": "navigate", "pane": 0, "path": fx["one"]},
         {"op": "expect", "label": "One: '1 file', never '1 files'", "visible": 1, "countContains": ["1 file"], "countLacks": "1 files"},

@@ -3,6 +3,8 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import PDFKit
+// QuartzFilter only: Preview's own Reduce File Size filter, for Shrink PDF. Nothing of the interface.
+import Quartz
 import UniformTypeIdentifiers
 
 // The work of Quick Actions (SPEC 5.10). Every action writes into a hidden file in the same folder, checks what it
@@ -17,16 +19,19 @@ public enum QuickOutcome: Equatable, Sendable {
 public enum QuickWork {
     // MARK: PDFs
 
-    /// Shrink PDF: images saved as JPEG at screen resolution (PDFKit, as Preview's Reduce File Size, but text,
-    /// links and pages stay). Skipped when it doesn't come out at least 5% smaller.
+    /// Shrink PDF: macOS's Reduce File Size filter (the one Preview's Export uses: images scaled down and saved as
+    /// JPEG; text and pages stay). Skipped when it doesn't come out at least 5% smaller.
     public static func shrinkPDF(_ path: String) throws -> QuickOutcome {
         let name = (path as NSString).lastPathComponent
         guard let doc = PDFDocument(url: URL(fileURLWithPath: path)) else { throw failed("Shrink PDF", name, "not a readable PDF") }
         if doc.isLocked { return .skipped("\(name) has a password") }
         let folder = (path as NSString).deletingLastPathComponent
         let partial = QuickActionNames.partial(in: folder, ext: "pdf")
-        defer { try? FileManager.default.removeItem(atPath: partial) }
-        let options: [PDFDocumentWriteOption: Any] = [.saveImagesAsJPEGOption: true, .optimizeImagesForScreenOption: true]
+        defer { removePartial(partial) }
+        guard let filter = QuartzFilter(url: URL(fileURLWithPath: "/System/Library/Filters/Reduce File Size.qfilter")) else {
+            throw failed("Shrink PDF", name, "macOS's Reduce File Size filter is missing")
+        }
+        let options: [PDFDocumentWriteOption: Any] = [PDFDocumentWriteOption(rawValue: "QuartzFilter"): filter]
         guard doc.write(to: URL(fileURLWithPath: partial), withOptions: options),
               let check = PDFDocument(url: URL(fileURLWithPath: partial)), check.pageCount == doc.pageCount else {
             throw failed("Shrink PDF", name, "couldn't write the smaller PDF")
@@ -52,7 +57,7 @@ public enum QuickWork {
         }
         let folder = (first as NSString).deletingLastPathComponent
         let partial = QuickActionNames.partial(in: folder, ext: "pdf")
-        defer { try? FileManager.default.removeItem(atPath: partial) }
+        defer { removePartial(partial) }
         let pages = out.pageCount
         guard out.write(to: URL(fileURLWithPath: partial)), PDFDocument(url: URL(fileURLWithPath: partial))?.pageCount == pages else {
             throw failed("Combine PDFs", "", "couldn't write the combined PDF")
@@ -85,7 +90,7 @@ public enum QuickWork {
         let ext = writable ? (name as NSString).pathExtension : "jpg"
         let folder = (path as NSString).deletingLastPathComponent
         let partial = QuickActionNames.partial(in: folder, ext: ext.isEmpty ? "img" : ext)
-        defer { try? FileManager.default.removeItem(atPath: partial) }
+        defer { removePartial(partial) }
         guard let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: partial) as CFURL, outType as CFString, 1, nil) else {
             throw failed("Resize", name, "can't write the format")
         }
@@ -118,7 +123,7 @@ public enum QuickWork {
         let folder = (path as NSString).deletingLastPathComponent
         let ext = (name as NSString).pathExtension
         let partial = QuickActionNames.partial(in: folder, ext: ext.isEmpty ? "img" : ext)
-        defer { try? FileManager.default.removeItem(atPath: partial) }
+        defer { removePartial(partial) }
         let count = CGImageSourceGetCount(source)
         func write(lossless: Bool) -> Bool {
             try? FileManager.default.removeItem(atPath: partial)
@@ -210,7 +215,7 @@ public enum QuickWork {
         let duration = max(loaded.2.seconds, 0.001)
         let folder = (path as NSString).deletingLastPathComponent
         let partial = QuickActionNames.partial(in: folder, ext: "mov")
-        defer { try? FileManager.default.removeItem(atPath: partial) }
+        defer { removePartial(partial) }
 
         let reader = try AVAssetReader(asset: asset)
         let videoOut = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
@@ -310,6 +315,17 @@ public enum QuickWork {
 
     static func failed(_ what: String, _ name: String, _ why: String) -> OperationError {
         .failed(what, name.isEmpty ? why : "\(name): \(why)")
+    }
+
+    /// The hidden file, and anything AVFoundation left beside it (".sb-…" files after a cancel).
+    static func removePartial(_ partial: String) {
+        let fm = FileManager.default
+        let folder = (partial as NSString).deletingLastPathComponent
+        let name = (partial as NSString).lastPathComponent
+        try? fm.removeItem(atPath: partial)
+        for n in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where n.hasPrefix(name) {
+            try? fm.removeItem(atPath: (folder as NSString).appendingPathComponent(n))
+        }
     }
 
     static func size(_ path: String) -> Int64 {

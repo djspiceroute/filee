@@ -33,6 +33,6 @@ jobs:
 
       - name: Run QA correctness suites
         run: |
-          for suite in browse filter ops rename sizes ux settings search budgets cli; do
+          for suite in browse filter ops rename sizes ux settings search budgets cli appicon; do
             python3 qa.py --only "$suite"
           done

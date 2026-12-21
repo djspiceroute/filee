@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **View > Group By** (roadmap item 15): the list's rows under collapsible
+  headers by Kind, Date Modified, Size or Tags. A click on a header folds
+  its group (⌥-click: every group); its right-click has Collapse All Groups
+  and Expand All Groups. Headers are never files: arrow keys and Select All
+  pass over them, and a drop on one goes to the folder. Also in the Sort ▾
+  button's menu and the empty-space right-click. Each folder remembers its
+  own; Settings > Browser sets the default. `qa.py --only groups`.
 - macOS 27.3 fixes. **Square window corners** are gated by macOS version:
   Filee answers AppKit's private corner question only on a release its
   corners suite passed on (26.0 to 27.3.x). Anywhere else the windows keep

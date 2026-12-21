@@ -14,10 +14,36 @@ final class ListNode {
     }
 }
 
+/// A Group By header (roadmap item 15): the rows of 1 group under it, which a click folds away. Never a file: it can't
+/// be selected, renamed, dragged, or dropped on (a drop there goes to the folder itself).
+final class GroupHeader {
+    let id: String
+    var title: String
+    var nodes: [ListNode] = []
+
+    init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
 /// The outline view: key handling goes to the pane first.
 final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     weak var fileDelegate: FileViewDelegate?
     var activePane = true
+    /// Group By: the row is a group's header, a click folds it, its right-click has the groups' own menu.
+    var hasHeaders = false
+    var isHeaderRow: ((Int) -> Bool)?
+    var onHeaderClick: ((_ row: Int, _ all: Bool) -> Void)?
+    var headerMenu: ((Int) -> NSMenu?)?
+
+    /// A header is never selected, whoever asks (Select All, Invert Selection, a restored selection).
+    override func selectRowIndexes(_ indexes: IndexSet, byExtendingSelection extend: Bool) {
+        guard hasHeaders, let isHeader = isHeaderRow, indexes.contains(where: isHeader) else {
+            return super.selectRowIndexes(indexes, byExtendingSelection: extend)
+        }
+        super.selectRowIndexes(indexes.filteredIndexSet { !isHeader($0) }, byExtendingSelection: extend)
+    }
 
     private func handleKey(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -44,6 +70,7 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     override func menu(for event: NSEvent) -> NSMenu? {
         let p = convert(event.locationInWindow, from: nil)
         let row = self.row(at: p)
+        if row >= 0, hasHeaders, isHeaderRow?(row) == true { return headerMenu?(row) }
         if row >= 0, !selectedRowIndexes.contains(row) {
             selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
@@ -60,6 +87,12 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
         let p = convert(event.locationInWindow, from: nil)
         let r = row(at: p)
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // A header: 1 click folds or opens its group (⌥: every group), and nothing is selected.
+        if r >= 0, hasHeaders, isHeaderRow?(r) == true {
+            window?.makeFirstResponder(self)
+            if event.clickCount == 1 { onHeaderClick?(r, flags.contains(.option)) }
+            return
+        }
         let wasSole = r >= 0 && selectedRowIndexes == IndexSet(integer: r) && window?.firstResponder === self
             && flags.isDisjoint(with: [.command, .shift, .control, .option]) && event.clickCount == 1
         window?.makeFirstResponder(self)
@@ -158,7 +191,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     let scroll = NSScrollView()
     let outline = FileOutlineView()
     weak var delegate: FileViewDelegate?
+    /// Every row of the folder (in collapsed groups too), in the model's order.
     private var roots: [ListNode] = []
+    /// The outline's top level: `roots`, or with Group By the headers, each followed by its rows unless folded.
+    private var top: [AnyObject] = []
+    private var headers: [GroupHeader] = []
+    private var collapsedGroups = Set<String>()
+    private var groupedBy: GroupBy = .none
     private var columns: [ListColumn] = []
     private var dayStart = startOfDay()
     private var editingNode: ListNode?
@@ -188,6 +227,15 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.target = self
         outline.doubleAction = #selector(doubleClicked)
         outline.onSlowClick = { [weak self] in _ = self?.beginInlineRename() }
+        outline.isHeaderRow = { [weak self] r in self?.outline.item(atRow: r) is GroupHeader }
+        outline.onHeaderClick = { [weak self] r, all in
+            guard let self, let h = self.outline.item(atRow: r) as? GroupHeader else { return }
+            if all { self.setAllGroups(collapsed: !self.collapsedGroups.contains(h.id)) } else { self.toggleGroup(h) }
+        }
+        outline.headerMenu = { [weak self] r in
+            guard let self, let h = self.outline.item(atRow: r) as? GroupHeader else { return nil }
+            return self.headerMenu(for: h)
+        }
         outline.registerForDraggedTypes([.fileURL])
         outline.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
         outline.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
@@ -308,6 +356,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             nodeCache = [:]
             expandedPaths = []
             cachedFolder = model.historyKey
+            headers = []
+            collapsedGroups = []
         }
         if reloaded { dayStart = startOfDay() }
         roots = model.visible.map { item in
@@ -331,13 +381,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 }
             }
         }
+        buildTop(model)
         var t = Profile.mark("nodes", t0)
         // Changed on disk: the cloud statuses on screen are read again as their rows draw.
         if reloaded, CloudStatusCache.shared.hasEntries { CloudStatusCache.shared.expire(roots.map(\.item.path)) }
         outline.reloadData()
         t = Profile.mark("reloadData", t)
         restoringExpansion = true
-        restoreExpansion(roots)
+        restoreExpansion(headers.isEmpty ? roots : top.compactMap { $0 as? ListNode })
         restoringExpansion = false
         // Columns fit when the folder loads or changes on disk; a filter keystroke keeps them.
         if reloaded || model.query.isEmpty { autosize() }
@@ -381,16 +432,137 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         for c in node.children ?? [] { unwatch(c) }
     }
 
+    // MARK: Group By (roadmap item 15)
+
+    /// The top level for the model's Group By: the headers, each with its rows unless folded. Headers keep their
+    /// identity (and their fold) while the folder changes on disk or the filter narrows it.
+    private func buildTop(_ model: FolderModel) {
+        if model.groupBy != groupedBy {
+            groupedBy = model.groupBy
+            collapsedGroups = []
+        }
+        guard model.groupBy != .none, !roots.isEmpty else {
+            headers = []
+            top = roots
+            outline.hasHeaders = false
+            return
+        }
+        let t = Profile.now
+        let groups = Grouping.groups(model.visible, by: model.groupBy, size: { model.size(of: $0) },
+                                     firstTag: { model.firstTag($0) })
+        let old = Dictionary(headers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        headers = groups.map { g in
+            let h = old[g.id] ?? GroupHeader(id: g.id, title: g.title)
+            h.title = g.title
+            h.nodes = g.indices.map { roots[$0] }
+            return h
+        }
+        rebuildTop()
+        outline.hasHeaders = true
+        Profile.mark("groups \(headers.count)", t)
+    }
+
+    private func rebuildTop() {
+        var t: [AnyObject] = []
+        t.reserveCapacity(roots.count + headers.count)
+        for h in headers {
+            t.append(h)
+            if !collapsedGroups.contains(h.id) { t.append(contentsOf: h.nodes) }
+        }
+        top = t
+    }
+
+    /// Folds or opens 1 group (a click on its header). Calm motion: the rows slide.
+    func toggleGroup(_ h: GroupHeader) {
+        guard let at = top.firstIndex(where: { $0 === h }) else { return }
+        let range = (at + 1)..<(at + 1 + h.nodes.count)
+        let animation: NSTableView.AnimationOptions = Theme.motion ? .effectFade : []
+        if collapsedGroups.contains(h.id) {
+            collapsedGroups.remove(h.id)
+            top.insert(contentsOf: h.nodes as [AnyObject], at: at + 1)
+            outline.insertItems(at: IndexSet(integersIn: range), inParent: nil, withAnimation: animation)
+            restoringExpansion = true
+            restoreExpansion(h.nodes)
+            restoringExpansion = false
+        } else {
+            collapsedGroups.insert(h.id)
+            top.removeSubrange(range)
+            outline.removeItems(at: IndexSet(integersIn: range), inParent: nil, withAnimation: animation)
+        }
+        outline.reloadItem(h)
+        delegate?.fileViewSelectionChanged()
+    }
+
+    /// Collapse All Groups, Expand All Groups (View > Group By, a header's right-click, ⌥-click on a header).
+    @discardableResult
+    func setAllGroups(collapsed: Bool) -> Bool {
+        guard !headers.isEmpty else { return false }
+        let selected = selectedItems.map(\.path)
+        collapsedGroups = collapsed ? Set(headers.map(\.id)) : []
+        rebuildTop()
+        outline.reloadData()
+        restoringExpansion = true
+        restoreExpansion(top.compactMap { $0 as? ListNode })
+        restoringExpansion = false
+        if !selected.isEmpty { select(paths: selected, scroll: false) }
+        delegate?.fileViewSelectionChanged()
+        return true
+    }
+
+    var isGrouped: Bool { !headers.isEmpty }
+
+    /// A header's right-click: fold or open it and every group, then the empty area's menu (Group By, Sort By, New…).
+    private func headerMenu(for h: GroupHeader) -> NSMenu {
+        let base = delegate?.fileViewMenu(for: []) ?? NSMenu()
+        let folded = collapsedGroups.contains(h.id)
+        let items = [
+            ClosureMenuItem(title: (folded ? "Expand “" : "Collapse “") + h.title + "”") { [weak self] in self?.toggleGroup(h) },
+            ClosureMenuItem(title: "Collapse All Groups") { [weak self] in self?.setAllGroups(collapsed: true) },
+            ClosureMenuItem(title: "Expand All Groups") { [weak self] in self?.setAllGroups(collapsed: false) },
+            NSMenuItem.separator(),
+        ]
+        items[1].isEnabled = collapsedGroups.count < headers.count
+        items[2].isEnabled = !collapsedGroups.isEmpty
+        for (i, it) in items.enumerated() { base.insertItem(it, at: i) }
+        return base
+    }
+
+    /// QA: the headers as drawn ("Documents · 3"), folded ones marked "▸ ".
+    var qaGroups: [String] {
+        headers.map { (collapsedGroups.contains($0.id) ? "▸ " : "") + $0.title + " · " + $0.nodes.count.formatted() }
+    }
+    /// QA: a header's row, by its title.
+    func qaHeaderRow(_ title: String) -> Int? {
+        guard let h = headers.first(where: { $0.title == title }) else { return nil }
+        let r = outline.row(forItem: h)
+        return r >= 0 ? r : nil
+    }
+    /// QA: the header's right-click menu, by title.
+    func qaHeaderMenu(_ title: String) -> NSMenu? {
+        headers.first { $0.title == title }.map(headerMenu(for:))
+    }
+    /// QA: a header is never a drop target: the folder the drop would go to on that row.
+    func qaDropFolder(onRow r: Int) -> String {
+        dropTarget(r >= 0 ? outline.item(atRow: r) : nil)?.item.path ?? targetFolder
+    }
+
+    /// The row a drop on `item` goes into: a folder, a file's folder. nil (this folder): a header, the empty area, a top-level file.
+    private func dropTarget(_ item: Any?) -> ListNode? {
+        guard let n = item as? ListNode else { return nil }
+        return n.item.isFolder ? n : n.parent
+    }
+
     // MARK: Data source
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        guard let node = item as? ListNode else { return roots.count }
+        if item is GroupHeader { return 0 }
+        guard let node = item as? ListNode else { return top.count }
         if node.children == nil { node.children = loadChildren(of: node) }
         return node.children?.count ?? 0
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        guard let node = item as? ListNode else { return roots[index] }
+        guard let node = item as? ListNode else { return top[index] }
         return node.children![index]
     }
 
@@ -398,7 +570,32 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         (item as? ListNode)?.item.isFolder ?? false
     }
 
+    func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool { item is GroupHeader }
+
+    /// A header is never selected: an arrow key onto one goes on to the next row past it, the way the key went.
+    func outlineView(_ outlineView: NSOutlineView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
+        guard !headers.isEmpty else { return proposed }
+        let isHeader = { (r: Int) in outlineView.item(atRow: r) is GroupHeader }
+        guard proposed.contains(where: isHeader) else { return proposed }
+        let current = outlineView.selectedRowIndexes
+        var files = proposed.filteredIndexSet { !isHeader($0) }
+        let added = proposed.subtracting(current)
+        if added.count == 1, let r = added.first, isHeader(r) {
+            let step = r < (current.first ?? -1) ? -1 : 1
+            var n = r + step
+            while n >= 0, n < outlineView.numberOfRows, isHeader(n) { n += step }
+            if n >= 0, n < outlineView.numberOfRows {
+                if proposed.count == 1 { return IndexSet(integer: n) }
+                files.insert(n)
+            } else if proposed.count == 1 {
+                return current
+            }
+        }
+        return files
+    }
+
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        if item is GroupHeader { return GroupRowView() }
         let rv = FileRowView()
         rv.activePane = outline.activePane
         rv.path = (item as? ListNode)?.item.path
@@ -406,6 +603,18 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        if let h = item as? GroupHeader {
+            // 1 view across every column.
+            guard tableColumn == nil else { return nil }
+            let id = NSUserInterfaceItemIdentifier("groupHeader")
+            let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? GroupHeaderView) ?? {
+                let c = GroupHeaderView()
+                c.identifier = id
+                return c
+            }()
+            cell.show(title: h.title, count: h.nodes.count, collapsed: collapsedGroups.contains(h.id))
+            return cell
+        }
         guard let node = item as? ListNode, let id = tableColumn?.identifier, let col = ListColumn(rawValue: id.rawValue) else { return nil }
         let it = node.item
         if col == .name {
@@ -584,9 +793,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 }
             }
         } else if expandedPaths.isEmpty {
-            // Nothing expanded: row i is roots[i]. 1 pass over the roots.
+            // Nothing expanded: row i is top[i] (a root, or a group header). 1 pass over the top level.
             let wanted = Set(paths)
-            for (i, n) in roots.enumerated() where wanted.contains(n.item.path) { rows.insert(i) }
+            for (i, n) in top.enumerated() {
+                if let n = n as? ListNode, wanted.contains(n.item.path) { rows.insert(i) }
+            }
         } else {
             let wanted = Set(paths)
             for r in 0..<outline.numberOfRows {
@@ -599,14 +810,21 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func selectVisible(_ index: Int) {
         guard index >= 0, index < roots.count else { return }
-        let row = outline.row(forItem: roots[index])
+        var row = outline.row(forItem: roots[index])
+        // In a folded group (the filter's best match): the group opens.
+        if row < 0, let h = headers.first(where: { $0.nodes.contains { $0 === roots[index] } }), collapsedGroups.contains(h.id) {
+            toggleGroup(h)
+            row = outline.row(forItem: roots[index])
+        }
         guard row >= 0 else { return }
         outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         outline.scrollRowToVisible(row)
     }
 
     func selectLast() {
-        let row = outline.numberOfRows - 1
+        var row = outline.numberOfRows - 1
+        // The last group folded: its header isn't an item, the last row above it is.
+        while row >= 0, outline.item(atRow: row) is GroupHeader { row -= 1 }
         guard row >= 0 else { return }
         outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         outline.scrollRowToVisible(row)
@@ -800,9 +1018,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
-        var target = item as? ListNode
-        if let t = target, !t.item.isFolder { target = t.parent }
-        // Dropping between rows or on a file: the folder that holds them.
+        // Dropping between rows, on a file or on a group header: the folder that holds them.
+        let target = dropTarget(item)
         if target == nil {
             outlineView.setDropItem(nil, dropChildIndex: NSOutlineViewDropOnItemIndex)
         } else if index != NSOutlineViewDropOnItemIndex || target !== (item as? ListNode) {
@@ -835,4 +1052,72 @@ func dragOperation(_ info: NSDraggingInfo, into folder: String, urls: [URL]) -> 
     let same = urls.allSatisfy { FileOps.sameVolume($0.path, folder) }
     if same, mask.contains(.move) || mask.contains(.generic) { return .move }
     return mask.contains(.copy) ? .copy : []
+}
+
+/// A Group By header's row: opaque (it floats at the top while its rows scroll), a hairline under it.
+final class GroupRowView: NSTableRowView {
+    override func drawBackground(in dirtyRect: NSRect) {
+        Theme.bg.setFill()
+        bounds.intersection(dirtyRect).fill()
+        Theme.line.setFill()
+        NSRect(x: 0, y: isFlipped ? bounds.maxY - 1 : 0, width: bounds.width, height: 1).intersection(dirtyRect).fill()
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {}
+}
+
+/// A Group By header: ▾ or ▸, the group's name in bold, its count in grey. 1 click folds or opens it.
+final class GroupHeaderView: NSTableCellView {
+    let chevron = NSImageView()
+    let title = NSTextField(labelWithString: "")
+    let count = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        chevron.imageScaling = .scaleProportionallyDown
+        title.lineBreakMode = .byTruncatingTail
+        count.lineBreakMode = .byClipping
+        for v in [chevron, title, count] as [NSView] { addSubview(v) }
+        textField = title
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(title t: String, count n: Int, collapsed: Bool) {
+        let size = max(9, Theme.listSize - 1)
+        chevron.image = Icons.symbol(collapsed ? "chevron.right" : "chevron.down", size: (size * 0.85).rounded())
+        chevron.contentTintColor = Theme.muted
+        title.stringValue = t
+        title.font = Theme.listFont(bold: true, size: size)
+        title.textColor = Theme.fg
+        count.stringValue = n.formatted()
+        count.font = Theme.listFont(size: size)
+        count.textColor = Theme.muted
+        toolTip = (collapsed ? "Show " : "Hide ") + Count.of(n, "item", "items") + " (⌥-click: every group)"
+        setAccessibilityRole(.disclosureTriangle)
+        setAccessibilityLabel(t + ", " + Count.of(n, "item", "items") + (collapsed ? ", collapsed" : ", expanded"))
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let h = bounds.height
+        let c = chevron.image?.size.width ?? 12
+        chevron.frame = NSRect(x: 8, y: (h - c) / 2, width: c, height: c)
+        title.sizeToFit()
+        count.sizeToFit()
+        let x = chevron.frame.maxX + 6
+        let tw = min(title.frame.width, max(0, bounds.width - x - count.frame.width - 16))
+        title.frame = NSRect(x: x, y: (h - title.frame.height) / 2, width: tw, height: title.frame.height)
+        count.frame = NSRect(x: title.frame.maxX + 6, y: (h - count.frame.height) / 2, width: count.frame.width, height: count.frame.height)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let ov = superview?.superview as? FileOutlineView else { return false }
+        let r = ov.row(for: self)
+        guard r >= 0 else { return false }
+        ov.onHeaderClick?(r, false)
+        return true
+    }
 }

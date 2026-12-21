@@ -70,6 +70,14 @@ enum CommandCatalog {
         .init(id: "sort", title: "Sort by Item Count", key: nil, args: "items"),
         .init(id: "sort", title: "Sort Ascending", key: nil, args: "ascending"),
         .init(id: "sort", title: "Sort Descending", key: nil, args: "descending"),
+        // Group By (roadmap item 15): the list view's collapsible groups. No keys: View > Group By, Sort ▾, right-click.
+        .init(id: "groupBy", title: "Group by None", key: nil, args: "none"),
+        .init(id: "groupBy", title: "Group by Kind", key: nil, args: "kind"),
+        .init(id: "groupBy", title: "Group by Date Modified", key: nil, args: "date"),
+        .init(id: "groupBy", title: "Group by Size", key: nil, args: "size"),
+        .init(id: "groupBy", title: "Group by Tags", key: nil, args: "tags"),
+        .init(id: "collapseGroups", title: "Collapse All Groups", key: nil, args: nil),
+        .init(id: "expandGroups", title: "Expand All Groups", key: nil, args: nil),
         // File-type filter of the active tab
         .init(id: "typeFilter", title: "Show All Files", key: nil, args: "all"),
         .init(id: "typeFilter", title: "Show Only PDF Files", key: nil, args: "pdf"),

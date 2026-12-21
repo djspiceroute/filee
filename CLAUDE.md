@@ -33,11 +33,15 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   FileeCore's ServerAddress),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
-                  assets/AppIcon-small.svg: simpler chevrons for 16 to 64 px. assets/app-icon-variants/: dark and graphite.
-                  build.sh rebuilds the .icns when either changes.
+                  assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
+                  chevrons, now only the README header icon (screenshots.py, benchmark.py).
+FileeMac/Resources/AppIcon.icon The layered app icon (Icon Composer format: icon.json + 1 SVG per chevron, each a Liquid Glass
+                  layer; Default, Dark, Tinted, Clear). Written by app_icon.py from the 2 SVGs above: never by hand.
+                  actool compiles it into Assets.car and AppIcon.icns (CFBundleIconName); build.sh rewrites it when an SVG changes.
 FileeMac/Resources/Icons/ The interface icons: Phosphor 2.1.1 (MIT) and the 5 Filee symbols as template SVGs, icons.json (SF Symbols
                   name -> icon), LICENSE.txt, filee-titlebar.svg (the title bar's chevrons). Refreshed by icons.py: never by hand.
                   The title bar itself is neutral (`Theme.surface`): the theme follows the macOS accent colour (DJ, 15th December 2026).
+app_icon.py       Writes AppIcon.icon from assets/AppIcon.svg and AppIcon-dark.svg (--check: is it up to date).
 icons.py          Copies the icons icons.json names from @phosphor-icons/core (npm) and the Filee symbols' SVGs, cleaned (black,
                   no metadata, 16 pt), with each duotone icon's soft layer alone (<icon>-duofill.svg). Also LICENSES/Phosphor-MIT.txt.
 assets/nicai/     NicAI Design kit, vendored by nicai_design.py. Never edit by hand.

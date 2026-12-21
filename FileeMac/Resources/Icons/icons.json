@@ -74,6 +74,12 @@
  "ellipsis": {
   "icon": "dots-three"
  },
+ "exclamationmark.icloud": {
+  "icon": "cloud-warning"
+ },
+ "exclamationmark.triangle": {
+  "icon": "warning"
+ },
  "externaldrive": {
   "duotone": true,
   "icon": "hard-drives"
@@ -115,6 +121,12 @@
   "duotone": true,
   "icon": "cloud"
  },
+ "icloud.and.arrow.down": {
+  "icon": "cloud-arrow-down"
+ },
+ "icloud.and.arrow.up": {
+  "icon": "cloud-arrow-up"
+ },
  "info.circle": {
   "icon": "info"
  },
@@ -153,6 +165,9 @@
  "paintpalette": {
   "feature": true,
   "icon": "filee-location-colour"
+ },
+ "person.2": {
+  "icon": "users"
  },
  "person.crop.circle": {
   "icon": "user-circle"
@@ -229,5 +244,8 @@
  "xmark.circle.fill": {
   "icon": "x-circle",
   "weight": "fill"
+ },
+ "xmark.icloud": {
+  "icon": "cloud-x"
  }
 }

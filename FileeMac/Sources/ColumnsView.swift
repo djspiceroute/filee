@@ -110,6 +110,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         self.delegate = delegate
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         scroll.documentView = strip
         scroll.hasHorizontalScroller = true
         scroll.hasVerticalScroller = false
@@ -320,7 +321,20 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         cell.icon.alphaValue = it.isHidden ? 0.5 : 1
         cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
+        cell.showCloud(CloudStatusCache.shared.badge(for: it))
         return cell
+    }
+
+    /// Cloud statuses read in the background: the rows on screen with those paths draw their badge again.
+    @objc private func cloudChanged(_ n: Notification) {
+        guard let paths = n.userInfo?["paths"] as? Set<String> else { return }
+        for c in columns {
+            let visible = c.table.rows(in: c.table.visibleRect)
+            guard visible.length > 0 else { continue }
+            var rows = IndexSet()
+            for r in visible.location..<NSMaxRange(visible) where r < c.items.count && paths.contains(c.items[r].path) { rows.insert(r) }
+            if !rows.isEmpty { c.table.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
+        }
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {

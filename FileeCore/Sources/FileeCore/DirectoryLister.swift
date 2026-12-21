@@ -21,6 +21,8 @@ public enum DirectoryLister {
     private static let vDir: UInt32 = 2
     private static let vLnk: UInt32 = 5
     private static let ufHidden: UInt32 = 0x0000_8000
+    /// sys/stat.h SF_DATALESS: a File Provider or iCloud item whose contents are only in the cloud.
+    static let sfDataless: UInt32 = 0x4000_0000
 
     /// Extensions of folders that macOS shows as 1 file. The listing checks only these, so it never asks
     /// Launch Services about every folder.
@@ -136,7 +138,8 @@ public enum DirectoryLister {
             entryCount: kind == .directory && returned.dirattr & dirEntryCount != 0 ? Int(entryCount) : -1,
             created: returned.commonattr & cmnCrTime != 0 ? seconds(crtime) : 0,
             modified: returned.commonattr & cmnModTime != 0 ? seconds(modtime) : 0,
-            added: hasAdded ? seconds(addedtime) : 0
+            added: hasAdded ? seconds(addedtime) : 0,
+            isDataless: returned.commonattr & cmnFlags != 0 && flags & sfDataless != 0
         )
     }
 

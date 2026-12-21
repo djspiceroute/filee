@@ -31,6 +31,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Symbols (Icons.symbol: every interface icon, Phosphor or SF Symbols, SPEC 3 Icons),
                   FileActions (Delete Immediately's question, the Share menu, Connect to Server: NetFS mounts; addresses in
                   FileeCore's ServerAddress),
+                  CloudBadges (SPEC 3.4.1: CloudStatusCache reads on-screen rows' cloud status in the background; the
+                  source is macOS or QA's StubCloudSource; FileeCore's CloudStatus holds the badge and command rules),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/AppIcon-small.svg: simpler chevrons for 16 to 64 px. assets/app-icon-variants/: dark and graphite.
@@ -186,5 +188,7 @@ filee tabs --json                     # every pane's tabs
   answers their license check: `benchmark.py` starts Setapp.app first when either is a Setapp install.
 - Filee's open time: the open event arrives about 100 ms after `open`, the listing and view take about 110 ms, then about 250 ms
   pass before the next main-queue turn (layout and display of the new rows). That last part is the place to make it faster.
-- `~/Dropbox` is a plain folder (legacy Dropbox), not File Provider: no TCC prompt.
+- `~/Dropbox` is now a symlink into `~/Library/CloudStorage/Dropbox` (Dropbox on File Provider, R7 spike, 21st December 2026),
+  like Google Drive, OneDrive and Proton Drive. The public ubiquitous URL keys answer for all of them, even with the
+  provider's app quit; cloud-only items carry `SF_DATALESS`. Cloud status (SPEC 3.4.1) reads only on-screen rows: 1.7 ms a file.
 - Notarisation needs a `notarytool` keychain profile, not set up yet. Local builds run without it.

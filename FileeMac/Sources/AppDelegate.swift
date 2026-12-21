@@ -636,7 +636,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("New Window", "newWindow"), cmd("New Tab", "newTab"), cmd("New Folder", "newFolder"),
             cmd("New Folder with Selection", "newFolderWithSelection"), cmd("New Text File", "newFile"), sep(),
             cmd("Open", "open"), cmd("Open With…", "openWith"), cmd("Quick Look", "quickLook"), cmd("Get Info", "info"),
-            ShareMenu.item(for: []), sep(),
+            ShareMenu.item(for: []), cmd("Download Now", "cloudDownload"), cmd("Remove Download", "cloudRemoveDownload"), sep(),
             cmd("Rename…", "rename"), cmd("Batch Rename…", "batchRename"), cmd("Add Today's Date (YYMMDD-)", "prefixToday"), cmd("Slugify Names", "slugifyNames"), cmd("Duplicate", "duplicate"), cmd("Make Symbolic Link", "makeSymlink"),
             cmd("Compress to Zip", "compress"), cmd("Extract Zip Here", "extract"), sep(),
             cmd("Move to Trash", "trash"), cmd("Delete Immediately…", "deleteNow"), cmd("Empty Trash…", "emptyTrash"), cmd("Eject", "eject"), sep(),
@@ -721,7 +721,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for it in top.submenu?.items ?? [] {
                 if it.tag == ShareMenu.tag { it.isHidden = !Theme.settings.shareMenu; continue }
                 guard let id = (it.representedObject as? [String])?.first else { continue }
-                if ["deleteNow", "connectServer"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
+                if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
             }
         }
     }
@@ -793,6 +793,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
+        // Cloud commands: only for a selection in a cloud folder.
+        if ["cloudDownload", "cloudRemoveDownload"].contains(info[0]) { return activeWindow?.canRun(info[0]) ?? false }
         return activeWindow != nil
     }
 

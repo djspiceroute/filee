@@ -2292,6 +2292,7 @@ def suites(fx: dict) -> dict:
         "info": info_suite(fx),
         "select": select_suite(fx),
         "recovery": recovery_suite(fx),
+        "verify": verify_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
     }
@@ -2734,6 +2735,97 @@ def recovery_suite(fx: dict) -> list:
         {"op": "settingsShots", "pane": "actions", "name": "recovery-06-settings-off"},
         {"op": "actionSwitches", "on": {"transferRecovery": False, "safeQuit": True}, "label": "the switches follow settings.json"},
         {"op": "settings", "set": {"transferRecovery": True}},
+    ]
+
+
+def attach_verify_disk(base: Path) -> str:
+    """A 64 MB APFS disk image attached under the suite's folder (never in Finder): the other disk that a move to
+    another volume needs (SPEC 5.9). Detached by detach_verify_disk."""
+    image, mount = base / "verify-disk.dmg", base / "verify-disk"
+    detach_verify_disk(base)
+    image.unlink(missing_ok=True)
+    mount.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["hdiutil", "create", "-quiet", "-size", "64m", "-fs", "APFS", "-volname", "FILEE_QA_DISK",
+                    "-layout", "NONE", str(image)], check=True)
+    subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-noverify", "-noautoopen", "-mountpoint", str(mount),
+                    str(image)], check=True)
+    return str(mount)
+
+
+def detach_verify_disk(base: Path):
+    mount = base / "verify-disk"
+    if mount.is_dir() and os.path.ismount(mount):
+        subprocess.run(["hdiutil", "detach", "-quiet", "-force", str(mount)], check=False)
+
+
+def verify_suite(fx: dict) -> list:
+    """Copy verification (SPEC 5.9): each mode in Settings > Actions, a copy that matches, and copies made to differ
+    (a byte flipped just before the check) for a plain copy, a Replace and a move to another disk (a disk image).
+    The original always stays; shots in light and dark."""
+    A, B, pics, disk = fx["A"], fx["B"], fx["pics"], fx.get("disk", "")
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "navigate", "pane": 1, "path": disk},
+        {"op": "verifyPickers", "want": {"verifyCopies": "off", "verifyAlgorithm": "sha256", "algorithmEnabled": False},
+         "label": "Settings > Actions: Verify copies is off by default"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": pics},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: a copy isn't checked"},
+
+        # Every copy and move, chosen in Settings as a click would.
+        {"op": "settingsSet", "key": "verifyCopies", "value": "all", "label": "Verify copies: Every copy and move"},
+        {"op": "verifyPickers", "want": {"verifyCopies": "all", "algorithmEnabled": True}, "label": "and Verify with is enabled"},
+        {"op": "settingsShots", "pane": "actions", "name": "verify-01-settings"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md", A + "/sub", A + "/IMG01.png"], "into": pics, "pauseMs": 400},
+        {"op": "wait", "ms": 200},
+        {"op": "shots", "name": "verify-02-running"},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "Copied 3 items", "label": "all 3 copied and checked: the row says verified"},
+        {"op": "transferRow", "contains": ", verified"},
+        {"op": "expect", "label": "the copies are there", "exists": [pics + "/beta.md", pics + "/sub", pics + "/IMG01.png"]},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": B, "corruptCopy": True},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "not verified", "label": "a copy that differs: the row says so"},
+        {"op": "transferRow", "contains": "kept the original"},
+        {"op": "shots", "name": "verify-03-mismatch"},
+        {"op": "expect", "label": "the bad copy is removed, the original stays", "missing": B + "/IMG02.png", "exists": A + "/IMG02.png"},
+
+        # Moves and replaces.
+        {"op": "settings", "set": {"verifyCopies": "moves"}, "label": "settings.json: moves"},
+        {"op": "verifyPickers", "want": {"verifyCopies": "moves"}, "label": "the picker follows settings.json"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "moves: a plain copy isn't checked"},
+        {"op": "autoConflict", "set": "replace"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/note.txt"], "into": pics, "corruptCopy": True},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "not verified", "label": "a Replace whose copy differs"},
+        {"op": "expect", "label": "keeps the old item", "fileText": {pics + "/note.txt": "old note"}},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/note.txt"], "into": pics},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": ", verified", "label": "a Replace that matches"},
+        {"op": "expect", "label": "replaces it", "fileText": {pics + "/note.txt": "new note"}},
+        {"op": "autoConflict", "set": "keepBoth"},
+        {"op": "startTransfer", "mode": "move", "paths": [A + "/IMG02.png"], "into": disk, "corruptCopy": True},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "not verified", "label": "a move to another disk whose copy differs"},
+        {"op": "expect", "label": "keeps the original, removes the copy", "exists": A + "/IMG02.png", "missing": disk + "/IMG02.png"},
+        {"op": "startTransfer", "mode": "move", "paths": [A + "/IMG02.png", A + "/sub"], "into": disk},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "Moved 2 items", "label": "a move that matches"},
+        {"op": "transferRow", "contains": ", verified"},
+        {"op": "expect", "label": "lets the originals go", "exists": [disk + "/IMG02.png", disk + "/sub"],
+         "missing": [A + "/IMG02.png", A + "/sub"]},
+        {"op": "settingsShots", "pane": "actions", "name": "verify-04-settings-moves"},
+
+        # Off again, from the picker.
+        {"op": "settingsSet", "key": "verifyCopies", "value": "off"},
+        {"op": "verifyPickers", "want": {"verifyCopies": "off", "algorithmEnabled": False}, "label": "Off greys Verify with"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": disk, "corruptCopy": True},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: nothing is checked, even a copy that differs"},
+        {"op": "settingsSet", "key": "verifyAlgorithm", "value": "md5"},
+        {"op": "verifyPickers", "want": {"verifyAlgorithm": "md5"}, "label": "Verify with: MD5"},
     ]
 
 
@@ -3398,10 +3490,18 @@ def main():
             write_home(home, fx)
             if name == "recovery":
                 write_recovery_journal(home, fx)
+            if name == "verify":
+                fx["disk"] = attach_verify_disk(base)
+                Path(fx["A"], "note.txt").write_text("new note", encoding="utf-8")
+                Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)
-        r = run_suite(name, steps, home, out, fx)
+        try:
+            r = run_suite(name, steps, home, out, fx)
+        finally:
+            if name == "verify":
+                detach_verify_disk(base)
         if "error" in r:
             print(f"❌ {name}: {r['error']}", file=sys.stderr)
             total_fail += 1

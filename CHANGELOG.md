@@ -8,6 +8,15 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Copy verification** (Settings > Actions > Verify copies, off by default):
+  Moves and replaces checks a move to another disk before the original is
+  deleted, and a Replace before the old item goes to the Trash; Every copy
+  and move checks plain copies too. The check compares names, kinds, link
+  targets and every file's bytes by SHA-256 (or SHA-1, MD5). A copy that
+  differs is removed and the original kept; the row says "verified" when all
+  matched. Metadata fidelity tests copy tags, comments, resource forks,
+  modes, flags, ACLs, dates and links onto APFS, Mac OS Extended, exFAT and
+  FAT32 disk images. `qa.py --only verify`.
 - macOS 27.3 fixes. **Square window corners** are gated by macOS version:
   Filee answers AppKit's private corner question only on a release its
   corners suite passed on (26.0 to 27.3.x). Anywhere else the windows keep

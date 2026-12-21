@@ -46,6 +46,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var connectServerSwitch: NSSwitch?
     private var transferRecoverySwitch: NSSwitch?
     private var safeQuitSwitch: NSSwitch?
+    private var verifyCopiesPopup: NSPopUpButton?
+    private var verifyAlgorithmPopup: NSPopUpButton?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -213,6 +215,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
         safeQuitSwitch?.state = Theme.settings.safeQuit ? .on : .off
+        if let idx = VerifyMode.allCases.firstIndex(where: { $0.rawValue == Theme.settings.verifyCopies }) { verifyCopiesPopup?.selectItem(at: idx) }
+        if let idx = ChecksumAlgorithm.allCases.firstIndex(where: { $0.rawValue == Theme.settings.verifyAlgorithm }) { verifyAlgorithmPopup?.selectItem(at: idx) }
+        verifyAlgorithmPopup?.isEnabled = Theme.settings.verifyCopies != VerifyMode.off.rawValue
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -524,6 +529,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.safeQuit,
                 store: { self.safeQuitSwitch = $0 },
                 action: #selector(toggleSafeQuit(_:))),
+            captioned(labeledPicker(
+                title: "Verify copies:",
+                options: VerifyMode.allCases.map { ($0.rawValue, $0.title) },
+                initial: Theme.settings.verifyCopies,
+                store: { self.verifyCopiesPopup = $0 },
+                action: #selector(changeVerifyCopies(_:))),
+                caption: "Checks each copy against its original, byte for byte, before Filee counts it done. Moves and "
+                    + "replaces: before a move to another disk deletes the original, and before a Replace moves the old "
+                    + "item to the Trash. A copy that doesn't match is removed and the original kept. Reads everything "
+                    + "twice more, so large copies take longer."),
+            labeledPicker(
+                title: "Verify with:",
+                options: ChecksumAlgorithm.allCases.map { ($0.rawValue, $0.title) },
+                initial: Theme.settings.verifyAlgorithm,
+                store: { self.verifyAlgorithmPopup = $0 },
+                action: #selector(changeVerifyAlgorithm(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -1196,6 +1217,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.safeQuit = sender.state == .on }
     }
 
+    @objc private func changeVerifyCopies(_ sender: NSPopUpButton) {
+        let v = VerifyMode.allCases[max(0, sender.indexOfSelectedItem)]
+        AppDelegate.shared.updateSettings { $0.verifyCopies = v.rawValue }
+    }
+
+    @objc private func changeVerifyAlgorithm(_ sender: NSPopUpButton) {
+        let v = ChecksumAlgorithm.allCases[max(0, sender.indexOfSelectedItem)]
+        AppDelegate.shared.updateSettings { $0.verifyAlgorithm = v.rawValue }
+    }
+
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
@@ -1786,6 +1817,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             return NSApp.sendAction(a, to: self, from: popup)
         case "transferRecovery": return flip(transferRecoverySwitch)
         case "safeQuit": return flip(safeQuitSwitch)
+        case "verifyCopies", "verifyAlgorithm":
+            let popup = key == "verifyCopies" ? verifyCopiesPopup : verifyAlgorithmPopup
+            let values = key == "verifyCopies" ? VerifyMode.allCases.map(\.rawValue) : ChecksumAlgorithm.allCases.map(\.rawValue)
+            guard let popup, let i = values.firstIndex(of: value as? String ?? ""), let a = popup.action else { return false }
+            popup.selectItem(at: i)
+            return NSApp.sendAction(a, to: self, from: popup)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -2073,6 +2110,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
                        ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch)] {
             if let s { out[k] = s.state == .on }
+        }
+        return out
+    }
+
+    /// QA: Settings > Actions' verification pickers as drawn: the chosen value of each, and whether "Verify with" is enabled.
+    var qaVerifyPickers: [String: Any] {
+        var out: [String: Any] = [:]
+        if let p = verifyCopiesPopup, p.indexOfSelectedItem >= 0 { out["verifyCopies"] = VerifyMode.allCases[p.indexOfSelectedItem].rawValue }
+        if let p = verifyAlgorithmPopup, p.indexOfSelectedItem >= 0 {
+            out["verifyAlgorithm"] = ChecksumAlgorithm.allCases[p.indexOfSelectedItem].rawValue
+            out["algorithmEnabled"] = p.isEnabled
         }
         return out
     }

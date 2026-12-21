@@ -24,6 +24,8 @@ final class OperationCenter {
     var qaConfirmDelete: Bool?
     /// Set by QA: a pause before each item of a transfer, so a step finds it still running.
     var qaPauseBeforeItem: TimeInterval = 0
+    /// QA: the next transfers change a byte of each copy before it is verified (startTransfer "corruptCopy").
+    var qaCorruptCopy = false
 
     /// The record of running transfers, for recovery after a crash (SPEC 5.6).
     lazy var journal = TransferJournal(folder: AppDelegate.shared.config.journalURL)
@@ -62,6 +64,9 @@ final class OperationCenter {
         let t = Transfer(mode: mode, sources: sources, into: folder)
         if Theme.settings.transferRecovery { t.journal = journal }
         t.pauseBeforeEachItem = qaPauseBeforeItem
+        t.verify = VerifyMode(rawValue: Theme.settings.verifyCopies) ?? .off
+        t.verifyAlgorithm = ChecksumAlgorithm(rawValue: Theme.settings.verifyAlgorithm) ?? .sha256
+        if qaCorruptCopy { t.willVerify = Self.corrupt }
         t.resolveConflict = { [weak self] name in
             if let c = self?.autoConflict ?? Theme.settings.defaultConflictChoice { return (c, true) }
             var answer: (ConflictChoice, Bool) = (.stop, false)
@@ -114,7 +119,8 @@ final class OperationCenter {
                     let text = "Cancelled after \(t.results.count.formatted()) of \(sources.count.formatted())"
                     panel?.finish(t, text: text, error: true)
                 } else {
-                    let text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
+                    var text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
+                    if t.verified > 0 { text += t.verified == t.results.count ? ", verified" : ", \(t.verified.formatted()) verified" }
                     panel?.finish(t, text: text, error: false)
                 }
                 self.touched([folder] + (mode == .move ? sourceFolders : []))
@@ -122,6 +128,25 @@ final class OperationCenter {
                 self.runWaiters()
             }
         }
+    }
+
+    /// QA: changes 1 byte of a copy just before it's verified (the first file, for a folder), so the check fails.
+    static func corrupt(_ copy: String) {
+        var path = copy
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: copy, isDirectory: &isDir), isDir.boolValue {
+            let e = FileManager.default.enumerator(atPath: copy)
+            while let rel = e?.nextObject() as? String {
+                let p = (copy as NSString).appendingPathComponent(rel)
+                var d: ObjCBool = false
+                if FileManager.default.fileExists(atPath: p, isDirectory: &d), !d.boolValue { path = p; break }
+            }
+        }
+        guard let h = FileHandle(forUpdatingAtPath: path) else { return }
+        defer { try? h.close() }
+        let first = (try? h.read(upToCount: 1)) ?? Data()
+        try? h.seek(toOffset: 0)
+        try? h.write(contentsOf: Data([(first.first ?? 0) ^ 0xFF]))
     }
 
     func cancelAll() {

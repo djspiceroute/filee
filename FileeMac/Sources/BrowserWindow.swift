@@ -708,6 +708,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 showMessage("Download Now and Remove Download are off: turn them on in Settings > Cloud")
                 return true
             }
+            // Read-only mode (FILEE_READONLY=1): nothing on disk changes, a download or an eviction neither.
+            if OperationCenter.shared.readOnly {
+                showMessage("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
+                return true
+            }
             let sel = pane.selectedItems
             guard !sel.isEmpty else { return beep() }
             runCloudCommand(sel, removeDownload: id == "cloudRemoveDownload")
@@ -1174,10 +1179,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "share": return hasSelection && Theme.settings.shareMenu
         case "connectServer": return Theme.settings.connectToServer
         case "cloudDownload", "cloudRemoveDownload":
-            // Only where cloud items can be: a cloud folder, or search results (anywhere).
+            // Only where cloud items can be: a cloud folder, search results (anywhere), or a cloud folder's items
+            // selected in an expanded row or a deeper column of a local folder.
             let p = activePane
-            return hasSelection && Theme.settings.cloudDownloads
-                && (p.folderModel.isSearch || CloudStatusCache.shared.source.isCloudFolder(p.path))
+            guard hasSelection, Theme.settings.cloudDownloads else { return false }
+            let src = CloudStatusCache.shared.source
+            if p.folderModel.isSearch || src.isCloudFolder(p.path) { return true }
+            return p.tab.view != .thumbnails && p.selectedItems.contains { src.isCloudFolder($0.parent) }
         case "pasteHere": return Self.clipboardHasPaste
         case "pasteIntoFolder": return Clipboard.board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         case "cutEmpty", "copyEmpty": return false

@@ -126,6 +126,8 @@ final class CloudStatusCache {
             if now - e.read > maxAge { request(path, isDataless: item.isDataless) }
             e.drawn = now
             entries[path] = e
+            // A transfer shown again after its polling stopped (scrolled away and back): polling starts again.
+            if e.status.isTransient, refreshTimer == nil { scheduleRefresh() }
             return e.status
         }
         guard source.isCloudFolder(item.parent) else { return CloudStatus.fromListing(item) }
@@ -139,14 +141,23 @@ final class CloudStatusCache {
         let src = source
         let work = items.map { ($0.path, $0.isDataless, source.isCloudFolder($0.parent)) }
         queue.async { [weak self] in
-            let out = work.map { (path, dataless, cloud) -> (path: String, status: CloudStatus) in
-                (path, cloud ? (src.status(of: path, isDataless: dataless) ?? .local) : .local)
+            let read = work.map { (path, dataless, cloud) -> (path: String, status: CloudStatus?) in
+                (path, cloud ? src.status(of: path, isDataless: dataless) : CloudStatus.local)
             }
             DispatchQueue.main.async {
-                self?.store(out, dataless: Dictionary(work.map { ($0.0, $0.1) }, uniquingKeysWith: { a, _ in a }))
-                done(out)
+                guard let self else { return }
+                let dataless = Dictionary(work.map { ($0.0, $0.1) }, uniquingKeysWith: { a, _ in a })
+                let ok = read.compactMap { r in r.status.map { (path: r.path, status: $0) } }
+                self.store(ok, dataless: dataless)
+                // A read that failed keeps what was known: the cached status, else the listing's cloud-only.
+                done(read.map { r in (path: r.path, status: r.status ?? self.known(r.path, dataless: dataless[r.path] ?? false)) })
             }
         }
+    }
+
+    /// The best status known without a read: the cached one, else the listing's cloud-only, else unknown cloud.
+    private func known(_ path: String, dataless: Bool) -> CloudStatus {
+        entries[path]?.status ?? (dataless ? CloudStatus(isCloudOnly: true, isUploaded: true) : CloudStatus(isCloud: true))
     }
 
     /// Reads them again now (after a command changed them): their rows redraw when the new status differs. The old
@@ -194,7 +205,8 @@ final class CloudStatusCache {
         }
         let src = source
         queue.async { [weak self] in
-            let out = batch.map { (path: $0.key, status: src.status(of: $0.key, isDataless: $0.value) ?? .local) }
+            // A read that fails stores nothing: the row keeps its cached or listing status.
+            let out = batch.compactMap { b in src.status(of: b.key, isDataless: b.value).map { (path: b.key, status: $0) } }
             DispatchQueue.main.async {
                 guard let self else { return }
                 for (p, _) in batch { self.inFlight.remove(p) }

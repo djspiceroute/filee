@@ -383,7 +383,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 action: #selector(toggleShareMenu(_:))),
             labeledSwitch(
                 title: "Connect to Server",
-                caption: "Go > Connect to Server… (⇧⌘K) mounts SMB, AFP, NFS and FTP shares through macOS, which asks "
+                caption: "Go > Connect to Server… (⌘K) mounts SMB, AFP, NFS and FTP shares through macOS, which asks "
                     + "for the name and password. The share then shows in Volumes. SFTP comes later.",
                 initial: Theme.settings.connectToServer,
                 store: { self.connectServerSwitch = $0 },

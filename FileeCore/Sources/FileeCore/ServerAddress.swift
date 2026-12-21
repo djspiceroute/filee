@@ -1,6 +1,6 @@
 import Foundation
 
-/// Connect to Server (Go menu, ⇧⌘K): what the address field accepts, and the list of recent servers.
+/// Connect to Server (Go menu, ⌘K): what the address field accepts, and the list of recent servers.
 /// macOS mounts SMB, AFP, NFS and FTP (read-only) itself; SFTP has no system support yet (SPEC 5.5).
 public enum ServerAddress {
     /// Schemes macOS can mount, as Finder's Connect to Server does. `cifs` is an old name for SMB.

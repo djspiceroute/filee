@@ -100,7 +100,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var deleteImmediately: Bool
     /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
     public var shareMenu: Bool
-    /// Go > Connect to Server… (⇧⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
+    /// Go > Connect to Server… (⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
     public var connectToServer: Bool
 
     public init() {

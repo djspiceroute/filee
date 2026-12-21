@@ -461,7 +461,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let first = pane.selectedItems.first else { beepVoid(); return true }
             pane.navigate(to: first.parent, select: pane.selectedItems.filter { $0.parent == first.parent }.map(\.path))
         case "palette":
-            // ⌘K again closes it.
+            // ⇧⌘P again closes it.
             if palette?.isVisible == true { palette?.close() } else { showPalette() }
         case "go":
             guard let a = args else { return false }

@@ -72,7 +72,7 @@ This fork's own changes are in [CHANGELOG.md](CHANGELOG.md).
 ### Find
 
 - **Type to filter.** Type any letters and the folder narrows to the fuzzy matches, with the count and the typed text in large type. Esc clears it.
-- **Command palette (⌘K).** 1 box for every command (with its key), your custom actions, favourites, jumps, recent folders and the files in the current folder. Type a path to go straight there.
+- **Command palette (⇧⌘P).** 1 box for every command (with its key), your custom actions, favourites, jumps, recent folders and the files in the current folder. Type a path to go straight there.
 - **File-type filter on each tab:** PDF, PowerPoint, Word, Excel, Markdown, video or images. Each button shows the icon of the app that opens that type on your Mac. The filter stays with the tab from folder to folder.
 - **Jumps:** ⌘J and 1 letter goes to a folder you set in `settings.json`.
 
@@ -143,7 +143,7 @@ Run any program or script on the selection from a key, the palette or the contex
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/palette-dark.png">
   <img src="assets/screenshots/palette-light.png" alt="The command palette with the commands that match copy, and their keys">
 </picture>
-<p align="center"><b>Command palette</b><br>⌘K finds any command, folder or file.</p>
+<p align="center"><b>Command palette</b><br>⇧⌘P finds any command, folder or file.</p>
 </td>
 <td width="50%" valign="top">
 <picture>
@@ -226,7 +226,7 @@ Filee's own **Reveal in Finder** still opens Finder: it asks Finder directly (ma
 
 | Key             | Does                                 | Key           | Does                          |
 | -               | -                                    | -             | -                             |
-| Type letters    | Filter the folder (Esc clears)       | ⌘K            | Command palette               |
+| Type letters    | Filter the folder (Esc clears)       | ⇧⌘P           | Command palette               |
 | ↩               | Open                                 | ⌘↑ / ⌘↓       | Enclosing folder / last item  |
 | Tab             | Switch pane                          | ⌘O, ⌘G or ⌘L  | Type or paste a path          |
 | ⌘1 / ⌘2 / F1    | Single / dual / toggle               | ⌘3 ⌘4 ⌘5      | Thumbnails / columns / list   |

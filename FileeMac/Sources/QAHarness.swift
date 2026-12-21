@@ -105,6 +105,26 @@ final class QAHarness {
 
     /// Every item title in a menu, including submenus (Copy As, Naming, Tools, New, Open With…).
     /// The titles a person sees: hidden items left out, submenus included.
+    private func menuItem(_ title: String, in menu: NSMenu) -> NSMenuItem? {
+        for item in menu.items {
+            if item.title == title { return item }
+            if let sub = item.submenu, let found = menuItem(title, in: sub) { return found }
+        }
+        return nil
+    }
+
+    /// A menu item's key as the key map writes it ("shift+cmd+p"), "" without one.
+    private func shortcut(_ item: NSMenuItem) -> String {
+        guard !item.keyEquivalent.isEmpty else { return "" }
+        let m = item.keyEquivalentModifierMask
+        var s = ""
+        if m.contains(.control) { s += "ctrl+" }
+        if m.contains(.shift) || item.keyEquivalent != item.keyEquivalent.lowercased() { s += "shift+" }
+        if m.contains(.option) { s += "alt+" }
+        if m.contains(.command) { s += "cmd+" }
+        return s + item.keyEquivalent.lowercased()
+    }
+
     private func visibleTitles(_ menu: NSMenu) -> [String] {
         menu.items.filter { !$0.isHidden && !$0.isSeparatorItem }.flatMap { item -> [String] in
             [item.title] + (item.submenu.map(visibleTitles) ?? [])
@@ -289,7 +309,8 @@ final class QAHarness {
 
         case "mainMenu":
             // A menu of the menu bar ("menu": "File"), updated as when it opens: "has" and "lacks" are visible titles,
-            // "enabled" titles must be enabled. "shot" draws the items as a list in light and dark.
+            // "enabled" titles must be enabled. "keys": title -> shortcut ("cmd+k") the item shows.
+            // "shot" draws the items as a list in light and dark.
             guard let menu = NSApp.mainMenu?.item(withTitle: step["menu"] as? String ?? "")?.submenu else {
                 record(step, ok: false, ["error": "no such menu"])
                 done()
@@ -303,7 +324,13 @@ final class QAHarness {
             for title in step["enabled"] as? [String] ?? [] {
                 ok = ok && menu.items.contains { $0.title == title && !$0.isHidden && $0.isEnabled }
             }
-            record(step, ok: ok, ["items": shown])
+            var keys: [String: String] = [:]
+            for (title, want) in step["keys"] as? [String: String] ?? [:] {
+                let got = menuItem(title, in: menu).map(shortcut) ?? "missing"
+                keys[title] = got
+                ok = ok && got == want
+            }
+            record(step, ok: ok, ["items": shown, "keys": keys])
             done()
 
         case "alertShot":

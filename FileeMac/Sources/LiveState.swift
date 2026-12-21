@@ -52,6 +52,8 @@ enum LiveState {
             "updated_at": iso(Date()),
             "windows": app.windows.count,
             "transfers": OperationCenter.shared.running.count,
+            "transfers_waiting": OperationCenter.shared.jobs.filter { $0.state == .waiting }.count,
+            "transfers_paused": OperationCenter.shared.jobs.filter { $0.state == .paused }.count,
             "stack": app.state.dropStack,
             "active_path": NSNull(),
             "selection": [String](),

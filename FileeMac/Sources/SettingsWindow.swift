@@ -48,6 +48,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var safeQuitSwitch: NSSwitch?
     private var verifyCopiesPopup: NSPopUpButton?
     private var verifyAlgorithmPopup: NSPopUpButton?
+    private var transferQueueSwitch: NSSwitch?
+    private var transferHistorySwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -92,6 +94,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var searchLimitPopup: NSPopUpButton?
     private var searchContentsSwitchToggle: NSSwitch?
     private var selectPatternModePopup: NSPopUpButton?
+    private var groupByPopup: NSPopUpButton?
     private let searchScopeOptions = ["mac", "home", "folder"]
     private let searchEngineOptions = ["spotlight", "walk"]
     private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
@@ -218,6 +221,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let idx = VerifyMode.allCases.firstIndex(where: { $0.rawValue == Theme.settings.verifyCopies }) { verifyCopiesPopup?.selectItem(at: idx) }
         if let idx = ChecksumAlgorithm.allCases.firstIndex(where: { $0.rawValue == Theme.settings.verifyAlgorithm }) { verifyAlgorithmPopup?.selectItem(at: idx) }
         verifyAlgorithmPopup?.isEnabled = Theme.settings.verifyCopies != VerifyMode.off.rawValue
+        transferQueueSwitch?.state = Theme.settings.transferQueue ? .on : .off
+        transferHistorySwitch?.state = Theme.settings.transferHistory ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -257,6 +262,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         searchLimitPopup?.selectItem(at: searchLimitOptions.lastIndex { $0 <= Theme.settings.searchLimit } ?? 2)
         searchContentsSwitchToggle?.state = Theme.settings.searchContentsSwitch ? .on : .off
         selectPatternModePopup?.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
+        groupByPopup?.selectItem(at: GroupBy.allCases.firstIndex { $0.rawValue == Theme.settings.groupBy } ?? 0)
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
@@ -413,6 +419,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.selectPatternMode,
                 store: { self.selectPatternModePopup = $0 },
                 action: #selector(changeSelectPatternMode(_:))),
+            captioned(labeledPicker(
+                title: "Group lists by:",
+                options: GroupBy.allCases.map { ($0.rawValue, $0.title) },
+                initial: Theme.settings.groupBy,
+                store: { self.groupByPopup = $0 },
+                action: #selector(changeGroupBy(_:))),
+                      caption: "For folders without their own. View > Group By, or Sort ▾ > Group By, sets a folder's "
+                        + "own, kept like its sort. A click on a group's header folds it."),
             columnsRow(),
         ])
         panes["sidebar"] = paneView(title: "Sidebar", rows: [
@@ -545,6 +559,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.verifyAlgorithm,
                 store: { self.verifyAlgorithmPopup = $0 },
                 action: #selector(changeVerifyAlgorithm(_:))),
+            labeledSwitch(
+                title: "Queue copies: 1 per disk at a time",
+                caption: "A copy or move to a disk another copy is using waits its turn, in order, instead of both "
+                    + "running at half speed. Each row has Pause, Resume and Move Up; right-click for more. Moves within "
+                    + "1 disk never wait. Off: every copy starts at once.",
+                initial: Theme.settings.transferQueue,
+                store: { self.transferQueueSwitch = $0 },
+                action: #selector(toggleTransferQueue(_:))),
+            labeledSwitch(
+                title: "Keep a history of transfers",
+                caption: "Window > Transfer History lists the last 100 copies and moves, with what failed and why, and "
+                    + "Retry for the items that weren't done.",
+                initial: Theme.settings.transferHistory,
+                store: { self.transferHistorySwitch = $0 },
+                action: #selector(toggleTransferHistory(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -1227,6 +1256,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.verifyAlgorithm = v.rawValue }
     }
 
+    @objc private func toggleTransferQueue(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferQueue = sender.state == .on }
+    }
+
+    @objc private func toggleTransferHistory(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferHistory = sender.state == .on }
+    }
+
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
@@ -1383,6 +1420,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     @objc private func changeSelectPatternMode(_ sender: NSPopUpButton) {
         let v = sender.indexOfSelectedItem == 1 ? "regex" : "wildcard"
         AppDelegate.shared.updateSettings { $0.selectPatternMode = v }
+    }
+
+    @objc private func changeGroupBy(_ sender: NSPopUpButton) {
+        let v = GroupBy.allCases[max(0, sender.indexOfSelectedItem)].rawValue
+        AppDelegate.shared.updateSettings { $0.groupBy = v }
+    }
+
+    /// QA: Settings > Browser's Group lists by, picked as a click does.
+    func qaPickGroupBy(_ index: Int) -> Bool {
+        guard let p = groupByPopup, index >= 0, index < p.numberOfItems else { return false }
+        p.selectItem(at: index)
+        changeGroupBy(p)
+        return true
     }
 
     @objc private func changeSearchLimit(_ sender: NSPopUpButton) {
@@ -1823,6 +1873,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             guard let popup, let i = values.firstIndex(of: value as? String ?? ""), let a = popup.action else { return false }
             popup.selectItem(at: i)
             return NSApp.sendAction(a, to: self, from: popup)
+        case "transferQueue": return flip(transferQueueSwitch)
+        case "transferHistory": return flip(transferHistorySwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -2108,7 +2160,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
         for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
-                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch)] {
+                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch),
+                       ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out

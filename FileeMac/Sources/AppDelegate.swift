@@ -253,8 +253,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WindowCorners.refresh()
         Icons.symbolSettingsChanged()
         applyFeatureMenus()
+        // The transfer queue on or off, History on or off (SPEC 5.7).
+        OperationCenter.shared.pumpQueue()
         for w in windows {
-            for p in w.panes { p.styleChanged() }
+            w.transfers.historyChanged()
+            for p in w.panes {
+                // groupBy: folders without their own Group By follow the new default.
+                p.folderModel.groupBy = group(for: p.folderModel.isSearch ? nil : p.folderModel.path)
+                p.styleChanged()
+            }
             w.sidebar.reload()
             w.selectionChanged(in: w.activePane)
             // dividerGrip, on or off.
@@ -477,6 +484,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
+    /// View > Group By for 1 folder. The Settings default (`groupBy`) applies where a folder has none.
+    func rememberGroup(for path: String, _ group: GroupBy) {
+        var f = state.folders[path.abbreviatingHome] ?? FolderView()
+        f.group = group.rawValue
+        state.folders[path.abbreviatingHome] = f
+        scheduleSave()
+    }
+
+    /// A folder's Group By: its own, else the Settings default.
+    func group(for path: String?) -> GroupBy {
+        let own = path.flatMap { folderView(for: $0)?.group }
+        return GroupBy(rawValue: own ?? Theme.settings.groupBy) ?? .none
+    }
+
     func rememberThumbnailSize(for path: String, _ size: Double) {
         var f = state.folders[path.abbreviatingHome] ?? FolderView()
         f.thumbnailSize = size
@@ -687,11 +708,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sortBy = NSMenuItem(title: "Sort By", action: nil, keyEquivalent: "")
         sortBy.submenu = NSMenu(title: "Sort By")
         for i in sortItems { sortBy.submenu?.addItem(i) }
+        // Group By (roadmap item 15): the list view's collapsible groups, checked and greyed when the menu opens.
+        let groupBy = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
+        groupBy.submenu = NSMenu(title: "Group By")
+        for (n, g) in GroupBy.allCases.enumerated() {
+            groupBy.submenu?.addItem(cmd(g.title, "groupBy", args: g.rawValue))
+            if n == 0 { groupBy.submenu?.addItem(sep()) }
+        }
+        for i in [sep(), cmd("Collapse All Groups", "collapseGroups"), cmd("Expand All Groups", "expandGroups")] { groupBy.submenu?.addItem(i) }
         menu("View", [
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"),
             cmd("Make Panes Equal Width", "equalPanes"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
-            sortBy, sep(),
+            sortBy, groupBy, sep(),
             cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"),
             cmd("Toolbar Labels", "toggleToolbarLabels"), cmd("Customize Toolbar…", "customizeToolbar"), cmd("Show or Hide Path Bar", "togglePathBar"),
             cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
@@ -724,6 +753,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowMenu.addItem(.separator())
         // The copy and move progress panel, open any time (Finder's Show Progress).
         windowMenu.addItem(cmd("Transfers", "toggleTransfers"))
+        // The queue (SPEC 5.7): History, and Pause All / Resume All for every copy and move.
+        windowMenu.addItem(cmd("Transfer History", "transferHistory"))
+        windowMenu.addItem(cmd("Pause All Transfers", "pauseAllTransfers"))
+        windowMenu.addItem(cmd("Resume All Transfers", "resumeAllTransfers"))
         let wTop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
         wTop.submenu = windowMenu
         main.addItem(wTop)
@@ -813,6 +846,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let m = w.activePane.folderModel
                 let arg = info.count > 1 ? info[1] : ""
                 item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
+            case "groupBy":
+                item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
             case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar":
                 item.state = w.isOn(info[0]) ? .on : .off
             default: break
@@ -822,7 +857,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return Self.commandsWhileEditing.contains(info[0])
         }
         // Cloud commands: only for a selection in a cloud folder.
-        if ["cloudDownload", "cloudRemoveDownload"].contains(info[0]) { return activeWindow?.canRun(info[0]) ?? false }
+        if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
+            "groupBy", "collapseGroups", "expandGroups"].contains(info[0]) {
+            return activeWindow?.canRun(info[0]) ?? false
+        }
         return activeWindow != nil
     }
 

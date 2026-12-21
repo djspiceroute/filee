@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import shutil
 import struct
 import subprocess
@@ -1656,6 +1657,164 @@ def select_suite(fx: dict) -> list:
     ]
 
 
+def build_group_fixtures(base: Path) -> str:
+    """Folder G for the groups suite: 4 kinds, sizes from 0 bytes to 48 MB (sparse files), dates from today to 2025,
+    and Finder tags (Red, Blue), written as Finder writes them."""
+    g = base / "G"
+    if g.exists():
+        shutil.rmtree(g)
+    (g / "Projects").mkdir(parents=True)
+    now = time.time()
+    day = 86400
+    files = {  # name: (size, age in days or a timestamp, tag)
+        "Brand guide.pdf": (8_400_000, 0, "Red"), "Contract.pdf": (1_200_000, 1, "Red"), "Notes.txt": (2_900, 3, None),
+        "empty.txt": (0, 0, None), "Hero loop.mp4": (48_000_000, 20, "Blue"),
+        "DSC_0412.jpg": (14_000_000, datetime(2025, 6, 15, 12).timestamp(), None), "DSC_0419.jpg": (14_000_000, 0, None),
+    }
+    start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    for name, (size, when, tag) in files.items():
+        f = g / name
+        with open(f, "wb") as h:
+            h.truncate(size)
+        # Today: an hour after midnight (or now, if that's later); n days ago: that day at noon.
+        t = when if when > 10_000 else (min(now, start + 3600) if when == 0 else start - when * day + 12 * 3600)
+        os.utime(f, (t, t))
+        if tag:
+            hexdata = plistlib.dumps([tag + "\n0"], fmt=plistlib.FMT_BINARY).hex()
+            subprocess.run(["xattr", "-wx", "com.apple.metadata:_kMDItemUserTags", hexdata, str(f)], check=True)
+    t = min(now, start + 3600)
+    os.utime(g / "Projects", (t, t))
+    return str(g)
+
+
+def groups_suite(fx: dict) -> list:
+    """Group By (roadmap item 15, SPEC 3 Group By): the list's rows under collapsible headers by Kind, Date Modified,
+    Size or Tags, from View > Group By, the Sort button's menu, the right-click menus and Settings > Browser. A header
+    is never a file: arrow keys and Select All pass over it, its right-click selects nothing, a drop on it goes to
+    the folder. Shots in light and dark (groups-<n>-light.png, -dark.png)."""
+    G, A, B, big = fx.get("G", ""), fx["A"], fx["B"], fx["big"]
+    kind = ["Folders · 1", "Documents · 4", "Images · 2", "Movies · 1"]
+    folded = ["▸ " + k for k in kind]
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": G},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "G: 8 items, no groups by default", "visible": 8, "rows": 8, "groupBy": "none", "grouped": False},
+        {"op": "menu", "path": ["View", "Group By", "None"], "checked": True, "enabled": True, "label": "View > Group By > None is checked"},
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "View > Group By > Kind, clicked"},
+        {"op": "expect", "label": "4 kind groups, headers above their rows", "groups": kind, "rows": 12, "groupBy": "kind",
+         "savedGroup": "kind"},
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "checked": True, "label": "Kind is checked"},
+        shots("groups-01-kind"),
+        # A header is never selected: arrow keys pass over it, Select All leaves it out.
+        {"op": "select", "pane": 0, "names": ["DSC_0419.jpg"]},
+        {"op": "key", "keys": "down"},
+        {"op": "expect", "label": "↓ from the last image skips the Movies header", "selected": ["Hero loop.mp4"],
+         "noHeaderSelected": True},
+        {"op": "key", "keys": "up"},
+        {"op": "expect", "label": "↑ back over the header", "selected": ["DSC_0419.jpg"], "noHeaderSelected": True},
+        {"op": "select", "pane": 0, "names": ["Projects"]},
+        {"op": "key", "keys": "up"},
+        {"op": "expect", "label": "↑ on the first row: the header above isn't selected", "selected": ["Projects"],
+         "noHeaderSelected": True},
+        {"op": "key", "keys": "shift+down"},
+        {"op": "expect", "label": "⇧↓ extends past the Documents header", "selected": ["Projects", "Brand guide.pdf"],
+         "noHeaderSelected": True},
+        {"op": "selectAll"},
+        {"op": "expect", "label": "Select All: the 8 items, no header", "selectedCount": 8, "noHeaderSelected": True},
+        {"op": "command", "id": "invertSelection"},
+        {"op": "expect", "label": "Invert Selection: nothing, no header", "selectedCount": 0, "noHeaderSelected": True},
+        # A click on a header folds its group; ⌥-click folds every group.
+        {"op": "select", "pane": 0, "names": ["Contract.pdf"]},
+        {"op": "groupHeader", "title": "Images", "label": "click the Images header"},
+        {"op": "expect", "label": "Images folded: its 2 rows hidden, the selection kept",
+         "groups": [kind[0], kind[1], "▸ Images · 2", kind[3]], "rows": 10, "selected": ["Contract.pdf"]},
+        shots("groups-02-folded"),
+        {"op": "groupHeader", "title": "Images", "label": "click it again"},
+        {"op": "expect", "label": "Images open again", "groups": kind, "rows": 12},
+        {"op": "groupHeader", "title": "Movies", "option": True, "label": "⌥-click a header"},
+        {"op": "expect", "label": "⌥-click: every group folded", "groups": folded, "rows": 4},
+        {"op": "groupHeader", "title": "Movies", "option": True, "label": "⌥-click again"},
+        {"op": "expect", "label": "every group open", "groups": kind, "rows": 12},
+        # The header's right-click: its own items, then the empty area's menu. Nothing gets selected.
+        {"op": "select", "pane": 0, "names": ["Notes.txt"]},
+        {"op": "groupHeader", "title": "Movies", "rightClick": True,
+         "has": ["Collapse “Movies”", "Collapse All Groups", "Expand All Groups", "Group By", "Sort By", "Paste"],
+         "pick": "Collapse All Groups", "label": "right-click a header: Collapse All Groups"},
+        {"op": "expect", "label": "all folded, the header wasn't selected", "groups": folded, "noHeaderSelected": True},
+        # A change on disk reloads the pane with nothing selected: the groups stay folded (the reload's fallback
+        # selection doesn't open one; only a filter match does).
+        {"op": "touch", "path": G + "/.reload-check"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "a reload keeps every group folded", "groups": folded},
+        {"op": "menu", "path": ["View", "Group By", "Expand All Groups"], "enabled": True, "press": True,
+         "label": "View > Group By > Expand All Groups"},
+        {"op": "expect", "label": "all open", "groups": kind},
+        {"op": "menu", "path": ["View", "Group By", "Expand All Groups"], "enabled": False, "label": "nothing folded: Expand All greyed"},
+        {"op": "expect", "label": "a drop on a header goes to the folder itself", "dropOnHeaderGoesHere": "Documents"},
+        {"op": "expect", "label": "… and on another", "dropOnHeaderGoesHere": "Movies"},
+        # The other mouse paths: the empty area's right-click, the Sort button's menu, the palette's command.
+        {"op": "contextPick", "empty": True, "has": ["Group By", "None", "Kind", "Date Modified", "Size", "Tags"],
+         "pick": "Group By > Size", "label": "right-click the empty area: Group By > Size"},
+        {"op": "expect", "label": "size bands, largest first, folders first",
+         "groups": ["Folders · 1", "Medium (1 to 100 MB) · 5", "Tiny (under 100 KB) · 1", "Zero bytes · 1"], "groupBy": "size"},
+        shots("groups-03-size"),
+        {"op": "barMenu", "id": "sortMenu", "pick": "Tags", "label": "Sort ▾ > Group By > Tags"},
+        {"op": "expect", "label": "tags by name, No Tags last", "groups": ["Blue · 1", "Red · 2", "No Tags · 5"], "groupBy": "tags"},
+        shots("groups-04-tags"),
+        {"op": "command", "id": "groupBy", "args": "date", "label": "palette: Group by Date Modified"},
+        {"op": "expect", "label": "date bands, newest first",
+         "groups": ["Today · 4", "Yesterday · 1", "Previous 7 Days · 1", "Previous 30 Days · 1", "2025 · 1"], "groupBy": "date"},
+        shots("groups-05-date"),
+        # The filter narrows the groups; a match in a folded group opens it.
+        {"op": "command", "id": "groupBy", "args": "kind"},
+        {"op": "type", "text": "dsc"},
+        {"op": "expect", "label": "filter dsc: only Images, 2", "visible": 2, "groups": ["Images · 2"]},
+        {"op": "key", "keys": "escape"},
+        {"op": "groupHeader", "title": "Images"},
+        {"op": "type", "text": "0419"},
+        {"op": "expect", "label": "the best match is in the folded group: it opens and is selected",
+         "groups": ["Images · 1"], "selected": ["DSC_0419.jpg"]},
+        {"op": "key", "keys": "escape"},
+        # Only the list draws groups: elsewhere the items are greyed. The folder remembers its own.
+        {"op": "command", "id": "viewColumns"},
+        {"op": "menu", "path": ["View", "Group By", "Size"], "enabled": False, "label": "Columns view: Group By greyed"},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "back in the list: still grouped by kind", "groups": kind},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "A has no Group By of its own", "groupBy": "none", "grouped": False},
+        {"op": "navigate", "pane": 0, "path": G},
+        {"op": "expect", "label": "G remembers Kind", "groupBy": "kind", "groups": kind},
+        # Settings > Browser: the default for folders without their own.
+        {"op": "groupHeader", "settingsIndex": 3, "label": "Settings > Browser > Group lists by: Size"},
+        {"op": "expect", "label": "settings.json groupBy size", "settingsAre": {"groupBy": "size"}},
+        {"op": "settingsPane", "id": "browser", "name": "groups-06-settings-browser"},
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B follows the default: size", "groupBy": "size", "groups": ["Medium (1 to 100 MB) · 1"]},
+        {"op": "navigate", "pane": 0, "path": G},
+        {"op": "expect", "label": "G keeps its own Kind", "groupBy": "kind"},
+        {"op": "groupHeader", "settingsIndex": 0, "label": "Settings back to None"},
+        {"op": "settings", "set": {"groupBy": "kind"}},
+        {"op": "expect", "label": "settings.json edited by hand: kind", "settingsAre": {"groupBy": "kind"}},
+        {"op": "settings", "set": {"groupBy": "none"}},
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True, "label": "View > Group By > None"},
+        {"op": "expect", "label": "no headers again", "rows": 8, "grouped": False, "savedGroup": "none"},
+        # 10,000 files grouped and back, inside the memory budget.
+        {"op": "navigate", "pane": 0, "path": big},
+        {"op": "command", "id": "groupBy", "args": "kind"},
+        {"op": "expect", "label": "10,000 files in 1 group", "groups": ["Documents · 10,000"], "rows": 10001},
+        {"op": "command", "id": "groupBy", "args": "date"},
+        {"op": "command", "id": "groupBy", "args": "none"},
+        {"op": "expect", "label": "10,000 rows, no headers", "rows": 10000},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "memory under 125 MB after grouping 10,000 files", "memoryBelowMB": 125},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -2291,8 +2450,10 @@ def suites(fx: dict) -> dict:
         "navigation": navigation_suite(fx),
         "info": info_suite(fx),
         "select": select_suite(fx),
+        "groups": groups_suite(fx),
         "recovery": recovery_suite(fx),
         "verify": verify_suite(fx),
+        "queue": queue_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
     }
@@ -2826,6 +2987,109 @@ def verify_suite(fx: dict) -> list:
         {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: nothing is checked, even a copy that differs"},
         {"op": "settingsSet", "key": "verifyAlgorithm", "value": "md5"},
         {"op": "verifyPickers", "want": {"verifyAlgorithm": "md5"}, "label": "Verify with: MD5"},
+    ]
+
+
+def queue_suite(fx: dict) -> list:
+    """The transfer queue (SPEC 5.7, roadmap R5b): 1 copy per disk at a time, Pause, Resume, Move Up, Pause All, Retry,
+    History, the queue off, and a quit that waits for a paused copy. QA has 1 disk, so the op queue's "disks" makes
+    fixture folders stand for 4 disks. Each item waits pauseMs first, so the steps find the copies running."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    if not A:
+        return []
+    # Outside A and B: every suite's steps are built up front, and the other suites count A's files.
+    C = str(Path(A).parent / "C")
+    Path(C).mkdir(exist_ok=True)
+    (Path(A).parent / "Locked").mkdir(exist_ok=True)
+    locked = Path(A).parent / "Locked" / "locked.bin"
+    locked.write_bytes(b"locked")
+    locked.chmod(0)
+    ms = 4000
+    return [
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "navigate", "pane": 1, "path": A},
+        {"op": "queue", "disks": {A: "SSD-A", B: "SSD-B", pics: "SSD-P", C: "SSD-C"}, "jobs": 0, "headerShown": False},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt", A + "/beta.md", A + "/IMG01.png"], "into": B, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [pics + "/photo-0.png", pics + "/photo-1.png"], "into": C, "pauseMs": 2 * ms},
+        {"op": "wait", "ms": 200},
+        {"op": "queue", "label": "1 copy per disk: the 2nd to B waits, the copy to another disk runs",
+         "states": ["running", "waiting", "running"], "rows": 3,
+         "titles": ["Copying", "Waiting · Copy 2 items to B", "Copying"], "details": ["", "waiting for Copy 3 items to B", ""],
+         "actions": ["Pause", "", "Pause"], "headerShown": True, "tabs": ["Queue · 3", "History · 0"]},
+        {"op": "queue", "label": "a running row's right-click menu", "menu": ["Pause", "Cancel", "Show History"]},
+        {"op": "shots", "name": "queue-01-waiting"},
+        {"op": "queue", "press": "Pause", "row": 0, "label": "Pause: the paused copy gives up its disk, the next one starts",
+         "states": ["paused", "running", "running"], "titles": ["Paused · Copy 3 items to B"], "details": ["paused by you"],
+         "actions": ["Resume", "Pause", "Pause"], "resumeAll": True},
+        {"op": "shots", "name": "queue-02-paused"},
+        {"op": "queue", "press": "Resume", "row": 0, "label": "Resume: it waits for its disk again",
+         "states": ["waiting", "running", "running"], "titles": ["Resuming · Copy 3 items to B"],
+         "details": ["waiting for Copy 2 items to B"]},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/sub"], "into": B, "pauseMs": ms},
+        {"op": "queue", "move": [3, 0], "label": "Move to Top: the new copy goes first among the waiting ones",
+         "states": ["waiting", "waiting", "running", "running"], "titles": ["Waiting · Copy “sub” to B", "Resuming"],
+         "actions": ["", "Move Up", "Pause", "Pause"], "menu": ["Pause", "Move to Top", "Move Down", "Cancel", "Show History"]},
+        {"op": "shots", "name": "queue-03-reordered"},
+        {"op": "queue", "press": "Move Up", "row": 1, "label": "Move Up puts the resumed copy first again",
+         "titles": ["Resuming", "Waiting · Copy “sub” to B"], "actions": ["", "Move Up", "Pause", "Pause"]},
+        {"op": "queue", "header": "Pause All", "label": "Pause All pauses every job", "states": ["paused"] * 4,
+         "pauseAll": False, "resumeAll": True},
+        {"op": "expect", "label": "nothing was copied twice or left half-done", "missing": [B + "/alpha 2.txt"]},
+        {"op": "queue", "header": "Resume All", "label": "Resume All: none left paused", "resumeAll": False},
+        {"op": "waitTransfers", "ms": 60000},
+        {"op": "expect", "label": "every queued copy landed",
+         "exists": [B + "/alpha.txt", B + "/beta.md", B + "/IMG01.png", B + "/IMG02.png", B + "/IMG03.png", B + "/sub/inner.txt",
+                    C + "/photo-0.png", C + "/photo-1.png"]},
+        {"op": "queue", "label": "4 jobs in History", "jobs": 0, "history": 4},
+        {"op": "queue", "header": "History", "label": "History lists them, newest first", "showingHistory": True,
+         "historyTitle": "Copied", "historyRetry": False, "headerShown": True},
+        {"op": "shots", "name": "queue-04-history"},
+
+        # A copy that fails part way: Retry copies only the item that wasn't done.
+        {"op": "queue", "header": "Queue", "showingHistory": False},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md", str(locked)], "into": C},
+        {"op": "waitTransfers"},
+        {"op": "queue", "label": "the failed row offers Retry", "titles": ["❌"], "actions": ["Retry"], "history": 5},
+        {"op": "shots", "name": "queue-05-failed"},
+        {"op": "queue", "header": "History", "label": "History says what failed, with Retry",
+         "historyTitle": "Copy of 2 items to C failed: 1 of 2 done", "historyRetry": True},
+        {"op": "queue", "retry": 0, "label": "Retry"},
+        {"op": "waitTransfers"},
+        {"op": "queue", "label": "Retry copied only the item that wasn't done (it fails again: it can't be read)",
+         "history": 6, "historyTitle": "Copy of “locked.bin” to C failed: 0 of 1 done"},
+        {"op": "expect", "label": "the item done the first time isn't copied again", "missing": C + "/beta 2.md"},
+        {"op": "queue", "header": "Clear History", "label": "Clear History", "history": 0, "clearHistory": False},
+        {"op": "queue", "header": "Queue"},
+
+        # A quit that waits resumes a paused copy (else it would wait for ever).
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": C, "pauseMs": 1500},
+        # Rows 0 and 1 are the 2 failed copies, which stay until their ✕ is clicked.
+        {"op": "queue", "press": "Pause", "row": 2, "states": ["paused"]},
+        {"op": "quitAsk", "answer": "wait", "reply": "cancel", "label": "Wait, Then Quit with a paused copy"},
+        {"op": "queue", "label": "the paused copy was resumed", "states": ["running"]},
+        {"op": "waitTransfers"},
+        {"op": "safety", "label": "it finished, then the quit went through", "wouldQuit": True, "running": 0},
+
+        # The queue off: every copy starts at once.
+        {"op": "settings", "set": {"transferQueue": False}},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": C, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": C, "pauseMs": ms},
+        {"op": "queue", "label": "Queue copies off: both run at once", "states": ["running", "running"]},
+        {"op": "waitTransfers"},
+        {"op": "settings", "set": {"transferQueue": True, "transferHistory": False}},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": C, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": C, "pauseMs": ms},
+        {"op": "queue", "label": "History off: no History tab, nothing kept", "tabs": ["Queue · 2"], "states": ["running", "waiting"]},
+        {"op": "waitTransfers"},
+        # Off writes nothing new; the 3 kept from before (the quit's copy and the 2 with the queue off) stay.
+        {"op": "queue", "label": "History off: nothing new kept", "history": 3},
+        {"op": "settingsShots", "pane": "actions", "name": "queue-06-settings-off"},
+        {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": False}, "label": "the switches follow settings.json"},
+        {"op": "settings", "set": {"transferHistory": True}},
+        {"op": "wait", "ms": 800},
+        {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": True}, "label": "Settings > Actions: both on by default"},
+        {"op": "settingsShots", "pane": "actions", "name": "queue-07-settings"},
     ]
 
 
@@ -3494,6 +3758,8 @@ def main():
                 fx["disk"] = attach_verify_disk(base)
                 Path(fx["A"], "note.txt").write_text("new note", encoding="utf-8")
                 Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
+            if name == "groups":
+                fx["G"] = build_group_fixtures(base / "fixtures")
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)

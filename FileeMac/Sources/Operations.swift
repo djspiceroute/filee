@@ -6,8 +6,15 @@ final class OperationCenter {
     static let shared = OperationCenter()
 
     let undoStack = UndoStack()
-    private let queue = DispatchQueue(label: "filee.ops", qos: .userInitiated, attributes: .concurrent)
-    private(set) var running: [Transfer] = []
+    let queue = DispatchQueue(label: "filee.ops", qos: .userInitiated, attributes: .concurrent)
+    /// Every copy and move not ended yet, in queue order: running, paused and waiting (SPEC 5.7).
+    var jobs: [TransferJob] = []
+    /// The transfers of those jobs: what quit and eject wait for (SPEC 5.6).
+    var running: [Transfer] { jobs.map(\.transfer) }
+    /// The last 100 transfers (SPEC 5.7), loaded at the first use.
+    lazy var history = TransferHistory.load(from: AppDelegate.shared.config.transferHistoryURL)
+    /// Set by QA: folders (by prefix) that stand for other disks, so the queue's lanes can be tested on 1 disk.
+    var qaDisks: [String: String] = [:]
     /// Set by QA: answer every name conflict without a dialog.
     var autoConflict: ConflictChoice? = {
         switch ProcessInfo.processInfo.environment["FILEE_QA_CONFLICT"] {
@@ -38,7 +45,7 @@ final class OperationCenter {
         watchUnmounts()
     }
 
-    private var window: BrowserWindowController? { AppDelegate.shared.activeWindow }
+    var window: BrowserWindowController? { AppDelegate.shared.activeWindow }
 
     var readOnly: Bool { ProcessInfo.processInfo.environment["FILEE_READONLY"] == "1" }
 
@@ -73,61 +80,8 @@ final class OperationCenter {
             DispatchQueue.main.sync { answer = Self.askConflict(name: name, folder: folder) }
             return answer
         }
-        // The progress row lives in the window the transfer started from.
-        let panel = window?.transfers
-        panel?.update(t, OperationProgress(title: mode == .copy ? "Copying" : "Moving", currentName: "", itemsDone: 0,
-                                           itemsTotal: sources.count, bytesDone: 0, bytesTotal: 0)) { t.cancel.cancel() }
-        var lastUpdate: TimeInterval = 0
-        // The rows of the item being copied now (source and target) fill with its progress (calm motion).
-        var filling: [String] = []
-        func fill(_ p: OperationProgress?) {
-            var values: [String: Double?] = [:]
-            for path in filling { values[path] = .some(nil) }
-            filling = p.map { [$0.currentSource, $0.currentTarget].filter { !$0.isEmpty } } ?? []
-            if let p { for path in filling { values[path] = p.currentFraction } }
-            RowProgress.set(values)
-        }
-        t.onProgress = { p in
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - lastUpdate > 0.1 || p.itemsDone == p.itemsTotal else { return }
-            lastUpdate = now
-            DispatchQueue.main.async {
-                panel?.update(t, p) { t.cancel.cancel() }
-                fill(p)
-            }
-        }
-        running.append(t)
-        LiveState.publish()
-        let sourceFolders = Array(Set(sources.map { ($0 as NSString).deletingLastPathComponent }))
-        queue.async { [weak self] in
-            let record = t.run()
-            DispatchQueue.main.async {
-                fill(nil)
-                guard let self else { return }
-                self.running.removeAll { $0 === t }
-                let stopped = self.stopReasons.removeValue(forKey: ObjectIdentifier(t))
-                LiveState.publish()
-                if let record { self.undoStack.push(record) }
-                let verb = mode == .copy ? "Copied" : "Moved"
-                // The transfer row already shows the result in place — no need for a second, duplicate toast.
-                if let stopped {
-                    panel?.finish(t, text: "⏏ \(stopped) · \(Format.items(t.results.count)) done", error: true, sticky: true)
-                } else if !t.errors.isEmpty {
-                    let text = "❌ " + t.errors.prefix(3).joined(separator: " · ")
-                    panel?.finish(t, text: text, error: true, sticky: true)
-                } else if t.cancel.isCancelled {
-                    let text = "Cancelled after \(t.results.count.formatted()) of \(sources.count.formatted())"
-                    panel?.finish(t, text: text, error: true)
-                } else {
-                    var text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
-                    if t.verified > 0 { text += t.verified == t.results.count ? ", verified" : ", \(t.verified.formatted()) verified" }
-                    panel?.finish(t, text: text, error: false)
-                }
-                self.touched([folder] + (mode == .move ? sourceFolders : []))
-                completion?(t.results)
-                self.runWaiters()
-            }
-        }
+        // The progress row lives in the window the transfer started from. The queue decides when it starts.
+        enqueue(t, panel: window?.transfers, completion: completion)
     }
 
     /// QA: changes 1 byte of a copy just before it's verified (the first file, for a folder), so the check fails.
@@ -151,6 +105,7 @@ final class OperationCenter {
 
     func cancelAll() {
         running.forEach { $0.cancel.cancel() }
+        pumpQueue()
     }
 
     static func askConflict(name: String, folder: String) -> (ConflictChoice, Bool) {

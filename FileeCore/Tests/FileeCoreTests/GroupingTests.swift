@@ -86,10 +86,12 @@ final class GroupingTests: XCTestCase {
         try Data("x".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         XCTAssertEqual(FileTags.names(url.path), [])
-        var u = url
-        var values = URLResourceValues()
-        values.tagNames = ["Green", "Work"]
-        try u.setResourceValues(values)
+        // As Finder writes them: a binary plist of "Name\nColour" (URLResourceValues' tagNames setter needs macOS 26).
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["Green\n2", "Work"], format: .binary, options: 0)
+        let set = plist.withUnsafeBytes {
+            setxattr(url.path, "com.apple.metadata:_kMDItemUserTags", $0.baseAddress, plist.count, 0, 0)
+        }
+        XCTAssertEqual(set, 0)
         XCTAssertEqual(FileTags.names(url.path), ["Green", "Work"])
     }
 

@@ -114,6 +114,11 @@ public struct Settings: Codable, Equatable, Sendable {
     public var shareMenu: Bool
     /// Go > Connect to Server… (⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
     public var connectToServer: Bool
+    /// Transfers (SPEC 5.6): each copy and move keeps a record in `run/journal/`; after a crash the next launch
+    /// offers to remove the half-copied item or resume.
+    public var transferRecovery: Bool
+    /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
+    public var safeQuit: Bool
     /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
@@ -182,6 +187,8 @@ public struct Settings: Codable, Equatable, Sendable {
         deleteImmediately = true
         shareMenu = true
         connectToServer = true
+        transferRecovery = true
+        safeQuit = true
         driveBar = true
         pathFolderMenus = true
         sidebarLocations = true
@@ -244,6 +251,8 @@ public struct Settings: Codable, Equatable, Sendable {
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
         shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
+        transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
+        safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
         pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations
@@ -395,6 +404,8 @@ public final class ConfigStore: @unchecked Sendable {
     public var actionsURL: URL { home.appendingPathComponent("actions.json") }
     public var stateURL: URL { home.appendingPathComponent("state.json") }
     public var logsURL: URL { home.appendingPathComponent("logs") }
+    /// Running copies and moves, for recovery after a crash (SPEC 5.6).
+    public var journalURL: URL { home.appendingPathComponent("run/journal") }
 
     public init(home: URL? = nil) {
         if let home {

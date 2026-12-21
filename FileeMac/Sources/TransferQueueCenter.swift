@@ -74,7 +74,14 @@ extension OperationCenter {
 
     /// Starts or resumes what may run now, drops waiting jobs that were cancelled, and says what the rest wait for.
     func pumpQueue() {
-        for job in jobs where !job.started && job.transfer.cancel.isCancelled { end(job, record: nil, startedNever: true) }
+        // Cancelled before they started: out of the queue first, all at once, then finished without pumping again
+        // (each end would pump and finish the others a 2nd time).
+        let dropped = jobs.filter { !$0.started && $0.transfer.cancel.isCancelled }
+        if !dropped.isEmpty {
+            jobs.removeAll { j in dropped.contains { $0 === j } }
+            for job in dropped { end(job, record: nil, startedNever: true, pump: false) }
+            runWaiters()
+        }
         let ready = Set(TransferLanes.startable(jobs.map(\.slot), oneAtATime: Theme.settings.transferQueue))
         for job in jobs where ready.contains(job.id) {
             job.state = .running
@@ -126,7 +133,7 @@ extension OperationCenter {
 
     /// A job ended (finished, failed, cancelled, or cancelled before it started): its row says how, History keeps
     /// it, the next job on its disks starts.
-    private func end(_ job: TransferJob, record: UndoRecord?, startedNever: Bool) {
+    private func end(_ job: TransferJob, record: UndoRecord?, startedNever: Bool, pump: Bool = true) {
         let t = job.transfer
         let panel = job.panel
         let folder = t.destinationFolder
@@ -171,6 +178,7 @@ extension OperationCenter {
             touched([folder] + (t.mode == .move ? sourceFolders : []))
             job.completion?(t.results)
         }
+        guard pump else { return }
         pumpQueue()
         runWaiters()
     }
@@ -263,9 +271,12 @@ extension OperationCenter {
     private func saveHistory() {
         let h = history
         let url = AppDelegate.shared.config.transferHistoryURL
-        if !readOnly { DispatchQueue.global(qos: .utility).async { try? h.save(to: url) } }
+        // 1 serial writer: snapshots land in the order they were taken (a Clear History never comes back).
+        if !readOnly { Self.historyWriter.async { try? h.save(to: url) } }
         for w in AppDelegate.shared.windows { w.transfers.historyChanged() }
     }
+
+    private static let historyWriter = DispatchQueue(label: "filee.transfer-history", qos: .utility)
 
     // MARK: Rows
 

@@ -2745,9 +2745,11 @@ def queue_suite(fx: dict) -> list:
     A, B, pics = fx["A"], fx["B"], fx["pics"]
     if not A:
         return []
+    # Outside A and B: every suite's steps are built up front, and the other suites count A's files.
     C = str(Path(A).parent / "C")
     Path(C).mkdir(exist_ok=True)
-    locked = Path(A) / "locked.bin"
+    (Path(A).parent / "Locked").mkdir(exist_ok=True)
+    locked = Path(A).parent / "Locked" / "locked.bin"
     locked.write_bytes(b"locked")
     locked.chmod(0)
     ms = 2500

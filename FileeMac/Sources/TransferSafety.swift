@@ -61,7 +61,8 @@ extension OperationCenter {
         guard !busy.isEmpty, Theme.settings.safeQuit else {
             busy.forEach { $0.cancel.cancel() }
             pumpQueue()
-            if busy.isEmpty { go() } else { waiters.append((ready: { [weak self] in self?.transfers(on: volume).isEmpty ?? true }, run: go)) }
+            // Cancelled waiting jobs end at once: look at what's left, not at the list from before.
+            if transfers(on: volume).isEmpty { go() } else { waiters.append((ready: { [weak self] in self?.transfers(on: volume).isEmpty ?? true }, run: go)) }
             return
         }
         let answer = qaAnswer ?? SafetyAlert.ask(SafetyAlert.eject(snapshots(on: volume), name: name))

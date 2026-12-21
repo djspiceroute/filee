@@ -261,6 +261,8 @@ final class TabModel {
     var savedSelection: [String] = []
     /// What was selected in each folder of the history, so Back and Forward return to the same place.
     var placeSelection: [String: [String]] = [:]
+    /// A workspace's saved sort for its folder (SPEC 3.7): wins over the folder's memory until the tab sorts or moves on.
+    var sortOverride: (path: String, key: SortKey, ascending: Bool)?
 
     init(path: String, view: ViewMode) {
         folder = FolderModel(path: path)

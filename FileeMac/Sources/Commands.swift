@@ -61,6 +61,10 @@ enum CommandCatalog {
         .init(id: "togglePathBar", title: "Show or Hide Path Bar", key: "alt+cmd+p", args: nil),
         .init(id: "toggleTransfers", title: "Show or Hide Transfers", key: "alt+cmd+l", args: nil),
         .init(id: "transferHistory", title: "Transfer History", key: nil, args: nil),
+        // Workspaces (SPEC 3.7): no keys; Window > Workspaces, the sidebar and Settings are the mouse paths.
+        .init(id: "saveWorkspace", title: "Save Workspace…", key: nil, args: nil),
+        .init(id: "updateWorkspace", title: "Update Workspace", key: nil, args: nil),
+        .init(id: "manageWorkspaces", title: "Manage Workspaces…", key: nil, args: nil),
         .init(id: "pauseAllTransfers", title: "Pause All Transfers", key: nil, args: nil),
         .init(id: "resumeAllTransfers", title: "Resume All Transfers", key: nil, args: nil),
         .init(id: "sort", title: "Sort by Name", key: nil, args: "name"),

@@ -154,6 +154,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sidebarRecent: Bool
     /// The sidebar's Tags section: Finder's 7 tag colours; a click lists the files with that tag (Spotlight).
     public var sidebarTags: Bool
+    /// The sidebar's Workspaces section: each saved pane setup, a click opens it (SPEC 3.7). Window > Workspaces stays.
+    public var sidebarWorkspaces: Bool
     /// Cloud folders (iCloud Drive and every File Provider cloud: Dropbox, Google Drive, OneDrive…): a badge after the
     /// name says cloud-only, downloading, uploading, in conflict, failing or shared (SPEC 3, Cloud status).
     public var cloudBadges: Bool
@@ -229,6 +231,7 @@ public struct Settings: Codable, Equatable, Sendable {
         locationProviderIcons = false
         sidebarRecent = true
         sidebarTags = true
+        sidebarWorkspaces = true
         cloudBadges = true
         cloudDownloads = true
         toolbarLabels = false
@@ -305,6 +308,7 @@ public struct Settings: Codable, Equatable, Sendable {
         locationProviderIcons = try c.decodeIfPresent(Bool.self, forKey: .locationProviderIcons) ?? d.locationProviderIcons
         sidebarRecent = try c.decodeIfPresent(Bool.self, forKey: .sidebarRecent) ?? d.sidebarRecent
         sidebarTags = try c.decodeIfPresent(Bool.self, forKey: .sidebarTags) ?? d.sidebarTags
+        sidebarWorkspaces = try c.decodeIfPresent(Bool.self, forKey: .sidebarWorkspaces) ?? d.sidebarWorkspaces
         cloudBadges = try c.decodeIfPresent(Bool.self, forKey: .cloudBadges) ?? d.cloudBadges
         cloudDownloads = try c.decodeIfPresent(Bool.self, forKey: .cloudDownloads) ?? d.cloudDownloads
         toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
@@ -333,6 +337,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
         // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
+        // sidebarWorkspaces: the saved pane setups in the sidebar (Settings > Workspaces).
         // cloudBadges, cloudDownloads: cloud status badges and Download Now / Remove Download (Settings > Cloud).
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
         // infoChecksums, infoChecksumAlgorithm (sha256, sha1 or md5), infoEditPermissions: Get Info (Settings > Features).
@@ -343,10 +348,28 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 }
 
-/// 1 tab of a pane.
+/// 1 tab of a pane. The view and sort are set only in a workspace (SPEC 3.7): the window's own tabs follow each
+/// folder's memory (`folders`), so state.json's `panes` keep only the path.
 public struct TabState: Codable, Equatable, Sendable {
     public var path: String
-    public init(path: String) { self.path = path }
+    public var view: ViewMode?
+    public var sort: SortKey?
+    public var ascending: Bool?
+    public init(path: String, view: ViewMode? = nil, sort: SortKey? = nil, ascending: Bool? = nil) {
+        self.path = path
+        self.view = view
+        self.sort = sort
+        self.ascending = ascending
+    }
+
+    /// A view or sort this build doesn't know is dropped, never the tab.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        path = try c.decode(String.self, forKey: .path)
+        view = try? c.decodeIfPresent(ViewMode.self, forKey: .view)
+        sort = try? c.decodeIfPresent(SortKey.self, forKey: .sort)
+        ascending = try? c.decodeIfPresent(Bool.self, forKey: .ascending)
+    }
 }
 
 public struct PaneState: Codable, Equatable, Sendable {
@@ -404,6 +427,10 @@ public struct AppState: Codable, Equatable, Sendable {
     public var volumeFolders: [String: String]
     /// Folders granted with Grant Access… (FolderAccess): absolute path -> security-scoped bookmark.
     public var folderGrants: [String: Data]
+    /// Saved pane setups (SPEC 3.7), in the user's order.
+    public var workspaces: [Workspace]
+    /// The workspace opened or saved last: checked in Window > Workspaces, and Update Workspace saves over it.
+    public var currentWorkspace: String?
 
     public init() {
         frame = nil
@@ -427,6 +454,8 @@ public struct AppState: Codable, Equatable, Sendable {
         panelSizes = [:]
         volumeFolders = [:]
         folderGrants = [:]
+        workspaces = []
+        currentWorkspace = nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -453,7 +482,16 @@ public struct AppState: Codable, Equatable, Sendable {
         panelSizes = try c.decodeIfPresent([String: String].self, forKey: .panelSizes) ?? d.panelSizes
         volumeFolders = try c.decodeIfPresent([String: String].self, forKey: .volumeFolders) ?? d.volumeFolders
         folderGrants = (try? c.decodeIfPresent([String: Data].self, forKey: .folderGrants)) ?? d.folderGrants
+        // 1 bad workspace (a hand edit) costs only itself.
+        workspaces = ((try? c.decodeIfPresent([Lenient<Workspace>].self, forKey: .workspaces)) ?? []).compactMap(\.value)
+        currentWorkspace = try? c.decodeIfPresent(String.self, forKey: .currentWorkspace)
     }
+}
+
+/// Decodes 1 element of a list, or nil instead of failing the whole list.
+struct Lenient<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 /// The ~/.filee folder (FILEE_HOME moves it). Folder 0700, files 0600.

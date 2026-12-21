@@ -1110,12 +1110,48 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         PaneState(tabs: tabs.map { TabState(path: $0.path.abbreviatingHome) }, activeTab: activeTab)
     }
 
+    /// The tabs as a workspace keeps them (SPEC 3.7): each with its view and sort. A search tab keeps its folder.
+    var workspaceState: PaneState {
+        PaneState(tabs: tabs.map {
+            TabState(path: $0.path.abbreviatingHome, view: $0.view, sort: $0.folder.sortKey, ascending: $0.folder.ascending)
+        }, activeTab: activeTab)
+    }
+
+    /// Opens a workspace's tabs in this pane, in place of its own. A folder that is gone or refused keeps its tab:
+    /// the pane says why when it shows (SPEC 3.7), nothing is dropped.
+    func replaceTabs(with saved: PaneState) {
+        guard !saved.tabs.isEmpty else { return }
+        if fileView != nil { leavePlace() }
+        for t in tabs {
+            t.folder.stopWatching()
+            t.folder.diskSearchStop()
+        }
+        tabs = saved.tabs.map { t in
+            let p = canonicalFolder(t.path.expandingHome)
+            let model = TabModel(path: p, view: t.view ?? AppDelegate.shared.view(for: p))
+            if let key = t.sort { model.sortOverride = (path: p, key: key, ascending: t.ascending ?? true) }
+            return model
+        }
+        activeTab = -1
+        showTab(min(max(0, saved.activeTab), tabs.count - 1))
+        window.stateChanged()
+    }
+
     // MARK: Navigation
 
     private func attach(_ model: FolderModel) {
         let saved = model.isSearch ? nil : AppDelegate.shared.folderView(for: model.path)
         model.sortKey = saved?.sort ?? .name
         model.ascending = saved?.ascending ?? true
+        // A workspace's tab shows its folder sorted as it was saved, until the tab sorts it again or goes elsewhere.
+        if let o = tab.sortOverride, !model.isSearch {
+            if o.path == model.path {
+                model.sortKey = o.key
+                model.ascending = o.ascending
+            } else {
+                tab.sortOverride = nil
+            }
+        }
         model.groupBy = AppDelegate.shared.group(for: model.isSearch ? nil : model.path)
         model.showHidden = window.showHidden
         model.types = tab.types
@@ -1197,6 +1233,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 actions = [("Grant Access…", { [weak self] in self?.grantAccess() }),
                            ("Open Privacy Settings", { FolderGrants.openPrivacySettings() })]
                 images = ["lock.open", nil]
+            } else if m.refusal == .missing {
+                // Gone, or on a disk that isn't connected (a workspace's tab, SPEC 3.7): the tab stays, with why and a way on.
+                let why = MissingFolder.explain(m.path) { p in
+                    var isDir: ObjCBool = false
+                    return FileManager.default.fileExists(atPath: p, isDirectory: &isDir) && isDir.boolValue
+                }
+                messageLabel.stringValue = why.text
+                var list: [(String, () -> Void)] = [("Try Again", { [weak self] in self?.reload() })]
+                if why.disk != nil, tabs.count > 1 {
+                    list.append(("Close Tab", { [weak self] in self?.closeTab() }))
+                } else {
+                    let name = why.nearest == NSHomeDirectory() ? "Home" : (why.nearest == "/" ? "Macintosh HD" : (why.nearest as NSString).lastPathComponent.singleLine)
+                    list.append(("Open “\(name)”", { [weak self] in self?.navigate(to: why.nearest) }))
+                }
+                actions = list
+                images = [nil, nil]
             }
         } else if m.visible.isEmpty {
             if !m.query.isEmpty {
@@ -1535,6 +1587,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let m = folderModel
         m.sortKey = key
         m.ascending = ascending
+        tab.sortOverride = nil
         if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending) }
         m.resort()
     }

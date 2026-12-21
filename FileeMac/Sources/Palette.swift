@@ -141,6 +141,10 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
                 let b = Keymap.shared.binding(for: c.id, args: c.args)
                 out.append(Entry(kind: .command, title: c.title, detail: b?.symbols ?? "", id: c.id, args: c.args, path: nil))
             }
+            for ws in AppDelegate.shared.state.workspaces {
+                out.append(Entry(kind: .command, title: "Open Workspace “\(ws.name.singleLine)”", detail: ws.summary,
+                                 id: "openWorkspace", args: ws.name, path: nil))
+            }
             for a in ActionRunner.shared.actions(for: window.activePane.selectedItems) {
                 out.append(Entry(kind: .action, title: a.name, detail: "action", id: "action:" + a.name, args: a.name, path: nil))
             }

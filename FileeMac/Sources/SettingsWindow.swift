@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 /// control never disagree.
 final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
     static let shared = SettingsWindowController()
+    /// Whether the window was made yet: a change elsewhere (Workspaces) doesn't build it just to refresh it.
+    private(set) static var created = false
 
     /// The sections' list down the left.
     static let sidebarWidth: CGFloat = 200
@@ -116,6 +118,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var jumpsTable: SettingsListTable?
     // Folder Access pane
     private var accessTable: SettingsListTable?
+    // Workspaces pane: the table and the names its rows showed before an edit (WorkspaceList.edited)
+    private var workspacesTable: SettingsListTable?
+    private var workspaceRowNames: [String] = []
+    private var sidebarWorkspacesSwitch: NSSwitch?
     // Colours pane
     private var colourThemePopup: NSPopUpButton?
     private let locationRows = NSStackView()
@@ -147,6 +153,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         // leaves it at is kept in state.json (`panelSizes.settings`).
         window.contentMinSize = Self.minSize
         super.init(window: window)
+        Self.created = true
         window.delegate = self
         window.contentView = buildRoot()
         if let saved = AppDelegate.shared.panelSize("settings", min: Self.minSize, window: window) {
@@ -170,6 +177,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         window?.makeKeyAndOrderFront(nil)
         if !wasVisible { window?.center() }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Opens Settings on 1 pane (Window > Workspaces > Manage Workspaces…).
+    func show(pane id: String) {
+        show()
+        showPane(id)
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
@@ -253,6 +266,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         providerIconsSwitch?.isEnabled = Theme.settings.sidebarLocations
         recentSwitch?.state = Theme.settings.sidebarRecent ? .on : .off
         tagsSwitch?.state = Theme.settings.sidebarTags ? .on : .off
+        sidebarWorkspacesSwitch?.state = Theme.settings.sidebarWorkspaces ? .on : .off
+        fillWorkspacesTable()
         cloudBadgesSwitch?.state = Theme.settings.cloudBadges ? .on : .off
         cloudDownloadsSwitch?.state = Theme.settings.cloudDownloads ? .on : .off
         sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
@@ -360,6 +375,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             captioned(buttonRow(titles: ["Make Panes Equal Width"], actions: [#selector(equalPanes(_:))]),
                       caption: "Also a double-click on the line between the panes, or View > Make Panes Equal Width. "
                         + "These apply to the front window and come back at the next launch."),
+        ])
+        panes["workspaces"] = paneView(title: "Workspaces", rows: [
+            captioned(workspacesEditor(),
+                      caption: "A workspace keeps both panes' tabs, each with its view and sort, and the window's layout: single "
+                        + "or dual pane, the divider, the sidebar and the preview. + saves the front window as a new one; click a "
+                        + "name to rename it; ↑ ↓ set the order; − deletes. Window > Workspaces opens them, as does the sidebar."),
+            captioned(buttonRow(titles: ["Open Selected Workspace"], actions: [#selector(openSelectedWorkspace(_:))]),
+                      caption: "A folder that has gone, or is on a disk that isn't connected, keeps its tab: the tab says why, "
+                        + "with Try Again for when it's back."),
+            labeledSwitch(
+                title: "Workspaces in the sidebar",
+                caption: "Each workspace under Favourites: a click opens it, a right-click updates, renames or deletes it.",
+                initial: Theme.settings.sidebarWorkspaces,
+                store: { self.sidebarWorkspacesSwitch = $0 },
+                action: #selector(toggleSidebarWorkspaces(_:))),
         ])
         panes["access"] = paneView(title: "Folder Access", rows: [
             captioned(accessEditor(),
@@ -1127,6 +1157,65 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func openPrivacySettings(_ sender: Any?) { FolderGrants.openPrivacySettings() }
 
+    /// Workspaces: name (renamed in place) and what it holds; + saves the front window, ↑ ↓ order, − deletes.
+    private func workspacesEditor() -> NSView {
+        let t = SettingsListTable(title: "Workspaces", columns: [("Name", 220), ("Holds", 180)], reorderable: true)
+        t.onAdd = { [weak self] in
+            guard let w = AppDelegate.shared.activeWindow else { return }
+            w.saveWorkspace(named: w.suggestedWorkspaceName)
+            self?.fillWorkspacesTable()
+        }
+        t.onChange = { [weak self] rows in
+            guard let self else { return }
+            let app = AppDelegate.shared!
+            let list = WorkspaceList.edited(app.state.workspaces, before: self.workspaceRowNames, after: rows.map { $0.first ?? "" })
+            // The current workspace follows a rename (same place in the list).
+            var current = app.state.currentWorkspace
+            if let c = current, WorkspaceList.index(of: c, in: list) == nil,
+               let old = self.workspaceRowNames.firstIndex(where: { WorkspaceList.same($0, c) }), old < rows.count,
+               let renamed = WorkspaceList.clean(rows[old].first ?? ""), WorkspaceList.index(of: renamed, in: list) != nil {
+                current = renamed
+            }
+            app.setWorkspaces(list, current: current)
+            // The list the workspaces kept (a taken or empty name stays as it was), after the edit ends.
+            DispatchQueue.main.async { self.fillWorkspacesTable() }
+        }
+        t.identifier = Self.stretches
+        workspacesTable = t
+        return t
+    }
+
+    /// The table from state.json's workspaces.
+    func fillWorkspacesTable() {
+        let list = AppDelegate.shared.state.workspaces
+        workspaceRowNames = list.map(\.name)
+        workspacesTable?.rows = list.map { [$0.name, $0.summary] }
+    }
+
+    /// Window > Workspaces, the sidebar or a save changed the list: the table shows it.
+    func workspacesChanged() { fillWorkspacesTable() }
+
+    @objc private func openSelectedWorkspace(_ sender: Any?) {
+        guard let t = workspacesTable, let r = t.selectedRow, workspaceRowNames.indices.contains(r) else { return NSSound.beep() }
+        AppDelegate.shared.activeWindow?.openWorkspace(named: workspaceRowNames[r])
+    }
+
+    @objc private func toggleSidebarWorkspaces(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.sidebarWorkspaces = sender.state == .on }
+    }
+
+    /// QA: the names Settings > Workspaces lists.
+    var qaWorkspaceRows: [String] { workspacesTable?.rows.map { $0.first ?? "" } ?? [] }
+    /// QA: a row selected as a click would, then Open Selected Workspace.
+    func qaOpenWorkspaceRow(_ index: Int) -> Bool {
+        guard let t = workspacesTable, workspaceRowNames.indices.contains(index) else { return false }
+        t.select(index)
+        openSelectedWorkspace(nil)
+        return true
+    }
+    /// QA: + as a click.
+    func qaAddWorkspace() { workspacesTable?.onAdd?() }
+
     private func chooseFolder(_ then: @escaping (URL) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1867,6 +1956,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "locationProviderIcons": return flip(providerIconsSwitch)
         case "sidebarRecent": return flip(recentSwitch)
         case "sidebarTags": return flip(tagsSwitch)
+        case "sidebarWorkspaces": return flip(sidebarWorkspacesSwitch)
         case "cloudBadges": return flip(cloudBadgesSwitch)
         case "cloudDownloads": return flip(cloudDownloadsSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
@@ -1904,6 +1994,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
             if key == "favourites", let rows = value as? [[String]] { favouritesTable?.commit(rows); return true }
             if key == "jumps", let rows = value as? [[String]] { jumpsTable?.commit(rows); return true }
+            if key == "workspaceRows", let rows = value as? [String], let t = workspacesTable {
+                t.commit(rows.map { [$0, ""] })
+                return true
+            }
             if key == "accessRows", let rows = value as? [String], let t = accessTable { t.commit(rows.map { [$0.abbreviatingHome] }); return true }
             return false
         }
@@ -1948,11 +2042,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
         ("access", "Folder Access", "lock.open"),
+        ("workspaces", "Workspaces", "rectangle.split.2x1"),
     ]
 
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
-        ("Filee", ["general", "window", "appearance", "access"]),
+        ("Filee", ["general", "window", "workspaces", "appearance", "access"]),
         ("Browsing", ["browser", "sidebar", "panes", "navigation", "cloud", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
@@ -2319,6 +2414,16 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The selected row, if any.
+    var selectedRow: Int? { table.selectedRow >= 0 ? table.selectedRow : nil }
+
+    /// Selects a row as a click would.
+    func select(_ row: Int) {
+        guard rows.indices.contains(row) else { return }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        updateButtons()
+    }
 
     /// The new list, as an edit would leave it.
     func commit(_ new: [[String]]) {

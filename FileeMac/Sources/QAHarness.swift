@@ -697,6 +697,7 @@ final class QAHarness {
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
+                    case "sidebarWorkspaces": return s.sidebarWorkspaces == v as? Bool
                     case "infoChecksums": return s.infoChecksums == v as? Bool
                     case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
                     case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
@@ -2040,6 +2041,39 @@ final class QAHarness {
                 done()
             }
 
+        case "workspace":
+            // Workspaces (SPEC 3.7) without the name sheet: "save" (a name, or "" for the suggested 1), "open", "delete",
+            // "rename" with "to", "settingsAdd" (Settings > Workspaces' +), "settingsOpen" (a row, then Open Selected).
+            // Gone folders: "removeFolder" deletes a fixture folder, "restoreFolder" makes it again.
+            var ok = true
+            let name = step["name"] as? String ?? ""
+            switch step["action"] as? String ?? "" {
+            case "save": ok = wc.saveWorkspace(named: name.isEmpty ? wc.suggestedWorkspaceName : name)
+            case "open": ok = wc.openWorkspace(named: name)
+            case "delete":
+                ok = WorkspaceList.index(of: name, in: AppDelegate.shared.state.workspaces) != nil
+                wc.deleteWorkspace(named: name)
+            case "rename": wc.askRenameWorkspace(name, qaName: step["to"] as? String ?? "")
+            case "settingsAdd":
+                ok = SettingsWindowController.shared.qaShow(pane: "workspaces") != nil
+                SettingsWindowController.shared.qaAddWorkspace()
+            case "settingsOpen":
+                ok = SettingsWindowController.shared.qaShow(pane: "workspaces") != nil
+                    && SettingsWindowController.shared.qaOpenWorkspaceRow(step["index"] as? Int ?? 0)
+            case "removeFolder":
+                ok = (try? FileManager.default.removeItem(atPath: (step["path"] as? String ?? "").expandingHome)) != nil
+            case "restoreFolder":
+                ok = (try? FileManager.default.createDirectory(atPath: (step["path"] as? String ?? "").expandingHome,
+                                                               withIntermediateDirectories: true)) != nil
+            default: ok = false
+            }
+            for p in wc.panes { p.folderModel.load(sync: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok, ["workspaces": AppDelegate.shared.state.workspaces.map(\.name),
+                                           "current": AppDelegate.shared.state.currentWorkspace ?? "", "status": self.wc.toast.text])
+                done()
+            }
+
         case "groupHeader":
             // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
             // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
@@ -2771,6 +2805,30 @@ final class QAHarness {
         if let u = step["privacyURL"] as? String { ok = ok && FolderGrants.qaOpenedURL == u }
         if let want = step["settingsAccessRows"] as? [String] {
             ok = ok && SettingsWindowController.shared.qaAccessRows == want.map { canonicalFolder($0.expandingHome) }
+        }
+        ok = ok && checkWorkspaces(step, p)
+        return ok
+    }
+
+    /// Workspaces (SPEC 3.7): the list, the current 1, a pane's tabs (folders and views), Settings' rows.
+    private func checkWorkspaces(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        let app = AppDelegate.shared!
+        if let want = step["workspaces"] as? [String] { ok = ok && app.state.workspaces.map(\.name) == want }
+        if let want = step["currentWorkspace"] as? String { ok = ok && (app.state.currentWorkspace ?? "") == want }
+        if let want = step["tabPaths"] as? [String] { ok = ok && p.tabs.map(\.path) == want.map { canonicalFolder($0.expandingHome) } }
+        if let want = step["tabViews"] as? [String] { ok = ok && p.tabs.map(\.view.rawValue) == want }
+        if let want = step["settingsWorkspaceRows"] as? [String] { ok = ok && SettingsWindowController.shared.qaWorkspaceRows == want }
+        if let want = step["savedTabs"] as? [String: [String]] {
+            // A workspace's saved tabs, left pane first: "name": ["path|view|sort", …].
+            for (name, tabs) in want {
+                guard let i = WorkspaceList.index(of: name, in: app.state.workspaces) else { ok = false; continue }
+                let got = app.state.workspaces[i].panes.flatMap(\.tabs).map { "\($0.path.expandingHome)|\($0.view?.rawValue ?? "")|\($0.sort?.rawValue ?? "")" }
+                ok = ok && got == tabs.map { t in
+                    let parts = t.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                    return ([parts[0].expandingHome] + parts.dropFirst()).joined(separator: "|")
+                }
+            }
         }
         return ok
     }

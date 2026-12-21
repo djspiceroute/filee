@@ -2457,7 +2457,156 @@ def suites(fx: dict) -> dict:
         "queue": queue_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
+        "workspaces": workspaces_suite(fx),
     }
+
+
+ABSENT_DISK = "/Volumes/Filee QA Absent Disk"
+
+
+def workspaces_suite(fx: dict) -> list:
+    """Workspaces (SPEC 3.7, roadmap item 7): a saved pane setup owns its tabs (folder, view, sort) and the window's
+    layout (dual pane, divider, sidebar, preview). Saved and opened through Window > Workspaces, the sidebar's section
+    and Settings > Workspaces. A folder that is gone, on a disk that isn't connected (a workspace in state.json from the
+    start) or refused by macOS keeps its tab with a message saying why. Light and Dark shots of each state."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    if not A:
+        return []
+    old = Path(A).parent / "Old Project"
+    (old / "drafts").mkdir(parents=True, exist_ok=True)
+    (old / "brief.txt").write_text("brief", encoding="utf-8")
+    private = Path(A).parent / "Private Notes"
+    private.mkdir(parents=True, exist_ok=True)
+    (private / "plan.txt").write_text("private", encoding="utf-8")
+    O, P = str(old), str(private)
+    return [
+        {"op": "expect", "label": "state.json's workspace (a disk not connected) loads, the sidebar lists it",
+         "workspaces": ["Archive Disk"], "sidebarRows": {"Workspaces": ["Archive Disk"]}},
+        {"op": "expect", "label": "the Workspaces section sits under Favourites",
+         "sidebarSections": ["Favourites", "Workspaces", "Locations", "Recent", "Tags", "Drop Stack"]},
+        # A setup: left A sorted by size + a 2nd tab on Old Project; right pics as thumbnails; preview on; divider at 0.35.
+        {"op": "navigate", "pane": 1, "path": pics},
+        {"op": "key", "keys": "cmd+3"},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "menu", "path": ["View", "Sort By", "Size"], "press": True},
+        {"op": "key", "keys": "cmd+t"},
+        {"op": "navigate", "pane": 0, "path": O},
+        {"op": "menu", "path": ["View", "Show or Hide Preview"], "press": True},
+        {"op": "dragDivider", "fraction": 0.35},
+        {"op": "workspace", "action": "save", "name": "Clients"},
+        {"op": "expect", "label": "Save Workspace keeps it, makes it current and says what it holds",
+         "workspaces": ["Archive Disk", "Clients"], "currentWorkspace": "Clients", "statusContains": "Saved workspace “Clients”"},
+        {"op": "expect", "label": "each tab is kept with its view and sort",
+         "savedTabs": {"Clients": [A + "|list|size", O + "|list|name", pics + "|thumbnails|name"]}},
+        {"op": "shots", "name": "workspaces-01-saved"},
+        # Everything changed: 1 pane, other folders, no preview, equal halves, list view on the right.
+        {"op": "menu", "path": ["View", "Show or Hide Preview"], "press": True},
+        {"op": "key", "keys": "cmd+w"},
+        {"op": "menu", "path": ["View", "Sort By", "Name"], "press": True},
+        {"op": "expect", "label": "A is sorted by name again in its own memory", "pane": 0, "path": A, "sort": "name"},
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "navigate", "pane": 1, "path": pics},
+        {"op": "key", "keys": "cmd+5"},
+        {"op": "menu", "path": ["View", "Make Panes Equal Width"], "press": True},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "menu", "path": ["Window", "Workspaces", "Clients"], "checked": True,
+         "label": "Window > Workspaces lists it, checked as the current workspace"},
+        {"op": "menu", "path": ["Window", "Workspaces", "Update “Clients”"], "enabled": True,
+         "label": "Update names the current workspace"},
+        {"op": "menu", "path": ["Window", "Workspaces", "Clients"], "press": True},
+        {"op": "expect", "label": "opening it puts the tabs back, sort included", "pane": 0, "tabPaths": [A, O],
+         "tabViews": ["list", "list"], "path": O, "dual": True, "preview": True, "paneSplit": 0.35},
+        {"op": "tab", "pane": 0, "tab": 0, "action": "select"},
+        {"op": "expect", "label": "the left pane's first tab is sorted by size, as saved (its folder says name)", "pane": 0,
+         "path": A, "sort": "size"},
+        {"op": "expect", "label": "the right pane is back in thumbnails, whatever the folder's memory says now", "pane": 1,
+         "tabPaths": [pics], "view": "thumbnails"},
+        {"op": "shots", "name": "workspaces-02-opened"},
+        # The sidebar: a click opens, the right-click menu, + saves.
+        {"op": "sidebarMenu", "section": "Workspaces", "row": "Clients",
+         "items": ["Open Workspace", "Update with This Window", "Rename…", "", "Delete Workspace", "Manage Workspaces…"]},
+        {"op": "workspace", "action": "rename", "name": "Clients", "to": "Client Work"},
+        {"op": "expect", "label": "Rename keeps its place and stays current", "workspaces": ["Archive Disk", "Client Work"],
+         "currentWorkspace": "Client Work", "sidebarRows": {"Workspaces": ["Archive Disk", "Client Work"]}},
+        {"op": "tab", "pane": 0, "tab": 1, "action": "select"},
+        {"op": "sidebarButton", "tip": "Save the window's tabs and layout"},
+        {"op": "expect", "label": "the section's + saves the window under its folder's name",
+         "workspaces": ["Archive Disk", "Client Work", "Old Project"], "currentWorkspace": "Old Project"},
+        {"op": "sidebarMenu", "section": "Workspaces", "row": "Old Project", "pick": "Delete Workspace"},
+        {"op": "expect", "label": "Delete goes at once, with Undo on the message", "workspaces": ["Archive Disk", "Client Work"],
+         "toastAction": "Undo"},
+        {"op": "toastAction"},
+        {"op": "expect", "label": "Undo puts it back in its place", "workspaces": ["Archive Disk", "Client Work", "Old Project"]},
+        {"op": "sidebarOpen", "section": "Workspaces", "row": "Client Work"},
+        {"op": "expect", "label": "a click on the sidebar row opens it", "currentWorkspace": "Client Work", "pane": 0, "tabPaths": [A, O]},
+        {"op": "shots", "name": "workspaces-03-sidebar"},
+        # A folder that has gone keeps its tab, says why, and Try Again shows it once it's back.
+        {"op": "workspace", "action": "removeFolder", "path": O},
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "expect", "label": "a gone folder keeps its tab; the message counts it", "pane": 0, "tabPaths": [A, O],
+         "statusContains": "1 folder isn't there"},
+        {"op": "expect", "label": "the tab says what's missing and where it was", "pane": 0, "path": O,
+         "messageContains": "“Old Project” isn't at", "messageActions": ["Try Again", "Open “" + Path(O).parent.name + "”"]},
+        {"op": "shots", "name": "workspaces-04-folder-gone"},
+        {"op": "workspace", "action": "restoreFolder", "path": O},
+        {"op": "messageAction", "pane": 0, "index": 0},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "back: Try Again lists it (an empty folder now)", "pane": 0, "path": O, "refusal": "", "visible": 0},
+        # A disk that isn't connected (the workspace state.json had at launch).
+        {"op": "workspace", "action": "open", "name": "Archive Disk"},
+        {"op": "expect", "label": "a disk that isn't connected: its tab stays and names the disk", "pane": 0,
+         "path": ABSENT_DISK + "/Shoots", "messageContains": "The disk “Filee QA Absent Disk” isn't connected",
+         "messageActions": ["Try Again", "Close Tab"], "tabs": 2},
+        {"op": "shots", "name": "workspaces-05-disk-not-connected"},
+        # A folder macOS refuses: the same calm Grant Access… message as anywhere else.
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "navigate", "pane": 1, "path": P},
+        {"op": "workspace", "action": "save", "name": "Private"},
+        {"op": "folderAccess", "deny": P},
+        {"op": "workspace", "action": "open", "name": "Private"},
+        {"op": "expect", "label": "a refused folder keeps its tab with Grant Access…", "pane": 1, "path": P, "refusal": "privacy",
+         "messageActions": ["Grant Access…", "Open Privacy Settings"]},
+        {"op": "shots", "name": "workspaces-06-refused"},
+        {"op": "folderAccess", "allow": P},
+        # Settings > Workspaces: the table, rename in place, order, −, Open Selected, the sidebar switch.
+        {"op": "settingsShots", "pane": "workspaces", "name": "workspaces-07-settings"},
+        {"op": "expect", "label": "Settings lists every workspace", "settingsWorkspaceRows": ["Archive Disk", "Client Work", "Old Project", "Private"]},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "Archive Disk", "Old Project", "Private"]},
+        {"op": "expect", "label": "↑ ↓ reorder the menu and the sidebar too", "workspaces": ["Client Work", "Archive Disk", "Old Project", "Private"],
+         "sidebarRows": {"Workspaces": ["Client Work", "Archive Disk", "Old Project", "Private"]}},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "Disk Archive", "Old Project", "Private"]},
+        {"op": "expect", "label": "a name edited in its cell renames it", "workspaces": ["Client Work", "Disk Archive", "Old Project", "Private"]},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "client work", "Old Project", "Private"]},
+        {"op": "expect", "label": "a name another workspace has is refused", "workspaces": ["Client Work", "Disk Archive", "Old Project", "Private"]},
+        {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "Disk Archive", "Old Project"]},
+        {"op": "expect", "label": "− deletes it", "workspaces": ["Client Work", "Disk Archive", "Old Project"]},
+        {"op": "workspace", "action": "settingsOpen", "index": 0},
+        {"op": "expect", "label": "Open Selected Workspace opens the row", "currentWorkspace": "Client Work", "pane": 0, "tabPaths": [A, O]},
+        {"op": "settingsSet", "key": "sidebarWorkspaces", "value": False},
+        {"op": "expect", "label": "the switch hides the sidebar section", "sidebarSections": ["Favourites", "Locations", "Recent", "Tags", "Drop Stack"]},
+        {"op": "menu", "path": ["Window", "Workspaces", "Old Project"], "enabled": True,
+         "label": "Window > Workspaces still lists them with the section off"},
+        {"op": "settingsSet", "key": "sidebarWorkspaces", "value": True},
+        {"op": "expect", "label": "and shows it again", "sidebarRows": {"Workspaces": ["Client Work", "Disk Archive", "Old Project"]}},
+        # Repeated use stays inside the memory budget.
+        {"op": "workspace", "action": "open", "name": "Old Project"},
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "workspace", "action": "open", "name": "Disk Archive"},
+        {"op": "workspace", "action": "open", "name": "Client Work"},
+        {"op": "wait", "ms": 3000},
+        {"op": "measure", "pane": 0},
+        {"op": "expect", "label": "memory under 125 MB after opening workspaces again and again", "memoryBelowMB": 125},
+    ]
+
+
+def write_workspace_state(home: Path, fx: dict) -> None:
+    """The workspaces suite starts with 1 saved workspace whose left tab is on a disk that isn't connected."""
+    state = json.loads((home / "state.json").read_text(encoding="utf-8"))
+    state["workspaces"] = [{"name": "Archive Disk", "dualPane": True, "activePane": 0, "paneSplit": 0.5,
+                            "sidebarVisible": True, "sidebarWidth": 260, "previewVisible": False,
+                            "panes": [{"tabs": [{"path": fx["A"]}, {"path": ABSENT_DISK + "/Shoots", "view": "list"}], "activeTab": 1},
+                                      {"tabs": [{"path": fx["B"]}], "activeTab": 0}]}]
+    (home / "state.json").write_text(json.dumps(state), encoding="utf-8")
 
 
 def clash_suite(fx: dict) -> list:
@@ -2629,7 +2778,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "cloud", "finder", "access"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "cloud", "finder", "access", "workspaces"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -2718,7 +2867,7 @@ def resizable_panels_steps(fx: dict) -> list:
          "label": "searching \"zip\" finds Open zips in Filee under Features"},
         {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
          "label": "a search with no match empties the list and keeps the pane"},
-        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "access", "browser", "sidebar", "panes",
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes",
                                                        "navigation", "cloud", "search", "icons", "colours", "features", "actions", "finder"],
          "label": "clearing the search lists every section again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
@@ -3857,6 +4006,8 @@ def main():
                 Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
+            if name == "workspaces":
+                write_workspace_state(home, fx)
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)

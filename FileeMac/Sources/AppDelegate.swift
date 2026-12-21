@@ -751,6 +751,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         windowMenu.addItem(NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
         windowMenu.addItem(.separator())
+        // Workspaces (SPEC 3.7): saved pane setups, filled again whenever the list changes.
+        let workspaces = NSMenuItem(title: "Workspaces", action: nil, keyEquivalent: "")
+        let wsMenu = NSMenu(title: "Workspaces")
+        wsMenu.delegate = WorkspacesMenu.shared
+        WorkspacesMenu.shared.menu = wsMenu
+        workspaces.submenu = wsMenu
+        windowMenu.addItem(workspaces)
+        windowMenu.addItem(.separator())
         // The copy and move progress panel, open any time (Finder's Show Progress).
         windowMenu.addItem(cmd("Transfers", "toggleTransfers"))
         // The queue (SPEC 5.7): History, and Pause All / Resume All for every copy and move.
@@ -762,11 +770,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.addItem(wTop)
         NSApp.windowsMenu = windowMenu
         NSApp.mainMenu = main
+        WorkspacesMenu.shared.refresh()
         // Text only in the menu bar (macOS 27 rule, roadmap item 6); submenus added later follow MenuImages' observer.
         MenuImages.apply(to: main, in: .menuBar)
         // File > Share follows the selection: made again each time the File menu opens.
         main.item(withTitle: "File")?.submenu?.delegate = FileMenuUpdater.shared
         applyFeatureMenus()
+    }
+
+    /// A menu item that runs a command (as the menu bar's own): Window > Workspaces fills its list with these.
+    func commandItem(_ title: String, _ id: String, args: String? = nil) -> NSMenuItem {
+        let it = NSMenuItem(title: title, action: #selector(menuCommand(_:)), keyEquivalent: "")
+        it.target = self
+        it.representedObject = [id] + (args.map { [$0] } ?? [])
+        if let b = Keymap.shared.binding(for: id, args: args) { Self.showKey(b, on: it) }
+        return it
+    }
+
+    // MARK: Workspaces (SPEC 3.7)
+
+    /// The workspace opened or saved last, if it still exists.
+    var currentWorkspace: Workspace? {
+        guard let name = state.currentWorkspace, let i = WorkspaceList.index(of: name, in: state.workspaces) else { return nil }
+        return state.workspaces[i]
+    }
+
+    /// The new list (saved with state.json): the menu, every sidebar and Settings > Workspaces follow.
+    func setWorkspaces(_ list: [Workspace], current: String?) {
+        state.workspaces = list
+        state.currentWorkspace = current.flatMap { c in WorkspaceList.index(of: c, in: list).map { list[$0].name } }
+        scheduleSave()
+        WorkspacesMenu.shared.refresh()
+        for w in windows { w.sidebar.reload() }
+        if SettingsWindowController.created { SettingsWindowController.shared.workspacesChanged() }
     }
 
     /// Menu items a Settings switch turns off (Settings > Actions) are hidden, not greyed.
@@ -848,6 +884,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
             case "groupBy":
                 item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
+            case "openWorkspace":
+                item.state = info.count > 1 && state.currentWorkspace.map { WorkspaceList.same($0, info[1]) } == true ? .on : .off
             case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar":
                 item.state = w.isOn(info[0]) ? .on : .off
             default: break
@@ -858,7 +896,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Cloud commands: only for a selection in a cloud folder.
         if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
-            "groupBy", "collapseGroups", "expandGroups"].contains(info[0]) {
+            "groupBy", "collapseGroups", "expandGroups", "updateWorkspace"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
         return activeWindow != nil
@@ -886,7 +924,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.perform("redo")
     }
 
-    @objc private func menuCommand(_ sender: NSMenuItem) {
+    @objc func menuCommand(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String], let w = activeWindow else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
     }

@@ -810,6 +810,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "openActions": AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
         case "showMemory": showMessage("Memory footprint: \(Format.size(Int64(AppDelegate.memoryFootprint()), base1000: Theme.settings.sizeUnitBase1000))")
         case "newWindow": AppDelegate.shared.newWindow()
+        // Workspaces (SPEC 3.7): Window > Workspaces, the sidebar's Workspaces, the palette, Settings > Workspaces.
+        case "saveWorkspace": askWorkspaceName()
+        case "updateWorkspace":
+            guard let name = AppDelegate.shared.state.currentWorkspace else { return beep() }
+            saveWorkspace(named: name)
+        case "openWorkspace":
+            guard let a = args else { return false }
+            openWorkspace(named: a)
+        case "manageWorkspaces": SettingsWindowController.shared.show(pane: "workspaces")
         case "expand": return pane.fileView.expandSelected(true)
         case "collapse": return pane.fileView.expandSelected(false)
         case "expandAll": return pane.fileView.expandAll(true)
@@ -863,6 +872,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let w = min(Self.sidebarWidths.upperBound, max(Self.sidebarWidths.lowerBound, width.rounded()))
         guard w != sidebarWidth else { return }
         sidebarWidth = w
+        layoutAll()
+        stateChanged()
+    }
+
+    /// A workspace's layout (SPEC 3.7): panes, divider, sidebar and preview, through the same paths as their commands.
+    func applyWorkspaceLayout(_ ws: Workspace) {
+        if dualPane != ws.dualPane { setDual(ws.dualPane) }
+        if sidebarVisible != ws.sidebarVisible { sidebarVisible = ws.sidebarVisible }
+        setSidebarWidth(CGFloat(ws.sidebarWidth))
+        if previewVisible != ws.previewVisible { _ = perform("togglePreview") }
+        paneSplit = PaneSplit.clamp(ws.paneSplit)
         layoutAll()
         stateChanged()
     }
@@ -1235,6 +1255,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "pauseAllTransfers": return OperationCenter.shared.jobs.contains { $0.state != .paused }
         case "resumeAllTransfers": return OperationCenter.shared.jobs.contains { $0.state == .paused }
         case "transferHistory": return Theme.settings.transferHistory
+        case "updateWorkspace": return AppDelegate.shared.currentWorkspace != nil
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         case "groupBy": return activePane.tab.view == .list
         case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false

@@ -505,6 +505,8 @@ def colours_suite(fx: dict) -> list:
     """The Location colours theme (SPEC 3, Location colours): each pane in the colour of its place, set from the Settings window's Colours
     pane, shot in light and dark. A made-up volume "Backup" is a fixture folder (demoVolumes), so no real disk shows."""
     A, B = fx["A"], fx["B"]
+    if not A:
+        return []  # without fixtures, Path("").parent is the current folder: never make folders there
     backup = str(Path(A).parent / "Backup")
     acme = str(Path(A).parent / "Clients" / "Acme")
     clients = str(Path(A).parent / "Clients")

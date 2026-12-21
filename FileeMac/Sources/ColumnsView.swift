@@ -204,7 +204,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     private func reloadColumn(_ c: Column) {
         guard let model = delegate?.folderModel, let i = columns.firstIndex(where: { $0 === c }) else { return }
         let selected = c.table.selectedRowIndexes.compactMap { $0 < c.items.count ? c.items[$0].path : nil }
-        c.items = sorted(delegate?.listing(of: c.folder) ?? [], model: model)
+        c.items = sorted(delegate?.listing(of: c.folder) ?? [], model: model, folder: c.folder)
         c.table.reloadData()
         reselect(c, selected)
         c.width = measure(c)
@@ -223,9 +223,17 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         }
     }
 
-    private func sorted(_ items: [FileItem], model: FolderModel) -> [FileItem] {
-        FolderModel.sortItems(items.filter { (model.showHidden || !$0.isHidden) && model.types.matches($0) }, key: model.sortKey, ascending: model.ascending, sizes: model.folderSizes)
+    /// A column's items in its own folder's sort (roadmap item 39): Downloads newest first even as the 3rd column.
+    /// The pane's folder (the 1st column) uses the pane's sort, which Sort By changes.
+    private func sorted(_ items: [FileItem], model: FolderModel, folder: String) -> [FileItem] {
+        let own = folder == model.path || model.isSearch ? SortOrder(model.sortKey, ascending: model.ascending)
+            : AppDelegate.shared.sort(for: folder).order
+        return FolderModel.sortItems(items.filter { (model.showHidden || !$0.isHidden) && model.types.matches($0) },
+                                     key: own.key, ascending: own.ascending, sizes: model.folderSizes)
     }
+
+    /// QA: each column's folder and its names in order.
+    var qaColumns: [[String: Any]] { columns.map { ["folder": $0.folder, "names": $0.items.map(\.name)] } }
 
     private func reselect(_ c: Column, _ paths: [String]) {
         let set = Set(paths)
@@ -344,7 +352,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         truncate(after: t.column)
         if rows.count == 1, let r = rows.first, r < c.items.count, c.items[r].isFolder, let model = delegate?.folderModel {
             let folder = c.items[r].path
-            makeColumn(folder: folder, items: sorted(delegate?.listing(of: folder) ?? [], model: model))
+            makeColumn(folder: folder, items: sorted(delegate?.listing(of: folder) ?? [], model: model, folder: folder))
         }
         layoutColumns()
         delegate?.fileViewSelectionChanged()

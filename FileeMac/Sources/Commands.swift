@@ -73,6 +73,9 @@ enum CommandCatalog {
         .init(id: "sort", title: "Sort by Item Count", key: nil, args: "items"),
         .init(id: "sort", title: "Sort Ascending", key: nil, args: "ascending"),
         .init(id: "sort", title: "Sort Descending", key: nil, args: "descending"),
+        // Roadmap item 39: each folder keeps its own sort. No keys: Sort By, Sort ▾, the empty area's right-click.
+        .init(id: "sortReset", title: "Reset to Default Sort", key: nil, args: nil),
+        .init(id: "sortUseAsDefault", title: "Use Sort as Default for All Folders", key: nil, args: nil),
         // Group By (roadmap item 15): the list view's collapsible groups. No keys: View > Group By, Sort ▾, right-click.
         .init(id: "groupBy", title: "Group by None", key: nil, args: "none"),
         .init(id: "groupBy", title: "Group by Kind", key: nil, args: "kind"),

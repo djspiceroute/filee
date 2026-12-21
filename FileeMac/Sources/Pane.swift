@@ -1113,9 +1113,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     // MARK: Navigation
 
     private func attach(_ model: FolderModel) {
-        let saved = model.isSearch ? nil : AppDelegate.shared.folderView(for: model.path)
-        model.sortKey = saved?.sort ?? .name
-        model.ascending = saved?.ascending ?? true
+        // Roadmap item 39: the folder's own sort, else its settings.json rule, else the default for all folders.
+        let sort = AppDelegate.shared.sort(for: model.isSearch ? nil : model.path).order
+        model.sortKey = sort.key
+        model.ascending = sort.ascending
         model.groupBy = AppDelegate.shared.group(for: model.isSearch ? nil : model.path)
         model.showHidden = window.showHidden
         model.types = tab.types
@@ -1537,6 +1538,29 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         m.ascending = ascending
         if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending) }
         m.resort()
+    }
+
+    /// Where this folder's sort comes from: its own, a `folderSorts` rule or the default (Sort By's grey line).
+    var sortSource: FolderSortSource {
+        folderModel.isSearch ? .default : AppDelegate.shared.sort(for: folderModel.path).source
+    }
+
+    /// The sort this folder should show now, after settings.json changed or the folder forgot its own.
+    func applySavedSort() {
+        let m = folderModel
+        let sort = AppDelegate.shared.sort(for: m.isSearch ? nil : m.path).order
+        guard sort.key != m.sortKey || sort.ascending != m.ascending else { return }
+        m.sortKey = sort.key
+        m.ascending = sort.ascending
+        m.resort()
+    }
+
+    /// Sort By > Reset to Default Sort: forget this folder's own sort.
+    func resetSort() {
+        guard !folderModel.isSearch else { return }
+        AppDelegate.shared.forgetSort(for: folderModel.path)
+        applySavedSort()
+        window.refreshCommandBar()
     }
 
     /// View > Group By (roadmap item 15): this folder's groups, remembered like its sort. A search's aren't kept.

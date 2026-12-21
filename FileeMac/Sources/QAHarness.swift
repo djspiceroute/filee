@@ -703,6 +703,8 @@ final class QAHarness {
                     case "cloudBadges": return s.cloudBadges == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     case "groupBy": return s.groupBy == v as? String
+                    case "sortBy": return s.sortBy == v as? String
+                    case "folderSorts": return s.folderSorts == v as? [String: String]
                     default: return true
                     }
                 }
@@ -2040,6 +2042,11 @@ final class QAHarness {
                 done()
             }
 
+        case "sortSettings":
+            // Settings > Browser's Sort folders by (roadmap item 39): "key" (index in Sort By's order), "order" (0, 1).
+            let ok = SettingsWindowController.shared.qaPickSortBy(key: step["key"] as? Int, order: step["order"] as? Int)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["sortBy": Theme.settings.sortBy]); done() }
+
         case "groupHeader":
             // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
             // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
@@ -2547,6 +2554,7 @@ final class QAHarness {
                 case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
                 case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
                 case "groupBy": ok = ok && st.groupBy == v as? String
+                case "sortBy": ok = ok && st.sortBy == v as? String
                 default: ok = false
                 }
             }
@@ -2679,6 +2687,23 @@ final class QAHarness {
             for (id, v) in want { ok = ok && wc.topBar.qaWord(id) == v }
         }
         if let k = step["sort"] as? String { ok = ok && p.folderModel.sortKey.rawValue == k }
+        // Roadmap item 39: where the folder's sort comes from (own, rule, default) and what state.json keeps.
+        if let src = step["sortSource"] as? String { ok = ok && p.sortSource.rawValue == src }
+        if let saved = step["savedSort"] as? String {
+            let f = AppDelegate.shared.folderView(for: p.path)
+            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { SortOrder($0, ascending: f?.ascending ?? true).text } == saved)
+        }
+        // The visible names in order, from the top (a prefix).
+        if let want = step["visibleNames"] as? [String] {
+            ok = ok && Array(p.folderModel.visible.prefix(want.count).map(\.name)) == want
+        }
+        // Columns view: each column's first names, in order (a prefix of the column's items).
+        if let want = step["columnNames"] as? [[String]] {
+            let cols = (p.fileView as? ColumnsView)?.qaColumns ?? []
+            ok = ok && cols.count >= want.count && zip(want, cols).allSatisfy { w, c in
+                Array(((c["names"] as? [String]) ?? []).prefix(w.count)) == w
+            }
+        }
         if let a = step["ascending"] as? Bool { ok = ok && p.folderModel.ascending == a }
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }

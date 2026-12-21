@@ -600,12 +600,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // args: a SortKey, or "ascending" / "descending".
             guard let a = args else { return false }
             if let key = SortKey(rawValue: a) {
-                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : Self.defaultAscending(key))
+                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : SortOrder.defaultAscending(key))
             } else if a == "ascending" || a == "descending" {
                 pane.setSort(pane.folderModel.sortKey, ascending: a == "ascending")
             } else {
                 return false
             }
+        case "sortReset":
+            // Roadmap item 39: the folder forgets its own sort and follows its rule or the default again.
+            guard canRun(id) else { return beep() }
+            pane.resetSort()
+            toast.show("Sort reset: " + Self.sortWords(pane.folderModel))
+        case "sortUseAsDefault":
+            // This folder's sort becomes settings.json's sortBy: every folder without its own follows it.
+            guard canRun(id) else { return beep() }
+            let order = SortOrder(pane.folderModel.sortKey, ascending: pane.folderModel.ascending)
+            AppDelegate.shared.updateSettings { $0.sortBy = order.text }
+            toast.show("Default sort for all folders: " + Self.sortWords(pane.folderModel))
         case "groupBy":
             // args: none, kind, date, size or tags (roadmap item 15). The list view draws the groups.
             guard let a = args, let g = GroupBy(rawValue: a), pane.tab.view == .list else { return beep() }
@@ -1237,6 +1248,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "transferHistory": return Theme.settings.transferHistory
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         case "groupBy": return activePane.tab.view == .list
+        case "sortReset": return !activePane.folderModel.isSearch && activePane.sortSource == .own
+        case "sortUseAsDefault":
+            let m = activePane.folderModel
+            return Theme.settings.defaultSort != SortOrder(m.sortKey, ascending: m.ascending)
         case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false
         case "expandGroups": return (activePane.fileView as? ListView)?.hasFoldedGroups ?? false
         default: return true
@@ -1287,11 +1302,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
-    static func defaultAscending(_ key: SortKey) -> Bool {
-        switch key {
-        case .name, .kind, .ext: return true
-        case .size, .modified, .added, .created, .items: return false
-        }
+    /// "Date Added, Descending": a toast's words for a pane's sort.
+    static func sortWords(_ m: FolderModel) -> String {
+        (sortTitles.first { $0.0 == m.sortKey }?.1 ?? m.sortKey.rawValue) + (m.ascending ? ", Ascending" : ", Descending")
     }
 
     /// Group By's menu (roadmap item 15): View > Group By, the Sort ▾ button, the right-click menus. Only the list
@@ -1360,6 +1373,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             return menu
         case "sortMenu":
             let menu = NSMenu()
+            menu.autoenablesItems = false
             let m = activePane.folderModel
             for (key, title) in Self.sortTitles {
                 let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
@@ -1374,6 +1388,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 it.target = self
                 it.representedObject = ["sort", dir]
                 it.state = m.ascending == (dir == "ascending") ? .on : .off
+                menu.addItem(it)
+            }
+            // Roadmap item 39: where this folder's sort comes from, and the 2 ways to change that.
+            menu.addItem(.separator())
+            let source = NSMenuItem(title: FolderSort.describe(activePane.sortSource), action: nil, keyEquivalent: "")
+            source.isEnabled = false
+            menu.addItem(source)
+            for (title, id) in [("Reset to Default Sort", "sortReset"), ("Use as Default for All Folders", "sortUseAsDefault")] {
+                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = [id]
+                it.isEnabled = canRun(id)
                 menu.addItem(it)
             }
             menu.addItem(.separator())

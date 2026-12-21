@@ -96,6 +96,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var searchContentsSwitchToggle: NSSwitch?
     private var selectPatternModePopup: NSPopUpButton?
     private var groupByPopup: NSPopUpButton?
+    private var sortByPopup: NSPopUpButton?
+    private var sortOrderPopup: NSPopUpButton?
     private let searchScopeOptions = ["mac", "home", "folder"]
     private let searchEngineOptions = ["spotlight", "walk"]
     private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
@@ -265,6 +267,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         searchContentsSwitchToggle?.state = Theme.settings.searchContentsSwitch ? .on : .off
         selectPatternModePopup?.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
         groupByPopup?.selectItem(at: GroupBy.allCases.firstIndex { $0.rawValue == Theme.settings.groupBy } ?? 0)
+        let sort = Theme.settings.defaultSort
+        sortByPopup?.selectItem(at: BrowserWindowController.sortTitles.firstIndex { $0.0 == sort.key } ?? 0)
+        sortOrderPopup?.selectItem(at: sort.ascending ? 0 : 1)
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
@@ -429,6 +434,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(changeGroupBy(_:))),
                       caption: "For folders without their own. View > Group By, or Sort ▾ > Group By, sets a folder's "
                         + "own, kept like its sort. A click on a group's header folds it."),
+            captioned(sortByRow(),
+                      caption: "For folders without their own. A click on a column header, or View > Sort By, gives a "
+                        + "folder its own sort, kept for that folder; Sort By > Reset to Default Sort forgets it. "
+                        + "Downloads opens newest first (settings.json folderSorts)."),
             columnsRow(),
         ])
         panes["sidebar"] = paneView(title: "Sidebar", rows: [
@@ -1434,6 +1443,56 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     @objc private func changeSelectPatternMode(_ sender: NSPopUpButton) {
         let v = sender.indexOfSelectedItem == 1 ? "regex" : "wildcard"
         AppDelegate.shared.updateSettings { $0.selectPatternMode = v }
+    }
+
+    /// Settings > Browser's "Sort folders by": a key and its direction (roadmap item 39).
+    private func sortByRow() -> NSView {
+        let sort = Theme.settings.defaultSort
+        let key = NSPopUpButton(frame: .zero, pullsDown: false)
+        for (_, title) in BrowserWindowController.sortTitles { key.addItem(withTitle: title) }
+        key.selectItem(at: BrowserWindowController.sortTitles.firstIndex { $0.0 == sort.key } ?? 0)
+        key.target = self
+        key.action = #selector(changeSortKey(_:))
+        let order = NSPopUpButton(frame: .zero, pullsDown: false)
+        order.addItems(withTitles: ["Ascending", "Descending"])
+        order.selectItem(at: sort.ascending ? 0 : 1)
+        order.target = self
+        order.action = #selector(changeSortOrder(_:))
+        sortByPopup = key
+        sortOrderPopup = order
+        let row = NSStackView(views: [NSTextField(labelWithString: "Sort folders by:"), key, order])
+        row.orientation = .horizontal
+        row.spacing = 8
+        return row
+    }
+
+    /// A new key starts in its own direction: names A to Z, dates newest first.
+    @objc private func changeSortKey(_ sender: NSPopUpButton) {
+        let key = BrowserWindowController.sortTitles[max(0, sender.indexOfSelectedItem)].0
+        let order = SortOrder(key)
+        sortOrderPopup?.selectItem(at: order.ascending ? 0 : 1)
+        AppDelegate.shared.updateSettings { $0.sortBy = order.text }
+    }
+
+    @objc private func changeSortOrder(_ sender: NSPopUpButton) {
+        let key = Theme.settings.defaultSort.key
+        let order = SortOrder(key, ascending: sender.indexOfSelectedItem == 0)
+        AppDelegate.shared.updateSettings { $0.sortBy = order.text }
+    }
+
+    /// QA: Settings > Browser's Sort folders by, picked as a click does (key index, then 0 ascending / 1 descending).
+    func qaPickSortBy(key: Int?, order: Int?) -> Bool {
+        if let key {
+            guard let p = sortByPopup, key >= 0, key < p.numberOfItems else { return false }
+            p.selectItem(at: key)
+            changeSortKey(p)
+        }
+        if let order {
+            guard let p = sortOrderPopup, order >= 0, order < p.numberOfItems else { return false }
+            p.selectItem(at: order)
+            changeSortOrder(p)
+        }
+        return true
     }
 
     @objc private func changeGroupBy(_ sender: NSPopUpButton) {

@@ -1,6 +1,7 @@
 import AVFoundation
 import ImageIO
 import PDFKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import FileeCore
 
@@ -202,6 +203,27 @@ final class QuickActionsTests: XCTestCase {
         }
         XCTAssertEqual(codec, kCMVideoCodecType_HEVC)
         XCTAssertEqual(try digest(src), before, "the original is untouched")
+    }
+
+    func testMakeVideoSmallerKeepsEverySoundTrack() throws {
+        let src = path("talk.mov")
+        try QuickFixtures.video(src, width: 1280, height: 720, seconds: 1, soundTracks: 2)
+        guard case .made(let out) = try QuickWork.shrinkVideo(src, to: .p480, cancel: CancelToken()) else { return XCTFail("not made") }
+        let asset = AVURLAsset(url: URL(fileURLWithPath: out))
+        let tracks = try QuickWork.blocking { try await asset.loadTracks(withMediaType: .audio) }
+        XCTAssertEqual(tracks.count, 2, "both sound tracks kept")
+    }
+
+    func testResizeSkipsAnimatedImages() throws {
+        let src = path("anim.gif")
+        guard let image = QuickFixtures.noiseImage(width: 400, height: 300),
+              let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: src) as CFURL, UTType.gif.identifier as CFString, 3, nil) else {
+            return XCTFail("no gif")
+        }
+        for _ in 0..<3 { CGImageDestinationAddImage(dest, image, nil) }
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        XCTAssertEqual(try QuickWork.resizeImage(src, longestSide: 100), .skipped("anim.gif has 3 frames or pages: left as it is"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir), ["anim.gif"])
     }
 
     func testMakeVideoSmallerCancelLeavesNothing() throws {

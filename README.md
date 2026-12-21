@@ -212,6 +212,21 @@ export FILEE_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 
 You can also put that line in `.private/signing.env`, which git ignores.
 
+### Make a release DMG
+
+```bash
+./release.sh --check   # what's set up: identity, notary profile
+./release.sh           # build/release/Filee-<version>.dmg
+```
+
+With a Developer ID and a notary profile, the DMG is signed, notarised and stapled, so it opens on other Macs with the standard prompt only. Store the profile once (it asks for an app-specific password from account.apple.com; never put it in the repo):
+
+```bash
+xcrun notarytool store-credentials filee --apple-id <Apple ID e-mail> --team-id <TEAMID>
+```
+
+Without a Developer ID, `release.sh` makes `Filee-<version>-adhoc.dmg`: it runs on your Mac, but Gatekeeper blocks it on others. The script only makes files; it never uploads anything.
+
 ### Make Filee the default file viewer
 
 To make "Reveal in Finder" in other apps open Filee, run:

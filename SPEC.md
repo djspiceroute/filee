@@ -416,6 +416,7 @@ Before any index of Filee's own, disk search asks Spotlight (`NSMetadataQuery`, 
 - XcodeGen project (`project.yml`), `./build.sh` builds, `./build.sh --install` copies to `/Applications/Filee.app`.
 - Bundle id `com.nicolasdeville.filee`. Signed with the identity in `FILEE_SIGN_IDENTITY` (or `.private/signing.env`, git-ignored), hardened runtime, so macOS permission grants survive rebuilds. Without one, `build.sh` signs ad hoc.
 - Notarisation: needs a `notarytool` keychain profile (open item 1). Not needed to run locally built builds.
+- `./release.sh` (21st December 2026) makes `build/release/Filee-<version>.dmg`, its `.sha256` and `release.json`. With a Developer ID it builds from a clean commit, checks the hardened runtime and timestamp, notarises and staples the app and then the DMG (Filee next to an Applications link), and checks both with `spctl` and `stapler validate`: any failure stops it. Without one it makes `Filee-<version>-adhoc.dmg`, which Gatekeeper blocks on other Macs. `--check` reports what's set up. It never uploads or publishes. CI runs `release_test.py` (fake Apple tools) and an ad hoc release of each build.
 - Repo: `github.com/ndeville/filee`, MIT licence. Every change is pushed.
 
 ---

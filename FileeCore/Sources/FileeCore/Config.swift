@@ -333,6 +333,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var panelSizes: [String: String]
     /// The drive bar: the last folder each volume showed, by mount point (VolumeMemory).
     public var volumeFolders: [String: String]
+    /// Folders granted with Grant Access… (FolderAccess): absolute path -> security-scoped bookmark.
+    public var folderGrants: [String: Data]
 
     public init() {
         frame = nil
@@ -355,6 +357,7 @@ public struct AppState: Codable, Equatable, Sendable {
         recentServers = []
         panelSizes = [:]
         volumeFolders = [:]
+        folderGrants = [:]
     }
 
     public init(from decoder: Decoder) throws {
@@ -380,6 +383,7 @@ public struct AppState: Codable, Equatable, Sendable {
         recentServers = try c.decodeIfPresent([String].self, forKey: .recentServers) ?? d.recentServers
         panelSizes = try c.decodeIfPresent([String: String].self, forKey: .panelSizes) ?? d.panelSizes
         volumeFolders = try c.decodeIfPresent([String: String].self, forKey: .volumeFolders) ?? d.volumeFolders
+        folderGrants = (try? c.decodeIfPresent([String: Data].self, forKey: .folderGrants)) ?? d.folderGrants
     }
 }
 

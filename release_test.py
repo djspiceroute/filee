@@ -212,7 +212,7 @@ class ReleaseTest(unittest.TestCase):
     def test_dirty_tree(self):
         with open(os.path.join(self.repo, "release.sh"), "a") as f:
             f.write("\n")
-        p = self.run_release(**self.developer_id())
+        p = self.run_release(**dict(self.developer_id(), STUB_KEYCHAIN_IDENTITY="Someone Else"))
         self.assertEqual(p.returncode, 1)
         self.assertIn("uncommitted changes", p.stderr)
         p = self.run_release("--allow-dirty", **self.developer_id())

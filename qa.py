@@ -1928,7 +1928,73 @@ def suites(fx: dict) -> dict:
         "menus": menus_suite(fx),
         "navigation": navigation_suite(fx),
         "select": select_suite(fx),
+        "access": access_suite(fx),
     }
+
+
+def access_suite(fx: dict) -> list:
+    """Per-folder access (SPEC 3.6, roadmap R1a): a folder macOS privacy refuses shows a calm message with Grant Access…
+    and Open Privacy Settings (Files & Folders, never the Full Disk Access link macOS 27.3 removed). A grant lists it
+    again and lands in state.json and Settings > Folder Access; − there forgets it. QA can't answer macOS's prompt, so
+    the op folderAccess lists a fixture folder as refused and grants it without the panel."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    private = Path(A).parent / "Private Notes"
+    (private / "inside").mkdir(parents=True, exist_ok=True)
+    (private / "plan.txt").write_text("private\n")
+    (private / "inside" / "notes.txt").write_text("inside\n")
+    P = str(private)
+    files_and_folders = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "folderAccess", "deny": P},
+        {"op": "navigate", "pane": 0, "path": P},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "a folder macOS refuses: a calm message, not an error", "pane": 0, "refusal": "privacy",
+         "messageContains": "can't see this folder yet", "visible": 0},
+        {"op": "expect", "label": "the message says nothing is broken and names the folder", "pane": 0,
+         "messageContains": "“Private Notes” private until you allow it. Nothing is broken."},
+        {"op": "expect", "label": "Grant Access… first, then Open Privacy Settings", "pane": 0,
+         "messageActions": ["Grant Access…", "Open Privacy Settings"]},
+        {"op": "shots", "name": "access-01-refused"},
+        # The narrowest window: the 2 buttons stack inside the pane instead of running past its edges.
+        {"op": "window", "width": 640, "height": 900},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "in a narrow pane both buttons stay inside it", "pane": 0, "messageButtonsInside": True},
+        {"op": "shots", "name": "access-01-refused-narrow"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "at full width the buttons sit side by side inside the pane", "pane": 0, "messageButtonsInside": True},
+        {"op": "messageAction", "pane": 0, "index": 1},
+        {"op": "expect", "label": "Open Privacy Settings opens Files & Folders, not the removed Full Disk Access link",
+         "privacyURL": files_and_folders},
+        {"op": "expect", "label": "the other pane is untouched", "pane": 1, "path": B, "refusal": "", "messageActions": []},
+        # Grant Access… as the open panel would leave it: the folder kept, both refused and listed again.
+        {"op": "folderAccess", "grant": P},
+        {"op": "expect", "label": "granted: the folder lists, the message goes", "pane": 0, "path": P, "visible": 2,
+         "refusal": "", "messageActions": []},
+        {"op": "expect", "label": "state.json keeps the granted folder", "grants": [P]},
+        {"op": "settingsShots", "pane": "access", "name": "access-02-settings"},
+        {"op": "expect", "label": "Settings > Folder Access lists it", "settingsAccessRows": [P]},
+        # − in Settings forgets it.
+        {"op": "settingsSet", "key": "accessRows", "value": []},
+        {"op": "expect", "label": "− in Settings > Folder Access forgets the folder", "grants": [], "settingsAccessRows": []},
+        {"op": "settingsShots", "pane": "access", "name": "access-03-settings-empty"},
+        # A subfolder of a refused protected folder shows the same calm state; a refused folder next to it doesn't spread.
+        {"op": "folderAccess", "deny": P + "/inside"},
+        {"op": "navigate", "pane": 0, "path": P + "/inside"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "a refused subfolder: the same calm message", "pane": 0, "refusal": "privacy",
+         "messageActions": ["Grant Access…", "Open Privacy Settings"]},
+        {"op": "folderAccess", "grant": P},
+        {"op": "expect", "label": "granting the folder above covers the subfolder", "pane": 0, "refusal": "", "visible": 1,
+         "messageActions": []},
+        {"op": "folderAccess", "revoke": P},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "an ordinary folder: no refusal", "pane": 0, "refusal": "", "grants": []},
+        {"op": "expect", "label": "memory within the 125 MB budget after the access steps", "memoryBelowMB": 125},
+    ]
 
 
 def settings_suite(fx: dict) -> list:
@@ -1939,7 +2005,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "finder", "access"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -2028,7 +2094,7 @@ def resizable_panels_steps(fx: dict) -> list:
          "label": "searching \"zip\" finds Open zips in Filee under Features"},
         {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
          "label": "a search with no match empties the list and keeps the pane"},
-        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "browser", "sidebar", "panes",
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "access", "browser", "sidebar", "panes",
                                                        "navigation", "search", "icons", "colours", "features", "actions", "finder"],
          "label": "clearing the search lists every section again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
@@ -2417,7 +2483,7 @@ def worst_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": fx["locked"]},
         {"op": "wait", "ms": 300},
         {"op": "expect", "label": "an unreadable folder (chmod 000) blames its permissions, not macOS privacy",
-         "messageContains": "permission", "statusBar": "0 items"},
+         "messageContains": "permission", "statusBar": "0 items", "refusal": "permissions", "messageActions": []},
         {"op": "screenshot", "name": "w-locked-light"},
         {"op": "navigate", "pane": 0, "path": fx["empty"]},
         {"op": "expect", "label": "Empty: 0 items and the empty state", "visible": 0, "countContains": ["0 items"], "messageContains": "folder is empty"},

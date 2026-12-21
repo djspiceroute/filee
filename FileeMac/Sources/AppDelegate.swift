@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         var t = Profile.mark("launch: willFinish → didFinish", launchStart)
+        // Folders granted with Grant Access… open again before any pane lists them.
+        FolderGrants.shared.restore()
         let w = BrowserWindowController(state: state)
         t = Profile.mark("launch: window", t)
         windows.append(w)
@@ -727,6 +729,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if ["deleteNow", "connectServer"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
             }
         }
+    }
+
+    /// Grant Access… (FolderGrants): the granted folders' bookmarks, written with the rest of state.json.
+    func setFolderGrants(_ grants: [String: Data]) {
+        guard state.folderGrants != grants else { return }
+        state.folderGrants = grants
+        scheduleSave()
     }
 
     /// Connect to Server's recent list (state.json), newest first, without passwords.

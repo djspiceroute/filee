@@ -51,13 +51,14 @@ fi
 IDENTITY="${FILEE_SIGN_IDENTITY:--}"
 PROFILE="${FILEE_NOTARY_PROFILE:-filee}"
 
+DIRTY=false
+if git rev-parse --git-dir >/dev/null 2>&1 && [[ -n "$(git status --porcelain)" ]]; then
+  DIRTY=true
+fi
+
 # Mode. The identity must be in the keychain, or codesign fails halfway through.
 MODE=adhoc
 if [[ "$IDENTITY" != "-" ]]; then
-  if ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
-    fail "signing identity not in the keychain: $IDENTITY" \
-      "security find-identity -v -p codesigning lists the ones you have"
-  fi
   if [[ "$IDENTITY" == "Developer ID Application:"* ]]; then
     MODE=developer-id
   else
@@ -67,17 +68,26 @@ if [[ "$IDENTITY" != "-" ]]; then
 fi
 [[ "$MODE" == adhoc ]] && NOTARIZE=false
 
+if $DIRTY && ! $ALLOW_DIRTY && ! $CHECK; then
+  if [[ "$MODE" == developer-id ]]; then
+    fail "uncommitted changes: a release is built from a commit" "commit first, or pass --allow-dirty"
+  fi
+  echo "⚠️  uncommitted changes (fine for an ad hoc DMG)"
+fi
+
+if [[ "$IDENTITY" != "-" ]]; then
+  if ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
+    fail "signing identity not in the keychain: $IDENTITY" \
+      "security find-identity -v -p codesigning lists the ones you have"
+  fi
+fi
+
 # The notary profile is checked before the build, so a missing one fails in seconds, not after it.
 PROFILE_OK=false
 if [[ "$MODE" == developer-id ]]; then
   if xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
     PROFILE_OK=true
   fi
-fi
-
-DIRTY=false
-if git rev-parse --git-dir >/dev/null 2>&1 && [[ -n "$(git status --porcelain)" ]]; then
-  DIRTY=true
 fi
 
 if $CHECK; then
@@ -99,12 +109,6 @@ fi
 if [[ "$MODE" == developer-id ]] && $NOTARIZE && ! $PROFILE_OK; then
   fail "notary profile \"$PROFILE\" missing or refused" \
     "xcrun notarytool store-credentials $PROFILE --apple-id <Apple ID e-mail> --team-id <TEAMID> (or --no-notarize)"
-fi
-if $DIRTY && ! $ALLOW_DIRTY; then
-  if [[ "$MODE" == developer-id ]]; then
-    fail "uncommitted changes: a release is built from a commit" "commit first, or pass --allow-dirty"
-  fi
-  echo "⚠️  uncommitted changes (fine for an ad hoc DMG)"
 fi
 
 start=$(date +%s)

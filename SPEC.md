@@ -171,6 +171,16 @@ Path Finder's Size Browser, inside a pane: where the space in a folder went, wit
 - Settings > Features (and `settings.json`): "Size Browser: skip private folders" (`sizeSkipPrivateFolders`, on), "Size Browser also skips" (`sizeSkipFolders`, more folders left out the same way, `~` allowed) and "Size Browser refresh after" (`sizeRefreshDelay`, seconds of quiet before a change on disk is read, 0.2-10, default 1). A change to either skip setting walks the view's root again.
 - Budgets: the main thread never walks. The QA suite `sizes` checks ⌘6, the order (largest first), → and ← without a new walk, and ⌘5 back to the list. The suite also checks that a file landing from outside updates the order without a new walk, a skipped folder and opening it. The worst suite walks the 50,000-file folder (1 s budget, scaled in CI) and the worst-case names (the locked folder counts as unreadable, the symlink loops aren't followed); its memory check after the 50,000-file folder runs once the view and its tree are gone.
 
+### 3.6 Folder access (DJ, 21st December 2026)
+
+Filee asks for single folders, never for Full Disk Access. It isn't sandboxed, so outside the protected places it reads what the user can.
+
+- macOS asks once per protected folder (Desktop, Documents, Downloads, iCloud Drive, other apps' data, a removable or network volume) the first time a pane opens it, with Filee's usage text (`NS…UsageDescription` in `project.yml`). The Size Browser skips them when they sit under its root (3.5), so the prompt comes from a folder Nic opened.
+- After a refusal (EPERM from the listing: `FolderAccess.Refusal.privacy`) the pane says so calmly instead of an error: "Filee can't see this folder yet", "macOS keeps it private until you allow it. Nothing is broken.", with 2 buttons. **Grant Access…** (the default) opens an open panel inside the protected folder that holds the one shown (`FolderAccess.grantTarget`: ~/Desktop for ~/Desktop/a/b, an app's folder in ~/Library/Containers, a volume in /Volumes), so its Grant Access button is 1 click. A folder picked there is the user's own choice, which macOS honours; Filee keeps it as a security-scoped bookmark in `state.json` (`folderGrants`, path to bookmark) and opens it again at every launch before any pane lists. **Open Privacy Settings** opens System Settings > Privacy & Security > Files & Folders (`Privacy_FilesAndFolders`). macOS 27.3 removed the old Full Disk Access link (`Privacy_AllFiles`): Filee never uses it.
+- A folder's own permissions (EACCES) still say "You don't have permission…" and point to Get Info: no Grant button, since macOS isn't the one refusing.
+- Settings > Folder Access lists the kept folders: + adds one ahead of time (an open panel), − forgets one (macOS's own Files & Folders switch stays as it is), Open Privacy Settings. A grant lists again every pane macOS had refused.
+- QA (`access` suite): the op `folderAccess` lists a fixture folder as refused (QA can't answer a real prompt), grants and revokes folders without a panel, and the suite checks the message, both buttons, the link, state.json and the Settings pane, in light and dark.
+
 ---
 
 ## 4. Keyboard

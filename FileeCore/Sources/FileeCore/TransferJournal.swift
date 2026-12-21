@@ -114,8 +114,21 @@ public final class JournalWriter: @unchecked Sendable {
         write()
     }
 
+    /// A phase change. Before the 2 that destroy something (the original of a move goes, or a Replace's old item
+    /// goes to the Trash) the record is flushed to the disk itself (F_FULLFSYNC), so even after a power loss the
+    /// journal never says "copying" about an item whose original is already partly gone.
     public func phase(_ p: JournalState.Phase) {
         state.phase = p
+        write()
+        if p == .removingSource || p == .replacing, fd >= 0, fcntl(fd, F_FULLFSYNC) != 0 { fsync(fd) }
+    }
+
+    /// The item at `index` was skipped (a name clash answered Skip, or a move onto itself): done, as far as Resume goes.
+    public func skip(item index: Int) {
+        state.cursor = index + 1
+        state.phase = .pending
+        state.target = ""
+        state.landing = ""
         write()
     }
 
@@ -233,7 +246,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
     public let state: JournalState
     let journal: TransferJournal
 
-    var isMove: Bool { plan.mode == "move" }
+    public var isMove: Bool { plan.mode == "move" }
 
     /// The item that was being worked on, when there was 1.
     public var currentSource: String? {
@@ -267,10 +280,14 @@ public struct InterruptedTransfer: @unchecked Sendable {
         return state.landing
     }
 
-    /// A Replace whose new item is complete (at `landing`) but hasn't taken the old item's name yet.
+    /// A Replace whose new item is complete (at `landing`) but hasn't taken the old item's name yet. Also a
+    /// same-volume move's Replace whose rename to the hidden landing went through before `.replacing` was written:
+    /// the original is gone, so the item at the landing is the whole thing.
     public var unfinishedReplace: (landing: String, target: String)? {
-        guard state.phase == .replacing, Self.exists(state.landing), !state.target.isEmpty else { return nil }
-        return (state.landing, state.target)
+        guard Self.exists(state.landing), !state.target.isEmpty, state.landing != state.target else { return nil }
+        if state.phase == .replacing { return (state.landing, state.target) }
+        if state.phase == .copying, isMove, let s = currentSource, !Self.exists(s) { return (state.landing, state.target) }
+        return nil
     }
 
     /// The sources Resume copies or moves again: those that failed, the one stopped part way, and the ones not
@@ -306,11 +323,27 @@ public struct InterruptedTransfer: @unchecked Sendable {
         return text
     }
 
-    /// Remove Partial Copy: the half-done item goes to the Trash (a Replace's complete new copy too: the old item
-    /// stays). Nothing is resumed. `trash` is replaced by tests.
+    /// A move's Replace stopped with the moved item at its hidden landing: it holds the only copy (or the
+    /// complete copy) of the original, so cleaning up puts it back rather than throw it away.
+    public var movedItemAside: Bool { isMove && unfinishedReplace != nil }
+
+    /// Remove Partial Copy: the half-done item goes to the Trash (a copy's Replace: its complete new copy too, the
+    /// old item staying). Nothing is resumed. A move's item set aside for a Replace goes back where it came from
+    /// (Put Back), or, when part of the original is still there, next to the target under a visible name.
+    /// `trash` is replaced by tests.
     public func cleanUp(trash: (String) throws -> String = FileOps.trash) throws {
         if let p = partial { _ = try trash(p) }
-        if let r = unfinishedReplace { _ = try trash(r.landing) }
+        if let r = unfinishedReplace {
+            if movedItemAside, let source = plan.sources.indices.contains(state.cursor) ? plan.sources[state.cursor] : nil {
+                let back = Self.exists(source)
+                    ? ((r.target as NSString).deletingLastPathComponent as NSString).appendingPathComponent(
+                        FileOps.uniqueName((source as NSString).lastPathComponent, in: (r.target as NSString).deletingLastPathComponent))
+                    : source
+                try FileManager.default.moveItem(atPath: r.landing, toPath: back)
+            } else {
+                _ = try trash(r.landing)
+            }
+        }
         journal.forget(plan.id)
     }
 

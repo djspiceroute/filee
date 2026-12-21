@@ -185,6 +185,32 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertFalse(exists("dst/.filee-replace-1234"))
     }
 
+    func testSameVolumeMoveReplaceAfterItsRenameIsFinishedOrPutBack() throws {
+        // The rename to the hidden landing went through; the crash came before `.replacing` was written.
+        touch("dst/a.txt", "old")
+        touch("dst/.filee-replace-5678", "moved")
+        let r = crashed(mode: "move", sources: ["src/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt", landing: "dst/.filee-replace-5678")
+        XCTAssertNil(r.partial, "the moved item is whole, never trashed")
+        XCTAssertTrue(r.movedItemAside)
+        XCTAssertEqual(r.remaining, [])
+        try r.cleanUp(trash: trash)
+        XCTAssertTrue(trashed.isEmpty)
+        XCTAssertEqual(try String(contentsOfFile: path("src/a.txt")), "moved", "Put Back: where it came from")
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "old")
+    }
+
+    func testSkippedItemsAreNotResumed() throws {
+        for n in ["a", "b", "c"] { touch("src/\(n).txt") }
+        let plan = JournalPlan(mode: "copy", sources: ["a", "b", "c"].map { path("src/\($0).txt") }, destinationFolder: path("dst"),
+                               destinationVolume: nil, destinationVolumeName: "x", pid: 999_999)
+        let w = journal.writer(plan)
+        w.begin(item: 0, target: path("dst/a.txt"), landing: path("dst/a.txt"))
+        w.finishItem()
+        w.skip(item: 1)                     // a clash answered Skip; the crash comes at the next question
+        let r = journal.interrupted { _ in false }[0]
+        XCTAssertEqual(r.remaining, [path("src/c.txt")])
+    }
+
     func testDestinationOnAnotherDiskIsRefused() throws {
         touch("src/a.txt")
         let r = crashed(sources: ["src/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt", landing: "dst/a.txt")

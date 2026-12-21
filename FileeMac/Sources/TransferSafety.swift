@@ -70,6 +70,8 @@ extension OperationCenter {
         case .wait: AppDelegate.shared.activeWindow?.showMessage("⏏ \(name) ejects when its copies finish")
         }
         waiters.append((ready: { [weak self] in self?.transfers(on: volume).isEmpty ?? true }, run: go))
+        // The transfers may have ended while the question was open: look again on the next turn.
+        DispatchQueue.main.async { [weak self] in self?.runWaiters() }
     }
 
     /// A volume going away from outside Filee (Finder's eject, a share that disconnects, a cable pulled):
@@ -110,12 +112,18 @@ extension OperationCenter {
             actions.append(("Forget", false, { r.forget(); done() }))
         } else {
             let hasPartial = r.partial != nil || r.unfinishedReplace != nil
-            actions.append((hasPartial ? "Remove Partial Copy" : "Forget", false, { [weak self, weak window] in
+            let firstTitle = r.movedItemAside ? "Put Back" : hasPartial ? "Remove Partial Copy" : "Forget"
+            actions.append((firstTitle, false, { [weak self, weak window] in
                 guard let self, !self.readOnlyRefused(window) else { return }
+                // Checked again: another disk may be at the path now, and its items are never ours to remove.
+                if let problem = r.destinationProblem() {
+                    window?.showMessage("❌ \(problem)", error: true)
+                    return
+                }
                 do {
                     try r.cleanUp()
                     done()
-                    window?.showMessage(hasPartial ? "🗑 Moved the partial copy to the Trash" : "Forgot the stopped transfer")
+                    window?.showMessage(r.movedItemAside ? "Put the moved item back" : hasPartial ? "🗑 Moved the partial copy to the Trash" : "Forgot the stopped transfer")
                     self.touched([r.plan.destinationFolder])
                 } catch {
                     window?.showMessage("❌ \(error.localizedDescription)", error: true)
@@ -208,6 +216,8 @@ extension AppDelegate {
             self.quitWhenIdle = true
             NSApp.terminate(nil)
         }))
+        // The transfers may have ended while the question was open: look again once this quit has been cancelled.
+        DispatchQueue.main.async { ops.runWaiters() }
         return .terminateCancel
     }
 }

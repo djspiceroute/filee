@@ -197,6 +197,7 @@ public final class Transfer: @unchecked Sendable {
                     target = (destinationFolder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: destinationFolder))
                 } else if target == source {
                     progress.itemsDone += 1
+                    record?.skip(item: index)
                     continue
                 } else {
                     var choice = allChoice
@@ -211,6 +212,7 @@ public final class Transfer: @unchecked Sendable {
                         continue
                     case .skip:
                         progress.itemsDone += 1
+                        record?.skip(item: index)
                         continue
                     case .keepBoth:
                         target = (destinationFolder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: destinationFolder))

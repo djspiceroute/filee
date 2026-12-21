@@ -22,10 +22,23 @@ final class OperationCenter {
     var qaNoTrashFolders: Set<String> = []
     /// Set by QA: answers the "Delete immediately?" question without a dialog.
     var qaConfirmDelete: Bool?
+    /// Set by QA: a pause before each item of a transfer, so a step finds it still running.
+    var qaPauseBeforeItem: TimeInterval = 0
+
+    /// The record of running transfers, for recovery after a crash (SPEC 5.6).
+    lazy var journal = TransferJournal(folder: AppDelegate.shared.config.journalURL)
+    /// Run when the transfers they wait for have stopped: a quit or an eject that chose to wait (SPEC 5.6).
+    var waiters: [(ready: () -> Bool, run: () -> Void)] = []
+    /// Why a transfer was stopped from outside (its disk is being ejected), shown on its row.
+    var stopReasons: [ObjectIdentifier: String] = [:]
+
+    init() {
+        watchUnmounts()
+    }
 
     private var window: BrowserWindowController? { AppDelegate.shared.activeWindow }
 
-    private var readOnly: Bool { ProcessInfo.processInfo.environment["FILEE_READONLY"] == "1" }
+    var readOnly: Bool { ProcessInfo.processInfo.environment["FILEE_READONLY"] == "1" }
 
     private func refuseIfReadOnly() -> Bool {
         if readOnly { window?.showMessage("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true) }
@@ -47,6 +60,8 @@ final class OperationCenter {
     func transfer(_ mode: Transfer.Mode, _ sources: [String], into folder: String, completion: (([String]) -> Void)? = nil) {
         guard !sources.isEmpty, !refuseIfReadOnly() else { return }
         let t = Transfer(mode: mode, sources: sources, into: folder)
+        if Theme.settings.transferRecovery { t.journal = journal }
+        t.pauseBeforeEachItem = qaPauseBeforeItem
         t.resolveConflict = { [weak self] name in
             if let c = self?.autoConflict ?? Theme.settings.defaultConflictChoice { return (c, true) }
             var answer: (ConflictChoice, Bool) = (.stop, false)
@@ -85,11 +100,14 @@ final class OperationCenter {
                 fill(nil)
                 guard let self else { return }
                 self.running.removeAll { $0 === t }
+                let stopped = self.stopReasons.removeValue(forKey: ObjectIdentifier(t))
                 LiveState.publish()
                 if let record { self.undoStack.push(record) }
                 let verb = mode == .copy ? "Copied" : "Moved"
                 // The transfer row already shows the result in place — no need for a second, duplicate toast.
-                if !t.errors.isEmpty {
+                if let stopped {
+                    panel?.finish(t, text: "⏏ \(stopped) · \(Format.items(t.results.count)) done", error: true, sticky: true)
+                } else if !t.errors.isEmpty {
                     let text = "❌ " + t.errors.prefix(3).joined(separator: " · ")
                     panel?.finish(t, text: text, error: true, sticky: true)
                 } else if t.cancel.isCancelled {
@@ -101,6 +119,7 @@ final class OperationCenter {
                 }
                 self.touched([folder] + (mode == .move ? sourceFolders : []))
                 completion?(t.results)
+                self.runWaiters()
             }
         }
     }
@@ -227,6 +246,23 @@ final class OperationCenter {
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Get Info's Permissions: sets 1 item's mode (never recursive), with Undo. Returns the mode it has now, nil on failure.
+    func setMode(_ path: String, _ mode: FileMode) -> FileMode? {
+        guard !refuseIfReadOnly() else { return nil }
+        do {
+            let old = try FileOps.setMode(path, mode)
+            if old != mode {
+                undoStack.push(.mode(path, from: old.bits, to: mode.bits))
+                window?.showMessage("🔒 Permissions of “\((path as NSString).lastPathComponent)”: \(mode.symbolic(folder: false).dropFirst()) (\(mode.octal))")
+            }
+            touched([(path as NSString).deletingLastPathComponent])
+            return mode
+        } catch {
+            window?.showMessage("❌ \(error.localizedDescription)", error: true)
+            return nil
+        }
     }
 
     func rename(_ path: String, to name: String) -> String? {
@@ -428,6 +464,7 @@ final class OperationCenter {
             undoStack.pushRedo(redo)
             window?.showMessage("↩︎ Undid: \(r.title)")
             touched(foldersOf(r) + foldersOf(redo))
+            if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
             return redo.resultPaths
         } catch {
             window?.showMessage("❌ Undo failed: \(error.localizedDescription)", error: true)
@@ -445,10 +482,20 @@ final class OperationCenter {
             undoStack.pushUndoKeepingRedo(back)
             window?.showMessage("↪︎ Redid: \(back.title)")
             touched(foldersOf(r) + foldersOf(back))
+            if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
             return back.resultPaths
         } catch {
             window?.showMessage("❌ Redo failed: \(error.localizedDescription)", error: true)
             return nil
+        }
+    }
+
+    /// Whether the record changes an item's permissions: Get Info then shows the mode again.
+    private static func changesMode(_ r: UndoRecord) -> Bool {
+        switch r {
+        case .mode: return true
+        case .group(let records): return records.contains(where: changesMode)
+        default: return false
         }
     }
 
@@ -458,6 +505,7 @@ final class OperationCenter {
         case .created(let p): return p.map { ($0 as NSString).deletingLastPathComponent }
         case .trashed(let p): return p.map { ($0.from as NSString).deletingLastPathComponent }
         case .group(let r): return r.flatMap { foldersOf($0) }
+        case .mode(let p, _, _): return [(p as NSString).deletingLastPathComponent]
         }
     }
 }

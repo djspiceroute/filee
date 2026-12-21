@@ -35,12 +35,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var terminalAppField: NSTextField?
     private var defaultConflictPopup: NSPopUpButton?
     private var openZipsSwitch: NSSwitch?
+    private var infoChecksumsSwitch: NSSwitch?
+    private var infoChecksumPopup: NSPopUpButton?
+    private var infoPermissionsSwitch: NSSwitch?
     private var iconSetPopup: NSPopUpButton?
     private var iconWeightPopup: NSPopUpButton?
     private var duotoneSwitch: NSSwitch?
     private var deleteNowSwitch: NSSwitch?
     private var shareMenuSwitch: NSSwitch?
     private var connectServerSwitch: NSSwitch?
+    private var transferRecoverySwitch: NSSwitch?
+    private var safeQuitSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -63,6 +68,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var sizeThreeDigitsSwitch: NSSwitch?
     private var largeTypeFilterSwitch: NSSwitch?
     private var calmMotionSwitch: NSSwitch?
+    private var emptyFolderHelpSwitch: NSSwitch?
+    private var dividerGripSwitch: NSSwitch?
     // Navigation pane
     private var driveBarSwitch: NSSwitch?
     private var pathMenusSwitch: NSSwitch?
@@ -70,6 +77,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var providerIconsSwitch: NSSwitch?
     private var recentSwitch: NSSwitch?
     private var tagsSwitch: NSSwitch?
+    private var cloudBadgesSwitch: NSSwitch?
+    private var cloudDownloadsSwitch: NSSwitch?
     // Features pane, Size Browser
     private var sizeSkipPrivateSwitch: NSSwitch?
     private var sizeSkipFoldersField: NSTextField?
@@ -79,6 +88,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var searchScopePopup: NSPopUpButton?
     private var searchEnginePopup: NSPopUpButton?
     private var searchLimitPopup: NSPopUpButton?
+    private var searchContentsSwitchToggle: NSSwitch?
+    private var selectPatternModePopup: NSPopUpButton?
     private let searchScopeOptions = ["mac", "home", "folder"]
     private let searchEngineOptions = ["spotlight", "walk"]
     private let searchLimitOptions = [1000, 2000, 5000, 10000, 20000]
@@ -97,6 +108,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     // Sidebar pane
     private var favouritesTable: SettingsListTable?
     private var jumpsTable: SettingsListTable?
+    // Folder Access pane
+    private var accessTable: SettingsListTable?
     // Colours pane
     private var colourThemePopup: NSPopUpButton?
     private let locationRows = NSStackView()
@@ -185,6 +198,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         terminalAppField?.stringValue = Theme.settings.terminalApp
         if let idx = defaultConflictOptions.firstIndex(of: Theme.settings.defaultConflictChoice) { defaultConflictPopup?.selectItem(at: idx) }
         openZipsSwitch?.state = Theme.settings.openZipsInFilee ? .on : .off
+        infoChecksumsSwitch?.state = Theme.settings.infoChecksums ? .on : .off
+        if let idx = ChecksumAlgorithm.allCases.firstIndex(where: { $0.rawValue == Theme.settings.infoChecksumAlgorithm }) { infoChecksumPopup?.selectItem(at: idx) }
+        infoChecksumPopup?.isEnabled = Theme.settings.infoChecksums
+        infoPermissionsSwitch?.state = Theme.settings.infoEditPermissions ? .on : .off
         if let idx = iconSetOptions.firstIndex(of: Theme.settings.iconSet) { iconSetPopup?.selectItem(at: idx) }
         if let idx = iconWeightOptions.firstIndex(of: Theme.settings.iconWeight) { iconWeightPopup?.selectItem(at: idx) }
         duotoneSwitch?.state = Theme.settings.duotoneSymbols ? .on : .off
@@ -194,6 +211,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
         toolbarLabelsSwitch?.state = Theme.settings.toolbarLabels ? .on : .off
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
+        transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
+        safeQuitSwitch?.state = Theme.settings.safeQuit ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -213,6 +232,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sizeThreeDigitsSwitch?.state = Theme.settings.sizeThreeDigits ? .on : .off
         largeTypeFilterSwitch?.state = Theme.settings.largeTypeFilter ? .on : .off
         calmMotionSwitch?.state = Theme.settings.calmMotion ? .on : .off
+        emptyFolderHelpSwitch?.state = Theme.settings.emptyFolderHelp ? .on : .off
+        dividerGripSwitch?.state = Theme.settings.dividerGrip ? .on : .off
         driveBarSwitch?.state = Theme.settings.driveBar ? .on : .off
         pathMenusSwitch?.state = Theme.settings.pathFolderMenus ? .on : .off
         locationsSwitch?.state = Theme.settings.sidebarLocations ? .on : .off
@@ -220,6 +241,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         providerIconsSwitch?.isEnabled = Theme.settings.sidebarLocations
         recentSwitch?.state = Theme.settings.sidebarRecent ? .on : .off
         tagsSwitch?.state = Theme.settings.sidebarTags ? .on : .off
+        cloudBadgesSwitch?.state = Theme.settings.cloudBadges ? .on : .off
+        cloudDownloadsSwitch?.state = Theme.settings.cloudDownloads ? .on : .off
         sizeSkipPrivateSwitch?.state = Theme.settings.sizeSkipPrivateFolders ? .on : .off
         sizeSkipFoldersField?.stringValue = Self.foldersText(Theme.settings.sizeSkipFolders)
         sizeRefreshSlider?.doubleValue = Theme.settings.sizeRefreshDelay
@@ -227,9 +250,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let idx = searchScopeOptions.firstIndex(of: Theme.settings.searchScope) { searchScopePopup?.selectItem(at: idx) }
         searchEnginePopup?.selectItem(at: Theme.settings.searchEngine == "walk" ? 1 : 0)
         searchLimitPopup?.selectItem(at: searchLimitOptions.lastIndex { $0 <= Theme.settings.searchLimit } ?? 2)
+        searchContentsSwitchToggle?.state = Theme.settings.searchContentsSwitch ? .on : .off
+        selectPatternModePopup?.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
         for (c, b) in columnChecks { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
+        accessTable?.rows = FolderGrants.shared.paths.map { [$0.abbreviatingHome] }
         refreshColours()
         refreshLayout()
     }
@@ -322,6 +348,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                       caption: "Also a double-click on the line between the panes, or View > Make Panes Equal Width. "
                         + "These apply to the front window and come back at the next launch."),
         ])
+        panes["access"] = paneView(title: "Folder Access", rows: [
+            captioned(accessEditor(),
+                      caption: "Filee never asks for Full Disk Access. macOS asks once for each protected folder (Desktop, "
+                        + "Documents, Downloads, other disks) the first time a pane opens it. If you chose Don't Allow, the pane "
+                        + "offers Grant Access…: pick the folder and Filee keeps it here. + adds one ahead of time; − forgets one."),
+            captioned(buttonRow(titles: ["Open Privacy Settings"], actions: [#selector(openPrivacySettings(_:))]),
+                      caption: "System Settings > Privacy & Security > Files & Folders: the switches macOS keeps for Filee."),
+        ])
         panes["finder"] = paneView(title: "Finder", rows: [
             labeledSwitch(
                 title: "Hide Finder's Desktop",
@@ -368,6 +402,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.springLoadedFolders,
                 store: { self.springLoadedSwitch = $0 },
                 action: #selector(toggleSpringLoadedFolders(_:))),
+            labeledPicker(
+                title: "Select by Pattern starts with:",
+                options: [("wildcard", "Wildcards (*.pdf)"), ("regex", "Regular expression")],
+                initial: Theme.settings.selectPatternMode,
+                store: { self.selectPatternModePopup = $0 },
+                action: #selector(changeSelectPatternMode(_:))),
             columnsRow(),
         ])
         panes["sidebar"] = paneView(title: "Sidebar", rows: [
@@ -426,6 +466,26 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.openZipsInFilee,
                 store: { self.openZipsSwitch = $0 },
                 action: #selector(toggleOpenZipsInFilee(_:))),
+            labeledSwitch(
+                title: "Get Info: checksums",
+                caption: "A Checksum row for a file: Calculate works out its digest (only when clicked), with Copy and a "
+                    + "check against a checksum on the clipboard. A file that changes while it's read gives no digest.",
+                initial: Theme.settings.infoChecksums,
+                store: { self.infoChecksumsSwitch = $0 },
+                action: #selector(toggleInfoChecksums(_:))),
+            labeledPicker(
+                title: "Checksum to work out:",
+                options: ChecksumAlgorithm.allCases.map { ($0.rawValue, $0.title) },
+                initial: Theme.settings.infoChecksumAlgorithm,
+                store: { self.infoChecksumPopup = $0 },
+                action: #selector(changeInfoChecksumAlgorithm(_:))),
+            labeledSwitch(
+                title: "Get Info: change permissions",
+                caption: "Owner, Group and Everyone can be set to Read & Write, Read only, Write only or No access with a "
+                    + "click, and a file made executable. That 1 item only, never what's inside a folder. Undo puts it back.",
+                initial: Theme.settings.infoEditPermissions,
+                store: { self.infoPermissionsSwitch = $0 },
+                action: #selector(toggleInfoEditPermissions(_:))),
         ])
         panes["actions"] = paneView(title: "File Actions", rows: [
             labeledSwitch(
@@ -448,6 +508,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.connectToServer,
                 store: { self.connectServerSwitch = $0 },
                 action: #selector(toggleConnectToServer(_:))),
+            labeledSwitch(
+                title: "Recover copies after a crash",
+                caption: "Each copy and move keeps a small record while it runs. If Filee or the Mac stops part way, "
+                    + "the next launch shows what stopped, with Remove Partial Copy and Resume. Never on another disk "
+                    + "mounted at the same path.",
+                initial: Theme.settings.transferRecovery,
+                store: { self.transferRecoverySwitch = $0 },
+                action: #selector(toggleTransferRecovery(_:))),
+            labeledSwitch(
+                title: "Ask before quitting or ejecting during copies",
+                caption: "Quit, or an eject of a disk a copy or move uses, asks first: Wait, Then Quit, or Cancel Copies, "
+                    + "which stops them cleanly. A disk ejected outside Filee stops its copies at once. Off: Filee quits "
+                    + "straight away and ejecting cancels the copies.",
+                initial: Theme.settings.safeQuit,
+                store: { self.safeQuitSwitch = $0 },
+                action: #selector(toggleSafeQuit(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -468,6 +544,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: searchLimitOptions.contains(Theme.settings.searchLimit) ? Theme.settings.searchLimit : 5000,
                 store: { self.searchLimitPopup = $0 },
                 action: #selector(changeSearchLimit(_:))),
+            labeledSwitch(
+                title: "Names / Contents switch",
+                caption: "A switch beside the search box: Contents looks for the words inside files, as typing "
+                    + "text:word does. It uses Spotlight's index, so network shares and temporary folders find nothing.",
+                initial: Theme.settings.searchContentsSwitch,
+                store: { self.searchContentsSwitchToggle = $0 },
+                action: #selector(toggleSearchContentsSwitch(_:))),
             captionRow("Type in the search box (⌥⌘S, or Search in the command bar): words match names, and filters narrow "
                 + "the results: ext:pdf, type:folder, in:~/Projects, size:>10mb, modified:<7d, text:word (inside files, "
                 + "Spotlight only), path:part, re:regex. A walk needs a folder: the whole Mac is always searched with Spotlight. "
@@ -501,6 +584,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.calmMotion,
                 store: { self.calmMotionSwitch = $0 },
                 action: #selector(toggleCalmMotion(_:))),
+            labeledSwitch(
+                title: "Paste and New Folder in empty folders",
+                caption: "An empty folder says where to drop files, with a New Folder button and, while the clipboard "
+                    + "holds files, Paste 3 Items (Move 3 Items Here after a cut). Off: \u{201C}Empty folder\u{201D} and New Folder.",
+                initial: Theme.settings.emptyFolderHelp,
+                store: { self.emptyFolderHelpSwitch = $0 },
+                action: #selector(toggleEmptyFolderHelp(_:))),
+            labeledSwitch(
+                title: "Grip on the pane divider",
+                caption: "3 dots in the middle of the line between the 2 panes show it can be dragged. "
+                    + "The pointer turns to \u{2194} over the line; a double-click splits the panes 50/50.",
+                initial: Theme.settings.dividerGrip,
+                store: { self.dividerGripSwitch = $0 },
+                action: #selector(toggleDividerGrip(_:))),
         ])
         panes["navigation"] = paneView(title: "Navigation", rows: [
             labeledSwitch(
@@ -542,6 +639,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.sidebarTags,
                 store: { self.tagsSwitch = $0 },
                 action: #selector(toggleSidebarTags(_:))),
+        ])
+        // Cloud status (SPEC 3): iCloud Drive and every File Provider cloud, through the same public macOS keys.
+        panes["cloud"] = paneView(title: "Cloud", rows: [
+            labeledSwitch(
+                title: "Cloud status badges",
+                caption: "In iCloud Drive, Dropbox, Google Drive, OneDrive and other cloud folders, an icon after the name "
+                    + "says the file is in the cloud only, downloading, uploading, in conflict, failing to sync or shared. "
+                    + "Files that are on this Mac and synced show none. Only the rows on screen are checked.",
+                initial: Theme.settings.cloudBadges,
+                store: { self.cloudBadgesSwitch = $0 },
+                action: #selector(toggleCloudBadges(_:))),
+            labeledSwitch(
+                title: "Download Now and Remove Download",
+                caption: "In the right-click menu, the File menu and the top bar (right-click it > Customize Toolbar to add "
+                    + "the Cloud buttons). Remove Download frees the space a downloaded file takes; the file stays in the "
+                    + "cloud, and a file with changes still to upload keeps its copy. Nothing is ever deleted.",
+                initial: Theme.settings.cloudDownloads,
+                store: { self.cloudDownloadsSwitch = $0 },
+                action: #selector(toggleCloudDownloads(_:))),
         ])
         // Icons: their own pane, so Appearance still fits a small screen (the panes don't scroll).
         panes["icons"] = paneView(title: "Icons", rows: [
@@ -930,6 +1046,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return t
     }
 
+    /// Folder Access: the folders granted with Grant Access… (FolderGrants), 1 per row, not edited in place.
+    private func accessEditor() -> NSView {
+        let t = SettingsListTable(title: "Folders Filee may open", columns: [("Folder", 400)], reorderable: false, editable: false)
+        t.rows = FolderGrants.shared.paths.map { [$0.abbreviatingHome] }
+        t.onAdd = { [weak self] in self?.chooseFolder { url in
+            FolderGrants.shared.add(url)
+            self?.refresh()
+            AppDelegate.shared.windows.forEach { $0.folderAccessChanged() }
+        } }
+        t.onChange = { [weak self] rows in
+            let kept = Set(rows.map { $0[0].expandingHome })
+            for p in FolderGrants.shared.paths where !kept.contains(p) { FolderGrants.shared.remove(p) }
+            self?.refresh()
+        }
+        accessTable = t
+        t.identifier = Self.stretches
+        return t
+    }
+
+    @objc private func openPrivacySettings(_ sender: Any?) { FolderGrants.openPrivacySettings() }
+
     private func chooseFolder(_ then: @escaping (URL) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1051,6 +1188,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
     }
 
+    @objc private func toggleTransferRecovery(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferRecovery = sender.state == .on }
+    }
+
+    @objc private func toggleSafeQuit(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.safeQuit = sender.state == .on }
+    }
+
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
@@ -1076,6 +1221,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     @objc private func changeDefaultConflictChoice(_ sender: NSPopUpButton) {
         guard defaultConflictOptions.indices.contains(sender.indexOfSelectedItem) else { return }
         AppDelegate.shared.updateSettings { $0.defaultConflictChoice = self.defaultConflictOptions[sender.indexOfSelectedItem] }
+    }
+
+    @objc private func toggleInfoChecksums(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.infoChecksums = sender.state == .on }
+        infoChecksumPopup?.isEnabled = sender.state == .on
+    }
+
+    @objc private func changeInfoChecksumAlgorithm(_ sender: NSPopUpButton) {
+        guard ChecksumAlgorithm.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        let picked = ChecksumAlgorithm.allCases[sender.indexOfSelectedItem]
+        AppDelegate.shared.updateSettings { $0.infoChecksumAlgorithm = picked.rawValue }
+    }
+
+    @objc private func toggleInfoEditPermissions(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.infoEditPermissions = sender.state == .on }
     }
 
     @objc private func changeFontName(_ sender: NSTextField) {
@@ -1185,6 +1345,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.searchEngine = v }
     }
 
+    @objc private func toggleSearchContentsSwitch(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.searchContentsSwitch = sender.state == .on }
+    }
+
+    @objc private func changeSelectPatternMode(_ sender: NSPopUpButton) {
+        let v = sender.indexOfSelectedItem == 1 ? "regex" : "wildcard"
+        AppDelegate.shared.updateSettings { $0.selectPatternMode = v }
+    }
+
     @objc private func changeSearchLimit(_ sender: NSPopUpButton) {
         let v = searchLimitOptions[max(0, sender.indexOfSelectedItem)]
         AppDelegate.shared.updateSettings { $0.searchLimit = v }
@@ -1244,6 +1413,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.sidebarTags = sender.state == .on }
     }
 
+    @objc private func toggleCloudBadges(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.cloudBadges = sender.state == .on }
+    }
+
+    @objc private func toggleCloudDownloads(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.cloudDownloads = sender.state == .on }
+    }
+
     @objc private func toggleActivePaneEdge(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.activePaneEdge = sender.state == .on }
     }
@@ -1258,6 +1435,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func toggleCalmMotion(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.calmMotion = sender.state == .on }
+    }
+
+    @objc private func toggleEmptyFolderHelp(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.emptyFolderHelp = sender.state == .on }
+    }
+
+    @objc private func toggleDividerGrip(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.dividerGrip = sender.state == .on }
     }
 
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
@@ -1579,15 +1764,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "sizeThreeDigits": return flip(sizeThreeDigitsSwitch)
         case "largeTypeFilter": return flip(largeTypeFilterSwitch)
         case "calmMotion": return flip(calmMotionSwitch)
+        case "emptyFolderHelp": return flip(emptyFolderHelpSwitch)
+        case "dividerGrip": return flip(dividerGripSwitch)
         case "driveBar": return flip(driveBarSwitch)
         case "pathFolderMenus": return flip(pathMenusSwitch)
         case "sidebarLocations": return flip(locationsSwitch)
         case "locationProviderIcons": return flip(providerIconsSwitch)
         case "sidebarRecent": return flip(recentSwitch)
         case "sidebarTags": return flip(tagsSwitch)
+        case "cloudBadges": return flip(cloudBadgesSwitch)
+        case "cloudDownloads": return flip(cloudDownloadsSwitch)
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
         case "connectToServer": return flip(connectServerSwitch)
+        case "infoChecksums": return flip(infoChecksumsSwitch)
+        case "infoEditPermissions": return flip(infoPermissionsSwitch)
+        case "infoChecksumAlgorithm":
+            guard let popup = infoChecksumPopup, let i = ChecksumAlgorithm.allCases.firstIndex(where: { $0.rawValue == value as? String }),
+                  let a = popup.action else { return false }
+            popup.selectItem(at: i)
+            return NSApp.sendAction(a, to: self, from: popup)
+        case "transferRecovery": return flip(transferRecoverySwitch)
+        case "safeQuit": return flip(safeQuitSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -1602,6 +1800,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
             if key == "favourites", let rows = value as? [[String]] { favouritesTable?.commit(rows); return true }
             if key == "jumps", let rows = value as? [[String]] { jumpsTable?.commit(rows); return true }
+            if key == "accessRows", let rows = value as? [String], let t = accessTable { t.commit(rows.map { [$0.abbreviatingHome] }); return true }
             return false
         }
     }
@@ -1623,6 +1822,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     var qaLocationTitles: [String] { locationEntries.map(\.title) }
+    /// QA: the folders Settings > Folder Access lists, as paths.
+    var qaAccessRows: [String] { accessTable?.rows.map { $0[0].expandingHome } ?? [] }
 
     // MARK: Sections
 
@@ -1638,15 +1839,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ("appearance", "Appearance", "paintbrush"),
         ("panes", "Panes", "rectangle.split.2x1"),
         ("navigation", "Navigation", "map"),
+        ("cloud", "Cloud", "icloud"),
         ("icons", "Icons", "square.grid.2x2"),
         ("colours", "Colours", "paintpalette"),
         ("finder", "Finder", "folder"),
+        ("access", "Folder Access", "lock.open"),
     ]
 
     /// The list's headings and the panes under each, in order (a new pane joins one of these groups).
     private let sectionGroups: [(String, [String])] = [
-        ("Filee", ["general", "window", "appearance"]),
-        ("Browsing", ["browser", "sidebar", "panes", "navigation", "search"]),
+        ("Filee", ["general", "window", "appearance", "access"]),
+        ("Browsing", ["browser", "sidebar", "panes", "navigation", "cloud", "search"]),
         ("Look", ["icons", "colours"]),
         ("Power tools", ["features", "actions", "finder"]),
     ]
@@ -1867,7 +2070,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
-        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch)] {
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
+                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out
@@ -1927,7 +2131,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 }
 
-/// An editable 2-column list with + and − buttons (and ↑ ↓ when `reorderable`): Favourites and Jumps.
+/// An editable 2-column list with + and − buttons (and ↑ ↓ when `reorderable`): Favourites, Jumps and Folder Access
+/// (`editable` false: rows change only through + and −).
 /// Every edit hands the whole list to `onChange`; + asks `onAdd` (a folder chooser).
 final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegate {
     var rows: [[String]] = [] { didSet { if !editing { table.reloadData() } } }
@@ -1938,7 +2143,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     private let removeButton: NSButton
     private var moveButtons: [NSButton] = []
 
-    init(title: String, columns: [(String, CGFloat)], reorderable: Bool) {
+    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true) {
         removeButton = NSButton(title: "−", target: nil, action: nil)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -1947,7 +2152,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
             let c = NSTableColumn(identifier: .init("c\(i)"))
             c.title = name
             c.width = width
-            c.isEditable = true
+            c.isEditable = editable
             table.addTableColumn(c)
         }
         table.dataSource = self

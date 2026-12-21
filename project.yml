@@ -1,5 +1,6 @@
 name: Filee
 options:
+  minimumXcodeGenVersion: 2.45.1 # builds the Icon Composer .icon as a file, not a folder
   bundleIdPrefix: com.nicolasdeville
   deploymentTarget:
     macOS: "26.0"
@@ -13,6 +14,8 @@ settings:
     MARKETING_VERSION: "0.1.1"
     CURRENT_PROJECT_VERSION: "1"
     ARCHS: arm64
+    # The layered app icon (Icon Composer, FileeMac/Resources/AppIcon.icon): actool writes Assets.car and AppIcon.icns.
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     ONLY_ACTIVE_ARCH: YES
     DEAD_CODE_STRIPPING: YES
     ENABLE_HARDENED_RUNTIME: YES
@@ -24,7 +27,7 @@ targets:
     platform: macOS
     sources:
       - path: FileeMac/Sources
-      - path: FileeMac/Resources/AppIcon.icns
+      - path: FileeMac/Resources/AppIcon.icon
         buildPhase: resources
       - path: FileeMac/Resources/Icons
         type: folder
@@ -48,6 +51,7 @@ targets:
         CFBundleDisplayName: Filee
         CFBundleIdentifier: com.nicolasdeville.filee
         CFBundleIconFile: AppIcon
+        CFBundleIconName: AppIcon
         CFBundlePackageType: APPL
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

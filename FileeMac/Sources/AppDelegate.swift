@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var launched = false
     let launchStart = ProcessInfo.processInfo.systemUptime
     private(set) var launchMilliseconds = 0
+    /// Set once the transfers a quit waited for have stopped: the next quit goes through (SPEC 5.6).
+    var quitWhenIdle = false
+    /// QA: a quit that waited would have gone through now.
+    var qaWouldQuit = false
 
     var activeWindow: BrowserWindowController? { lastKey ?? windows.first }
 
@@ -43,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         var t = Profile.mark("launch: willFinish → didFinish", launchStart)
+        // Folders granted with Grant Access… open again before any pane lists them.
+        FolderGrants.shared.restore()
         let w = BrowserWindowController(state: state)
         t = Profile.mark("launch: window", t)
         windows.append(w)
@@ -68,8 +74,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         GlobalHotKey.shared.register()
         scheduleMidnight()
         if !qa { NSApp.activate(ignoringOtherApps: true) }
+        OperationCenter.shared.offerRecovery(in: w)
         QAHarness.startIfRequested()
         LiveState.publish()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // QA ends its own runs: the question is checked through quitDecision(qaAnswer:), never shown.
+        if ProcessInfo.processInfo.environment["FILEE_QA"] != nil { return .terminateNow }
+        return quitDecision()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -244,6 +257,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for p in w.panes { p.styleChanged() }
             w.sidebar.reload()
             w.selectionChanged(in: w.activePane)
+            // dividerGrip, on or off.
+            w.layoutAll()
         }
     }
 
@@ -639,7 +654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("New Window", "newWindow"), cmd("New Tab", "newTab"), cmd("New Folder", "newFolder"),
             cmd("New Folder with Selection", "newFolderWithSelection"), cmd("New Text File", "newFile"), sep(),
             cmd("Open", "open"), cmd("Open With…", "openWith"), cmd("Quick Look", "quickLook"), cmd("Get Info", "info"),
-            ShareMenu.item(for: []), sep(),
+            ShareMenu.item(for: []), cmd("Download Now", "cloudDownload"), cmd("Remove Download", "cloudRemoveDownload"), sep(),
             cmd("Rename…", "rename"), cmd("Batch Rename…", "batchRename"), cmd("Add Today's Date (YYMMDD-)", "prefixToday"), cmd("Slugify Names", "slugifyNames"), cmd("Duplicate", "duplicate"), cmd("Make Symbolic Link", "makeSymlink"),
             cmd("Compress to Zip", "compress"), cmd("Extract Zip Here", "extract"), sep(),
             cmd("Move to Trash", "trash"), cmd("Delete Immediately…", "deleteNow"), cmd("Empty Trash…", "emptyTrash"), cmd("Eject", "eject"), sep(),
@@ -658,6 +673,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSMenuItem(title: "Copy", action: #selector(BrowserWindowController.copy(_:)), keyEquivalent: "c"),
             NSMenuItem(title: "Paste", action: #selector(BrowserWindowController.paste(_:)), keyEquivalent: "v"),
             NSMenuItem(title: "Select All", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a"),
+            cmd("Select by Pattern…", "selectPattern"), cmd("Invert Selection", "invertSelection"),
             sep(),
             cmd("Copy Path", "copyPath"), cmd("Copy Path with ~", "copyTildePath"), cmd("Copy Name", "copyName"),
             cmd("Copy as Markdown Link", "copyMarkdownLink"), sep(),
@@ -726,9 +742,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for it in top.submenu?.items ?? [] {
                 if it.tag == ShareMenu.tag { it.isHidden = !Theme.settings.shareMenu; continue }
                 guard let id = (it.representedObject as? [String])?.first else { continue }
-                if ["deleteNow", "connectServer"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
+                if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
             }
         }
+    }
+
+    /// Grant Access… (FolderGrants): the granted folders' bookmarks, written with the rest of state.json.
+    func setFolderGrants(_ grants: [String: Data]) {
+        guard state.folderGrants != grants else { return }
+        state.folderGrants = grants
+        scheduleSave()
     }
 
     /// Connect to Server's recent list (state.json), newest first, without passwords.
@@ -798,6 +821,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
+        // Cloud commands: only for a selection in a cloud folder.
+        if ["cloudDownload", "cloudRemoveDownload"].contains(info[0]) { return activeWindow?.canRun(info[0]) ?? false }
         return activeWindow != nil
     }
 

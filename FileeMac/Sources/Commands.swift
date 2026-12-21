@@ -115,6 +115,9 @@ enum CommandCatalog {
         .init(id: "emptyTrash", title: "Empty Trash…", key: "shift+cmd+backspace", args: nil),
         .init(id: "deleteNow", title: "Delete Immediately…", key: "alt+cmd+backspace", args: nil),
         .init(id: "share", title: "Share…", key: nil, args: nil),
+        // Cloud folders (SPEC 3, Cloud status): macOS downloads or frees the local copy; nothing is ever deleted.
+        .init(id: "cloudDownload", title: "Download Now", key: nil, args: nil),
+        .init(id: "cloudRemoveDownload", title: "Remove Download", key: nil, args: nil),
         // ⌘K as in Finder (DJ, 21st December 2026); the palette moved to ⇧⌘P.
         .init(id: "connectServer", title: "Connect to Server…", key: "cmd+k", args: nil),
         .init(id: "undo", title: "Undo", key: "cmd+z", args: nil),
@@ -130,6 +133,9 @@ enum CommandCatalog {
         .init(id: "terminalHere", title: "Open Ghostty Here", key: "ctrl+cmd+t", args: nil),
         .init(id: "makeSymlink", title: "Make Symbolic Link", key: nil, args: nil),
         .init(id: "selectAll", title: "Select All", key: "cmd+a", args: nil),
+        // Roadmap item 4. The mockup's ⌘+ is Zoom In, so ⌃⌘A (free; next to Select All's ⌘A).
+        .init(id: "selectPattern", title: "Select by Pattern…", key: "ctrl+cmd+a", args: nil),
+        .init(id: "invertSelection", title: "Invert Selection", key: nil, args: nil),
         // Drop stack
         .init(id: "stackAdd", title: "Add to Drop Stack", key: "ctrl+cmd+d", args: nil),
         .init(id: "stackCopyHere", title: "Copy Drop Stack Here", key: nil, args: nil),
@@ -152,6 +158,7 @@ enum CommandCatalog {
         case "deleteNow": return !Theme.settings.deleteImmediately
         case "share": return !Theme.settings.shareMenu
         case "connectServer": return !Theme.settings.connectToServer
+        case "cloudDownload", "cloudRemoveDownload": return !Theme.settings.cloudDownloads
         default: return false
         }
     }

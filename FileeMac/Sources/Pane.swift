@@ -382,9 +382,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private var filterArmed = false
     private var caretTimer: Timer?
     let messageLabel = label("", size: 13, color: Theme.muted)
-    /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder, Open Privacy Settings).
-    private let messageAction = NSButton(title: "", target: nil, action: nil)
-    private var messageActionRun: (() -> Void)?
+    /// Above the message, only in an empty folder (settings.json `emptyFolderHelp`): where files can be dropped.
+    private let messageIcon = NSImageView()
+    /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder and Paste, Open Privacy Settings),
+    /// up to 2 side by side, centred, the first the main one.
+    private let messageButtons: [NSButton] = (0..<2).map { _ in NSButton(title: "", target: nil, action: nil) }
+    private var messageActions: [(String, () -> Void)] = []
+    /// The empty-folder message with its Paste button shows: a clipboard change sets the buttons again.
+    private var emptyHelpShown = false
     let contentHost = FlippedView()
 
     unowned let window: BrowserWindowController
@@ -485,13 +490,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageLabel.maximumNumberOfLines = 3
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
-        messageAction.bezelStyle = .rounded
-        messageAction.target = self
-        messageAction.action = #selector(clickMessageAction)
-        messageAction.isHidden = true
+        for (i, b) in messageButtons.enumerated() {
+            b.bezelStyle = .rounded
+            b.tag = i
+            b.target = self
+            b.action = #selector(clickMessageAction(_:))
+            b.imagePosition = .imageLeading
+            b.isHidden = true
+        }
+        messageIcon.imageScaling = .scaleProportionallyUpOrDown
+        messageIcon.contentTintColor = Theme.muted
+        messageIcon.isHidden = true
+        searchSwitch.target = self
+        searchSwitch.action = #selector(searchSwitchChanged)
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, contentHost, filterBar, messageLabel, messageAction, activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
@@ -556,15 +570,23 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
     }
 
-    /// QA: the button under the empty-folder message ("" when none shows), a click on it, and the history menus.
-    var qaMessageAction: String { messageAction.isHidden ? "" : messageAction.title }
-    func qaRunMessageAction() -> Bool {
-        guard !messageAction.isHidden else { return false }
+    /// QA: the first button under the message ("" when none shows), every button's title, a click on one (`index`),
+    /// whether the empty folder's icon shows, and the history menus.
+    var qaMessageAction: String { qaMessageActions.first ?? "" }
+    var qaMessageActions: [String] { messageButtons.filter { !$0.isHidden }.map(\.title) }
+    var qaMessageIcon: Bool { !messageIcon.isHidden }
+    /// QA: every shown message button lies inside the pane (a narrow pane stacks them).
+    var qaMessageButtonsInside: Bool {
+        messageButtons.filter { !$0.isHidden }.allSatisfy { container.bounds.contains($0.frame) }
+    }
+    func qaRunMessageAction(index: Int = 0) -> Bool {
+        guard index < messageButtons.count, !messageButtons[index].isHidden else { return false }
+        let button = messageButtons[index]
         // A real click must reach it: a hit test at its centre lands on the button, not on a view above it.
-        let centre = NSPoint(x: messageAction.frame.midX, y: messageAction.frame.midY)
+        let centre = NSPoint(x: button.frame.midX, y: button.frame.midY)
         guard let hit = container.hitTest(container.superview?.convert(centre, from: container) ?? centre),
-              hit === messageAction || hit.isDescendant(of: messageAction) else { return false }
-        clickMessageAction()
+              hit === button || hit.isDescendant(of: button) else { return false }
+        clickMessageAction(button)
         return true
     }
 
@@ -574,10 +596,89 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         return menu
     }
 
-    @objc private func clickMessageAction() {
+    @objc private func clickMessageAction(_ sender: NSButton) {
+        guard sender.tag < messageActions.count else { return }
         window.activate(pane: index)
-        messageActionRun?()
+        messageActions[sender.tag].1()
         focusContent()
+    }
+
+    /// Sets the buttons under the message (2 at most) and their icons, then lays them out.
+    private func setMessageActions(_ actions: [(String, () -> Void)], images: [String?] = []) {
+        messageActions = Array(actions.prefix(messageButtons.count))
+        for (i, b) in messageButtons.enumerated() {
+            b.isHidden = i >= messageActions.count
+            b.title = i < messageActions.count ? messageActions[i].0 : ""
+            b.image = i < images.count ? images[i].flatMap { Icons.symbol($0) } : nil
+            b.setAccessibilityLabel(b.title)
+        }
+        if !messageActions.isEmpty { layout() }
+    }
+
+    /// The empty folder's buttons: New Folder, then Paste while the clipboard holds files (Move … Here after a cut).
+    private func emptyFolderActions() -> ([(String, () -> Void)], [String?]) {
+        var actions: [(String, () -> Void)] = [("New Folder", { [weak self] in _ = self?.window.perform("newFolder") })]
+        var images: [String?] = ["folder.badge.plus"]
+        let n = Self.clipboardFileCount
+        if n > 0 {
+            let what = n == 1 ? "1 Item" : "\(n.formatted()) Items"
+            actions.append((CutState.validCount > 0 ? "Move \(what) Here" : "Paste \(what)", { [weak self] in self?.window.paste(nil) }))
+            images.append("doc.on.clipboard")
+        }
+        return (actions, images)
+    }
+
+    /// The clipboard changed (Copy, Cut, Filee back in front): Paste in an empty folder shows, hides or counts again.
+    func clipboardChanged() {
+        guard emptyHelpShown else { return }
+        let (actions, images) = emptyFolderActions()
+        setMessageActions(actions, images: images)
+    }
+
+    /// File URLs on the clipboard, read again only when it changes (its change count).
+    private static var clipboardCache: (change: Int, count: Int) = (-1, 0)
+    static var clipboardFileCount: Int {
+        let pb = Clipboard.board
+        if pb.changeCount != clipboardCache.change {
+            let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            clipboardCache = (pb.changeCount, urls?.count ?? 0)
+        }
+        return clipboardCache.count
+    }
+
+    /// The pane macOS privacy refused (SPEC 3.6): "Filee can't see this folder yet", then a greyer, calm line.
+    private static func refusedText(name: String) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.paragraphSpacing = 3
+        let a = NSMutableAttributedString(string: "Filee can't see this folder yet\n",
+                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+        a.append(NSAttributedString(string: "macOS keeps “\(name.singleLine)” private until you allow it. Nothing is broken.",
+                                    attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+        return a
+    }
+
+    /// Grant Access…: an open panel on the protected folder (FolderGrants); once it's granted, every refused pane lists again.
+    private func grantAccess() {
+        let path = folderModel.path
+        FolderGrants.shared.ask(for: path, window: container.window) { [weak self] granted in
+            // Cancel or Esc: nothing chosen, the pane stays as it was.
+            guard let self, let granted else { return }
+            AppDelegate.shared.windows.forEach { $0.folderAccessChanged() }
+            if !granted { self.window.toast.show("That folder doesn't cover “\((path as NSString).lastPathComponent.singleLine)”",
+                                                 detail: "Choose the folder Grant Access… opens on.", error: true) }
+        }
+    }
+
+    /// "This folder is empty", then a greyer "Drop files here, or" over the buttons.
+    private static var emptyHelpText: NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.paragraphSpacing = 3
+        let a = NSMutableAttributedString(string: "This folder is empty\n",
+                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+        a.append(NSAttributedString(string: "Drop files here, or", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+        return a
     }
 
     @objc private func clickClearFilter() {
@@ -624,7 +725,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The row tabStrip and typeBar share only fully collapses when both are hidden — typeBar can be
         // showing its type-filter buttons even with a single (hidden) tab, and still needs the row.
         let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabH
-        let countW = min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + 12)
+        // Editing a search: the Names / Contents switch takes the count's place.
+        let switchShown = rowShown && editingSearch && Theme.settings.searchContentsSwitch
+        searchSwitch.isHidden = !switchShown
+        let switchSize = searchSwitch.fittingSize
+        let countW = switchShown ? ceil(switchSize.width) + 12
+            : min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + 12)
         let countH = ceil(Theme.listSize * 1.3)
         let fieldH = (Theme.listSize * 1.35).rounded()
         // Below navMinWidth, Back/Forward/Up step aside and the crumbs/path field take the full row, as before.
@@ -644,7 +750,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
         countLabel.frame = NSRect(x: b.width - countW - 6, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
-        countLabel.isHidden = !rowShown
+        countLabel.isHidden = !rowShown || switchShown
+        if switchShown {
+            searchSwitch.frame = NSRect(x: b.width - countW + 0, y: tabTop + tabRowH + ((pathH - switchSize.height) / 2).rounded(),
+                                        width: ceil(switchSize.width), height: switchSize.height)
+        }
         if !rowShown {
             crumbs.isHidden = true
             pathField.isHidden = true
@@ -656,9 +766,27 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
-        messageLabel.frame = NSRect(x: 30, y: top + filterH + 60, width: max(0, b.width - 60), height: 60)
-        let aw = max(120, textWidth(messageAction.title, font: messageAction.font ?? Theme.ui(13)) + 36)
-        messageAction.frame = NSRect(x: ((b.width - aw) / 2).rounded(), y: top + filterH + 124, width: aw, height: 28)
+        let iconShown = !messageIcon.isHidden
+        messageIcon.frame = NSRect(x: ((b.width - 32) / 2).rounded(), y: top + filterH + 36, width: 32, height: 32)
+        messageLabel.frame = NSRect(x: 30, y: top + filterH + (iconShown ? 76 : 60), width: max(0, b.width - 60), height: iconShown ? 42 : 60)
+        // The buttons side by side, centred as a group, 10 px apart. In a pane too narrow for that (240 pt at the least)
+        // they stack, centred, each as wide as the pane allows: never past its edges, where clicks would miss them.
+        let shown = messageButtons.filter { !$0.isHidden }
+        let widths = shown.map { max(120, textWidth($0.title, font: $0.font ?? Theme.ui(13)) + 36 + ($0.image == nil ? 0 : 22)) }
+        let room = max(0, b.width - 20)
+        let row = widths.reduce(0, +) + CGFloat(max(0, shown.count - 1)) * 10
+        if row <= room {
+            var bx = ((b.width - row) / 2).rounded()
+            for (button, w) in zip(shown, widths) {
+                button.frame = NSRect(x: bx, y: top + filterH + 124, width: w, height: 28)
+                bx += w + 10
+            }
+        } else {
+            for (i, (button, w)) in zip(shown, widths).enumerated() {
+                let bw = min(w, room)
+                button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: top + filterH + 124 + CGFloat(i) * 36, width: bw, height: 28)
+            }
+        }
         // Over everything else, from the bar at the top to the bottom: nothing moves when it shows.
         activeEdge.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)
         // Shown again (View > Show Path Bar): the crumbs or the search title come back as they were.
@@ -1020,6 +1148,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         if reloaded { autoThumbnails(m) }
         var action: (String, () -> Void)?
+        var actions: [(String, () -> Void)]?
+        var images: [String?] = []
+        var emptyHelp = false
         if let s = m.diskSearch {
             if let err = m.error {
                 messageLabel.stringValue = err
@@ -1029,6 +1160,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 action = ("Clear Filter", { [weak self] in self?.clearFilter() })
             } else if m.visible.isEmpty, !s.finished {
                 messageLabel.stringValue = "Searching \(s.scopeTitle)…"
+            } else if m.visible.isEmpty, !s.query.text.isEmpty {
+                // Contents (text:): only what Spotlight indexed can be found, so say where it doesn't look.
+                messageLabel.stringValue = "Nothing found inside files for “\(s.spec.text.singleLine)” in \(s.scopeTitle). "
+                    + "Contents come from Spotlight's index: network shares, temporary folders and files it can't read aren't in it."
+                let names = SearchQuery.namesText(s.spec.text)
+                action = ("Search Names Instead", { [weak self] in
+                    self?.search(SearchSpec(text: names, base: s.spec.base))
+                })
             } else if m.visible.isEmpty {
                 messageLabel.stringValue = "Nothing found for “\(s.spec.text.singleLine)” in \(s.scopeTitle)"
                 if s.engine == .spotlight, !s.scopes.isEmpty, !s.query.needsSpotlight {
@@ -1045,10 +1184,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         } else if let err = m.error {
             messageLabel.stringValue = err
             messageLabel.isHidden = false
-            // Most often macOS privacy (Files and Folders, Full Disk Access): the settings are 1 click away.
-            action = ("Open Privacy Settings", {
-                if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(u) }
-            })
+            if m.refusal == .privacy {
+                // macOS privacy refused the folder (SPEC 3.6): a calm note, Grant Access… for this folder alone, and the
+                // Files & Folders settings. Never Full Disk Access.
+                messageLabel.attributedStringValue = Self.refusedText(name: (FolderAccess.grantTarget(for: m.path) as NSString).lastPathComponent)
+                actions = [("Grant Access…", { [weak self] in self?.grantAccess() }),
+                           ("Open Privacy Settings", { FolderGrants.openPrivacySettings() })]
+                images = ["lock.open", nil]
+            }
         } else if m.visible.isEmpty {
             if !m.query.isEmpty {
                 messageLabel.stringValue = "No match for “\(m.query)”"
@@ -1056,6 +1199,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             } else if m.types != .all, !m.items.isEmpty {
                 messageLabel.stringValue = "No \(m.types.title) files here"
                 action = ("Show All Files", { [weak self] in self?.setTypeFilter(.all) })
+            } else if Theme.settings.emptyFolderHelp {
+                // An icon, "Drop files here, or", New Folder and Paste (items 32, SPEC 3.1).
+                messageLabel.attributedStringValue = Self.emptyHelpText
+                let help = emptyFolderActions()
+                actions = help.0
+                images = help.1
+                emptyHelp = true
             } else {
                 messageLabel.stringValue = "Empty folder"
                 action = ("New Folder", { [weak self] in _ = self?.window.perform("newFolder") })
@@ -1064,10 +1214,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         } else {
             messageLabel.isHidden = true
         }
-        messageAction.isHidden = action == nil
-        messageAction.title = action?.0 ?? ""
-        messageActionRun = action?.1
-        if action != nil { layout() }
+        emptyHelpShown = emptyHelp
+        messageIcon.image = emptyHelp ? Icons.symbol("tray.and.arrow.down", size: 32) : nil
+        messageIcon.isHidden = !emptyHelp
+        setMessageActions(actions ?? action.map { [$0] } ?? [], images: images)
         // An empty folder, an unreadable one or a filter with no match changes no selection, so AppKit sends no
         // notice: the status bar kept the last folder's selection ("34 selected").
         if !fileView.hasSelection { window.selectionChanged(in: self) }
@@ -1156,6 +1306,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         loadCurrent(select: tab.placeSelection[model.historyKey] ?? [])
         if let problems = model.diskSearch?.query.problems, !problems.isEmpty {
             window.showMessage("Not understood: " + problems.joined(separator: ", "), error: true)
+        } else if let ds = model.diskSearch, !ds.query.text.isEmpty,
+                  let spot = SearchQuery.contentsBlindSpot(scopes: ds.scopes, isLocal: DiskSearch.isLocal) {
+            window.showMessage("Spotlight doesn't index \(spot.abbreviatingHome): words inside its files can't be found",
+                               detail: "Temporary folders and network shares aren't in Spotlight's index. Search names instead.")
         }
         window.stateChanged()
     }
@@ -1175,14 +1329,70 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         syncPathRow()
         pathField.font = Theme.listFont()
         pathField.textColor = Theme.fg
-        pathField.placeholderString = "Search the Mac: name, ext:pdf, in:~/Folder, size:>10mb, modified:<7d, text:word"
-        pathField.stringValue = prefill ?? folderModel.search?.text ?? ""
+        var text = prefill ?? folderModel.search?.text ?? ""
+        // Names / Contents: a search typed as text: words opens on Contents, with the words shown plain.
+        let contents = Theme.settings.searchContentsSwitch && SearchQuery.field(of: text) == .contents
+        if contents { text = SearchQuery.namesText(text) }
+        searchSwitch.selectedSegment = contents ? 1 : 0
+        searchPlaceholder()
+        layout()
+        pathField.stringValue = text
         container.window?.makeFirstResponder(pathField)
         let length = (pathField.stringValue as NSString).length
         pathField.currentEditor()?.selectedRange = prefill == nil ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0)
     }
 
     private(set) var editingSearch = false
+
+    /// The search box's Names / Contents switch (roadmap item 5, settings.json `searchContentsSwitch`). Contents
+    /// sends plain words as text: (inside the files, Spotlight's index). It never takes the keys: the box stays edited.
+    let searchSwitch: NSSegmentedControl = {
+        let c = NSSegmentedControl(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
+        c.selectedSegment = 0
+        c.controlSize = .small
+        c.segmentStyle = .rounded
+        c.refusesFirstResponder = true
+        c.setToolTip("Match the words against file names", forSegment: 0)
+        c.setToolTip("Look for the words inside files (Spotlight's index): the same as typing text:word", forSegment: 1)
+        c.setAccessibilityLabel("Search in names or contents")
+        c.isHidden = true
+        return c
+    }()
+
+    var searchingContents: Bool { Theme.settings.searchContentsSwitch && searchSwitch.selectedSegment == 1 }
+
+    private func searchPlaceholder() {
+        // On the cell: the control's own setter may end an edit in progress (the switch is clicked while typing).
+        (pathField.cell as? NSTextFieldCell)?.placeholderString = searchingContents
+            ? "Words inside files (Spotlight's index), plus filters: ext:pdf, in:~/Folder, modified:<7d"
+            : "Search the Mac: name, ext:pdf, in:~/Folder, size:>10mb, modified:<7d, text:word"
+    }
+
+    @objc private func searchSwitchChanged() {
+        // A click on the switch keeps the box open, whatever in here makes the field editor resign (QA, 21st December
+        // 2026: the box closed on the click, and Return then searched names).
+        switchClickedAt = Date()
+        keepSearchOpen = true
+        defer { keepSearchOpen = false }
+        searchPlaceholder()
+        pathField.needsDisplay = true
+        if searchingContents {
+            window.showMessage("Contents: words inside files, from Spotlight's index",
+                               detail: "Same as typing text:word. Folders Spotlight doesn't index (network shares, temporary folders) find nothing.")
+        }
+        refocusSearch()
+    }
+
+    private var keepSearchOpen = false
+    private var switchClickedAt = Date.distantPast
+
+    /// The box edited again, the caret after the text, if the switch's click took the keys.
+    private func refocusSearch() {
+        guard editingSearch, pathField.isEditable, pathField.currentEditor() == nil else { return }
+        container.window?.makeFirstResponder(pathField)
+        let length = (pathField.stringValue as NSString).length
+        pathField.currentEditor()?.selectedRange = NSRange(location: length, length: 0)
+    }
 
     /// A click on a folder in the path: go there and select the folder we came from, as ⌘↑ does.
     private func goFromCrumb(_ folder: String) {
@@ -1360,12 +1570,34 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabStrip.isHidden = Theme.settings.hideSingleTabBar && tabStrip.titles.count <= 1
         // activePaneEdge, on or off.
         activeChanged()
+        // emptyFolderHelp, on or off (a Settings switch), or a cut: the empty folder's message and buttons again.
+        if folderModel.visible.isEmpty, folderModel.error == nil, !folderModel.isSearch { modelChanged(reloaded: false) }
         layout()
     }
 
     var selectedItems: [FileItem] { fileView.selectedItems }
     var hasSelection: Bool { fileView.hasSelection }
     var targetFolder: String { fileView.targetFolder }
+
+    /// Select by Pattern: these paths, alone or added to what is selected. The first one scrolls into view.
+    func selectByPattern(_ paths: [String], adding: Bool) {
+        window.activate(pane: index)
+        var all = paths
+        if adding, hasSelection {
+            let have = Set(paths)
+            all = selectedItems.map(\.path).filter { !have.contains($0) } + paths
+        }
+        fileView.select(paths: all, scroll: true)
+        focusContent()
+        window.showMessage("Selected \(Format.items(all.count))")
+    }
+
+    /// Edit > Invert Selection: every name the list shows that isn't selected, and none that is.
+    func invertSelection() {
+        let selected = Set(selectedItems.map(\.path))
+        fileView.select(paths: folderModel.visible.map(\.path).filter { !selected.contains($0) }, scroll: false)
+        focusContent()
+    }
 
     // MARK: Filter (decision 17)
 
@@ -1475,6 +1707,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     private func endPathEdit() {
         editingSearch = false
+        searchSwitch.isHidden = true
+        defer { layout() }
         pathField.placeholderString = nil
         pathField.isEditable = false
         pathField.isSelectable = false
@@ -1489,7 +1723,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
             if editingSearch {
-                let text = pathField.stringValue
+                let typed = pathField.stringValue
+                let text = searchingContents ? SearchQuery.contentsText(typed) : typed
                 endPathEdit()
                 search(SearchSpec(text: text, base: path))
                 return true
@@ -1529,7 +1764,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        if (obj.object as? NSTextField) === pathField, pathField.isEditable { endPathEdit() }
+        guard (obj.object as? NSTextField) === pathField, pathField.isEditable else { return }
+        if editingSearch, keepSearchOpen || Date().timeIntervalSince(switchClickedAt) < 0.5 {
+            if ProcessInfo.processInfo.environment["FILEE_QA"] != nil {
+                NSLog("QA search box: end of edit after the switch, first responder %@", String(describing: container.window?.firstResponder))
+            }
+            DispatchQueue.main.async { [weak self] in self?.refocusSearch() }
+            return
+        }
+        endPathEdit()
     }
 
     /// Tab completion: the longest common start of the folders that match what is typed.

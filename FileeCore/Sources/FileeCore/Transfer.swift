@@ -10,6 +10,8 @@ public enum UndoRecord: Sendable, Equatable {
     case trashed([Pair])
     /// Several records undone as 1 step, last first.
     indirect case group([UndoRecord])
+    /// An item's permissions changed (Get Info): its path, the mode bits before and after.
+    case mode(String, from: Int, to: Int)
 
     public struct Pair: Sendable, Equatable {
         public var from: String
@@ -29,6 +31,7 @@ public enum UndoRecord: Sendable, Equatable {
             // A Replace groups the replaced items' Trash record with the copy or move: name it after the copy or move.
             let main = r.first { if case .trashed = $0 { return false } else { return true } }
             return (main ?? r.first)?.title ?? "Change"
+        case .mode: return "Change Permissions"
         }
     }
 
@@ -60,6 +63,9 @@ public enum UndoRecord: Sendable, Equatable {
             var redo: [UndoRecord] = []
             for r in records.reversed() { redo.append(try r.revert()) }
             return .group(redo)
+        case .mode(let path, let from, let to):
+            try FileOps.setMode(path, FileMode(from))
+            return .mode(path, from: to, to: from)
         }
     }
 
@@ -70,6 +76,7 @@ public enum UndoRecord: Sendable, Equatable {
         case .created(let p): return p
         case .trashed: return []
         case .group(let r): return r.last?.resultPaths ?? []
+        case .mode(let p, _, _): return [p]
         }
     }
 }
@@ -108,6 +115,28 @@ public final class Transfer: @unchecked Sendable {
     public private(set) var errors: [String] = []
     public private(set) var results: [String] = []
 
+    /// Where the transfer records what it's doing, so a crash can be recovered (SPEC 5.6). Nil: no record.
+    public var journal: TransferJournal?
+    /// Why the transfer stopped by itself ("the destination disk changed"), nil when it didn't.
+    public private(set) var stoppedReason: String?
+    /// The latest progress, for the quit and eject questions (read on the main thread).
+    public var lastProgress: OperationProgress? {
+        progressLock.lock()
+        defer { progressLock.unlock() }
+        return latest
+    }
+    private var latest: OperationProgress?
+    private let progressLock = NSLock()
+    private func keep(_ p: OperationProgress) {
+        progressLock.lock()
+        latest = p
+        progressLock.unlock()
+    }
+    /// QA: a pause before each item, so a transfer is still running when a step looks at it.
+    public var pauseBeforeEachItem: TimeInterval = 0
+    /// The destination volume's UUID, read when the transfer starts. `volumeID` is replaced by tests.
+    public var volumeID: (String) -> String? = TransferJournal.volumeID
+
     public init(mode: Mode, sources: [String], into folder: String) {
         self.mode = mode
         self.sources = sources
@@ -126,6 +155,21 @@ public final class Transfer: @unchecked Sendable {
             progress.bytesTotal = sizes.reduce(0, +)
         }
         onProgress?(progress)
+        keep(progress)
+
+        // The destination's disk, by UUID: if another disk mounts at the same path mid-way (the first was
+        // ejected and a second plugged in), the transfer stops rather than carry on into it.
+        let destinationVolume = volumeID(destinationFolder)
+        let record = journal?.writer(JournalPlan(mode: mode == .copy ? "copy" : "move", sources: sources,
+                                                 destinationFolder: destinationFolder, destinationVolume: destinationVolume,
+                                                 destinationVolumeName: TransferJournal.volumeName(destinationFolder)))
+        defer { record?.close() }
+        let userProgress = onProgress
+        let publish: (OperationProgress) -> Void = { [weak self] p in
+            self?.keep(p)
+            record?.progress(done: p.bytesDone, total: p.bytesTotal)
+            userProgress?(p)
+        }
 
         var allChoice: ConflictChoice?
         var moved: [UndoRecord.Pair] = []
@@ -137,12 +181,22 @@ public final class Transfer: @unchecked Sendable {
         var bytesBefore: Int64 = 0
 
         for (index, source) in sources.enumerated() {
+            if pauseBeforeEachItem > 0 {
+                let until = Date().addingTimeInterval(pauseBeforeEachItem)
+                while Date() < until, !cancel.isCancelled { Thread.sleep(forTimeInterval: 0.02) }
+            }
             if cancel.isCancelled { break }
+            if let want = destinationVolume, volumeID(destinationFolder) != want {
+                stoppedReason = "The destination disk changed: Filee stopped rather than copy onto another disk"
+                errors.append(stoppedReason!)
+                cancel.cancel()
+                break
+            }
             let name = (source as NSString).lastPathComponent
             var target = (destinationFolder as NSString).appendingPathComponent(name)
             var replacing = false
             progress.currentName = name
-            onProgress?(progress)
+            publish(progress)
 
             if FileManager.default.fileExists(atPath: target) || (try? FileManager.default.destinationOfSymbolicLink(atPath: target)) != nil {
                 if target == source, mode == .copy {
@@ -150,6 +204,7 @@ public final class Transfer: @unchecked Sendable {
                     target = (destinationFolder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: destinationFolder))
                 } else if target == source {
                     progress.itemsDone += 1
+                    record?.skip(item: index)
                     continue
                 } else {
                     var choice = allChoice
@@ -164,6 +219,7 @@ public final class Transfer: @unchecked Sendable {
                         continue
                     case .skip:
                         progress.itemsDone += 1
+                        record?.skip(item: index)
                         continue
                     case .keepBoth:
                         target = (destinationFolder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: destinationFolder))
@@ -179,54 +235,62 @@ public final class Transfer: @unchecked Sendable {
             progress.currentTarget = target
             progress.currentFraction = 0
             let itemBytes = sizes[index]
-            let report: (Int64) -> Void = { [weak self] done in
+            let report: (Int64) -> Void = { done in
                 var p = progress
                 p.bytesDone = base + done
                 p.currentFraction = itemBytes > 0 ? min(1, Double(done) / Double(itemBytes)) : 0
-                self?.onProgress?(p)
+                publish(p)
             }
             do {
                 // A Replace copies or moves to a hidden name next to the target first, so a failure or a
                 // cancel leaves the old item untouched. Only then does the old item go to the Trash.
                 let landing = replacing ? Self.stagingPath(for: name, in: destinationFolder) : target
+                record?.begin(item: index, target: target, landing: landing)
+                let sourceGoes: () -> Void = { record?.phase(.removingSource) }
                 if mode == .copy {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
                 } else if replacing {
                     do {
-                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report)
+                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, willRemoveSource: { record?.phase(.replacing) })
                     } catch OperationError.sourceKept(let n, let reason) {
                         // The copy is complete (a failed copy removes its own partial target), only the
                         // original stayed. Finish the Replace with the copy and report the original.
+                        record?.phase(.replacing)
                         try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true).map { replaced.append($0) }
+                        record?.finishItem()
                         copiedNotMoved.append(target)
                         results.append(target)
                         errors.append(OperationError.sourceKept(n, reason).localizedDescription)
                         bytesBefore += sizes[index]
                         progress.bytesDone = bytesBefore
                         progress.itemsDone += 1
-                        onProgress?(progress)
+                        publish(progress)
                         continue
                     }
                 } else {
-                    try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report)
+                    try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, willRemoveSource: sourceGoes)
                 }
                 if replacing {
+                    // From here the new item is whole: a crash leaves it at the landing, and recovery finishes the Replace.
+                    record?.phase(.replacing)
                     if let pair = try finishReplace(staged: landing, target: target, source: source) {
                         replaced.append(pair)
                     }
                 }
                 if mode == .copy { created.append(target) } else { moved.append(.init(source, target)) }
                 results.append(target)
+                record?.finishItem()
             } catch OperationError.cancelled {
                 break
             } catch {
                 errors.append(error.localizedDescription)
+                record?.finishItem(failed: true)
             }
             bytesBefore += sizes[index]
             progress.bytesDone = bytesBefore
             progress.itemsDone += 1
             progress.currentFraction = 1
-            onProgress?(progress)
+            publish(progress)
         }
         let main: UndoRecord? = mode == .copy ? (created.isEmpty ? nil : .created(created))
                                               : (moved.isEmpty ? nil : .moved(moved))

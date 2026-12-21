@@ -95,8 +95,20 @@ final class ResizeHandle: NSView {
     var onDrag: ((CGFloat) -> Void)?
     var onEnd: (() -> Void)?
     var onDoubleClick: (() -> Void)?
+    /// The pointer came in (true) or left (false): the pane divider's grip lights up.
+    var onHover: ((Bool) -> Void)?
+    private var tracking: NSTrackingArea?
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { onDoubleClick?() }
     }
@@ -105,6 +117,34 @@ final class ResizeHandle: NSView {
         onDrag?(superview.convert(event.locationInWindow, from: nil).x)
     }
     override func mouseUp(with event: NSEvent) { onEnd?() }
+}
+
+/// 3 dots in the middle of the line between the panes (settings.json `dividerGrip`): the line can be dragged. Clicks go
+/// through to the ResizeHandle over it (↔ cursor, drag, double-click for 50/50); the dots take the accent under the pointer.
+final class DividerGrip: NSView {
+    static let size = NSSize(width: 7, height: 25)
+    var hot = false { didSet { if hot != oldValue { needsDisplay = true } } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isOpaque: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        // Dots only, on the line: no fill behind them, which would cut through the active pane's accent edge.
+        (hot ? Theme.accent : Theme.muted).setFill()
+        let d: CGFloat = 3, gap: CGFloat = 3
+        let total = d * 3 + gap * 2
+        var y = ((bounds.height - total) / 2).rounded()
+        for _ in 0..<3 {
+            NSBezierPath(ovalIn: NSRect(x: ((bounds.width - d) / 2).rounded(), y: y, width: d, height: d)).fill()
+            y += d + gap
+        }
+    }
 }
 
 /// 1 Filee window: title bar, sidebar, 2 panes, status bar. Every command arrives here (Keymap, menus, palette).
@@ -147,6 +187,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private let paneDivider = ColorView(Theme.line)
     private let sidebarHandle = ResizeHandle()
     private let paneHandle = ResizeHandle()
+    private let paneGrip = DividerGrip()
+    /// QA: whether the divider's grip shows, and its centre in the root view.
+    var qaDividerGrip: NSRect? { paneGrip.isHidden ? nil : paneGrip.frame }
+    var qaDividerGripHot: Bool { paneGrip.hot }
+    func qaDividerHover(_ on: Bool) { paneHandle.onHover?(on) }
+    func qaDividerDoubleClick() { paneHandle.onDoubleClick?() }
+    /// QA: the grip sits on the line, half way down the panes, under the drag strip (so the strip takes the clicks).
+    var qaDividerGripPlaced: Bool {
+        guard let g = qaDividerGrip else { return false }
+        let line = paneDivider.frame
+        return abs(g.midX - line.midX) < 1 && abs(g.midY - line.midY) < 1 && paneHandle.frame.contains(NSPoint(x: g.midX, y: g.midY))
+            && root.hitTest(root.convert(NSPoint(x: g.midX, y: g.midY), to: root.superview)) === paneHandle
+    }
     /// The left pane's share of the room in dual pane (PaneSplit). The divider drags; a double-click resets it.
     private(set) var paneSplit = PaneSplit.equal
     /// Where the panes' room starts and how wide it is, from the last layout: the divider drag needs both.
@@ -235,6 +288,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         paneHandle.onEnd = { [weak self] in self?.stateChanged() }
         paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
+        paneHandle.onHover = { [weak self] on in self?.paneGrip.hot = on }
         topBar.onCommand = { [weak self] id, args in
             guard let self else { return }
             // A group added from Customize Toolbar, or a menu closed: the buttons take the window's state.
@@ -252,7 +306,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [topStrip, topLine, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
+        for v in [topStrip, topLine, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -301,10 +355,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             panes[0].container.frame = NSRect(x: x0, y: top, width: left, height: h)
             paneDivider.frame = NSRect(x: x0 + left, y: top, width: 1, height: h)
             paneHandle.frame = NSRect(x: x0 + left - 3, y: top, width: 7, height: h)
+            let g = DividerGrip.size
+            paneGrip.isHidden = !Theme.settings.dividerGrip || h < g.height * 3
+            paneGrip.frame = NSRect(x: x0 + left - 3, y: (top + (h - g.height) / 2).rounded(), width: g.width, height: g.height)
             panes[1].container.frame = NSRect(x: x0 + left + 1, y: top, width: w - left - 1, height: h)
         } else {
             paneDivider.isHidden = true
             paneHandle.isHidden = true
+            paneGrip.isHidden = true
             for (i, p) in panes.enumerated() {
                 p.container.isHidden = i != activePaneIndex
                 p.container.frame = NSRect(x: x0, y: top, width: w, height: h)
@@ -348,6 +406,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         activate(pane: activePaneIndex == 0 ? 1 : 0)
         activePane.focusContent()
+    }
+
+    /// A folder was granted (Grant Access…, Settings > Folder Access): panes that macOS refused list again.
+    func folderAccessChanged() {
+        for p in panes where p.folderModel.refusal == .privacy { p.folderModel.load() }
     }
 
     func paneContentChanged(_ pane: PaneController) {
@@ -646,6 +709,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let sel = pane.selectedItems
             guard !sel.isEmpty else { return beep() }
             showSharePicker(sel, in: pane)
+        case "cloudDownload", "cloudRemoveDownload":
+            guard Theme.settings.cloudDownloads else {
+                showMessage("Download Now and Remove Download are off: turn them on in Settings > Cloud")
+                return true
+            }
+            // Read-only mode (FILEE_READONLY=1): nothing on disk changes, a download or an eviction neither.
+            if OperationCenter.shared.readOnly {
+                showMessage("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
+                return true
+            }
+            let sel = pane.selectedItems
+            guard !sel.isEmpty else { return beep() }
+            runCloudCommand(sel, removeDownload: id == "cloudRemoveDownload")
         case "connectServer":
             guard Theme.settings.connectToServer else { return turnedOff("Connect to Server") }
             ConnectToServer.shared.show(in: self)
@@ -688,6 +764,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "selectAll":
             pane.focusContent()
             NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: pane.fileView.focusTarget, from: nil)
+        case "selectPattern":
+            guard !pane.folderModel.visible.isEmpty else { return beep() }
+            SelectPatternSheet.show(in: self, pane: pane)
+        case "invertSelection":
+            guard !pane.folderModel.visible.isEmpty else { return beep() }
+            pane.invertSelection()
         case "stackAdd":
             let sel = pane.selectedItems.map(\.path)
             guard !sel.isEmpty else { return beep() }
@@ -924,6 +1006,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             showMessage("The startup disk can't be ejected", error: true)
             return
         }
+        // A copy or move on the volume asks first: wait for it, or cancel it cleanly (SPEC 5.6).
+        OperationCenter.shared.whenSafeToEject(volume.path, name: volume.lastPathComponent) { [weak self] in self?.unmount(volume) }
+    }
+
+    private func unmount(_ volume: URL) {
         // Panes on the volume move home first, so they don't hold it open.
         for p in panes where p.path.hasPrefix(volume.path) { p.navigate(to: NSHomeDirectory()) }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -1001,6 +1088,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// The clipboard holds something new: an empty folder's Paste button shows or counts again, in every window.
+    func clipboardChanged() {
+        for w in AppDelegate.shared.windows { for p in w.panes { p.clipboardChanged() } }
+    }
+
     /// "2 items cut · Paste moves them" in the status bar, with a ✕ that cancels the cut.
     func updateClipboardChip() {
         let n = CutState.validCount
@@ -1013,7 +1105,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         writeToPasteboard(items)
         let hadCut = !CutState.paths.isEmpty
         CutState.clear()
-        if hadCut { cutChanged() }
+        if hadCut { cutChanged() } else { clipboardChanged() }
         showMessage("Copied \(Format.items(items.count)) · ⌘F pastes")
     }
 
@@ -1103,6 +1195,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "deleteNow": return hasSelection && Theme.settings.deleteImmediately
         case "share": return hasSelection && Theme.settings.shareMenu
         case "connectServer": return Theme.settings.connectToServer
+        case "cloudDownload", "cloudRemoveDownload":
+            // Only where cloud items can be: a cloud folder, search results (anywhere), or a cloud folder's items
+            // selected in an expanded row or a deeper column of a local folder.
+            let p = activePane
+            guard hasSelection, Theme.settings.cloudDownloads else { return false }
+            let src = CloudStatusCache.shared.source
+            if p.folderModel.isSearch || src.isCloudFolder(p.path) { return true }
+            return p.tab.view != .thumbnails && p.selectedItems.contains { src.isCloudFolder($0.parent) }
         case "pasteHere": return Self.clipboardHasPaste
         case "pasteIntoFolder": return Clipboard.board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         case "cutEmpty", "copyEmpty": return false
@@ -1113,6 +1213,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "up": return activePane.path != "/" || activePane.folderModel.isSearch
         case "showInFolder": return hasSelection && activePane.folderModel.isSearch
         case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
+        case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         default: return true
         }
     }
@@ -1299,6 +1400,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
             add("Reload", "reload")
             menu.addItem(.separator())
+            add("Select All", "selectAll")
+            add("Select by Pattern…", "selectPattern")
+            add("Invert Selection", "invertSelection")
+            menu.addItem(.separator())
             add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
             if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }
             if Theme.settings.connectToServer { add("Connect to Server…", "connectServer") }
@@ -1355,6 +1460,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add("Copy to Other Pane", "copyToOther")
         add("Move to Other Pane", "moveToOther")
         if Theme.settings.shareMenu { menu.addItem(ShareMenu.item(for: items.map(\.url))) }
+        appendCloudItems(to: menu, items: items, add: { add($0, $1) })
         add("Add to Drop Stack", "stackAdd")
         add("New Folder with Selection", "newFolderWithSelection")
 
@@ -1393,6 +1499,61 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add("Move to Trash", "trash")
         if Theme.settings.deleteImmediately { add("Delete Immediately…", "deleteNow") }
         return menu
+    }
+
+    /// Download Now and Remove Download, for items in a cloud folder (SPEC 3, Cloud status): each only when it has
+    /// something to do, as far as the statuses on screen tell (an item not read yet offers both).
+    private func appendCloudItems(to menu: NSMenu, items: [FileItem], add: (String, String) -> Void) {
+        guard Theme.settings.cloudDownloads else { return }
+        let cache = CloudStatusCache.shared
+        let cloud = items.filter { cache.source.isCloudFolder($0.parent) }
+        guard !cloud.isEmpty else { return }
+        let statuses = cloud.map { cache.status(for: $0) }
+        if statuses.contains(where: { $0 == nil || $0!.canDownload }) { add("Download Now", "cloudDownload") }
+        if statuses.contains(where: { $0 == nil || $0!.canRemoveDownload }) { add("Remove Download", "cloudRemoveDownload") }
+    }
+
+    /// Download Now or Remove Download on the selection: the statuses are read fresh in the background first, then
+    /// only the items it can act on are handed to macOS. Remove Download frees the local copy of items whose changes
+    /// are all in the cloud; it never deletes a file. The rest are left alone and the message says how many.
+    private func runCloudCommand(_ items: [FileItem], removeDownload: Bool) {
+        let cache = CloudStatusCache.shared
+        cache.readNow(items) { [weak self] results in
+            guard let self else { return }
+            let plan = CloudFolders.plan(results, removeDownload: removeDownload)
+            guard !plan.paths.isEmpty else {
+                let cloud = results.contains { $0.status.isCloud }
+                self.showMessage(!cloud ? "Not in a cloud folder: nothing to " + (removeDownload ? "remove" : "download")
+                                 : removeDownload ? "Nothing to remove: not downloaded, or changes still to upload"
+                                 : "Already downloaded")
+                return
+            }
+            let src = cache.source
+            DispatchQueue.global(qos: .userInitiated).async {
+                var failed: [String] = []
+                for p in plan.paths {
+                    do { try removeDownload ? src.removeDownload(p) : src.download(p) } catch { failed.append(p) }
+                }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    cache.forget(plan.paths)
+                    let done = plan.paths.count - failed.count
+                    let what = done == 1 ? "1 item" : "\(done) items"
+                    var text = removeDownload ? "Removed the download of \(what): it stays in the cloud" : "Downloading \(what)"
+                    if removeDownload, done != 1 { text = "Removed the download of \(what): they stay in the cloud" }
+                    var detail: [String] = []
+                    if plan.skipped > 0 {
+                        detail.append("\(plan.skipped) left as they are" + (removeDownload ? " (not downloaded, or changes to upload)" : " (already downloaded)"))
+                    }
+                    if !failed.isEmpty { detail.append("\(failed.count) failed: " + failed.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")) }
+                    if done == 0 {
+                        self.showMessage(removeDownload ? "Couldn't remove the download" : "Couldn't download", detail: detail.joined(separator: ". "), error: true)
+                    } else {
+                        self.showMessage(text, detail: detail.isEmpty ? nil : detail.joined(separator: ". "), error: !failed.isEmpty)
+                    }
+                }
+            }
+        }
     }
 
     private func newSubmenu(for pane: PaneController) -> NSMenu {
@@ -1450,6 +1611,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             CutState.clear()
             cutChanged()
         }
+        for p in panes { p.clipboardChanged() }
         refreshCommandBar()
     }
 

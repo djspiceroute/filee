@@ -9,6 +9,7 @@ folders are never written to. Each suite writes report.json and screenshots to i
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -372,7 +373,7 @@ def ux_suite(fx: dict) -> list:
 
         # Empty-folder messages with a button.
         {"op": "navigate", "pane": 0, "path": A + "/made-by-ux"},
-        {"op": "expect", "label": "an empty folder says so and offers New Folder", "messageContains": "Empty folder", "messageAction": "New Folder"},
+        {"op": "expect", "label": "an empty folder says so and offers New Folder", "messageContains": "This folder is empty", "messageAction": "New Folder"},
         shots("ux-18-empty-folder"),
         {"op": "messageAction"},
         {"op": "expect", "label": "the message's New Folder makes one", "exists": A + "/made-by-ux/untitled folder"},
@@ -595,7 +596,16 @@ def panes_suite(fx: dict) -> list:
     folder = str(root)
     three = {"Brand guide.pdf": "8.40 MB", "Budget 2027.xlsx": "84.0 KB", "Contract.pdf": "625 KB",
              "Hero loop.mp4": "48.0 MB", "README.md": "2.90 KB", "notes.txt": "512 B"}
-    on = {"activePaneEdge": True, "sizeThreeDigits": True, "largeTypeFilter": True, "calmMotion": True}
+    on = {"activePaneEdge": True, "sizeThreeDigits": True, "largeTypeFilter": True, "calmMotion": True,
+          "emptyFolderHelp": True, "dividerGrip": True}
+    # Empty folders that help (roadmap 32): 2 empty folders and 2 files to copy and cut, fresh each run.
+    empty, empty2, empty3, clip = root.parent / "Empty", root.parent / "Empty 2", root.parent / "Empty 3", root.parent / "Clip"
+    for d in (empty, empty2, empty3, clip):
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+    (clip / "one.txt").write_text("one", encoding="utf-8")
+    (clip / "two.txt").write_text("two", encoding="utf-8")
+    empty, empty2, empty3, clip = str(empty), str(empty2), str(empty3), str(clip)
     return [
         {"op": "settings", "set": on},
         {"op": "reduceMotion", "value": False},
@@ -680,6 +690,344 @@ def panes_suite(fx: dict) -> list:
         {"op": "settingsSet", "key": "calmMotion", "value": True},
         {"op": "expect", "label": "all 4 back on from Settings", "activeEdge": True, "sizeCells": three, "typeButtonSize": 28, "motion": True},
         {"op": "reduceMotion"},
+
+        # 32. Empty folders that help: an icon, "Drop files here, or", New Folder, and Paste while the clipboard holds files.
+        {"op": "edit", "action": "clear"},
+        {"op": "navigate", "pane": 0, "path": empty},
+        {"op": "expect", "label": "an empty folder: the icon, the message, New Folder alone (nothing on the clipboard)",
+         "messageContains": "This folder is empty", "messageIcon": True, "messageActions": ["New Folder"]},
+        {"op": "shots", "name": "panes-08-empty"},
+        {"op": "navigate", "pane": 0, "path": clip},
+        {"op": "select", "pane": 0, "names": ["one.txt", "two.txt"]},
+        {"op": "edit", "action": "copy"},
+        {"op": "navigate", "pane": 0, "path": empty},
+        {"op": "expect", "label": "2 files copied: Paste 2 Items beside New Folder", "messageContains": "Drop files here, or",
+         "messageActions": ["New Folder", "Paste 2 Items"]},
+        {"op": "shots", "name": "panes-09-empty-paste"},
+        {"op": "messageAction", "index": 1},
+        {"op": "waitIdle"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "Paste 2 Items copies them here, the originals stay",
+         "exists": [empty + "/one.txt", empty + "/two.txt", clip + "/one.txt"], "visible": 2, "messageActions": []},
+        {"op": "navigate", "pane": 0, "path": empty2},
+        {"op": "edit", "action": "clear"},
+        {"op": "expect", "label": "the clipboard emptied elsewhere: Paste goes", "messageActions": ["New Folder"]},
+        {"op": "navigate", "pane": 0, "path": clip},
+        {"op": "select", "pane": 0, "names": ["one.txt"]},
+        {"op": "edit", "action": "cut"},
+        {"op": "navigate", "pane": 0, "path": empty2},
+        {"op": "expect", "label": "1 file cut: Move 1 Item Here", "messageActions": ["New Folder", "Move 1 Item Here"]},
+        {"op": "messageAction", "index": 1},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Move 1 Item Here moves it", "exists": empty2 + "/one.txt", "missing": clip + "/one.txt",
+         "cutChip": ""},
+        {"op": "navigate", "pane": 0, "path": clip},
+        {"op": "select", "pane": 0, "names": ["two.txt"]},
+        {"op": "edit", "action": "copy"},
+        {"op": "navigate", "pane": 0, "path": empty3},
+        {"op": "settingsSet", "key": "emptyFolderHelp", "value": False},
+        {"op": "expect", "label": "Settings > Panes off: \"Empty folder\" and New Folder alone, no icon, no Paste",
+         "messageContains": "Empty folder", "messageIcon": False, "messageActions": ["New Folder"]},
+        {"op": "settingsShots", "pane": "panes", "name": "panes-10-settings-new"},
+        {"op": "settingsSet", "key": "emptyFolderHelp", "value": True},
+        {"op": "expect", "label": "back on from Settings: Paste 1 Item", "messageIcon": True, "messageActions": ["New Folder", "Paste 1 Item"]},
+
+        # 33. The pane divider's grip: 3 dots half way down the line, under the drag strip; the accent under the pointer.
+        {"op": "expect", "label": "the grip sits on the divider, half way down, under the drag strip", "dividerGrip": True,
+         "dividerGripPlaced": True, "dividerGripHot": False},
+        {"op": "dividerGrip", "hover": True},
+        {"op": "expect", "label": "the pointer over the divider lights the grip", "dividerGripHot": True},
+        {"op": "shots", "name": "panes-11-divider-grip"},
+        {"op": "dividerGrip", "hover": False},
+        {"op": "dragDivider", "fraction": 0.3},
+        {"op": "expect", "label": "the grip follows the dragged divider", "paneSplit": 0.3, "dividerGripPlaced": True},
+        {"op": "dividerGrip", "doubleClick": True},
+        {"op": "expect", "label": "a double-click on the divider splits the panes 50/50", "paneSplit": 0.5, "dividerGripPlaced": True},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "expect", "label": "1 pane: no divider, no grip", "dual": False, "dividerGrip": False},
+        {"op": "key", "keys": "cmd+2"},
+        {"op": "settingsSet", "key": "dividerGrip", "value": False},
+        {"op": "expect", "label": "Settings > Panes: the grip off (the divider still drags)", "dual": True, "dividerGrip": False},
+        {"op": "shots", "name": "panes-12-grip-off"},
+        {"op": "settingsSet", "key": "dividerGrip", "value": True},
+        {"op": "expect", "label": "the grip back on from Settings", "dividerGrip": True, "dividerGripPlaced": True},
+
+        # The narrowest pane (240 pt): New Folder and Paste stack inside it instead of running past its edges.
+        {"op": "dragDivider", "at": 5},
+        {"op": "expect", "label": "a 240 pt pane: both buttons stay inside it", "paneLeft": 240,
+         "messageActions": ["New Folder", "Paste 1 Item"], "messageButtonsInside": True},
+        {"op": "shots", "name": "panes-13-empty-narrow"},
+        {"op": "messageAction", "index": 1},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the stacked Paste still pastes", "exists": empty3 + "/two.txt"},
+        {"op": "dividerGrip", "doubleClick": True},
+        {"op": "expect", "label": "back to 50/50", "paneSplit": 0.5},
+    ]
+
+
+def info_suite(fx: dict) -> list:
+    """Checksums and permissions in Get Info (roadmap R3, SPEC 3 Get Info): the streaming checksum (SHA-256, SHA-1, MD5)
+    worked out only when Calculate is clicked, Cancel, Copy, the match against the clipboard; Owner, Group and Everyone
+    set from their ▾ menus, Executable, Undo, a folder (never recursive), a link (not editable); the Settings switches.
+    Light and dark shots of the panel (info-<n>-light.png, -dark.png). Only the suite's own fixture folder."""
+    if not fx["A"]:
+        return []  # listing the suite names only
+    # Beside the fixtures, not in them (as panes_suite): the Size Browser's suite walks the fixtures.
+    root = Path(fx["A"]).parent.parent / "info-fixture" / "Info"
+    if root.exists():
+        shutil.rmtree(root)
+    (root / "Shared" / "inner").mkdir(parents=True)
+    brand = root / "Brand guide.pdf"
+    data = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(40_000))  # 1.28 MB, 2 chunks
+    brand.write_bytes(data)
+    big = root / "Hero loop.mov"
+    with open(big, "wb") as f:
+        f.truncate(48 * 1024 * 1024)  # sparse: 48 MB of zeros without writing them
+    script = root / "build.sh"
+    script.write_text("#!/bin/sh\necho built\n", encoding="utf-8")
+    inner = root / "Shared" / "inner" / "notes.txt"
+    inner.write_text("x", encoding="utf-8")
+    os.chmod(brand, 0o644)
+    os.chmod(big, 0o644)
+    os.chmod(script, 0o644)
+    os.chmod(inner, 0o644)
+    os.chmod(root / "Shared", 0o755)
+    (root / "build link").symlink_to(script)
+    folder = str(root)
+    sha256 = hashlib.sha256(data).hexdigest()
+    sha1 = hashlib.sha1(data).hexdigest()
+    md5 = hashlib.md5(data).hexdigest()
+    zeros = hashlib.sha256(b"\0" * (48 * 1024 * 1024)).hexdigest()
+    wrong = sha256[:-1] + ("0" if sha256[-1] != "0" else "1")
+
+    def info(names: list) -> list:
+        return [{"op": "select", "pane": 0, "names": names}, {"op": "key", "keys": "cmd+i"}, {"op": "wait", "ms": 400}]
+
+    return [
+        {"op": "settings", "set": {"infoChecksums": True, "infoChecksumAlgorithm": "sha256", "infoEditPermissions": True}},
+        {"op": "navigate", "pane": 0, "path": folder},
+        *info(["Brand guide.pdf"]),
+        {"op": "expect", "label": "a file's Get Info: a Checksum row with Calculate, and Owner, Group, Everyone and Executable rows",
+         "infoContains": ["Checksum\tSHA-256 ▾", "Calculate", "Permissions\t-rw-r--r-- (644)", "Owner\t", "Read & Write ▾",
+                          "Group\t", "Everyone\tRead only ▾", "Executable\tNo ▾"]},
+        {"op": "expect", "label": "nothing is worked out before Calculate is clicked", "infoLacks": [sha256]},
+        {"op": "shots", "target": "info", "name": "info-01-file"},
+
+        # The checksum: Calculate, then the digest, Copy and the clipboard check.
+        {"op": "infoLink", "link": "checksum"},
+        {"op": "waitChecksum", "digest": sha256, "label": "SHA-256 of a 2-chunk file, as hashlib gives it"},
+        {"op": "expect", "label": "the digest shows, with Copy and Compare with Clipboard", "infoContains": [sha256, "Copy", "Compare with Clipboard"]},
+        {"op": "setClipboard", "text": f"SHA256 (Brand guide.pdf) = {sha256.upper()}"},
+        {"op": "infoLink", "link": "compare"},
+        {"op": "expect", "label": "a matching checksum on the clipboard (BSD format, upper case)", "infoContains": ["✓ Matches the clipboard"]},
+        {"op": "shots", "target": "info", "name": "info-02-match"},
+        {"op": "setClipboard", "text": f"{wrong}  Brand guide.pdf"},
+        {"op": "infoLink", "link": "compare"},
+        {"op": "expect", "label": "a different checksum on the clipboard", "infoContains": ["✗ Doesn't match the clipboard"]},
+        {"op": "shots", "target": "info", "name": "info-03-mismatch"},
+        {"op": "setClipboard", "text": "not a checksum"},
+        {"op": "infoLink", "link": "compare"},
+        {"op": "expect", "label": "no checksum on the clipboard", "infoContains": ["No SHA-256 on the clipboard"]},
+        {"op": "infoLink", "link": "copyChecksum"},
+        {"op": "expect", "label": "Copy puts the digest on the clipboard", "clipboard": sha256},
+
+        # The ▾ menu: another algorithm, worked out at once.
+        {"op": "infoMenu", "link": "algorithm", "titles": ["✓ SHA-256", "SHA-1", "MD5"], "pick": "MD5"},
+        {"op": "waitChecksum", "digest": md5, "label": "MD5 from the ▾ menu"},
+        {"op": "expect", "label": "the row says MD5", "infoContains": ["Checksum\tMD5 ▾", md5]},
+        {"op": "infoMenu", "link": "algorithm", "titles": ["SHA-256", "SHA-1", "✓ MD5"], "pick": "SHA-1"},
+        {"op": "waitChecksum", "digest": sha1, "label": "SHA-1 from the ▾ menu"},
+
+        # A big file: Cancel stops it; a new Get Info forgets the old digest.
+        *info(["Hero loop.mov"]),
+        {"op": "expect", "label": "a new Get Info starts again at Calculate", "infoContains": ["Calculate"], "infoLacks": [sha1]},
+        {"op": "infoLink", "link": "checksum", "then": "cancelChecksum"},
+        {"op": "waitChecksum", "state": "idle", "label": "Cancel stops the checksum"},
+        {"op": "expect", "label": "after Cancel: Calculate again, no digest", "infoContains": ["Calculate"], "infoLacks": [zeros]},
+        {"op": "infoLink", "link": "checksum"},
+        {"op": "waitChecksum", "digest": zeros, "ms": 30000, "label": "SHA-256 of 48 MB, streamed"},
+        {"op": "expect", "label": "memory under 125 MB after a 48 MB checksum", "memoryBelowMB": 125},
+
+        # Permissions: Executable, Everyone, Undo.
+        *info(["build.sh"]),
+        {"op": "infoMenu", "link": "executable", "titles": ["Yes: runs as a program", "✓ No"], "pick": "Yes"},
+        {"op": "expect", "label": "Executable: Yes makes it 755 on disk", "infoMode": "755", "modeOnDisk": [str(script), "755"],
+         "infoContains": ["Executable\tYes ▾", "-rwxr-xr-x (755)"]},
+        {"op": "shots", "target": "info", "name": "info-04-executable"},
+        {"op": "infoMenu", "link": "access", "who": "everyone", "titles": ["Read & Write", "✓ Read only", "No access"],
+         "pick": "No access"},
+        {"op": "expect", "label": "Everyone: No access takes x away too (750)", "modeOnDisk": [str(script), "750"],
+         "infoContains": ["Everyone\tNo access ▾"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "⌘Z puts the permissions back, and the open Get Info shows it", "modeOnDisk": [str(script), "755"],
+         "infoMode": "755", "infoContains": ["Everyone\tRead only ▾"]},
+        {"op": "infoMenu", "link": "access", "who": "group", "titles": ["Read & Write", "✓ Read only", "No access"],
+         "pick": "Read & Write"},
+        {"op": "expect", "label": "an edit after Undo starts from the mode on disk (775, not 770)", "modeOnDisk": [str(script), "775"],
+         "infoMode": "775"},
+
+        # A folder: x follows read, and nothing inside changes.
+        *info(["Shared"]),
+        {"op": "expect", "label": "a folder: no Checksum or Executable row", "infoLacks": ["Checksum\t", "Executable\t"],
+         "infoContains": ["Permissions\tdrwxr-xr-x (755)"]},
+        {"op": "infoMenu", "link": "access", "who": "group", "titles": ["Read & Write", "✓ Read only", "Write only (Drop Box)", "No access"],
+         "pick": "No access"},
+        {"op": "expect", "label": "a folder's group set to No access: 705, what's inside untouched",
+         "modeOnDisk": [str(root / "Shared"), "705"], "infoMode": "705"},
+        {"op": "expect", "label": "never recursive", "modeOnDisk": [str(inner), "644"]},
+        {"op": "infoMenu", "link": "access", "who": "group", "pick": "Read only"},
+        {"op": "expect", "label": "Read only gives the folder's search bit back: 755", "modeOnDisk": [str(root / "Shared"), "755"]},
+        {"op": "shots", "target": "info", "name": "info-05-folder"},
+
+        # A link: shown, not editable, no checksum.
+        *info(["build link"]),
+        {"op": "expect", "label": "a link: permissions shown without ▾, no checksum", "infoContains": ["Owner\t"],
+         "infoLacks": ["Checksum\t", "Read & Write ▾", "Read only ▾"]},
+
+        # Several items: neither.
+        *info(["Brand guide.pdf", "build.sh"]),
+        {"op": "expect", "label": "several items: no checksum and no permission rows", "infoLacks": ["Checksum\t", "Owner\t"]},
+
+        # The Settings switches (Settings > Features).
+        {"op": "settingsShots", "pane": "features", "name": "info-06-settings"},
+        {"op": "settingsSet", "key": "infoChecksumAlgorithm", "value": "md5"},
+        *info(["Brand guide.pdf"]),
+        {"op": "expect", "label": "Settings: MD5 first", "infoContains": ["Checksum\tMD5 ▾"]},
+        {"op": "settingsSet", "key": "infoChecksums", "value": False},
+        {"op": "settingsSet", "key": "infoEditPermissions", "value": False},
+        *info(["Brand guide.pdf"]),
+        {"op": "expect", "label": "Settings off: no Checksum row, permissions shown but not editable",
+         "infoLacks": ["Checksum\t", "Read & Write ▾"], "infoContains": ["Owner\t", "Read & Write"]},
+        {"op": "shots", "target": "info", "name": "info-07-settings-off"},
+        {"op": "settingsSet", "key": "infoChecksums", "value": True},
+        {"op": "settingsSet", "key": "infoEditPermissions", "value": True},
+        {"op": "settingsSet", "key": "infoChecksumAlgorithm", "value": "sha256"},
+        {"op": "infoClose"},
+        {"op": "expect", "label": "memory stays in budget after the info suite", "memoryBelowMB": 125},
+    ]
+
+
+def cloud_suite(fx: dict) -> list:
+    """Cloud status (SPEC 3, Cloud status; roadmap R7): the badge of each sync state, in the list and the thumbnails;
+    only the rows on screen are read; Download Now and Remove Download from the right-click menu, the File menu and the
+    top bar, each offered only when it has something to do; a local folder offers neither; a Settings switch for each.
+    QA can't make real cloud files and must never download or evict one: the `cloudStatus` op stands in for macOS's
+    keys, and the commands only record what they would ask macOS for."""
+    B = fx["B"]
+    if not fx["A"]:
+        return []  # listing the suite names only: no fixtures to build
+    root = Path(fx["A"]).parent.parent / "cloud-fixture"
+    cloud = root / "Dropbox"
+    many = root / "Many"
+    (cloud / "Team folder").mkdir(parents=True, exist_ok=True)
+    many.mkdir(parents=True, exist_ok=True)
+    states = {"Brief.pdf": "cloudOnly", "Budget 2027.xlsx": "downloading", "Draft.docx": "uploading", "Notes.md": "conflict",
+              "Plan.txt": "error", "Team folder": "shared", "Synced.txt": "synced"}
+    for name in states:
+        if name != "Team folder":
+            (cloud / name).write_text(name + "\n", encoding="utf-8")
+    for i in range(600):
+        (many / f"file-{i:04d}.txt").write_text("x", encoding="utf-8")
+    badges = {"Brief.pdf": "cloudOnly", "Budget 2027.xlsx": "downloading", "Draft.docx": "uploading", "Notes.md": "conflict",
+              "Plan.txt": "error", "Team folder": "shared", "Synced.txt": ""}
+    on = {"cloudBadges": True, "cloudDownloads": True}
+    return [
+        {"op": "settings", "set": on},
+        {"op": "navigate", "pane": 1, "path": B},
+        # 1. 600 cloud files: only the rows on screen are read (about 1.7 ms each on a real File Provider folder).
+        {"op": "navigate", "pane": 0, "path": str(many)},
+        {"op": "cloudStatus", "pane": 0, "folder": str(many), "states": {f"file-{i:04d}.txt": "cloudOnly" for i in range(600)}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "600 cloud-only files: the rows on screen show the badge", "cloudBadges": {"file-0000.txt": "cloudOnly", "file-0010.txt": "cloudOnly"}},
+        {"op": "expect", "label": "and only those rows were read, not the whole folder", "cloudReadsAtLeast": 10, "cloudReadsAtMost": 150},
+
+        # 2. Each state's badge after the name, with its tooltip; a synced file shows none.
+        {"op": "navigate", "pane": 0, "path": str(cloud)},
+        {"op": "cloudStatus", "pane": 0, "folder": str(cloud), "states": states},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "a badge for cloud-only, downloading, uploading, conflict, error and shared; none when synced", "cloudBadges": badges},
+        {"op": "select", "pane": 0, "names": ["Notes.md"]},
+        {"op": "shots", "name": "cloud-01-badges"},
+        {"op": "key", "keys": "cmd+3"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "the thumbnails show the same badges in each tile's corner", "thumbCloud": badges},
+        {"op": "shots", "name": "cloud-02-thumbnails"},
+        {"op": "key", "keys": "cmd+5"},
+        {"op": "wait", "ms": 400},
+
+        # 3. Download Now: only for what isn't downloaded. Picked from the right-click menu.
+        {"op": "select", "pane": 0, "names": ["Brief.pdf"]},
+        {"op": "contextPick", "pane": 0, "has": ["Download Now"], "lacks": ["Remove Download"], "pick": "Download Now",
+         "label": "a cloud-only file offers Download Now, not Remove Download"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Download Now asked macOS to download it; synced now, the badge goes",
+         "cloudCalls": ["download Brief.pdf"], "cloudBadges": {"Brief.pdf": ""}, "statusContains": "Downloading 1 item"},
+
+        # 4. Remove Download: a synced file's local copy is freed (evicted, never deleted); it stays in the cloud.
+        {"op": "select", "pane": 0, "names": ["Synced.txt"]},
+        {"op": "contextPick", "pane": 0, "has": ["Remove Download"], "lacks": ["Download Now"], "pick": "Remove Download",
+         "label": "a downloaded, synced file offers Remove Download"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Remove Download evicted it: cloud-only now, the file still there",
+         "cloudCalls": ["download Brief.pdf", "removeDownload Synced.txt"], "cloudBadges": {"Synced.txt": "cloudOnly"},
+         "exists": str(cloud / "Synced.txt"), "statusContains": "stays in the cloud"},
+        {"op": "shots", "name": "cloud-03-after-commands"},
+
+        # 5. A file with changes still to upload (or in conflict) keeps its copy: neither command is offered.
+        {"op": "select", "pane": 0, "names": ["Draft.docx"]},
+        {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"],
+         "label": "an uploading file offers neither: its local changes are never thrown away"},
+        {"op": "select", "pane": 0, "names": ["Notes.md", "Draft.docx", "Synced.txt"]},
+        {"op": "contextPick", "pane": 0, "has": ["Download Now"], "lacks": ["Remove Download"],
+         "label": "a mixed selection offers only what applies to some of it"},
+        # Remove Download on a mix from the File menu: only the safe ones would go; here none are, so nothing is asked.
+        {"op": "select", "pane": 0, "names": ["Notes.md", "Draft.docx"]},
+        {"op": "mainMenu", "menu": "File", "has": ["Download Now", "Remove Download"], "enabled": ["Download Now", "Remove Download"],
+         "label": "File > Download Now and Remove Download, enabled in a cloud folder"},
+        {"op": "menu", "path": ["File", "Remove Download"], "press": True},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Remove Download leaves a conflict and an upload alone, and says so",
+         "cloudCalls": ["download Brief.pdf", "removeDownload Synced.txt"], "statusContains": "Nothing to remove"},
+
+        # 6. The top bar's Cloud buttons (Customize Toolbar), the mouse route.
+        {"op": "toolbarItems", "add": ["cloud"]},
+        {"op": "cloudStatus", "pane": 0, "folder": str(cloud), "states": {"Brief.pdf": "cloudOnly"}},
+        {"op": "select", "pane": 0, "names": ["Brief.pdf"]},
+        {"op": "expect", "label": "the Cloud buttons can run on a cloud selection", "canRun": {"cloudDownload": True, "cloudRemoveDownload": True}},
+        {"op": "bar", "id": "cloudDownload"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the top bar's Download button downloads it",
+         "cloudCalls": ["download Brief.pdf", "removeDownload Synced.txt", "download Brief.pdf"], "cloudBadges": {"Brief.pdf": ""}},
+        {"op": "shots", "name": "cloud-04-top-bar"},
+
+        # 7. A local folder: no badge, no command.
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "selectAll", "pane": 0},
+        {"op": "expect", "label": "a local folder: the Cloud buttons are greyed", "canRun": {"cloudDownload": False, "cloudRemoveDownload": False}},
+        {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"], "label": "and the right-click menu has neither"},
+        {"op": "toolbarItems", "remove": ["cloud"]},
+
+        # 8. A switch for each in Settings > Cloud, driven as a click.
+        {"op": "navigate", "pane": 0, "path": str(cloud)},
+        {"op": "cloudStatus", "pane": 0, "folder": str(cloud), "states": states},
+        {"op": "wait", "ms": 500},
+        {"op": "settingsShots", "pane": "cloud", "name": "cloud-05-settings"},
+        {"op": "settingsSet", "key": "cloudBadges", "value": False},
+        {"op": "expect", "label": "Settings > Cloud: badges off", "cloudBadges": {k: "" for k in badges}},
+        {"op": "settingsSet", "key": "cloudDownloads", "value": False},
+        {"op": "select", "pane": 0, "names": ["Brief.pdf"]},
+        {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"], "label": "Settings > Cloud: the commands off"},
+        {"op": "mainMenu", "menu": "File", "lacks": ["Download Now", "Remove Download"], "label": "and hidden in the File menu"},
+        {"op": "expect", "label": "and greyed in the top bar", "canRun": {"cloudDownload": False}},
+        {"op": "shots", "name": "cloud-06-off"},
+        {"op": "settingsSet", "key": "cloudBadges", "value": True},
+        {"op": "settingsSet", "key": "cloudDownloads", "value": True},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "both back on from Settings", "cloudBadges": badges, "canRun": {"cloudDownload": True}},
+        {"op": "wait", "ms": 3000},
+        {"op": "measure", "pane": 0},
+        {"op": "expect", "label": "memory under 125 MB", "memoryBelowMB": 125},
     ]
 
 
@@ -1216,6 +1564,96 @@ def macos27_suite(fx: dict, fallback: bool = False) -> list:
         {"op": "expect", "label": "the preview hides again", "preview": False},
     ]
     return steps
+
+
+def select_suite(fx: dict) -> list:
+    """Roadmap R2: Select by Pattern (Edit menu, ⌃⌘A, the empty-space right-click) and the search box's Names /
+    Contents switch, with their Settings rows. Shots in light and dark (select-<n>-light.png, -dark.png). Only the
+    fixture folders: Settings > Search first keeps searches in the folder they start from, and the fixtures sit in
+    $TMPDIR, which Spotlight never indexes, so a Contents search there shows its explanation."""
+    A = fx["A"]
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    pngs = ["IMG01.png", "IMG02.png", "IMG03.png"]
+    return [
+        {"op": "navigate", "pane": 1, "path": fx["B"]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "A: 8 items shown", "visible": 8},
+        # Edit > Select by Pattern…, clicked: the sheet.
+        {"op": "menu", "path": ["Edit", "Select by Pattern"], "enabled": True, "press": True, "label": "Edit > Select by Pattern…"},
+        {"op": "selectPattern", "text": "*.png", "statusContains": "3 of 8 match", "button": "Select 3",
+         "shot": "select-01-wildcards", "label": "*.png: 3 of 8, as typed"},
+        {"op": "selectPattern", "text": "*.png; *.md", "statusContains": "5 of 8 match", "label": "2 patterns with ;"},
+        {"op": "selectPattern", "text": "*.png", "apply": True, "label": "Select 3"},
+        {"op": "expect", "label": "the 3 images selected", "selected": pngs},
+        shots("select-02-selected"),
+        # ⌃⌘A, a regular expression, added to the selection.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "key", "keys": "ctrl+cmd+a"},
+        {"op": "selectPattern", "text": "^img0[12]\\.png$", "regex": True, "add": True, "statusContains": "2 of 8 match",
+         "shot": "select-03-regex", "apply": True, "label": "⌃⌘A: regex, Add to selection"},
+        {"op": "expect", "label": "alpha.txt kept, IMG01 and IMG02 added", "selectedCount": 3},
+        {"op": "selectPattern", "text": "IMG0[12]", "regex": True, "caseSensitive": True, "statusContains": "2 of 8 match",
+         "label": "case sensitive regex"},
+        {"op": "selectPattern", "text": "img0[12]", "regex": True, "caseSensitive": True, "statusContains": "0 of 8 match",
+         "button": "", "label": "case sensitive: img0 matches nothing, Select greyed"},
+        {"op": "selectPattern", "text": "(unclosed", "regex": True, "statusContains": "Not a valid regular expression",
+         "button": "", "shot": "select-04-invalid", "cancel": True, "label": "a broken regex: said, Select greyed, Cancel"},
+        {"op": "expect", "label": "Cancel leaves the selection", "selectedCount": 3},
+        # The empty-space right-click: Select by Pattern… and Invert Selection.
+        {"op": "contextPick", "empty": True, "has": ["Select All", "Select by Pattern…", "Invert Selection"],
+         "pick": "Invert Selection", "label": "right-click the empty area: Invert Selection"},
+        {"op": "expect", "label": "inverted: the other 5", "selectedCount": 5},
+        {"op": "contextPick", "empty": True, "pick": "Select by Pattern…", "label": "right-click: Select by Pattern…"},
+        {"op": "selectPattern", "text": "beta", "statusContains": "1 of 8 match", "apply": True, "label": "no wildcard: contains"},
+        {"op": "expect", "label": "beta.md alone", "selected": ["beta.md"]},
+        {"op": "menu", "path": ["Edit", "Invert Selection"], "enabled": True, "press": True, "label": "Edit > Invert Selection"},
+        {"op": "expect", "label": "every item but beta.md", "selectedCount": 7},
+
+        # Settings: Browser > Select by Pattern starts with, Search > Names / Contents switch.
+        {"op": "settings", "set": {"selectPatternMode": "regex"}},
+        {"op": "expect", "label": "settings.json: Select by Pattern starts with a regex", "settingsAre": {"selectPatternMode": "regex"}},
+        {"op": "settingsPane", "id": "browser", "name": "select-05-settings-browser"},
+        {"op": "settings", "set": {"selectPatternMode": "wildcard"}},
+        {"op": "settingsSearch", "control": "scope", "index": 2, "shot": "select-06-settings-search", "close": True},
+        {"op": "expect", "label": "searches stay in the folder they start from",
+         "settingsAre": {"searchScope": "folder", "searchContentsSwitch": True}},
+
+        # The Names / Contents switch beside the search box.
+        {"op": "command", "id": "searchDisk", "label": "Search the Mac…: the box"},
+        {"op": "expect", "label": "the switch beside the box, on Names", "searchEditing": True, "searchSwitchShown": True,
+         "searchSwitchSegment": 0},
+        {"op": "searchSwitch", "contents": True, "label": "a click on Contents keeps the box open"},
+        {"op": "expect", "label": "Contents on, the box still edited", "searchEditing": True, "searchSwitchSegment": 1,
+         "statusContains": "Spotlight's index"},
+        shots("select-07-contents-switch"),
+        {"op": "searchBox", "text": "alpha", "contents": True, "label": "Contents: alpha, Return"},
+        {"op": "expect", "label": "searched as text:alpha (inside files)", "isSearch": True, "searchText": "text:alpha",
+         "searchEngine": "spotlight", "searchSwitchShown": False},
+        {"op": "expect", "label": "$TMPDIR isn't in Spotlight's index: the pane says so and offers names",
+         "messageContains": "Nothing found inside files", "statusContains": "Spotlight doesn't index"},
+        shots("select-08-contents-explained"),
+        {"op": "command", "id": "searchDisk", "label": "Change Search…: back on Contents, the word shown plain"},
+        {"op": "expect", "label": "the box shows alpha, Contents on", "searchSwitchSegment": 1, "fieldContains": "alpha"},
+        {"op": "searchBox", "text": "alpha", "contents": False, "label": "Names: alpha, Return"},
+        {"op": "expect", "label": "Names: alpha.txt by its name", "searchText": "alpha", "searchHas": ["alpha.txt"]},
+        {"op": "searchBox", "text": "alpha", "contents": True},
+        {"op": "messageAction", "label": "Search Names Instead"},
+        {"op": "waitSearch"},
+        {"op": "expect", "label": "Search Names Instead: alpha by name", "searchText": "alpha", "searchHas": ["alpha.txt"]},
+        {"op": "settings", "set": {"searchContentsSwitch": False}},
+        {"op": "command", "id": "searchDisk"},
+        {"op": "expect", "label": "switch off in Settings: no switch, the box as before", "searchEditing": True,
+         "searchSwitchShown": False},
+        {"op": "key", "keys": "escape"},
+        {"op": "wait", "ms": 1500},
+        {"op": "settings", "set": {"searchContentsSwitch": True}},
+        {"op": "expect", "label": "switch back on in Settings", "settingsAre": {"searchContentsSwitch": True}},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "memory under 125 MB after the sheets and searches", "memoryBelowMB": 125},
+    ]
 
 
 def suites(fx: dict) -> dict:
@@ -1851,7 +2289,77 @@ def suites(fx: dict) -> dict:
         "macos27": macos27_suite(fx),
         "macos27-fallback": macos27_suite(fx, fallback=True),
         "navigation": navigation_suite(fx),
+        "info": info_suite(fx),
+        "select": select_suite(fx),
+        "recovery": recovery_suite(fx),
+        "access": access_suite(fx),
+        "cloud": cloud_suite(fx),
     }
+
+
+def access_suite(fx: dict) -> list:
+    """Per-folder access (SPEC 3.6, roadmap R1a): a folder macOS privacy refuses shows a calm message with Grant Access…
+    and Open Privacy Settings (Files & Folders, never the Full Disk Access link macOS 27.3 removed). A grant lists it
+    again and lands in state.json and Settings > Folder Access; − there forgets it. QA can't answer macOS's prompt, so
+    the op folderAccess lists a fixture folder as refused and grants it without the panel."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    private = Path(A).parent / "Private Notes"
+    (private / "inside").mkdir(parents=True, exist_ok=True)
+    (private / "plan.txt").write_text("private\n")
+    (private / "inside" / "notes.txt").write_text("inside\n")
+    P = str(private)
+    files_and_folders = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "folderAccess", "deny": P},
+        {"op": "navigate", "pane": 0, "path": P},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "a folder macOS refuses: a calm message, not an error", "pane": 0, "refusal": "privacy",
+         "messageContains": "can't see this folder yet", "visible": 0},
+        {"op": "expect", "label": "the message says nothing is broken and names the folder", "pane": 0,
+         "messageContains": "“Private Notes” private until you allow it. Nothing is broken."},
+        {"op": "expect", "label": "Grant Access… first, then Open Privacy Settings", "pane": 0,
+         "messageActions": ["Grant Access…", "Open Privacy Settings"]},
+        {"op": "shots", "name": "access-01-refused"},
+        # The narrowest window: the 2 buttons stack inside the pane instead of running past its edges.
+        {"op": "window", "width": 640, "height": 900},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "in a narrow pane both buttons stay inside it", "pane": 0, "messageButtonsInside": True},
+        {"op": "shots", "name": "access-01-refused-narrow"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "at full width the buttons sit side by side inside the pane", "pane": 0, "messageButtonsInside": True},
+        {"op": "messageAction", "pane": 0, "index": 1},
+        {"op": "expect", "label": "Open Privacy Settings opens Files & Folders, not the removed Full Disk Access link",
+         "privacyURL": files_and_folders},
+        {"op": "expect", "label": "the other pane is untouched", "pane": 1, "path": B, "refusal": "", "messageActions": []},
+        # Grant Access… as the open panel would leave it: the folder kept, both refused and listed again.
+        {"op": "folderAccess", "grant": P},
+        {"op": "expect", "label": "granted: the folder lists, the message goes", "pane": 0, "path": P, "visible": 2,
+         "refusal": "", "messageActions": []},
+        {"op": "expect", "label": "state.json keeps the granted folder", "grants": [P]},
+        {"op": "settingsShots", "pane": "access", "name": "access-02-settings"},
+        {"op": "expect", "label": "Settings > Folder Access lists it", "settingsAccessRows": [P]},
+        # − in Settings forgets it.
+        {"op": "settingsSet", "key": "accessRows", "value": []},
+        {"op": "expect", "label": "− in Settings > Folder Access forgets the folder", "grants": [], "settingsAccessRows": []},
+        {"op": "settingsShots", "pane": "access", "name": "access-03-settings-empty"},
+        # A subfolder of a refused protected folder shows the same calm state; a refused folder next to it doesn't spread.
+        {"op": "folderAccess", "deny": P + "/inside"},
+        {"op": "navigate", "pane": 0, "path": P + "/inside"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "a refused subfolder: the same calm message", "pane": 0, "refusal": "privacy",
+         "messageActions": ["Grant Access…", "Open Privacy Settings"]},
+        {"op": "folderAccess", "grant": P},
+        {"op": "expect", "label": "granting the folder above covers the subfolder", "pane": 0, "refusal": "", "visible": 1,
+         "messageActions": []},
+        {"op": "folderAccess", "revoke": P},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "an ordinary folder: no refusal", "pane": 0, "refusal": "", "grants": []},
+        {"op": "expect", "label": "memory within the 125 MB budget after the access steps", "memoryBelowMB": 125},
+    ]
 
 
 def settings_suite(fx: dict) -> list:
@@ -1862,7 +2370,7 @@ def settings_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "finder"]:
+    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "navigation", "cloud", "finder", "access"]:
         steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
     steps += [
         # Window: the layout toggles run the window's own commands.
@@ -1951,8 +2459,8 @@ def resizable_panels_steps(fx: dict) -> list:
          "label": "searching \"zip\" finds Open zips in Filee under Features"},
         {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
          "label": "a search with no match empties the list and keeps the pane"},
-        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "browser", "sidebar", "panes",
-                                                       "navigation", "search", "icons", "colours", "features", "actions", "finder"],
+        {"op": "settingsFind", "query": "", "listed": ["general", "window", "appearance", "access", "browser", "sidebar", "panes",
+                                                       "navigation", "cloud", "search", "icons", "colours", "features", "actions", "finder"],
          "label": "clearing the search lists every section again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
         {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [680, 240],
@@ -2104,6 +2612,129 @@ def actions_suite(fx: dict) -> list:
         {"op": "mainMenu", "menu": "Go", "has": ["Connect to Server…"]},
     ]
     return steps
+
+
+def write_recovery_journal(home: Path, fx: dict):
+    """What a crash leaves (SPEC 5.6), before Filee starts: 3 transfers of a process that no longer runs.
+    1: a copy stopped in its 2nd item ("04 Build", half copied into B). 2: a Replace stopped while staging its copy.
+    3: a copy to a disk that isn't the one now mounted at its path."""
+    src = Path(fx["A"]).parent / "crash-src"
+    b = Path(fx["B"])
+    (src / "04 Build").mkdir(parents=True, exist_ok=True)
+    for i in range(1, 4):
+        (src / "04 Build" / f"{i}.bin").write_bytes(b"\1" * 4096)
+    (src / "notes.txt").write_text("notes", encoding="utf-8")
+    (src / "later.txt").write_text("later", encoding="utf-8")
+    (src / "photo.raw").write_text("new photo", encoding="utf-8")
+    (b / "notes.txt").write_text("notes", encoding="utf-8")       # done before the crash
+    (b / "04 Build").mkdir(exist_ok=True)
+    (b / "04 Build" / "1.bin").write_bytes(b"\1" * 4096)          # the partial copy
+    (b / "photo.raw").write_text("old photo", encoding="utf-8")
+    (b / ".filee-replace-qa000001").write_text("new ph", encoding="utf-8")  # the Replace's half-staged copy
+    journal = home / "run" / "journal"
+    journal.mkdir(parents=True, exist_ok=True)
+
+    def entry(n, sources, cursor, phase, target, landing, volume=None, done=0, total=0):
+        plan = {"id": f"qa-{n}", "mode": "copy", "sources": [str(x) for x in sources], "destinationFolder": str(b),
+                "destinationVolumeName": "DJ_SSD", "pid": 99999, "started": f"2026-12-21T06:0{n}:00Z"}
+        if volume:
+            plan["destinationVolume"] = volume
+        state = {"cursor": cursor, "phase": phase, "target": str(target), "landing": str(landing),
+                 "bytesDone": done, "bytesTotal": total, "failed": []}
+        (journal / f"qa-{n}.plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        (journal / f"qa-{n}.state").write_bytes(json.dumps(state).encode().ljust(16384, b" "))
+
+    entry(1, [src / "notes.txt", src / "04 Build", src / "later.txt"], 1, "copying", b / "04 Build", b / "04 Build",
+          done=1_288_490_188, total=2_040_109_465)
+    entry(2, [src / "photo.raw"], 0, "copying", b / "photo.raw", b / ".filee-replace-qa000001")
+    entry(3, [src / "later.txt"], 0, "copying", b / "later.txt", b / "later.txt", volume="00000000-0000-0000-0000-000000000000")
+
+
+def recovery_suite(fx: dict) -> list:
+    """Transfers that survive a crash, and safe quit and eject (SPEC 5.6). The journal of 3 interrupted transfers is
+    written before launch (write_recovery_journal); every button is clicked, every question answered without a
+    dialog, with shots in light and dark. QA never quits or ejects for real."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    src = str(Path(A).parent / "crash-src")
+    sub = A + "/sub"
+    return [
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "navigate", "pane": 1, "path": A},
+        # The rows a crash leaves, at launch.
+        {"op": "safety", "label": "3 interrupted transfers, 3 rows above the status bar", "recoveries": 3, "running": 0,
+         "detailContains": "“04 Build” (2 of 3) to DJ_SSD stopped at 63% (1.20 GB of 1.90 GB). The copied part is kept aside."},
+        {"op": "shots", "name": "recovery-01-rows"},
+        {"op": "expect", "label": "nothing changed on disk before a click", "exists": [B + "/04 Build/1.bin", B + "/.filee-replace-qa000001"]},
+        # 3: another disk at the destination's path: only Forget; ✕ (Later) keeps the record for the next launch.
+        {"op": "safety", "label": "another disk at its path: the row says so, only Forget", "detailContains": "Another disk is mounted where DJ_SSD was"},
+        {"op": "recovery", "index": 2, "press": "Later", "label": "✕ is Later"},
+        {"op": "safety", "label": "Later: the row goes, its record stays", "recoveries": 2, "journalFiles": 6},
+        # 2: a Replace stopped while staging: Remove Partial Copy keeps the old photo.
+        {"op": "recovery", "index": 1, "press": "Remove Partial Copy", "label": "Remove Partial Copy"},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "the half-staged copy went to the Trash, the old photo stays",
+         "missing": B + "/.filee-replace-qa000001", "exists": B + "/photo.raw"},
+        # 1: Resume copies the stopped item again and the one not started, not the one done.
+        {"op": "recovery", "index": 0, "press": "Resume", "label": "Resume"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "Resume: the stopped folder whole, the next item copied",
+         "exists": [B + "/04 Build/3.bin", B + "/later.txt", B + "/notes.txt"]},
+        {"op": "expect", "label": "and the item done before the crash isn't copied twice", "missing": B + "/notes 2.txt"},
+        {"op": "safety", "label": "only the record kept for later is left", "recoveries": 0, "journalFiles": 2},
+        {"op": "shots", "name": "recovery-02-after"},
+
+        # A running copy writes its record, and removes it when it ends.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt", A + "/beta.md", A + "/IMG01.png"], "into": pics, "pauseMs": 1200},
+        {"op": "wait", "ms": 400},
+        {"op": "safety", "label": "a running copy has its record in run/journal", "running": 1, "journalFiles": 4, "journalContains": '"cursor"'},
+        {"op": "alertShot", "kind": "quit", "name": "recovery-03-quit", "defaultButton": "Wait, Then Quit",
+         "label": "quit while copying asks; Return waits"},
+        {"op": "quitAsk", "answer": "keep", "reply": "cancel", "label": "Don't Quit: Filee stays"},
+        {"op": "safety", "label": "and the copy goes on", "running": 1, "wouldQuit": False},
+        {"op": "quitAsk", "answer": "wait", "reply": "cancel", "label": "Wait, Then Quit: Filee stays until it's done"},
+        {"op": "safety", "label": "not yet quitting", "wouldQuit": False},
+        {"op": "waitTransfers"},
+        {"op": "safety", "label": "the copy finished, then the quit goes through, record gone", "wouldQuit": True, "running": 0, "journalFiles": 2},
+        {"op": "expect", "label": "all 3 copied", "exists": [pics + "/alpha.txt", pics + "/beta.md", pics + "/IMG01.png"]},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt", A + "/beta.md", A + "/IMG02.png"], "into": sub, "pauseMs": 1500},
+        {"op": "wait", "ms": 400},
+        {"op": "quitAsk", "answer": "cancel", "reply": "cancel", "label": "Cancel Copies"},
+        {"op": "waitTransfers"},
+        {"op": "safety", "label": "cancelled cleanly, then the quit goes through, record gone", "wouldQuit": True, "running": 0, "journalFiles": 2},
+        {"op": "expect", "label": "the cancelled copy left nothing half-done", "missing": [sub + "/alpha.txt", sub + "/IMG02.png"]},
+
+        # Eject: a disk a copy uses asks first.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 1200},
+        {"op": "wait", "ms": 400},
+        {"op": "alertShot", "kind": "eject", "volume": "B", "name": "recovery-04-eject", "defaultButton": "Wait, Then Eject",
+         "label": "eject during a copy asks; Return waits"},
+        {"op": "ejectAsk", "root": pics, "answer": "keep", "label": "another disk ejects at once"},
+        {"op": "safety", "label": "no copy uses it: ejected at once", "ejected": True},
+        {"op": "ejectAsk", "root": B, "answer": "keep", "label": "Don't Eject"},
+        {"op": "safety", "label": "Don't Eject: the disk stays, the copy goes on", "ejected": False, "running": 1},
+        {"op": "ejectAsk", "root": B, "answer": "wait", "label": "Wait, Then Eject"},
+        {"op": "safety", "label": "not yet", "ejected": False},
+        {"op": "waitTransfers"},
+        {"op": "safety", "label": "the copy finished, then the eject goes ahead", "ejected": True, "running": 0},
+        {"op": "expect", "label": "both copied", "exists": [B + "/IMG02.png", B + "/IMG03.png"]},
+
+        # Settings > Actions: both switches, drawn on and off; off, quit doesn't ask.
+        {"op": "actionSwitches", "on": {"transferRecovery": True, "safeQuit": True}, "label": "Settings > Actions: both switches on by default"},
+        {"op": "settingsShots", "pane": "actions", "name": "recovery-05-settings"},
+        {"op": "settings", "set": {"safeQuit": False}},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": B, "pauseMs": 1000},
+        {"op": "wait", "ms": 400},
+        {"op": "quitAsk", "answer": "keep", "reply": "now", "label": "Ask before quitting off: Filee quits at once"},
+        {"op": "waitTransfers"},
+        {"op": "settings", "set": {"safeQuit": True, "transferRecovery": False}},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B, "pauseMs": 1000},
+        {"op": "wait", "ms": 400},
+        {"op": "safety", "label": "Recover copies off: no record is written", "running": 1, "journalFiles": 2},
+        {"op": "waitTransfers"},
+        {"op": "settingsShots", "pane": "actions", "name": "recovery-06-settings-off"},
+        {"op": "actionSwitches", "on": {"transferRecovery": False, "safeQuit": True}, "label": "the switches follow settings.json"},
+        {"op": "settings", "set": {"transferRecovery": True}},
+    ]
 
 
 def zip_suite(fx: dict) -> list:
@@ -2340,10 +2971,10 @@ def worst_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": fx["locked"]},
         {"op": "wait", "ms": 300},
         {"op": "expect", "label": "an unreadable folder (chmod 000) blames its permissions, not macOS privacy",
-         "messageContains": "permission", "statusBar": "0 items"},
+         "messageContains": "permission", "statusBar": "0 items", "refusal": "permissions", "messageActions": []},
         {"op": "screenshot", "name": "w-locked-light"},
         {"op": "navigate", "pane": 0, "path": fx["empty"]},
-        {"op": "expect", "label": "Empty: 0 items and the empty state", "visible": 0, "countContains": ["0 items"], "messageContains": "Empty folder"},
+        {"op": "expect", "label": "Empty: 0 items and the empty state", "visible": 0, "countContains": ["0 items"], "messageContains": "folder is empty"},
         {"op": "screenshot", "name": "w-empty-light"},
         {"op": "navigate", "pane": 0, "path": fx["one"]},
         {"op": "expect", "label": "One: '1 file', never '1 files'", "visible": 1, "countContains": ["1 file"], "countLacks": "1 files"},
@@ -2670,6 +3301,64 @@ def suite_cli() -> int:
     return fails
 
 
+def suite_appicon() -> int:
+    """The layered app icon (Icon Composer, app_icon.py) made it into the built app, in every appearance.
+
+    Reads build/Filee.app only: no launch. With Icon Composer's ictool installed, also renders Default, Dark, Tinted
+    and Clear (light and dark) to the report folder as evidence.
+    """
+    import plistlib
+    fails = 0
+    checks = 0
+
+    def ok(cond, label):
+        nonlocal fails, checks
+        checks += 1
+        fails += not cond
+        print(f"   {'✅' if cond else '❌'} {label}", file=sys.stdout if cond else sys.stderr)
+
+    root = ROOT
+    bundle = ROOT / "build/Filee.app"
+    ok(subprocess.run([sys.executable, str(root / "app_icon.py"), "--check"], capture_output=True).returncode == 0,
+       "AppIcon.icon matches assets/AppIcon.svg and AppIcon-dark.svg")
+    res = bundle / "Contents/Resources"
+    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    ok(info.get("CFBundleIconName") == "AppIcon", "Info.plist names the asset-catalog icon (CFBundleIconName AppIcon)")
+    ok((res / f"{info.get('CFBundleIconFile', 'AppIcon')}.icns").is_file() or (res / "AppIcon.icns").is_file(),
+       "AppIcon.icns fallback compiled from the .icon")
+    car = res / "Assets.car"
+    ok(car.is_file(), "Assets.car in the app")
+    if car.is_file():
+        r = subprocess.run(["xcrun", "assetutil", "--info", str(car)], capture_output=True, text=True)
+        try:
+            entries = json.loads(r.stdout or "[]")
+        except json.JSONDecodeError:
+            entries = []
+        names = [e for e in entries if e.get("Name") == "AppIcon" or e.get("AssetType") in ("Icon Image", "IconImage")]
+        ok(bool(names), f"Assets.car holds the AppIcon ({len(names)} renditions)")
+        blob = json.dumps(entries)
+        ok("dark" in blob.lower(), "Assets.car has a dark rendition")
+        tinted = any(k in blob.lower() for k in ("tinted", "tintable", "luminance"))
+        ok(tinted, "Assets.car has a tinted or clear rendition")
+    ictool = next((p for p in [Path("/Applications/Icon Composer.app/Contents/Executables/ictool"),
+                               Path("/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool")]
+                   if p.exists()), None)
+    if ictool:
+        out = BASE / "reports" / datetime.now().strftime("%y%m%d-%H%M%S") / "appicon"
+        out.mkdir(parents=True, exist_ok=True)
+        for rendition in ["Default", "Dark", "TintedLight", "TintedDark", "ClearLight", "ClearDark"]:
+            png = out / f"AppIcon-{rendition}.png"
+            r = subprocess.run([str(ictool), str(root / "FileeMac/Resources/AppIcon.icon"), "--export-image", "--output-file",
+                                str(png), "--platform", "macOS", "--rendition", rendition, "--width", "512", "--height",
+                                "512", "--scale", "2"], capture_output=True, text=True)
+            ok(r.returncode == 0 and png.is_file() and png.stat().st_size > 1000, f"ictool renders {rendition}")
+        print(f"   📁 {out}")
+    else:
+        print("   ⏭ ictool (Icon Composer) not installed: no renders")
+    print(f"{'✅' if not fails else '❌'} appicon: {checks - fails}/{checks} checks passed")
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser(description="Filee end-to-end QA")
     ap.add_argument("--only", help="run 1 suite")
@@ -2679,7 +3368,7 @@ def main():
     if not APP.exists():
         print("❌ build/Filee.app missing: run ./build.sh", file=sys.stderr)
         sys.exit(1)
-    names = list(suites({"A": "", "B": "", "big": "", "pics": ""}).keys()) + ["worst", "cli"]
+    names = list(suites({"A": "", "B": "", "big": "", "pics": ""}).keys()) + ["worst", "cli", "appicon"]
     if args.list:
         print("\n".join(names))
         return
@@ -2690,6 +3379,10 @@ def main():
         if name == "cli":
             print("▶ cli (agent interface)…", flush=True)
             total_fail += suite_cli()
+            continue
+        if name == "appicon":
+            print("▶ appicon (layered app icon)…", flush=True)
+            total_fail += suite_appicon()
             continue
         base = BASE / name
         home = base / "home"
@@ -2703,6 +3396,8 @@ def main():
         else:
             fx = build_fixtures(base / "fixtures")
             write_home(home, fx)
+            if name == "recovery":
+                write_recovery_journal(home, fx)
             steps = suites(fx)[name]
         out = BASE / "reports" / stamp / name
         print(f"▶ {name} ({len(steps)} steps)…", flush=True)

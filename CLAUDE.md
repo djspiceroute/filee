@@ -8,11 +8,12 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 
 ```
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
-                  undo records), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
-                  query language, its Spotlight predicate, LocalMatcher and SearchWalker),
+                  undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), FileMode (Get Info's permission edits), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
+                  query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
+                  SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
                   Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
-                  RecentFolders; FinderTags),
+                  RecentFolders; FinderTags), FolderAccess (SPEC 3.6: refusal kinds, Grant Access…'s folder, the Files & Folders link),
                   MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
@@ -25,7 +26,9 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus),
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
-                  Toast (messages), TransferPanel (copy and move progress),
+                  Toast (messages), TransferPanel (copy and move progress, and the recovery rows after a crash),
+                  TransferSafety (SPEC 5.6: recovery at launch, Wait/Cancel Copies before quit and eject, unmounts stop transfers),
+                  FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
@@ -33,17 +36,26 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Symbols (Icons.symbol: every interface icon, Phosphor or SF Symbols, SPEC 3 Icons),
                   FileActions (Delete Immediately's question, the Share menu, Connect to Server: NetFS mounts; addresses in
                   FileeCore's ServerAddress),
+                  CloudBadges (SPEC 3.4.1: CloudStatusCache reads on-screen rows' cloud status in the background; the
+                  source is macOS or QA's StubCloudSource; FileeCore's CloudStatus holds the badge and command rules),
+                  SelectPatternSheet (Edit > Select by Pattern…, ⌃⌘A: the count as you type, matched off the main thread),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
-                  assets/AppIcon-small.svg: simpler chevrons for 16 to 64 px. assets/app-icon-variants/: dark and graphite.
-                  build.sh rebuilds the .icns when either changes.
+                  assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
+                  chevrons, now only the README header icon (screenshots.py, benchmark.py).
+FileeMac/Resources/AppIcon.icon The layered app icon (Icon Composer format: icon.json + 1 SVG per chevron, each a Liquid Glass
+                  layer; Default, Dark, Tinted, Clear). Written by app_icon.py from the 2 SVGs above: never by hand.
+                  actool compiles it into Assets.car and AppIcon.icns (CFBundleIconName); build.sh rewrites it when an SVG changes.
 FileeMac/Resources/Icons/ The interface icons: Phosphor 2.1.1 (MIT) and the 5 Filee symbols as template SVGs, icons.json (SF Symbols
                   name -> icon), LICENSE.txt, filee-titlebar.svg (the title bar's chevrons). Refreshed by icons.py: never by hand.
                   The title bar itself is neutral (`Theme.surface`): the theme follows the macOS accent colour (DJ, 15th December 2026).
+app_icon.py       Writes AppIcon.icon from assets/AppIcon.svg and AppIcon-dark.svg (--check: is it up to date).
 icons.py          Copies the icons icons.json names from @phosphor-icons/core (npm) and the Filee symbols' SVGs, cleaned (black,
                   no metadata, 16 pt), with each duotone icon's soft layer alone (<icon>-duofill.svg). Also LICENSES/Phosphor-MIT.txt.
 assets/nicai/     NicAI Design kit, vendored by nicai_design.py. Never edit by hand.
 project.yml       XcodeGen project. The .xcodeproj is generated: don't edit it, don't commit it.
+release.sh        A release DMG (SPEC 10): signs, notarises with notarytool (keychain profile `filee`), staples, checks with
+                  spctl. Ad hoc until there's a Developer ID. Makes files only, never publishes. release_test.py tests it.
 filee.py          The agent CLI (Python standard library, runs on Python 3.9).
 qa.py             End-to-end QA on fixture folders in $TMPDIR/filee-qa.
 benchmark.py      Filee vs Finder, Path Finder and ForkLift (launch, open a 10,000-file folder, memory, app size). A Swift
@@ -70,7 +82,11 @@ comes from `volumeIcons` in `settings.json`.
 ./build.sh                # Release build into build/Filee.app, signed with FILEE_SIGN_IDENTITY (ad hoc without)
 ./build.sh --install      # also copy it to /Applications/Filee.app (quits a running Filee first)
 ./build.sh --test         # run the FileeCore unit tests first
+./release.sh              # build/release/Filee-<version>.dmg: notarised and stapled with a Developer ID, ad hoc without
+./release.sh --check      # what's set up for a notarised release (identity, notary profile); changes nothing
+python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
+python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)
@@ -197,5 +213,7 @@ filee tabs --json                     # every pane's tabs
   answers their license check: `benchmark.py` starts Setapp.app first when either is a Setapp install.
 - Filee's open time: the open event arrives about 100 ms after `open`, the listing and view take about 110 ms, then about 250 ms
   pass before the next main-queue turn (layout and display of the new rows). That last part is the place to make it faster.
-- `~/Dropbox` is a plain folder (legacy Dropbox), not File Provider: no TCC prompt.
+- `~/Dropbox` is now a symlink into `~/Library/CloudStorage/Dropbox` (Dropbox on File Provider, R7 spike, 21st December 2026),
+  like Google Drive, OneDrive and Proton Drive. The public ubiquitous URL keys answer for all of them, even with the
+  provider's app quit; cloud-only items carry `SF_DATALESS`. Cloud status (SPEC 3.4.1) reads only on-screen rows: 1.7 ms a file.
 - Notarisation needs a `notarytool` keychain profile, not set up yet. Local builds run without it.

@@ -13,6 +13,8 @@ final class QAHarness {
     private var records: [[String: Any]] = []
     private let out: URL
     private var failures = 0
+    /// An eject that `ejectAsk` asked about would have gone ahead (SPEC 5.6).
+    private var qaEjected = false
 
     static func startIfRequested() {
         let env = ProcessInfo.processInfo.environment
@@ -23,6 +25,8 @@ final class QAHarness {
         let out = URL(fileURLWithPath: env["FILEE_QA_OUT"] ?? NSTemporaryDirectory() + "filee-qa")
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         isRunning = true
+        // QA never reads, downloads or evicts a real cloud file: the `cloudStatus` op feeds the badges instead.
+        CloudStatusCache.shared.source = StubCloudSource()
         _ = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Filee QA")
         instance = QAHarness(steps: steps, out: out)
         // A tiling window manager (Nic runs Amethyst) resizes new windows to a screen tile: 1920x2129 cost the
@@ -370,6 +374,8 @@ final class QAHarness {
             let alert: NSAlert
             switch step["kind"] as? String {
             case "connect": alert = ConnectToServer.shared.make(address: step["address"] as? String ?? "")
+            case "quit": alert = SafetyAlert.quit(OperationCenter.shared.snapshots())
+            case "eject": alert = SafetyAlert.eject(OperationCenter.shared.snapshots(), name: step["volume"] as? String ?? "DJ_SSD")
             default: alert = DeleteNowAlert.make(pane(step).selectedItems.map(\.path))
             }
             alert.layout()
@@ -398,6 +404,90 @@ final class QAHarness {
             if let first = step["recentFirst"] as? String { pass = pass && recent.first == first }
             if let lacks = step["recentLacks"] as? String { pass = pass && !recent.contains { $0.contains(lacks) } }
             record(step, ok: pass, ["accepted": ok, "recent": recent, "mounted": c.qaLastURL as Any])
+            done()
+
+        case "startTransfer":
+            // A copy or move started as a paste or drop would ("mode" copy or move, "paths", "into"), each item
+            // after "pauseMs", so the next steps find it running. Doesn't wait for it.
+            let ops = OperationCenter.shared
+            ops.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+            let mode: Transfer.Mode = step["mode"] as? String == "move" ? .move : .copy
+            ops.transfer(mode, step["paths"] as? [String] ?? [], into: (step["into"] as? String ?? "").expandingHome)
+            ops.qaPauseBeforeItem = 0
+            record(step, ok: !ops.running.isEmpty)
+            done()
+
+        case "waitTransfers":
+            // Until no copy or move runs (at most "ms", default 10 s).
+            let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 10000) / 1000)
+            func poll() {
+                if OperationCenter.shared.running.isEmpty || Date() > limit {
+                    record(step, ok: OperationCenter.shared.running.isEmpty)
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+                }
+            }
+            poll()
+
+        case "safety":
+            // SPEC 5.6, as it stands: "running" transfers, "journalFiles" in run/journal, "wouldQuit" (a quit that
+            // waited went through), "ejected" (an eject that waited went through), "recoveries" rows shown.
+            let ops = OperationCenter.shared
+            let files = ((try? FileManager.default.contentsOfDirectory(atPath: ops.journal.folder.path)) ?? []).sorted()
+            let rows = wc.transfers.qaRecoveries
+            var seen: [String: Any] = ["running": ops.running.count, "journalFiles": files, "wouldQuit": AppDelegate.shared.qaWouldQuit,
+                                       "ejected": qaEjected, "recoveries": rows.map { r -> [String: Any] in ["title": r.title, "detail": r.detail, "buttons": r.buttons] }]
+            var ok = true
+            if let n = step["running"] as? Int { ok = ok && ops.running.count == n }
+            if let n = step["journalFiles"] as? Int { ok = ok && files.count == n }
+            if let b = step["wouldQuit"] as? Bool { ok = ok && AppDelegate.shared.qaWouldQuit == b }
+            if let b = step["ejected"] as? Bool { ok = ok && qaEjected == b }
+            if let n = step["recoveries"] as? Int { ok = ok && rows.count == n }
+            if let text = step["detailContains"] as? String { ok = ok && rows.contains { $0.detail.contains(text) } }
+            if let want = step["buttons"] as? [String] { ok = ok && rows.first?.buttons == want }
+            if let text = step["journalContains"] as? String {
+                let all = files.compactMap { try? String(contentsOfFile: (ops.journal.folder.path as NSString).appendingPathComponent($0), encoding: .utf8) }
+                ok = ok && all.contains { $0.contains(text) }
+            }
+            seen["checked"] = step["label"] ?? ""
+            record(step, ok: ok, seen)
+            done()
+
+        case "quitAsk":
+            // Quit while transfers run, answered "wait", "cancel" or "keep" without the dialog. QA never quits:
+            // `safety` reads wouldQuit once they've stopped. "reply": now, cancel (Filee stays for now).
+            let answer = OperationCenter.WaitAnswer(rawValue: step["answer"] as? String ?? "") ?? .keep
+            AppDelegate.shared.qaWouldQuit = false
+            let reply = AppDelegate.shared.quitDecision(qaAnswer: answer)
+            let got = reply == .terminateNow ? "now" : "cancel"
+            record(step, ok: (step["reply"] as? String).map { $0 == got } ?? true, ["reply": got])
+            done()
+
+        case "ejectAsk":
+            // An eject of the volume at "root" (any folder stands for a volume here: QA never ejects), answered
+            // "wait", "cancel" or "keep". `safety` reads ejected once it would have gone ahead.
+            qaEjected = false
+            let root = (step["root"] as? String ?? "").expandingHome
+            OperationCenter.shared.whenSafeToEject(root, name: (root as NSString).lastPathComponent,
+                                                   qaAnswer: OperationCenter.WaitAnswer(rawValue: step["answer"] as? String ?? "")) { [weak self] in
+                self?.qaEjected = true
+            }
+            record(step, ok: true, ["ejectedAtOnce": qaEjected])
+            done()
+
+        case "recovery":
+            // Clicks a recovery row's button ("press": Resume, Remove Partial Copy, Forget or Later) on the row
+            // at "index" (default 0).
+            let rows = wc.transfers.qaRecoveries
+            let i = step["index"] as? Int ?? 0
+            guard i < rows.count, let press = step["press"] as? String else {
+                record(step, ok: step["press"] == nil, ["rows": rows.count])
+                done()
+                return
+            }
+            let ok = wc.transfers.qaPress(recovery: rows[i].id, press)
+            record(step, ok: ok, ["pressed": press, "title": rows[i].title, "detail": rows[i].detail])
             done()
 
         case "actionSwitches":
@@ -439,6 +529,8 @@ final class QAHarness {
                     case "searchScope": return s.searchScope == v as? String
                     case "searchEngine": return s.searchEngine == v as? String
                     case "searchLimit": return s.searchLimit == (v as? NSNumber)?.intValue
+                    case "searchContentsSwitch": return s.searchContentsSwitch == v as? Bool
+                    case "selectPatternMode": return s.selectPatternMode == v as? String
                     case "colourTheme": return s.colourTheme == v as? String
                     case "locationColours": return s.locationColours == v as? [String: String]
                     case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
@@ -446,18 +538,27 @@ final class QAHarness {
                     case "sizeThreeDigits": return s.sizeThreeDigits == v as? Bool
                     case "largeTypeFilter": return s.largeTypeFilter == v as? Bool
                     case "calmMotion": return s.calmMotion == v as? Bool
+                    case "emptyFolderHelp": return s.emptyFolderHelp == v as? Bool
+                    case "dividerGrip": return s.dividerGrip == v as? Bool
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
                     case "deleteImmediately": return s.deleteImmediately == v as? Bool
                     case "shareMenu": return s.shareMenu == v as? Bool
                     case "connectToServer": return s.connectToServer == v as? Bool
+                    case "transferRecovery": return s.transferRecovery == v as? Bool
+                    case "safeQuit": return s.safeQuit == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
                     case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
                     case "sidebarLocations": return s.sidebarLocations == v as? Bool
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
+                    case "infoChecksums": return s.infoChecksums == v as? Bool
+                    case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
+                    case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
+                    case "cloudBadges": return s.cloudBadges == v as? Bool
+                    case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     default: return true
                     }
                 }
@@ -590,6 +691,26 @@ final class QAHarness {
                 done()
             }
 
+        case "folderAccess":
+            // Per-folder access (SPEC 3.6). QA can't answer macOS's prompt, so "deny" lists a folder as macOS privacy
+            // refuses it (EPERM), "grant" keeps a folder as Grant Access… would (a security-scoped bookmark, no panel),
+            // "revoke" forgets it as Settings > Folder Access's − does. The panes then list again.
+            if let d = step["deny"] as? String { FolderModel.qaDenied.insert(canonicalFolder(d.expandingHome)) }
+            if let a = step["allow"] as? String { FolderModel.qaDenied.remove(canonicalFolder(a.expandingHome)) }
+            var ok = true
+            if let g = step["grant"] as? String {
+                let path = canonicalFolder(g.expandingHome)
+                ok = FolderGrants.shared.add(URL(fileURLWithPath: path, isDirectory: true))
+                // A granted folder is no longer refused, like a real grant.
+                FolderModel.qaDenied = FolderModel.qaDenied.filter { FolderAccess.covering($0, in: [path]) == nil }
+            }
+            if let r = step["revoke"] as? String { FolderGrants.shared.remove(canonicalFolder(r.expandingHome)) }
+            for w in AppDelegate.shared.windows {
+                for p in w.panes { p.folderModel.load(sync: true) }
+            }
+            record(step, ok: ok, ["grants": FolderGrants.shared.paths, "denied": Array(FolderModel.qaDenied)])
+            done()
+
         case "expect":
             record(step, ok: check(step), observed(step))
             done()
@@ -648,6 +769,10 @@ final class QAHarness {
             case "copy": wc.copy(nil)
             case "cut": wc.cut(nil)
             case "paste": wc.paste(nil)
+            case "clear":
+                // Another app emptied the clipboard: Paste in an empty folder goes away.
+                Clipboard.board.clearContents()
+                wc.clipboardChanged()
             default: break
             }
             record(step)
@@ -972,6 +1097,13 @@ final class QAHarness {
                           "memory_peak_mb": (Double(AppDelegate.memoryFootprintPeak()) / 1_048_576).rounded(), "launch_ms": AppDelegate.shared.launchMilliseconds])
             done()
 
+        case "dividerGrip":
+            // The pointer over the line between the panes (`hover`), or a double-click on it (`doubleClick`).
+            if let h = step["hover"] as? Bool { wc.qaDividerHover(h) }
+            if step["doubleClick"] as? Bool == true { wc.qaDividerDoubleClick() }
+            record(step)
+            done()
+
         case "dragDivider":
             // The divider between the panes, dragged (the handle's path) to `at` points from the left of the panes' room,
             // or to `fraction` of it.
@@ -1240,10 +1372,12 @@ final class QAHarness {
             done()
 
         case "messageAction":
-            // A click on the button under the empty-folder message.
+            // A click on a button under the message: `index` 0 (default) is the first, 1 the second (Paste).
             let p = pane(step)
-            let title = p.qaMessageAction
-            let ok = p.qaRunMessageAction()
+            let i = (step["index"] as? NSNumber)?.intValue ?? 0
+            let titles = p.qaMessageActions
+            let title = i < titles.count ? titles[i] : ""
+            let ok = p.qaRunMessageAction(index: i)
             record(step, ok: ok, ["action": title])
             done()
 
@@ -1254,12 +1388,68 @@ final class QAHarness {
             guard let link = links.first(where: { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.path == want }) else {
                 record(step, ok: false, ["links": links.map(\.absoluteString)]); done(); return
             }
-            let ok = InfoPanel.shared.qaClick(link)
+            var ok = InfoPanel.shared.qaClick(link)
+            // "then": a 2nd link clicked in the same main-queue turn, before any background result can arrive
+            // (Calculate then Cancel: a 48 MB checksum takes less than the 0.2 s wait).
+            if let then = step["then"] as? String {
+                if let next = InfoPanel.shared.qaLinks.first(where: { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.path == then }) {
+                    ok = InfoPanel.shared.qaClick(next) && ok
+                } else {
+                    ok = false
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 self.pane(step).folderModel.load(sync: true)
                 self.record(step, ok: ok, ["links": links.map(\.absoluteString)])
                 done()
             }
+
+        case "infoMenu":
+            // A ▾ link in Get Info ("algorithm", "access" with "who": owner, group or everyone, "executable"): its menu's
+            // titles (the checked 1 marked ✓; "titles" checks them), then "pick" chosen as a click in the open menu would.
+            let want = step["link"] as? String ?? ""
+            let who = step["who"] as? String
+            let links = InfoPanel.shared.qaLinks
+            guard let link = links.first(where: { u in
+                let c = URLComponents(url: u, resolvingAgainstBaseURL: false)
+                return c?.path == want && (who == nil || c?.queryItems?.first(where: { $0.name == "who" })?.value == who)
+            }) else {
+                record(step, ok: false, ["links": links.map(\.absoluteString)]); done(); return
+            }
+            let titles = InfoPanel.shared.qaMenuTitles(link)
+            var ok = (step["titles"] as? [String]).map { $0 == titles } ?? true
+            if let pick = step["pick"] as? String { ok = InfoPanel.shared.qaPick(link, pick) && ok }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.pane(step).folderModel.load(sync: true)
+                self.record(step, ok: ok, ["titles": titles, "mode": InfoPanel.shared.qaMode.map { String($0, radix: 8) } ?? ""])
+                done()
+            }
+
+        case "waitChecksum":
+            // Waits (up to "ms", default 15 s) for Get Info's checksum to finish. "state": done (default), failed or idle;
+            // "digest": the digest it must give.
+            let limit = (step["ms"] as? Double ?? 15000) / 1000
+            let start = ProcessInfo.processInfo.systemUptime
+            func poll() {
+                let c = InfoPanel.shared.qaChecksum
+                if c.state != "running" || ProcessInfo.processInfo.systemUptime - start > limit {
+                    var ok = c.state == (step["state"] as? String ?? "done")
+                    if let d = step["digest"] as? String { ok = ok && c.value == d }
+                    let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                    self.record(step, ok: ok, ["state": c.state, "value": c.value, "ms": ms])
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+                }
+            }
+            poll()
+
+        case "setClipboard":
+            // Text on the (private) clipboard, as a copy from another app would put it there.
+            Clipboard.board.clearContents()
+            Clipboard.board.setString((step["text"] as? String ?? "").expandingHome, forType: .string)
+            record(step)
+            done()
 
         case "cancelCut":
             // The ✕ after "N items cut" in the status bar.
@@ -1330,6 +1520,8 @@ final class QAHarness {
             let p = pane(step)
             wc.activate(pane: p.index)
             if step["path"] as? Bool == true { p.editPath() } else { p.editSearch(prefill: step["prefill"] as? String) }
+            // "contents": a click on the Names / Contents switch beside the box first.
+            if let c = step["contents"] as? Bool { clickSearchSwitch(p, contents: c) }
             guard let editor = p.pathField.currentEditor() as? NSTextView else { record(step, ok: false, ["error": "no editor"]); done(); return }
             if let t = step["text"] as? String { editor.string = t }
             _ = p.control(p.pathField, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
@@ -1337,6 +1529,51 @@ final class QAHarness {
 
         case "waitSearch":
             waitSearch(step, pane(step), done: done)
+
+        case "searchSwitch":
+            // The Names / Contents switch beside an open search box, clicked: "contents": true or false.
+            let p = pane(step)
+            let shown = !p.searchSwitch.isHidden
+            if shown { clickSearchSwitch(p, contents: step["contents"] as? Bool ?? true) }
+            // A turn later: the box must still be edited (it closed on the click once).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let ok = shown && p.editingSearch && p.pathField.currentEditor() != nil
+                self.record(step, ok: ok, ["segment": p.searchSwitch.selectedSegment, "editing": p.editingSearch,
+                                           "firstResponder": String(describing: self.wc.window?.firstResponder.map { type(of: $0) })])
+                done()
+            }
+
+        case "selectPattern":
+            // Edit > Select by Pattern…: opened if it isn't ("open": "menu" clicks the menu item, else the command),
+            // filled as typed ("text", "regex", "add", "caseSensitive"), counted, drawn ("shot", light and dark), then
+            // "apply": true clicks Select, "cancel": true clicks Cancel.
+            let p = pane(step)
+            wc.activate(pane: p.index)
+            if !SelectPatternSheet.isOpen { _ = wc.perform("selectPattern") }
+            var ok = SelectPatternSheet.isOpen
+            if let t = step["text"] as? String {
+                ok = ok && SelectPatternSheet.qaFill(t, regex: step["regex"] as? Bool == true, add: step["add"] as? Bool == true,
+                                                     caseSensitive: step["caseSensitive"] as? Bool == true)
+            }
+            let status = SelectPatternSheet.qaStatus ?? "", button = SelectPatternSheet.qaButtonTitle ?? ""
+            if let want = step["statusContains"] as? String { ok = ok && status.contains(want) }
+            if let want = step["button"] as? String { ok = ok && button == want }
+            func finish() {
+                if step["apply"] as? Bool == true { ok = SelectPatternSheet.qaApply() && ok }
+                if step["cancel"] as? Bool == true { SelectPatternSheet.qaCancel() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    self.record(step, ok: ok, ["status": status, "button": button, "selected": self.names(p.selectedItems)])
+                    done()
+                }
+            }
+            guard let name = step["shot"] as? String, let v = SelectPatternSheet.qaContentView else { return finish() }
+            for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                v.window?.appearance = NSAppearance(named: look)
+                v.layoutSubtreeIfNeeded()
+                screenshot(name + "-" + suffix, of: v, background: .windowBackgroundColor)
+            }
+            v.window?.appearance = nil
+            finish()
 
         case "contextPick":
             // A right-click menu item on the selection (or the empty area with "empty": true), picked as a click does.
@@ -1500,6 +1737,27 @@ final class QAHarness {
             NotificationCenter.default.post(name: RowProgress.changed, object: nil)
             record(step, ok: true, ["motion": Theme.motion])
             done()
+
+        case "cloudStatus":
+            // QA's stand-in for macOS's cloud keys (fixtures can't be real cloud files): "folder" counts as a cloud
+            // folder, "states" sets each name's state there (cloudOnly, synced, downloading, uploading, conflict, error,
+            // shared, local). The panes draw again, as after a reload. "calls" in expect lists what the commands asked.
+            let stub = (CloudStatusCache.shared.source as? StubCloudSource) ?? StubCloudSource()
+            let folder = (step["folder"] as? String ?? pane(step).path).expandingHome
+            stub.folders.insert(folder)
+            stub.folders.insert(canonicalFolder(folder))
+            for (name, state) in step["states"] as? [String: String] ?? [:] {
+                let status = Self.cloudState(state)
+                stub.set((folder as NSString).appendingPathComponent(name), status)
+                stub.set((canonicalFolder(folder) as NSString).appendingPathComponent(name), status)
+            }
+            if CloudStatusCache.shared.source !== stub { CloudStatusCache.shared.source = stub }
+            CloudStatusCache.shared.forgetAll()
+            for p in wc.panes { p.styleChanged() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.record(step, ["reads": CloudStatusCache.shared.readCount])
+                done()
+            }
 
         case "rowFill":
             // A copy halfway through 1 item, for its row's fill: "names" in the pane's folder and "fraction"; no fraction clears.
@@ -1674,6 +1932,71 @@ final class QAHarness {
     }
 
     /// The list's row and cells for a name in the pane's folder.
+    static func cloudState(_ s: String) -> CloudStatus {
+        switch s {
+        case "cloudOnly": return CloudStatus(isCloudOnly: true, isUploaded: true)
+        case "downloading": return CloudStatus(isCloudOnly: true, isDownloading: true, isUploaded: true)
+        case "uploading": return CloudStatus(isCurrent: true, isUploading: true)
+        case "conflict": return CloudStatus(isCurrent: true, isUploaded: true, hasConflict: true)
+        case "error": return CloudStatus(isCurrent: true, hasError: true)
+        case "shared": return CloudStatus(isCurrent: true, isUploaded: true, isShared: true)
+        case "synced": return CloudStatus(isCurrent: true, isUploaded: true)
+        default: return .local
+        }
+    }
+
+    /// Cloud status (SPEC 3): the badge each row of the list draws (name -> badge, "" for none), the tooltip of
+    /// each, what Download Now and Remove Download asked macOS for, and how many statuses were read.
+    private func checkCloud(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        if let want = step["cloudBadges"] as? [String: String] {
+            for (name, badge) in want {
+                guard let r = listRow(p, name) else { ok = false; continue }
+                let col = r.list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+                guard col >= 0, let cell = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? NameCellView else {
+                    ok = false
+                    continue
+                }
+                cell.layoutSubtreeIfNeeded()
+                let shown = cell.cloud.isHidden ? "" : (cell.cloud.badge?.rawValue ?? "")
+                ok = ok && shown == badge
+                // A badge sits after the name, inside the cell, with its tooltip.
+                if !badge.isEmpty {
+                    ok = ok && cell.cloud.toolTip == cell.cloud.badge?.title && cell.cloud.frame.maxX <= cell.bounds.width + 0.5
+                        && cell.cloud.frame.minX >= cell.name.frame.maxX
+                }
+            }
+        }
+        if let want = step["cloudCalls"] as? [String] {
+            ok = ok && ((CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? []) == want
+        }
+        if let most = step["cloudReadsAtMost"] as? Int { ok = ok && CloudStatusCache.shared.readCount <= most }
+        if let least = step["cloudReadsAtLeast"] as? Int { ok = ok && CloudStatusCache.shared.readCount >= least }
+        if let want = step["canRun"] as? [String: Bool] {
+            for (id, v) in want { ok = ok && wc.canRun(id) == v }
+        }
+        if let want = step["thumbCloud"] as? [String: String], let t = p.fileView as? ThumbnailsView {
+            let shown = t.qaCloudBadges
+            for (name, badge) in want { ok = ok && (shown[name] ?? "missing") == badge }
+        }
+        return ok
+    }
+
+    /// Every list row's badge (name -> badge), for the report.
+    private func cloudBadgesShown(_ p: PaneController) -> [String: String] {
+        guard let list = p.fileView as? ListView else { return [:] }
+        let col = list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+        guard col >= 0 else { return [:] }
+        var out: [String: String] = [:]
+        for r in 0..<min(list.outline.numberOfRows, 60) {
+            guard let node = list.outline.item(atRow: r) as? ListNode,
+                  let cell = list.outline.view(atColumn: col, row: r, makeIfNecessary: false) as? NameCellView,
+                  !cell.cloud.isHidden, let b = cell.cloud.badge else { continue }
+            out[node.item.name] = b.rawValue
+        }
+        return out
+    }
+
     private func listRow(_ p: PaneController, _ name: String) -> (row: FileRowView, index: Int, list: ListView)? {
         guard let list = p.fileView as? ListView else { return nil }
         guard let i = (0..<list.outline.numberOfRows).first(where: { (list.outline.item(atRow: $0) as? ListNode)?.item.name == name }),
@@ -1854,6 +2177,9 @@ final class QAHarness {
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
                 "sidebarSections": wc.sidebar.qaSections,
+                "cloudReads": CloudStatusCache.shared.readCount,
+                "cloudCalls": (CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? [],
+                "cloudBadges": cloudBadgesShown(p),
                 "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
@@ -1868,6 +2194,7 @@ final class QAHarness {
         if let e = step["exists"] as? [String] { ok = ok && e.allSatisfy { FileManager.default.fileExists(atPath: $0.expandingHome) } }
         ok = ok && checkPanePolish(step, p)
         ok = ok && checkNavigation(step, p)
+        ok = ok && checkCloud(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }
         if let s = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == s }
@@ -1965,6 +2292,12 @@ final class QAHarness {
         if let s = step["countLacks"] as? String { ok = ok && !p.countLabel.stringValue.contains(s) }
         if let s = step["messageContains"] as? String { ok = ok && !p.messageLabel.isHidden && p.messageLabel.stringValue.contains(s) }
         if let s = step["infoContains"] as? [String] { ok = ok && s.allSatisfy { InfoPanel.shared.shownText.contains($0) } }
+        if let s = step["infoLacks"] as? [String] { ok = ok && !s.contains { InfoPanel.shared.shownText.contains($0) } }
+        if let m = step["infoMode"] as? String { ok = ok && InfoPanel.shared.qaMode.map { String($0, radix: 8) } == m }
+        if let pair = step["modeOnDisk"] as? [String], pair.count == 2 {
+            // [path, octal]: the mode of the file itself, read back from the disk.
+            ok = ok && FileOps.mode(pair[0].expandingHome).map { String($0.bits, radix: 8) } == pair[1]
+        }
         if step["openWithMenu"] as? Bool == true {
             // The context menu's Open With submenu: the default app first, each app once and with its icon, then Other….
             let menu = wc.contextMenu(for: p.selectedItems, in: p)
@@ -1996,6 +2329,8 @@ final class QAHarness {
                 case "searchScope": ok = ok && st.searchScope == v as? String
                 case "searchEngine": ok = ok && st.searchEngine == v as? String
                 case "searchLimit": ok = ok && st.searchLimit == (v as? NSNumber)?.intValue
+                case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
+                case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
                 default: ok = false
                 }
             }
@@ -2004,6 +2339,13 @@ final class QAHarness {
         if let e = step["searchEngine"] as? String { ok = ok && p.folderModel.diskSearch?.engine.rawValue == e }
         if let t = step["searchText"] as? String { ok = ok && p.folderModel.search?.text == t }
         if let e = step["searchEditing"] as? Bool { ok = ok && p.editingSearch == e && p.pathField.isEditable == e }
+        if let v = step["searchSwitchShown"] as? Bool {
+            // Shown: beside the box, inside the pane, not over the field.
+            let f = p.searchSwitch.frame
+            ok = ok && p.searchSwitch.isHidden == !v
+                && (!v || (f.width > 60 && f.maxX <= p.container.bounds.width && f.minX >= p.pathField.frame.maxX))
+        }
+        if let v = step["searchSwitchSegment"] as? Int { ok = ok && p.searchSwitch.selectedSegment == v }
         if let f = step["fieldContains"] as? String { ok = ok && !p.pathField.isHidden && p.pathField.stringValue.contains(f) }
         if let c = step["listColumns"] as? [String], let list = p.fileView as? ListView {
             ok = ok && list.outline.tableColumns.map(\.identifier.rawValue) == c
@@ -2126,6 +2468,12 @@ final class QAHarness {
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
         if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
+        if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
+        if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }
+        if let inside = step["messageButtonsInside"] as? Bool { ok = ok && p.qaMessageButtonsInside == inside }
+        if let on = step["dividerGrip"] as? Bool { ok = ok && (wc.qaDividerGrip != nil) == on }
+        if step["dividerGripPlaced"] as? Bool == true { ok = ok && wc.qaDividerGripPlaced }
+        if let hot = step["dividerGripHot"] as? Bool { ok = ok && wc.qaDividerGripHot == hot }
         if let c = step["cutChip"] as? String {
             ok = ok && (c.isEmpty ? wc.statusBar.cutLabel.isHidden : (!wc.statusBar.cutLabel.isHidden && wc.statusBar.cutLabel.stringValue.contains(c)))
         }
@@ -2197,6 +2545,17 @@ final class QAHarness {
             // Point size -> the weight drawn at it ({"16": "bold", "24": "regular"}).
             ok = ok && want.allSatisfy { k, w in Double(k).map { Icons.weight(for: CGFloat($0)) == w } ?? false }
         }
+        // Per-folder access (SPEC 3.6): why the pane's folder isn't listed, the folders
+        // kept in state.json, the link Open Privacy Settings opened.
+        if let r = step["refusal"] as? String { ok = ok && (p.folderModel.refusal?.rawValue ?? "") == r }
+        if let want = step["grants"] as? [String] {
+            ok = ok && FolderGrants.shared.paths == want.map { canonicalFolder($0.expandingHome) }
+                && Set(AppDelegate.shared.state.folderGrants.keys) == Set(FolderGrants.shared.paths)
+        }
+        if let u = step["privacyURL"] as? String { ok = ok && FolderGrants.qaOpenedURL == u }
+        if let want = step["settingsAccessRows"] as? [String] {
+            ok = ok && SettingsWindowController.shared.qaAccessRows == want.map { canonicalFolder($0.expandingHome) }
+        }
         return ok
     }
 
@@ -2252,6 +2611,12 @@ final class QAHarness {
             "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
         ]
         return map[key] ?? 0
+    }
+
+    /// The Names / Contents switch, clicked: its segment set and its action sent, as a click does.
+    private func clickSearchSwitch(_ p: PaneController, contents: Bool) {
+        p.searchSwitch.selectedSegment = contents ? 1 : 0
+        if let action = p.searchSwitch.action { NSApp.sendAction(action, to: p.searchSwitch.target, from: p.searchSwitch) }
     }
 
     /// "target": "info" draws the Get Info panel, "settings" the Settings window, "rename" the Batch Rename sheet,

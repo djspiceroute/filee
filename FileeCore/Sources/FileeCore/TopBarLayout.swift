@@ -88,6 +88,11 @@ public enum TopBarLayout {
         Group(id: "hidden", label: "Invisible Files", style: .momentary, items: [
             Item("toggleHidden", "eye.slash", "Invisible", "Show or hide invisible files (⇧⌘I)", toggle: true),
         ]),
+        // Cloud folders (SPEC 3, Cloud status): greyed outside them. Remove Download never deletes: macOS frees the copy.
+        Group(id: "cloud", label: "Cloud", style: .momentary, items: [
+            Item("cloudDownload", "icloud.and.arrow.down", "Download", "Download now: keep a copy of the selection on this Mac"),
+            Item("cloudRemoveDownload", "xmark.icloud", "Remove Download", "Remove download: free the space, the files stay in the cloud"),
+        ]),
     ]
 
     /// Toolbar item identifiers that aren't groups: the folder title, the filter field, AppKit's flexible space.

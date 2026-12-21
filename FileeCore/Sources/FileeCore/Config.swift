@@ -71,6 +71,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var searchEngine: String
     /// Results shown at most (1,000 to 20,000): the count says when there are more.
     public var searchLimit: Int
+    /// The search field's Names / Contents switch (roadmap item 5): Contents sends plain words as `text:`.
+    public var searchContentsSwitch: Bool
+    /// Edit > Select by Pattern… starts with "wildcard" (`*.pdf`) or "regex" (a regular expression).
+    public var selectPatternMode: String
     /// "accent" (default): the macOS accent colour everywhere. "location": each pane takes the colour of its folder or
     /// volume (LocationColours). Not state.json's `theme`, which is light or dark.
     public var colourTheme: String
@@ -89,6 +93,11 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Calm motion (150 ms, no bounce): a dragged row lifts, the spring-loading ring pulses, a copied row fills with
     /// the copy's progress. Always off while System Settings > Accessibility > Display > Reduce motion is on.
     public var calmMotion: Bool
+    /// An empty folder shows an icon, "Drop files here, or" and 2 buttons: New Folder, and Paste (N items) while the
+    /// clipboard holds files. Off: "Empty folder" and New Folder alone.
+    public var emptyFolderHelp: Bool
+    /// 3 dots in the middle of the line between the 2 panes: it can be dragged (↔), a double-click splits 50/50.
+    public var dividerGrip: Bool
     /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
     public var iconSet: String
     /// Phosphor's weight: "auto" (default: Bold at 16 points and below, Regular above), "regular" or "bold".
@@ -99,12 +108,25 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The top bar (Window > toolbar): words under its icons ("Icon and Text"). Off: icons only, each with its tooltip.
     /// The toolbar's own right-click menu (Icon Only, Icon and Text) writes it too.
     public var toolbarLabels: Bool
+    /// Get Info's Checksum row: a digest worked out only when asked (a click on Calculate), with Copy and a match
+    /// against the clipboard. Off: no row.
+    public var infoChecksums: Bool
+    /// The digest Get Info works out first: "sha256" (default), "sha1" or "md5". The row's ▾ menu picks another.
+    public var infoChecksumAlgorithm: String
+    /// Get Info's Permissions rows (Owner, Group, Everyone) can be changed with a click: that 1 item's mode, never what
+    /// is inside a folder, never ownership or ACLs, with Undo. Off: the permissions are shown, not edited.
+    public var infoEditPermissions: Bool
     /// File > Delete Immediately (⌥⌘⌫) and its right-click item. It always asks first, Cancel being the default; off: hidden.
     public var deleteImmediately: Bool
     /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
     public var shareMenu: Bool
     /// Go > Connect to Server… (⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
     public var connectToServer: Bool
+    /// Transfers (SPEC 5.6): each copy and move keeps a record in `run/journal/`; after a crash the next launch
+    /// offers to remove the half-copied item or resume.
+    public var transferRecovery: Bool
+    /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
+    public var safeQuit: Bool
     /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
@@ -118,6 +140,12 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sidebarRecent: Bool
     /// The sidebar's Tags section: Finder's 7 tag colours; a click lists the files with that tag (Spotlight).
     public var sidebarTags: Bool
+    /// Cloud folders (iCloud Drive and every File Provider cloud: Dropbox, Google Drive, OneDrive…): a badge after the
+    /// name says cloud-only, downloading, uploading, in conflict, failing or shared (SPEC 3, Cloud status).
+    public var cloudBadges: Bool
+    /// Download Now and Remove Download in the right-click menu, the File menu and the top bar. Remove Download only
+    /// frees the local copy (macOS evicts it); it never deletes the file.
+    public var cloudDownloads: Bool
 
     public init() {
         fontName = "System"
@@ -156,6 +184,8 @@ public struct Settings: Codable, Equatable, Sendable {
         searchScope = "mac"
         searchEngine = "spotlight"
         searchLimit = 5000
+        searchContentsSwitch = true
+        selectPatternMode = "wildcard"
         colourTheme = "accent"
         locationColours = [:]
         openZipsInFilee = true
@@ -163,19 +193,28 @@ public struct Settings: Codable, Equatable, Sendable {
         sizeThreeDigits = true
         largeTypeFilter = true
         calmMotion = true
+        emptyFolderHelp = true
+        dividerGrip = true
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
         deleteImmediately = true
         shareMenu = true
         connectToServer = true
+        transferRecovery = true
+        safeQuit = true
         driveBar = true
         pathFolderMenus = true
         sidebarLocations = true
         locationProviderIcons = false
         sidebarRecent = true
         sidebarTags = true
+        cloudBadges = true
+        cloudDownloads = true
         toolbarLabels = false
+        infoChecksums = true
+        infoChecksumAlgorithm = ChecksumAlgorithm.sha256.rawValue
+        infoEditPermissions = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -213,6 +252,8 @@ public struct Settings: Codable, Equatable, Sendable {
         searchScope = ["mac", "home", "folder"].contains(scope ?? "") ? scope! : d.searchScope
         searchEngine = try c.decodeIfPresent(String.self, forKey: .searchEngine) == "walk" ? "walk" : d.searchEngine
         searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
+        searchContentsSwitch = try c.decodeIfPresent(Bool.self, forKey: .searchContentsSwitch) ?? d.searchContentsSwitch
+        selectPatternMode = try c.decodeIfPresent(String.self, forKey: .selectPatternMode) == "regex" ? "regex" : d.selectPatternMode
         colourTheme = try c.decodeIfPresent(String.self, forKey: .colourTheme) == "location" ? "location" : d.colourTheme
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
@@ -220,6 +261,8 @@ public struct Settings: Codable, Equatable, Sendable {
         sizeThreeDigits = try c.decodeIfPresent(Bool.self, forKey: .sizeThreeDigits) ?? d.sizeThreeDigits
         largeTypeFilter = try c.decodeIfPresent(Bool.self, forKey: .largeTypeFilter) ?? d.largeTypeFilter
         calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
+        emptyFolderHelp = try c.decodeIfPresent(Bool.self, forKey: .emptyFolderHelp) ?? d.emptyFolderHelp
+        dividerGrip = try c.decodeIfPresent(Bool.self, forKey: .dividerGrip) ?? d.dividerGrip
         iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
@@ -227,13 +270,21 @@ public struct Settings: Codable, Equatable, Sendable {
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
         shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
+        transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
+        safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
         pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations
         locationProviderIcons = try c.decodeIfPresent(Bool.self, forKey: .locationProviderIcons) ?? d.locationProviderIcons
         sidebarRecent = try c.decodeIfPresent(Bool.self, forKey: .sidebarRecent) ?? d.sidebarRecent
         sidebarTags = try c.decodeIfPresent(Bool.self, forKey: .sidebarTags) ?? d.sidebarTags
+        cloudBadges = try c.decodeIfPresent(Bool.self, forKey: .cloudBadges) ?? d.cloudBadges
+        cloudDownloads = try c.decodeIfPresent(Bool.self, forKey: .cloudDownloads) ?? d.cloudDownloads
         toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
+        infoChecksums = try c.decodeIfPresent(Bool.self, forKey: .infoChecksums) ?? d.infoChecksums
+        let algorithm = try c.decodeIfPresent(String.self, forKey: .infoChecksumAlgorithm)
+        infoChecksumAlgorithm = ChecksumAlgorithm(rawValue: algorithm ?? "")?.rawValue ?? d.infoChecksumAlgorithm
+        infoEditPermissions = try c.decodeIfPresent(Bool.self, forKey: .infoEditPermissions) ?? d.infoEditPermissions
     }
 
     public static var fileText: String {
@@ -246,13 +297,17 @@ public struct Settings: Codable, Equatable, Sendable {
         // jumps: ⌘J then the letter goes to the folder. defaultView: list, columns or thumbnails.
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
+        // searchContentsSwitch: the Names / Contents switch on the search field. selectPatternMode: wildcard or regex.
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
+        // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
         // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
+        // cloudBadges, cloudDownloads: cloud status badges and Download Now / Remove Download (Settings > Cloud).
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
+        // infoChecksums, infoChecksumAlgorithm (sha256, sha1 or md5), infoEditPermissions: Get Info (Settings > Features).
 
         """ + body + "\n"
     }
@@ -314,6 +369,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var panelSizes: [String: String]
     /// The drive bar: the last folder each volume showed, by mount point (VolumeMemory).
     public var volumeFolders: [String: String]
+    /// Folders granted with Grant Access… (FolderAccess): absolute path -> security-scoped bookmark.
+    public var folderGrants: [String: Data]
 
     public init() {
         frame = nil
@@ -336,6 +393,7 @@ public struct AppState: Codable, Equatable, Sendable {
         recentServers = []
         panelSizes = [:]
         volumeFolders = [:]
+        folderGrants = [:]
     }
 
     public init(from decoder: Decoder) throws {
@@ -361,6 +419,7 @@ public struct AppState: Codable, Equatable, Sendable {
         recentServers = try c.decodeIfPresent([String].self, forKey: .recentServers) ?? d.recentServers
         panelSizes = try c.decodeIfPresent([String: String].self, forKey: .panelSizes) ?? d.panelSizes
         volumeFolders = try c.decodeIfPresent([String: String].self, forKey: .volumeFolders) ?? d.volumeFolders
+        folderGrants = (try? c.decodeIfPresent([String: Data].self, forKey: .folderGrants)) ?? d.folderGrants
     }
 }
 
@@ -372,6 +431,8 @@ public final class ConfigStore: @unchecked Sendable {
     public var actionsURL: URL { home.appendingPathComponent("actions.json") }
     public var stateURL: URL { home.appendingPathComponent("state.json") }
     public var logsURL: URL { home.appendingPathComponent("logs") }
+    /// Running copies and moves, for recovery after a crash (SPEC 5.6).
+    public var journalURL: URL { home.appendingPathComponent("run/journal") }
 
     public init(home: URL? = nil) {
         if let home {

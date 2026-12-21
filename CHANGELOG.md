@@ -17,6 +17,21 @@ this file is the human-readable summary of it.
   and pop-up menus. **Quick Look Markdown**: a QA check that the side preview
   shows a .md file and that Quick Look draws it as Markdown on 27.3.
   `qa.py --only macos27` and `--only macos27-fallback`.
+- **Edit > Select by Pattern…** (⌃⌘A, also on the empty-space right-click):
+  wildcards (`*.pdf`, `*.jpg; *.png`) or a regular expression, Case sensitive,
+  Add to selection, and the count as you type. Slow regular expressions stop
+  within 1 s instead of hanging. **Edit > Invert Selection** joins it.
+  Settings > Browser: which kind it starts with.
+- **Names / Contents** switch beside the search box: Contents looks for the
+  words inside files (the same as `text:word`), and explains when Spotlight
+  doesn't index the folder, with Search Names Instead. Settings > Search turns
+  the switch off. `qa.py --only select`.
+- **`./release.sh`** makes a release DMG (`build/release/Filee-<version>.dmg`,
+  with a `.sha256` and `release.json`). With a Developer ID and a `notarytool`
+  keychain profile it signs, notarises and staples the app and the DMG and
+  checks them with Gatekeeper; without one it makes an ad hoc DMG and says so.
+  `--check` reports what's set up. `release_test.py` tests the Developer ID
+  path with fake Apple tools; CI runs it and an ad hoc release of each build.
 - **Go > Connect to Server…** is now ⌘K, as in Finder. The command palette
   moved from ⌘K to ⇧⌘P (it was free); ⇧⌘P in the palette closes it again.
 - QA memory budgets now check the memory Filee holds: the footprint without

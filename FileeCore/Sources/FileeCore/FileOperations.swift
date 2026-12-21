@@ -215,8 +215,10 @@ public enum FileOps {
     // MARK: Move, rename, trash, create
 
     /// Moves 1 item to `destination` (full target path). Same volume: a rename. Else copy, then delete.
+    /// `willRemoveSource` runs once the copy to another volume is complete, before the original is removed
+    /// (the transfer journal's boundary: SPEC 5.6). The original is never removed before its copy is whole.
     public static func moveItem(_ source: String, to destination: String, cancel: CancelToken? = nil,
-                                progress: ((Int64) -> Void)? = nil) throws {
+                                progress: ((Int64) -> Void)? = nil, willRemoveSource: (() -> Void)? = nil) throws {
         if destination == source { return }
         if destination.hasPrefix(source + "/") { throw OperationError.intoItself((source as NSString).lastPathComponent) }
         if sameVolume(source, (destination as NSString).deletingLastPathComponent) {
@@ -228,6 +230,7 @@ public enum FileOps {
             return
         }
         try copyItem(source, to: destination, cancel: cancel, progress: progress)
+        willRemoveSource?()
         do {
             try fm.removeItem(atPath: source)
         } catch {

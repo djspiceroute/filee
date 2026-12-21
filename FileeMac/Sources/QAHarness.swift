@@ -430,6 +430,9 @@ final class QAHarness {
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
+                    case "infoChecksums": return s.infoChecksums == v as? Bool
+                    case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
+                    case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
                     default: return true
                     }
                 }
@@ -1130,6 +1133,53 @@ final class QAHarness {
                 self.record(step, ok: ok, ["links": links.map(\.absoluteString)])
                 done()
             }
+
+        case "infoMenu":
+            // A ▾ link in Get Info ("algorithm", "access" with "who": owner, group or everyone, "executable"): its menu's
+            // titles (the checked 1 marked ✓; "titles" checks them), then "pick" chosen as a click in the open menu would.
+            let want = step["link"] as? String ?? ""
+            let who = step["who"] as? String
+            let links = InfoPanel.shared.qaLinks
+            guard let link = links.first(where: { u in
+                let c = URLComponents(url: u, resolvingAgainstBaseURL: false)
+                return c?.path == want && (who == nil || c?.queryItems?.first(where: { $0.name == "who" })?.value == who)
+            }) else {
+                record(step, ok: false, ["links": links.map(\.absoluteString)]); done(); return
+            }
+            let titles = InfoPanel.shared.qaMenuTitles(link)
+            var ok = (step["titles"] as? [String]).map { $0 == titles } ?? true
+            if let pick = step["pick"] as? String { ok = InfoPanel.shared.qaPick(link, pick) && ok }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.pane(step).folderModel.load(sync: true)
+                self.record(step, ok: ok, ["titles": titles, "mode": InfoPanel.shared.qaMode.map { String($0, radix: 8) } ?? ""])
+                done()
+            }
+
+        case "waitChecksum":
+            // Waits (up to "ms", default 15 s) for Get Info's checksum to finish. "state": done (default), failed or idle;
+            // "digest": the digest it must give.
+            let limit = (step["ms"] as? Double ?? 15000) / 1000
+            let start = ProcessInfo.processInfo.systemUptime
+            func poll() {
+                let c = InfoPanel.shared.qaChecksum
+                if c.state != "running" || ProcessInfo.processInfo.systemUptime - start > limit {
+                    var ok = c.state == (step["state"] as? String ?? "done")
+                    if let d = step["digest"] as? String { ok = ok && c.value == d }
+                    let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                    self.record(step, ok: ok, ["state": c.state, "value": c.value, "ms": ms])
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+                }
+            }
+            poll()
+
+        case "setClipboard":
+            // Text on the (private) clipboard, as a copy from another app would put it there.
+            Clipboard.board.clearContents()
+            Clipboard.board.setString((step["text"] as? String ?? "").expandingHome, forType: .string)
+            record(step)
+            done()
 
         case "cancelCut":
             // The ✕ after "N items cut" in the status bar.
@@ -1835,6 +1885,12 @@ final class QAHarness {
         if let s = step["countLacks"] as? String { ok = ok && !p.countLabel.stringValue.contains(s) }
         if let s = step["messageContains"] as? String { ok = ok && !p.messageLabel.isHidden && p.messageLabel.stringValue.contains(s) }
         if let s = step["infoContains"] as? [String] { ok = ok && s.allSatisfy { InfoPanel.shared.shownText.contains($0) } }
+        if let s = step["infoLacks"] as? [String] { ok = ok && !s.contains { InfoPanel.shared.shownText.contains($0) } }
+        if let m = step["infoMode"] as? String { ok = ok && InfoPanel.shared.qaMode.map { String($0, radix: 8) } == m }
+        if let pair = step["modeOnDisk"] as? [String], pair.count == 2 {
+            // [path, octal]: the mode of the file itself, read back from the disk.
+            ok = ok && FileOps.mode(pair[0].expandingHome).map { String($0.bits, radix: 8) } == pair[1]
+        }
         if step["openWithMenu"] as? Bool == true {
             // The context menu's Open With submenu: the default app first, each app once and with its icon, then Other….
             let menu = wc.contextMenu(for: p.selectedItems, in: p)

@@ -8,7 +8,7 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 
 ```
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
-                  undo records), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
+                  undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), FileMode (Get Info's permission edits), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
                   Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
@@ -69,6 +69,7 @@ comes from `volumeIcons` in `settings.json`.
 ./build.sh --install      # also copy it to /Applications/Filee.app (quits a running Filee first)
 ./build.sh --test         # run the FileeCore unit tests first
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
+python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)

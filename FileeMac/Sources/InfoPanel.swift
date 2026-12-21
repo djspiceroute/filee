@@ -18,13 +18,38 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     /// The items shown: what the links at the bottom act on.
     private var paths: [String] = []
 
+    /// 1 item shown: its path, whether it's a regular file (it has a checksum) or a folder (x follows read).
+    private var single: (path: String, isFile: Bool, isFolder: Bool, isLink: Bool)?
+    /// The single item's mode and owners, from the stat on the main thread; nil for a selection of several.
+    private var mode: FileMode?
+    private var ownerName = ""
+    private var groupName = ""
+    private var ownerID: Int?
+
+    /// The Checksum row (SPEC 3, Get Info): worked out only when asked, on a background queue, cancelled by a new Get Info.
+    private enum ChecksumState: Equatable {
+        case idle
+        case running(Double)
+        case done(String)
+        case failed(String)
+    }
+    private var checksumAlgorithm = ChecksumAlgorithm.sha256
+    private var checksum = ChecksumState.idle
+    private var checksumToken = CancelToken()
+    private var checksumGen = 0
+    /// The last check of the digest against the clipboard: true matches, false differs, nil the clipboard has no digest.
+    private var clipboardMatch: Bool??
+
     /// The rows in the order they show. A row shows once it has a value.
     private static let order = [
         "Items", "Kind", "Where", "Size", "On disk", "Files", "Folders",
         "Created", "Modified", "Added", "Last opened",
         "Dimensions", "Video", "Duration", "Pages", "Camera", "Taken", "Version",
-        "Opens with", "Tags", "Where from", "Points to", "Permissions", "Flags", "Volume",
+        "Opens with", "Tags", "Where from", "Points to", "Checksum", "Permissions", "Owner", "Group", "Everyone",
+        "Executable", "Flags", "Volume",
     ]
+    /// Rows drawn from the panel's own state (links and menus), not from `values`.
+    private static let richRows: Set<String> = ["Checksum", "Owner", "Group", "Everyone", "Executable"]
     private static let calculating = "Calculating…"
     /// Get Info's smallest size: the labels and a short value still fit on 1 line.
     static let minSize = NSSize(width: 320, height: 240)
@@ -65,6 +90,11 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         token.cancel()
         token = CancelToken()
         values = [:]
+        resetChecksum()
+        checksumAlgorithm = ChecksumAlgorithm(rawValue: Theme.settings.infoChecksumAlgorithm) ?? .sha256
+        single = items.count == 1 ? (items[0].path, items[0].kind == .file, items[0].kind == .directory, items[0].kind == .symlink) : nil
+        mode = nil
+        ownerID = nil
         title = items.count == 1 ? items[0].name : Format.items(items.count)
         paths = items.map(\.path)
         if items.count == 1 { fillOne(items[0]) } else { fillMany(items) }
@@ -93,8 +123,14 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         if let c = attrs[.creationDate] as? Date { values["Created"] = Format.fullDate(c.timeIntervalSince1970) }
         if let m = attrs[.modificationDate] as? Date { values["Modified"] = Format.fullDate(m.timeIntervalSince1970) }
         if it.added > 0 { values["Added"] = Format.fullDate(it.added) }
-        if let p = attrs[.posixPermissions] as? Int {
-            values["Permissions"] = "\(Self.mode(p, folder: it.kind == .directory)) (\(String(format: "%o", p))) · \(attrs[.ownerAccountName] as? String ?? "")"
+        // The full mode (special bits too), without following a link: attributesOfItem's posixPermissions drops nothing
+        // there, but lstat is what setMode reads back.
+        if let m = FileOps.mode(it.path) ?? (attrs[.posixPermissions] as? Int).map({ FileMode($0) }) {
+            mode = m
+            ownerName = attrs[.ownerAccountName] as? String ?? ""
+            groupName = attrs[.groupOwnerAccountName] as? String ?? ""
+            ownerID = (attrs[.ownerAccountID] as? NSNumber)?.intValue
+            values["Permissions"] = Self.modeText(m, folder: it.kind == .directory)
         }
         var flags: [String] = []
         if attrs[.immutable] as? Bool == true { flags.append("Locked") }
@@ -238,11 +274,219 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         }
     }
 
-    /// "drwxr-xr-x" from the POSIX mode bits.
-    private static func mode(_ p: Int, folder: Bool) -> String {
-        let chars = Array("rwxrwxrwx")
-        let bits = (0..<9).map { p & (1 << (8 - $0)) != 0 ? chars[$0] : "-" }
-        return (folder ? "d" : "-") + String(bits)
+    /// "drwxr-xr-x (755)".
+    private static func modeText(_ m: FileMode, folder: Bool) -> String { "\(m.symbolic(folder: folder)) (\(m.octal))" }
+
+    // MARK: Checksum
+
+    private func resetChecksum() {
+        checksumGen += 1
+        checksumToken.cancel()
+        checksumToken = CancelToken()
+        checksum = .idle
+        clipboardMatch = nil
+    }
+
+    private var showsChecksum: Bool { Theme.settings.infoChecksums && single?.isFile == true }
+
+    /// Works out the digest off the main thread; progress every 0.1 s. A new Get Info or a Cancel stops it between chunks.
+    func startChecksum() {
+        guard showsChecksum, let path = single?.path else { return }
+        resetChecksum()
+        checksum = .running(0)
+        render()
+        let gen = checksumGen, token = checksumToken, algorithm = checksumAlgorithm
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result: ChecksumState
+            do {
+                let digest = try Checksum.file(path, algorithm: algorithm, cancelled: { token.isCancelled }, progress: { done, size in
+                    let f = size > 0 ? Double(done) / Double(size) : 1
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, gen == self.checksumGen, case .running = self.checksum else { return }
+                        self.checksum = .running(f)
+                        self.render()
+                    }
+                })
+                result = .done(digest)
+            } catch ChecksumError.cancelled {
+                result = .idle
+            } catch {
+                result = .failed(error.localizedDescription)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, gen == self.checksumGen else { return }
+                self.checksum = result
+                if case .done = result { self.compareWithClipboard(quiet: true) }
+                self.render()
+            }
+        }
+    }
+
+    private func cancelChecksum() {
+        resetChecksum()
+        render()
+    }
+
+    /// The digest against the clipboard's text. `quiet`: right after a calculation, a clipboard with no digest shows nothing.
+    private func compareWithClipboard(quiet: Bool) {
+        guard case .done(let digest) = checksum else { return }
+        let match = Checksum.matches(digest, clipboard: Clipboard.board.string(forType: .string) ?? "")
+        clipboardMatch = quiet && match == nil ? nil : .some(match)
+    }
+
+    // MARK: Permissions
+
+    private var readOnly: Bool { ProcessInfo.processInfo.environment["FILEE_READONLY"] == "1" }
+
+    /// Whether the Permissions rows take clicks: the setting, 1 item that isn't a link, and an owner who is us (or root).
+    private var editsPermissions: Bool {
+        guard Theme.settings.infoEditPermissions, let single, !single.isLink, mode != nil, !readOnly else { return false }
+        let uid = Int(getuid())
+        return uid == 0 || ownerID == nil || ownerID == uid
+    }
+
+    /// The mode as it is on disk now: an Undo (⌘Z) or another app may have changed it since the panel opened.
+    private func refreshMode() {
+        guard let path = single?.path, mode != nil, let now = FileOps.mode(path), now != mode else { return }
+        mode = now
+        values["Permissions"] = Self.modeText(now, folder: single?.isFolder == true)
+        render()
+    }
+
+    private func setMode(_ new: FileMode) {
+        guard let path = single?.path, let old = mode, new != old else { return }
+        guard OperationCenter.shared.setMode(path, new) != nil else { return }
+        mode = FileOps.mode(path) ?? new
+        if let m = mode { values["Permissions"] = Self.modeText(m, folder: single?.isFolder == true) }
+        render()
+    }
+
+    @objc private func pickAccess(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2, let who = Int(pair[0]).flatMap({ FileMode.Who(rawValue: $0) }),
+              let access = PermissionAccess(rawValue: pair[1]) else { return }
+        refreshMode()
+        guard let m = mode else { return }
+        setMode(m.setting(access, for: who, folder: single?.isFolder == true))
+    }
+
+    @objc private func pickExecutable(_ sender: NSMenuItem) {
+        refreshMode()
+        guard let m = mode else { return }
+        setMode(m.settingExecutable(sender.tag == 1))
+    }
+
+    @objc private func pickAlgorithm(_ sender: NSMenuItem) {
+        guard let a = (sender.representedObject as? String).flatMap({ ChecksumAlgorithm(rawValue: $0) }) else { return }
+        checksumAlgorithm = a
+        // Picking 1 is asking for it.
+        startChecksum()
+    }
+
+    /// The menu a ▾ link opens: algorithms, an access level, or executable.
+    private func menu(for url: URL) -> NSMenu? {
+        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        refreshMode()
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        switch parts?.path ?? "" {
+        case "algorithm":
+            for a in ChecksumAlgorithm.allCases {
+                let item = NSMenuItem(title: a.title, action: #selector(pickAlgorithm(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = a.rawValue
+                item.state = a == checksumAlgorithm ? .on : .off
+                menu.addItem(item)
+            }
+        case "access":
+            guard let raw = parts?.queryItems?.first(where: { $0.name == "who" })?.value,
+                  let who = FileMode.Who.allCases.first(where: { "\($0)" == raw }), let m = mode else { return nil }
+            // Write only is a folder's drop box; a file has no use for it (Finder doesn't offer it either).
+            for a in PermissionAccess.allCases where a != .writeOnly || single?.isFolder == true || m.access(who) == .writeOnly {
+                let item = NSMenuItem(title: a.title, action: #selector(pickAccess(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = ["\(who.rawValue)", a.rawValue]
+                item.state = m.access(who) == a ? .on : .off
+                menu.addItem(item)
+            }
+        case "executable":
+            guard let m = mode else { return nil }
+            for (title, tag) in [("Yes: runs as a program", 1), ("No", 0)] {
+                let item = NSMenuItem(title: title, action: #selector(pickExecutable(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = tag
+                item.state = m.isExecutable == (tag == 1) ? .on : .off
+                menu.addItem(item)
+            }
+        default: return nil
+        }
+        return menu
+    }
+
+    /// Opens a ▾ link's menu under the link's text.
+    private func popMenu(_ menu: NSMenu, at charIndex: Int) {
+        var point = text.convert(text.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        if let lm = text.layoutManager, let tc = text.textContainer, charIndex < (text.textStorage?.length ?? 0) {
+            let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: charIndex, length: 1), actualCharacterRange: nil)
+            let rect = lm.boundingRect(forGlyphRange: glyphs, in: tc)
+            point = NSPoint(x: rect.minX + text.textContainerOrigin.x, y: rect.maxY + text.textContainerOrigin.y + 2)
+        }
+        menu.popUp(positioning: nil, at: point, in: text)
+    }
+
+    // MARK: Rich rows
+
+    private func link(_ path: String, _ query: [String: String] = [:]) -> URL {
+        var c = URLComponents()
+        c.scheme = "filee-info"
+        c.path = path
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        return c.url!
+    }
+
+    /// A row drawn from state: pieces of text, each with an optional link, colour and font. Nil hides the row.
+    private func richValue(_ k: String) -> [(String, URL?, NSColor?, NSFont?)]? {
+        let dot: (String, URL?, NSColor?, NSFont?) = ("  ·  ", nil, Theme.muted, nil)
+        switch k {
+        case "Checksum":
+            guard showsChecksum else { return nil }
+            let name: (String, URL?, NSColor?, NSFont?) = ("\(checksumAlgorithm.title) ▾", link("algorithm"), nil, nil)
+            switch checksum {
+            case .idle:
+                return [name, dot, ("Calculate", link("checksum"), nil, Theme.ui(12.5, weight: .semibold))]
+            case .running(let f):
+                return [name, dot, ("Calculating… \(Int((f * 100).rounded(.down)))%", nil, Theme.muted, nil), dot, ("Cancel", link("cancelChecksum"), nil, nil)]
+            case .failed(let why):
+                return [name, dot, (why, nil, .systemOrange, nil), dot, ("Try Again", link("checksum"), nil, nil)]
+            case .done(let digest):
+                var out: [(String, URL?, NSColor?, NSFont?)] = [name, ("\u{2028}", nil, nil, nil),
+                    (digest, nil, nil, .monospacedSystemFont(ofSize: 11.5, weight: .regular)), ("\u{2028}", nil, nil, nil),
+                    ("Copy", link("copyChecksum"), nil, nil), dot, ("Compare with Clipboard", link("compare"), nil, nil)]
+                switch clipboardMatch {
+                case .some(.some(true)): out += [dot, ("✓ Matches the clipboard", nil, .systemGreen, Theme.ui(12.5, weight: .semibold))]
+                case .some(.some(false)): out += [dot, ("✗ Doesn't match the clipboard", nil, .systemRed, Theme.ui(12.5, weight: .semibold))]
+                case .some(.none): out += [dot, ("No \(checksumAlgorithm.title) on the clipboard", nil, Theme.muted, nil)]
+                case .none: break
+                }
+                return out
+            }
+        case "Owner", "Group", "Everyone":
+            guard let m = mode else { return nil }
+            let who: FileMode.Who = k == "Owner" ? .owner : k == "Group" ? .group : .everyone
+            var out: [(String, URL?, NSColor?, NSFont?)] = []
+            if who == .owner, !ownerName.isEmpty {
+                out += [(ownerName + (ownerID == Int(getuid()) ? " (you)" : ""), nil, nil, nil), dot]
+            }
+            if who == .group, !groupName.isEmpty { out += [(groupName, nil, nil, nil), dot] }
+            let access = m.access(who).title
+            out.append(editsPermissions ? ("\(access) ▾", link("access", ["who": "\(who)"]), nil, nil) : (access, nil, nil, nil))
+            return out
+        case "Executable":
+            guard let single, single.isFile, let m = mode else { return nil }
+            let v = m.isExecutable ? "Yes" : "No"
+            return [editsPermissions ? ("\(v) ▾", link("executable"), nil, nil) : (v, nil, nil, nil)]
+        default:
+            return nil
+        }
     }
 
     // MARK: Showing
@@ -263,6 +507,17 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         para.headIndent = 110
         para.paragraphSpacing = 4
         for k in Self.order {
+            if Self.richRows.contains(k) {
+                guard let pieces = richValue(k) else { continue }
+                out.append(NSAttributedString(string: "\(k)\t", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+                for (s, url, colour, font) in pieces {
+                    var attrs: [NSAttributedString.Key: Any] = [.font: font ?? Theme.ui(12.5), .foregroundColor: colour ?? Theme.fg, .paragraphStyle: para]
+                    if let url { attrs[.link] = url }
+                    out.append(NSAttributedString(string: s, attributes: attrs))
+                }
+                out.append(NSAttributedString(string: "\n", attributes: [.paragraphStyle: para]))
+                continue
+            }
             guard let v = values[k] else { continue }
             let pending = v == Self.calculating || v.hasSuffix(" so far")
             out.append(NSAttributedString(string: "\(k)\t", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
@@ -300,6 +555,30 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     func qaClick(_ link: URL) -> Bool { textView(text, clickedOnLink: link, at: 0) }
 
+    /// QA: a ▾ link's menu ("algorithm", "access?who=owner", "executable") and the titles in it, the checked 1 first marked ✓.
+    func qaMenuTitles(_ link: URL) -> [String] {
+        (menu(for: link)?.items ?? []).map { ($0.state == .on ? "✓ " : "") + $0.title }
+    }
+
+    /// QA: picks the item of a ▾ link's menu whose title starts with `title`, as a click in the open menu would.
+    func qaPick(_ link: URL, _ title: String) -> Bool {
+        guard let item = menu(for: link)?.items.first(where: { $0.title.hasPrefix(title) }), let action = item.action else { return false }
+        return NSApp.sendAction(action, to: item.target, from: item)
+    }
+
+    /// QA: the checksum row's state ("idle", "running", "done", "failed") and the digest or the reason.
+    var qaChecksum: (state: String, value: String) {
+        switch checksum {
+        case .idle: return ("idle", "")
+        case .running(let f): return ("running", "\(f)")
+        case .done(let d): return ("done", d)
+        case .failed(let why): return ("failed", why)
+        }
+    }
+
+    /// QA: the single item's mode bits as shown.
+    var qaMode: Int? { mode?.bits }
+
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let url = link as? URL, url.scheme == "filee-info", let w = AppDelegate.shared.activeWindow else { return false }
         let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -314,6 +593,21 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             w.activePane.navigate(to: (first as NSString).deletingLastPathComponent, select: paths)
             w.window?.makeKeyAndOrderFront(nil)
         case "finder": w.revealInFinder(paths)
+        case "checksum": startChecksum()
+        case "cancelChecksum": cancelChecksum()
+        case "copyChecksum":
+            guard case .done(let digest) = checksum else { return true }
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(digest, forType: .string)
+            clipboardMatch = .some(true)
+            render()
+            w.showMessage("📋 Copied \(checksumAlgorithm.title)", detail: digest)
+        case "compare":
+            compareWithClipboard(quiet: false)
+            render()
+        case "algorithm", "access", "executable":
+            guard let menu = menu(for: url) else { return true }
+            popMenu(menu, at: charIndex)
         case "show":
             let folder = parts?.queryItems?.first { $0.name == "path" }?.value ?? "/"
             var isDir: ObjCBool = false

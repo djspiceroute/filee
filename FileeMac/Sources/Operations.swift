@@ -229,6 +229,23 @@ final class OperationCenter {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
+    /// Get Info's Permissions: sets 1 item's mode (never recursive), with Undo. Returns the mode it has now, nil on failure.
+    func setMode(_ path: String, _ mode: FileMode) -> FileMode? {
+        guard !refuseIfReadOnly() else { return nil }
+        do {
+            let old = try FileOps.setMode(path, mode)
+            if old != mode {
+                undoStack.push(.mode(path, from: old.bits, to: mode.bits))
+                window?.showMessage("🔒 Permissions of “\((path as NSString).lastPathComponent)”: \(mode.symbolic(folder: false).dropFirst()) (\(mode.octal))")
+            }
+            touched([(path as NSString).deletingLastPathComponent])
+            return mode
+        } catch {
+            window?.showMessage("❌ \(error.localizedDescription)", error: true)
+            return nil
+        }
+    }
+
     func rename(_ path: String, to name: String) -> String? {
         guard !refuseIfReadOnly() else { return nil }
         do {
@@ -458,6 +475,7 @@ final class OperationCenter {
         case .created(let p): return p.map { ($0 as NSString).deletingLastPathComponent }
         case .trashed(let p): return p.map { ($0.from as NSString).deletingLastPathComponent }
         case .group(let r): return r.flatMap { foldersOf($0) }
+        case .mode(let p, _, _): return [(p as NSString).deletingLastPathComponent]
         }
     }
 }

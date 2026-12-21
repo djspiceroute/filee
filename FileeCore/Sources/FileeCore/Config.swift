@@ -99,6 +99,14 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The top bar (Window > toolbar): words under its icons ("Icon and Text"). Off: icons only, each with its tooltip.
     /// The toolbar's own right-click menu (Icon Only, Icon and Text) writes it too.
     public var toolbarLabels: Bool
+    /// Get Info's Checksum row: a digest worked out only when asked (a click on Calculate), with Copy and a match
+    /// against the clipboard. Off: no row.
+    public var infoChecksums: Bool
+    /// The digest Get Info works out first: "sha256" (default), "sha1" or "md5". The row's ▾ menu picks another.
+    public var infoChecksumAlgorithm: String
+    /// Get Info's Permissions rows (Owner, Group, Everyone) can be changed with a click: that 1 item's mode, never what
+    /// is inside a folder, never ownership or ACLs, with Undo. Off: the permissions are shown, not edited.
+    public var infoEditPermissions: Bool
     /// File > Delete Immediately (⌥⌘⌫) and its right-click item. It always asks first, Cancel being the default; off: hidden.
     public var deleteImmediately: Bool
     /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
@@ -176,6 +184,9 @@ public struct Settings: Codable, Equatable, Sendable {
         sidebarRecent = true
         sidebarTags = true
         toolbarLabels = false
+        infoChecksums = true
+        infoChecksumAlgorithm = ChecksumAlgorithm.sha256.rawValue
+        infoEditPermissions = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -234,6 +245,10 @@ public struct Settings: Codable, Equatable, Sendable {
         sidebarRecent = try c.decodeIfPresent(Bool.self, forKey: .sidebarRecent) ?? d.sidebarRecent
         sidebarTags = try c.decodeIfPresent(Bool.self, forKey: .sidebarTags) ?? d.sidebarTags
         toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
+        infoChecksums = try c.decodeIfPresent(Bool.self, forKey: .infoChecksums) ?? d.infoChecksums
+        let algorithm = try c.decodeIfPresent(String.self, forKey: .infoChecksumAlgorithm)
+        infoChecksumAlgorithm = ChecksumAlgorithm(rawValue: algorithm ?? "")?.rawValue ?? d.infoChecksumAlgorithm
+        infoEditPermissions = try c.decodeIfPresent(Bool.self, forKey: .infoEditPermissions) ?? d.infoEditPermissions
     }
 
     public static var fileText: String {
@@ -253,6 +268,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
         // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
+        // infoChecksums, infoChecksumAlgorithm (sha256, sha1 or md5), infoEditPermissions: Get Info (Settings > Features).
 
         """ + body + "\n"
     }

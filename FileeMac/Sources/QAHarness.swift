@@ -1631,7 +1631,11 @@ final class QAHarness {
 
     private func observed(_ step: [String: Any]) -> [String: Any] {
         if step["iconsResolve"] != nil { return ["iconsMissing": Self.missingIcons(), "icons": Icons.symbolTable.count] }
-        if step["memoryBelowMB"] != nil { return ["memory_mb": (Double(AppDelegate.memoryFootprint()) / 1_048_576).rounded()] }
+        if step["memoryBelowMB"] != nil {
+            let mb = { (b: UInt64) in (Double(b) / 1_048_576).rounded() }
+            return ["memory_mb": mb(AppDelegate.memoryHeld()), "footprint_mb": mb(AppDelegate.memoryFootprint()),
+                    "malloc_freed_kept_mb": mb(AppDelegate.mallocFreedKept()), "malloc_in_use_mb": mb(AppDelegate.mallocInUse())]
+        }
         let p = pane(step)
         var widths: [String: Double] = [:]
         if let list = p.fileView as? ListView {
@@ -1653,7 +1657,8 @@ final class QAHarness {
                 "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
-                "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10]
+                "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10,
+                "memoryHeldMB": (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10]
     }
 
     private func check(_ step: [String: Any]) -> Bool {
@@ -1971,7 +1976,9 @@ final class QAHarness {
         if let want = step["stackNames"] as? [String] { ok = ok && wc.sidebar.stackPaths.map { ($0 as NSString).lastPathComponent } == want }
         if let n = step["backCount"] as? Int { ok = ok && p.tab.back.count == n }
         if let n = step["forwardCount"] as? Int { ok = ok && p.tab.forward.count == n }
-        if let m = step["memoryBelowMB"] as? Double { ok = ok && Double(AppDelegate.memoryFootprint()) / 1_048_576 < m }
+        // The memory Filee holds, not freed memory malloc keeps (AppDelegate.memoryHeld): QA's own screenshots left
+        // 40-80 MB of it and failed the menus suite at 162-165 MB with 44 MB live (21st December 2026).
+        if let m = step["memoryBelowMB"] as? Double { ok = ok && Double(AppDelegate.memoryHeld()) / 1_048_576 < m }
         if step["iconsResolve"] as? Bool == true {
             // Every name in icons.json has its SVGs in the app and an SF Symbol for the SF Symbols set; the title bar
             // shows the chevrons. The report lists what's missing ("iconsMissing").
@@ -2064,6 +2071,12 @@ final class QAHarness {
     /// `background`: a colour painted under the view first, for views that leave the window to draw their
     /// background (the Settings panes): cacheDisplay leaves those pixels clear, and dark text vanished on them.
     private func screenshot(_ name: String, of target: NSView? = nil, background: NSColor? = nil, frame: Bool = false) {
+        // The 2x window bitmap and its PNG are QA's own: free them when the shot is written, not at the end of a
+        // run-loop turn that may never come before the next memory check (the menus suite read 162-165 MB against 125).
+        autoreleasepool { screenshotNow(name, of: target, background: background, frame: frame) }
+    }
+
+    private func screenshotNow(_ name: String, of target: NSView?, background: NSColor?, frame: Bool) {
         // frame: the whole window, the theme frame, so the top bar (the toolbar, in the title bar) is in the picture
         // ("shots"). It draws slower than the content view: a plain "screenshot" step keeps the content view, so a
         // message pill (5 s) is still up for the steps after it.

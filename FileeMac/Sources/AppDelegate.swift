@@ -510,6 +510,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     static func memoryFootprint() -> UInt64 { vmInfo()?.phys_footprint ?? 0 }
 
+    /// Bytes malloc's zones hand out and are still in use (all zones).
+    static func mallocInUse() -> UInt64 {
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        return UInt64(stats.size_in_use)
+    }
+
+    /// Malloc's share of the footprint: dirty and swapped pages of its regions (VM tags MALLOC*), in use or freed.
+    /// Freed pages macOS already took back aren't dirty, so they aren't counted (size_allocated would count them).
+    static func mallocResident() -> UInt64 {
+        let page = UInt64(vm_kernel_page_size)
+        // VM_MEMORY_MALLOC, _SMALL, _LARGE, _HUGE, _TINY, _LARGE_REUSABLE, _LARGE_REUSED, _NANO, _MEDIUM.
+        let tags: Set<UInt32> = [1, 2, 3, 4, 7, 8, 9, 11, 12]
+        var address: mach_vm_address_t = 0
+        var depth: natural_t = 0
+        var total: UInt64 = 0
+        while true {
+            var size: mach_vm_size_t = 0
+            var info = vm_region_submap_info_data_64_t()
+            var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<natural_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    mach_vm_region_recurse(mach_task_self_, &address, &size, &depth, $0, &count)
+                }
+            }
+            guard kr == KERN_SUCCESS else { break }
+            if info.is_submap != 0 { depth += 1; continue }
+            if tags.contains(info.user_tag) { total += UInt64(info.pages_dirtied) * page + UInt64(info.pages_swapped_out) * page }
+            address += size
+        }
+        return total
+    }
+
+    /// Freed memory malloc still keeps dirty: it counts in the footprint until macOS takes it back. QA's 2x screenshot
+    /// bitmaps (about 20 MB each) leave tens of MB of it.
+    static func mallocFreedKept() -> UInt64 {
+        let r = mallocResident(), u = mallocInUse()
+        return r > u ? r - u : 0
+    }
+
+    /// The memory Filee holds: the footprint outside malloc plus what malloc has in use, never more than the footprint.
+    /// QA's memory budgets check this, so freed memory the system hasn't taken back yet doesn't fail them; a leak still
+    /// does (its memory is in use). Subtracting size_allocated - size_in_use instead counted freed pages macOS had already
+    /// taken back twice and read 0 MB (21st December 2026).
+    static func memoryHeld() -> UInt64 {
+        let f = memoryFootprint()
+        let outsideMalloc = f - min(f, mallocResident())
+        return min(f, outsideMalloc + mallocInUse())
+    }
+
     /// The highest footprint since launch: freed memory malloc keeps after a peak still counts in the footprint (QA).
     static func memoryFootprintPeak() -> UInt64 { UInt64(max(0, vmInfo()?.ledger_phys_footprint_peak ?? 0)) }
 

@@ -1746,6 +1746,11 @@ def groups_suite(fx: dict) -> list:
          "has": ["Collapse “Movies”", "Collapse All Groups", "Expand All Groups", "Group By", "Sort By", "Paste"],
          "pick": "Collapse All Groups", "label": "right-click a header: Collapse All Groups"},
         {"op": "expect", "label": "all folded, the header wasn't selected", "groups": folded, "noHeaderSelected": True},
+        # A change on disk reloads the pane with nothing selected: the groups stay folded (the reload's fallback
+        # selection doesn't open one; only a filter match does).
+        {"op": "touch", "path": G + "/.reload-check"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "a reload keeps every group folded", "groups": folded},
         {"op": "menu", "path": ["View", "Group By", "Expand All Groups"], "enabled": True, "press": True,
          "label": "View > Group By > Expand All Groups"},
         {"op": "expect", "label": "all open", "groups": kind},

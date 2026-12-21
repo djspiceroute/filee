@@ -395,7 +395,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         t = Profile.mark("autosize", t)
         t0 = t
         if !model.query.isEmpty, let best = model.bestMatch {
-            selectVisible(best)
+            selectVisible(best, reveal: true)
         } else if !selected.isEmpty {
             select(paths: selected, scroll: false)
         }
@@ -524,8 +524,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             ClosureMenuItem(title: "Expand All Groups") { [weak self] in self?.setAllGroups(collapsed: false) },
             NSMenuItem.separator(),
         ]
-        items[1].isEnabled = collapsedGroups.count < headers.count
-        items[2].isEnabled = !collapsedGroups.isEmpty
+        items[1].isEnabled = canCollapseAll
+        items[2].isEnabled = hasFoldedGroups
         for (i, it) in items.enumerated() { base.insertItem(it, at: i) }
         return base
     }
@@ -583,6 +583,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let current = outlineView.selectedRowIndexes
         var files = proposed.filteredIndexSet { !isHeader($0) }
         let added = proposed.subtracting(current)
+        // ⇧-arrow shrinking a selection back onto a header: the header drops out, nothing is added past it.
+        if proposed.count > 1, !current.subtracting(proposed).isEmpty { return files }
         if added.count == 1, let r = added.first, isHeader(r) {
             let step = r < (current.first ?? -1) ? -1 : 1
             var n = r + step
@@ -811,11 +813,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         if doScroll, let first = rows.first { outline.scrollRowToVisible(first) }
     }
 
-    func selectVisible(_ index: Int) {
+    /// The pane's fallback selection after a reload: a folded group stays folded (no selection then).
+    func selectVisible(_ index: Int) { selectVisible(index, reveal: false) }
+
+    private func selectVisible(_ index: Int, reveal: Bool) {
         guard index >= 0, index < roots.count else { return }
         var row = outline.row(forItem: roots[index])
-        // In a folded group (the filter's best match): the group opens.
-        if row < 0, let h = headers.first(where: { $0.nodes.contains { $0 === roots[index] } }), collapsedGroups.contains(h.id) {
+        // In a folded group: only the filter's best match opens it.
+        if row < 0, reveal, let h = headers.first(where: { $0.nodes.contains { $0 === roots[index] } }), collapsedGroups.contains(h.id) {
             toggleGroup(h)
             row = outline.row(forItem: roots[index])
         }

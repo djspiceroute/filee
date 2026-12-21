@@ -108,6 +108,10 @@
   "duotone": true,
   "icon": "house"
  },
+ "icloud": {
+  "duotone": true,
+  "icon": "cloud"
+ },
  "info.circle": {
   "icon": "info"
  },
@@ -126,6 +130,9 @@
  },
  "magnifyingglass": {
   "icon": "magnifying-glass"
+ },
+ "map": {
+  "icon": "map-trifold"
  },
  "moon.fill": {
   "icon": "moon",
@@ -196,6 +203,9 @@
  "sun.max.fill": {
   "icon": "sun",
   "weight": "fill"
+ },
+ "tag": {
+  "icon": "tag"
  },
  "text.magnifyingglass": {
   "icon": "binoculars"

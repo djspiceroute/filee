@@ -348,11 +348,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.saveState(state)
     }
 
+    /// A folder shown in either pane: first in Recent (1 list for both panes), and the drive bar's last folder on its volume.
     func addRecent(_ path: String) {
+        state.recent = RecentFolders.add(path.abbreviatingHome, to: state.recent)
+        let roots = windows.first?.sidebar?.volumeRows.map(\.path) ?? ["/"]
+        state.volumeFolders = VolumeMemory.remember(path, roots: roots, in: state.volumeFolders)
+        for w in windows { w.sidebar.reload() }
+        scheduleSave()
+    }
+
+    /// Go > Recent Folders: the folders the sidebar's Recent shows, made again each time the menu opens, then Clear Menu.
+    func recentFoldersItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Recent Folders", action: nil, keyEquivalent: "")
+        let m = NSMenu(title: "Recent Folders")
+        m.delegate = RecentFoldersMenu.shared
+        item.submenu = m
+        return item
+    }
+
+    /// The sidebar's right-click Remove from Recent, and Go > Recent Folders' list.
+    func removeRecent(_ path: String) {
         let p = path.abbreviatingHome
-        state.recent.removeAll { $0 == p }
-        state.recent.insert(p, at: 0)
-        if state.recent.count > 30 { state.recent.removeLast(state.recent.count - 30) }
+        state.recent.removeAll { $0 == p || $0.expandingHome == path }
         for w in windows { w.sidebar.reload() }
         scheduleSave()
     }
@@ -587,7 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Search the Mac…", "searchDisk"), cmd("Search in This Folder…", "searchHere"), cmd("Show in Enclosing Folder", "showInFolder"), sep(),
             cmd("Back", "back"), cmd("Forward", "forward"), cmd("Enclosing Folder", "up"), sep(),
             cmd("Add or Remove Folder in Favourites", "toggleFavourite"), cmd("Go to Favourites in the Sidebar", "focusFavourites"),
-            cmd("Go to Volumes in the Sidebar", "focusVolumes"), sep(),
+            cmd("Go to Locations in the Sidebar", "focusVolumes"), recentFoldersItem(), sep(),
             cmd("Home", "go", args: "~"), cmd("Downloads", "go", args: "~/Downloads"),
             cmd("Applications", "go", args: "/Applications"), sep(),
             cmd("Switch Active Pane", "switchPane"), cmd("Show This Folder in the Other Pane", "syncPanes"),
@@ -717,5 +734,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuCommand(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String], let w = activeWindow else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
+    }
+}
+
+/// Go > Recent Folders (SPEC 6): the last 10 folders either pane showed, newest first. A click opens one in the active pane.
+final class RecentFoldersMenu: NSObject, NSMenuDelegate {
+    static let shared = RecentFoldersMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        fill(menu)
+    }
+
+    func fill(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let app = AppDelegate.shared!
+        let list = RecentFolders.shown(app.state.recent.map(\.expandingHome)) { p in
+            p.hasPrefix("/Volumes/") || FileManager.default.fileExists(atPath: p)
+        }
+        if list.isEmpty {
+            let none = NSMenuItem(title: "No Recent Folders", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+            return
+        }
+        for p in list {
+            let it = ClosureMenuItem(title: p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine) {
+                guard let w = AppDelegate.shared.activeWindow else { return }
+                w.activePane.navigate(to: p)
+                w.activePane.focusContent()
+            }
+            it.toolTip = p.abbreviatingHome
+            it.image = Icons.symbol("folder")
+            menu.addItem(it)
+        }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Clear Menu") { AppDelegate.shared.clearRecent() })
     }
 }

@@ -33,24 +33,30 @@ final class SidebarOutline: NSOutlineView {
     }
 }
 
-/// Favourites (a tree from the root), volumes, recent folders and the drop stack (SPEC 6).
+/// Favourites (a tree from the root), Locations (cloud folders, disks, the Trash) or Volumes, recent folders, tags and
+/// the drop stack (SPEC 6). Settings > Navigation turns Locations, Recent and Tags on and off.
 final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     final class Section {
-        let title: String
+        var title: String
         var rows: [Row] = []
         init(_ title: String) { self.title = title }
     }
 
     final class Row {
         /// A branch is a folder that holds 2 or more favourites without being one.
-        enum Kind { case favourite, branch, volume, recent, stack }
+        enum Kind { case favourite, branch, volume, cloud, trash, recent, tag, stack }
         let kind: Kind
         let name: String
+        /// A tag row: the tag's name.
         let path: String
         let detail: String
         var children: [Row] = []
         var level = 0
         var volumeStyle: VolumeStyle?
+        /// A cloud row's full name ("Google Drive (me@gmail.com)"), for its tooltip.
+        var fullName = ""
+        /// A tag row's colour.
+        var tagColour: NSColor?
         init(_ kind: Kind, _ name: String, _ path: String, detail: String = "") {
             self.kind = kind
             self.name = name
@@ -69,7 +75,14 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     let scroll = NSScrollView()
     let outline = SidebarOutline()
     unowned let window: BrowserWindowController
-    private let sections = [Section("Favourites"), Section("Volumes"), Section("Recent"), Section("Drop Stack")]
+    private let favouritesSection = Section("Favourites")
+    /// "Locations" (cloud folders, disks, the Trash) or "Volumes" (disks only), by settings.json `sidebarLocations`.
+    private let volumesSection = Section("Locations")
+    private let recentSection = Section("Recent")
+    private let tagsSection = Section("Tags")
+    private let stackSection = Section("Drop Stack")
+    /// The sections shown, in order: Recent and Tags can be off.
+    private var sections: [Section] = []
     private var volumeObservers: [NSObjectProtocol] = []
     /// True while reload() restores the folded state: the expand and collapse events aren't the user's.
     private var restoring = false
@@ -108,7 +121,10 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         scroll.borderType = .noBorder
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
-            volumeObservers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.reload() })
+            volumeObservers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.cloudsLoaded = nil
+                self?.reload()
+            })
         }
         reload()
     }
@@ -118,7 +134,14 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     private(set) var volumeColours: [(root: String, name: String, colour: NSColor)] = []
     /// README screenshots (screenshots.py): these volumes instead of the mounted ones, so no real volume shows.
     var demoVolumes: [(path: String, info: VolumeInfo)]? { didSet { reload() } }
+    /// With demoVolumes: these cloud folders instead of this Mac's (none unless given), so no real account shows.
+    var demoClouds: [CloudLocation.Entry]? { didSet { reload() } }
     private var detailsLoading = false
+    /// The cloud folders, read again at most every 5 seconds (reload runs at every navigation) and at each mount.
+    private var clouds: [CloudLocation.Entry] = []
+    private var cloudsLoaded: Date?
+    private var providerIcons: [String: NSImage] = [:]
+    private static var tagDots: [Int: NSImage] = [:]
 
     private func loadVolumeDetails(_ urls: [URL]) {
         guard !detailsLoading else { return }
@@ -147,11 +170,15 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
 
     deinit { volumeObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) } }
 
+    /// The disks (mount point, name, style), for the drive bar above each pane: the same list and colours as the sidebar.
+    private(set) var disks: [Row] = []
+
     func reload() {
         let app = AppDelegate.shared!
+        let s = Theme.settings
         let kept = selectedRow.map { (kind: $0.kind, path: $0.path) }
-        let favourites = Theme.settings.favourites.map { (name: $0.name, path: $0.path.expandingHome) }
-        sections[0].rows = FavouriteTree.build(favourites, home: NSHomeDirectory()).map { row(for: $0, level: 0) }
+        let favourites = s.favourites.map { (name: $0.name, path: $0.path.expandingHome) }
+        favouritesSection.rows = FavouriteTree.build(favourites, home: NSHomeDirectory()).map { row(for: $0, level: 0) }
         // Volume names and free space are slow on network shares (100+ ms): the list shows at once,
         // the details arrive from a background queue.
         let urls = demoVolumes == nil ? FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [] : []
@@ -173,10 +200,25 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                                               color: colour)
             if v.path == "/", Theme.locationTheme { v.volumeStyle?.color = colour }
         }
-        sections[1].rows = volumes
+        disks = volumes
+        if s.sidebarLocations {
+            // Locations (SPEC 6): the cloud folders, then the disks, then the Trash. No AirDrop row.
+            volumesSection.title = "Locations"
+            volumesSection.rows = cloudRows() + volumes + [Row(.trash, "Trash", (NSHomeDirectory() as NSString).appendingPathComponent(".Trash"))]
+        } else {
+            volumesSection.title = "Volumes"
+            volumesSection.rows = volumes
+        }
         if demoVolumes == nil { loadVolumeDetails(urls) }
-        sections[2].rows = app.state.recent.prefix(10).map { Row(.recent, ($0 as NSString).lastPathComponent, $0.expandingHome) }
-        sections[3].rows = app.state.dropStack.map { Row(.stack, ($0 as NSString).lastPathComponent, $0) }
+        let recent = RecentFolders.shown(app.state.recent.map(\.expandingHome)) { p in
+            // A share that went away can hang a stat: those stay listed (a click says "Not found").
+            p.hasPrefix("/Volumes/") || FileManager.default.fileExists(atPath: p)
+        }
+        recentSection.rows = recent.map { Row(.recent, $0 == "/" ? "Macintosh HD" : ($0 as NSString).lastPathComponent, $0) }
+        tagsSection.rows = s.sidebarTags ? tagRows() : []
+        stackSection.rows = app.state.dropStack.map { Row(.stack, ($0 as NSString).lastPathComponent, $0) }
+        sections = [favouritesSection, volumesSection] + (s.sidebarRecent ? [recentSection] : []) + (s.sidebarTags ? [tagsSection] : [])
+            + [stackSection]
         // A favourite on a volume shows the volume's icon.
         let styles = Dictionary(volumes.map { ($0.path, $0.volumeStyle) }, uniquingKeysWith: { a, _ in a })
         func styleFavourites(_ rows: [Row]) {
@@ -185,14 +227,17 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 styleFavourites(r.children)
             }
         }
-        styleFavourites(sections[0].rows)
+        styleFavourites(favouritesSection.rows)
         restoring = true
         outline.reloadData()
         for s in sections { outline.expandItem(s) }
-        expandFavourites(sections[0].rows, collapsed: Set(app.state.collapsedFavourites))
+        expandFavourites(favouritesSection.rows, collapsed: Set(app.state.collapsedFavourites))
         restoring = false
-        // A volume mounted, renamed or recoloured: the panes on it take its colour.
-        for p in window.panes { p.tintChanged() }
+        // A volume mounted, renamed or recoloured: the panes on it take its colour, the drive bars list it.
+        for p in window.panes {
+            p.tintChanged()
+            p.drivesChanged()
+        }
         // A settings change or a new volume keeps the selected row.
         if let kept {
             for i in 0..<outline.numberOfRows {
@@ -201,6 +246,62 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 break
             }
         }
+    }
+
+    /// Locations' cloud folders: 1 accent cloud each (no brand logos), or the icon macOS gives the folder with
+    /// "Provider icons in Locations" on. The account goes in grey on the right; the full name is the tooltip.
+    private func cloudRows() -> [Row] {
+        if let demo = demoClouds ?? (demoVolumes == nil ? nil : []) {
+            clouds = demo
+        } else if cloudsLoaded.map({ Date().timeIntervalSince($0) > 5 }) ?? true {
+            clouds = CloudLocation.list()
+            cloudsLoaded = Date()
+        }
+        return clouds.map { c in
+            let r = Row(.cloud, c.provider, c.path, detail: c.account)
+            r.fullName = c.title
+            return r
+        }
+    }
+
+    /// The icon macOS shows for a cloud folder (the provider's), as a 64 px bitmap: the raw icon costs megabytes.
+    private func providerIcon(_ path: String) -> NSImage {
+        if let hit = providerIcons[path] { return hit }
+        let icon = Icons.small(NSWorkspace.shared.icon(forFile: path))
+        providerIcons[path] = icon
+        return icon
+    }
+
+    /// Finder's 7 tag colours, in Finder's order, with the names this Mac gives them (a renamed tag keeps its new name).
+    private func tagRows() -> [Row] {
+        let names = NSWorkspace.shared.fileLabels
+        let colours = NSWorkspace.shared.fileLabelColors
+        return FinderTags.sidebarOrder.compactMap { i in
+            guard i < names.count, i < colours.count else { return nil }
+            let r = Row(.tag, names[i], names[i])
+            r.tagColour = colours[i]
+            r.level = i
+            return r
+        }
+    }
+
+    /// A round dot in a tag's colour, drawn when shown (no bitmap kept).
+    private static func tagDot(_ index: Int, colour: NSColor, size: CGFloat) -> NSImage {
+        let key = index * 1000 + Int(size)
+        if let hit = tagDots[key] { return hit }
+        let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            let d = (rect.width * 0.62).rounded()
+            let r = NSRect(x: rect.midX - d / 2, y: rect.midY - d / 2, width: d, height: d)
+            colour.setFill()
+            NSBezierPath(ovalIn: r).fill()
+            NSColor.black.withAlphaComponent(0.15).setStroke()
+            let ring = NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5))
+            ring.lineWidth = 1
+            ring.stroke()
+            return true
+        }
+        tagDots[key] = img
+        return img
     }
 
     private func row(for node: FavouriteNode, level: Int) -> Row {
@@ -217,7 +318,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         }
     }
 
-    /// Selects the row of the active folder in a section (or its first row) and gives the sidebar the keyboard.
+    /// Selects the row of the active folder in a section (0: Favourites, 1: Locations or Volumes), or its first row
+    /// (in Locations, the first disk), and gives the sidebar the keyboard.
     func focus(section index: Int, current: String) {
         var rows: [Row] = []
         func walk(_ list: [Row]) {
@@ -226,8 +328,9 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 if outline.isItemExpanded(r) { walk(r.children) }
             }
         }
-        walk(sections[index].rows)
-        guard let target = rows.first(where: { $0.path == current }) ?? rows.first else { return NSSound.beep() }
+        walk(index == 0 ? favouritesSection.rows : volumesSection.rows)
+        let first = index == 0 ? rows.first : (rows.first { $0.kind == .volume } ?? rows.first)
+        guard let target = rows.first(where: { $0.path == current && $0.kind != .tag }) ?? first else { return NSSound.beep() }
         let i = outline.row(forItem: target)
         guard i >= 0 else { return }
         outline.selectRowIndexes([i], byExtendingSelection: false)
@@ -237,7 +340,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
 
     /// A volume row's icon colour by volume name, as hex (QA: the sidebar and the pane agree).
     func qaVolumeColourHex(_ name: String) -> String? {
-        sections[1].rows.first { $0.name == name }?.volumeStyle?.color.rgb?.hex
+        disks.first { $0.name == name }?.volumeStyle?.color.rgb?.hex
     }
 
     /// The selected row, for QA.
@@ -253,7 +356,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             }
             return nil
         }
-        guard let r = find(sections[0].rows) else { return }
+        guard let r = find(favouritesSection.rows) else { return }
         let i = outline.row(forItem: r)
         if i >= 0 { outline.scrollRowToVisible(i) }
     }
@@ -287,7 +390,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         let f = SidebarMetrics.font
         if let s = item as? Section {
-            let stack = s === sections[3]
+            let stack = s === stackSection
             let count = stack && !s.rows.isEmpty ? "  ·  \(s.rows.count)" : ""
             let title = s.title.uppercased() + count + (stack && s.rows.isEmpty ? "  ·  Drop files here" : "")
             let l = label(title, size: (f * 0.78).rounded(), weight: .bold, color: Theme.muted)
@@ -306,11 +409,13 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             // Buttons on the right of the title: what the section can do with the mouse.
             var buttons: [ClosureButton] = []
             let hs = (f * 0.9).rounded()
-            if s === sections[0] {
+            if s === favouritesSection {
                 buttons.append(ClosureButton(symbol: "plus", size: hs, tip: "Add the active pane's folder to Favourites (⇧⌘F)") { [weak self] in
                     guard let self else { return }
                     self.window.toggleFavourite(self.window.activePane.path)
                 })
+            } else if s === recentSection, !s.rows.isEmpty {
+                buttons.append(ClosureButton(symbol: "xmark", size: hs, tip: "Clear the recent folders") { AppDelegate.shared.clearRecent() })
             } else if stack, !s.rows.isEmpty {
                 buttons.append(ClosureButton(symbol: "doc.on.doc", size: hs, tip: "Copy the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackCopyHere") })
                 buttons.append(ClosureButton(symbol: "arrow.down.doc", size: hs, tip: "Move the stack into the active pane's folder") { [weak self] in _ = self?.window.perform("stackMoveHere") })
@@ -331,7 +436,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         }
         guard let row = item as? Row else { return nil }
         let v = SidebarCell()
-        v.level = row.level
+        v.level = row.kind == .tag ? 0 : row.level
         if let style = row.volumeStyle {
             v.icon.image = style.logo ?? Icons.symbol(style.symbol)
             v.icon.contentTintColor = style.logo == nil ? style.color : nil
@@ -341,6 +446,9 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             case .recent: v.icon.image = Icons.symbol("clock")
             case .favourite: v.icon.image = Icons.symbol(row.path == NSHomeDirectory() ? "house" : "folder")
             case .branch, .volume: v.icon.image = Icons.symbol("folder")
+            case .cloud: v.icon.image = Icons.symbol("icloud")
+            case .trash: v.icon.image = Icons.symbol("trash")
+            case .tag: v.icon.image = Self.tagDot(row.level, colour: row.tagColour ?? Theme.muted, size: SidebarMetrics.icon)
             }
             v.icon.contentTintColor = Theme.folderIcon
             // A folder with its own icon (Dropbox) shows it.
@@ -348,6 +456,16 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 v.icon.image = own
                 v.icon.contentTintColor = nil
             }
+            if row.kind == .cloud {
+                // 1 cloud in the accent colour for every provider: no brand logos (CLAUDE.md), unless asked for.
+                if Theme.settings.locationProviderIcons {
+                    v.icon.image = providerIcon(row.path)
+                    v.icon.contentTintColor = nil
+                } else {
+                    v.icon.contentTintColor = Theme.accent
+                }
+            }
+            if row.kind == .tag { v.icon.contentTintColor = nil }
         }
         v.name.stringValue = row.name.singleLine
         if row.kind == .stack {
@@ -378,6 +496,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         if !row.detail.isEmpty {
             let d = label(row.detail, size: (f * 0.78).rounded(), color: Theme.muted)
             d.alignment = .right
+            // A cloud's account (an email) can be long: it gives up room before the provider's name does.
+            d.lineBreakMode = .byTruncatingMiddle
             v.detail = d
         }
         // Mounted drives, disk images and shares get an eject button; the startup disk doesn't.
@@ -386,7 +506,13 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             b.setAccessibilityIdentifier("eject:" + row.path)
             v.eject = b
         }
-        v.toolTip = row.path.abbreviatingHome + (row.detail.isEmpty ? "" : " · \(row.detail) free")
+        switch row.kind {
+        case .cloud: v.toolTip = row.fullName + "\n" + row.path.abbreviatingHome
+        case .tag: v.toolTip = "Files tagged \(row.name), found with Spotlight"
+        case .trash: v.toolTip = "The Trash. Drop files here to move them to the Trash."
+        case .stack: break
+        default: v.toolTip = row.path.abbreviatingHome + (row.detail.isEmpty ? "" : " · \(row.detail) free")
+        }
         return v
     }
 
@@ -404,7 +530,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             }
             return nil
         }
-        guard let r = find(sections[0].rows), !r.children.isEmpty else { return false }
+        guard let r = find(favouritesSection.rows), !r.children.isEmpty else { return false }
         toggle(r)
         return true
     }
@@ -430,6 +556,10 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     }
 
     func open(_ row: Row) {
+        if row.kind == .tag {
+            showTagged(row.name, in: window.activePane)
+            return
+        }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: row.path, isDirectory: &isDir) else {
             window.showMessage("Not found: \(row.path.abbreviatingHome)", error: true)
@@ -441,6 +571,13 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             window.activePane.navigate(to: (row.path as NSString).deletingLastPathComponent, select: [row.path])
         }
         window.activePane.focusContent()
+    }
+
+    /// The files with a Finder tag, in a pane: a Spotlight search of the whole Mac ("tag:Red").
+    func showTagged(_ tag: String, in pane: PaneController) {
+        window.activate(pane: pane.index)
+        pane.search(SearchSpec(text: FinderTags.searchText(tag), base: pane.path))
+        pane.focusContent()
     }
 
     /// A folder row takes a drop unless the folder is missing, or is one of the files, inside one, or already holds them.
@@ -460,7 +597,9 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     /// What a drop of these files on the folder row with this path does, without a drag session.
     func qaDrop(_ paths: [String], onRow path: String, copy: Bool) -> Bool {
         let urls = paths.map { URL(fileURLWithPath: $0) }
-        guard let row = allRows().first(where: { $0.path == path && $0.kind != .stack }), Self.rowTakes(row.path, urls: urls) else { return false }
+        guard let row = allRows().first(where: { $0.path == path && $0.kind != .stack && $0.kind != .tag }) else { return false }
+        if row.kind == .trash { return OperationCenter.shared.trash(urls.map(\.path)) }
+        guard Self.rowTakes(row.path, urls: urls) else { return false }
         return window.drop(urls: urls, into: row.path, copy: copy)
     }
 
@@ -478,7 +617,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     }
 
     /// The Drop Stack's rows, as paths.
-    var stackPaths: [String] { sections[3].rows.map(\.path) }
+    var stackPaths: [String] { stackSection.rows.map(\.path) }
 
     /// The tree as text ("Home(Dropbox(Family Work))"), with folded rows marked "-", for QA.
     var favouritesOutline: String {
@@ -486,10 +625,33 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             let mark = (r.kind == .branch ? "+" : "") + (!r.children.isEmpty && !outline.isItemExpanded(r) ? "-" : "")
             return r.children.isEmpty ? mark + r.name : mark + r.name + "(" + r.children.map(text).joined(separator: " ") + ")"
         }
-        return sections[0].rows.map(text).joined(separator: " ")
+        return favouritesSection.rows.map(text).joined(separator: " ")
     }
 
-    var volumeRows: [Row] { sections[1].rows }
+    /// The disks (the Volumes section, or the disks in Locations).
+    var volumeRows: [Row] { disks }
+
+    /// QA: the sections shown, by title, and each one's rows, by name ("Locations": ["Dropbox", "Backup", "Trash"]).
+    var qaSections: [String] { sections.map(\.title) }
+    func qaRows(_ title: String) -> [String] { sections.first { $0.title == title }?.rows.map(\.name) ?? [] }
+    /// QA: a row by its name in a section, as a click opens it.
+    func qaOpen(_ name: String, in title: String) -> Bool {
+        guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return false }
+        open(r)
+        return true
+    }
+    /// QA: the cell a row draws (its icon, the grey detail, the tooltip).
+    func qaCell(_ name: String, in title: String) -> SidebarCell? {
+        guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return nil }
+        return outlineView(outline, viewFor: nil, item: r) as? SidebarCell
+    }
+    /// QA: a row's right-click menu, by name in a section.
+    func qaMenu(_ name: String, in title: String) -> NSMenu? {
+        guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return nil }
+        let menu = NSMenu()
+        fill(menu, for: r)
+        return menu
+    }
 
     private func section(of item: Any?) -> Section? {
         var it = item
@@ -503,26 +665,32 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     // MARK: Drag: folders onto Favourites add them; anything onto the Drop Stack adds it.
 
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
-        guard let row = item as? Row else { return nil }
+        guard let row = item as? Row, row.kind != .tag else { return nil }
         return URL(fileURLWithPath: row.path) as NSURL
     }
 
-    /// Dropping files on a folder row (a favourite, a branch, a volume, a recent folder) copies or moves them
+    /// Dropping files on a folder row (a favourite, a branch, a location, a recent folder) copies or moves them
     /// into it, as on a folder in the file list: copy across volumes, move on the same volume, ⌥ copies, ⌘ moves.
-    /// Between favourites or on the Favourites title, a folder is pinned; on the Drop Stack, files are stacked.
+    /// On the Trash, they go to the Trash. Between favourites or on the Favourites title, a folder is pinned; on the
+    /// Drop Stack, files are stacked. Tags take nothing (setting tags isn't built).
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
         if info.draggingSource as AnyObject? === outlineView { return [] }
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         if let row = item as? Row, index == NSOutlineViewDropOnItemIndex, row.kind != .stack, let op = dropIntoRow(row, urls: urls, info: info) {
             return op
         }
-        guard let section = section(of: item), section === sections[0] || section === sections[3] else { return [] }
+        guard let section = section(of: item), section === favouritesSection || section === stackSection else { return [] }
         outlineView.setDropItem(section, dropChildIndex: NSOutlineViewDropOnItemIndex)
         return .link
     }
 
     /// The operation for a drop into a folder row, or nil when the row can't take it (itself, or a folder inside the drag).
     private func dropIntoRow(_ row: Row, urls: [URL], info: NSDraggingInfo) -> NSDragOperation? {
+        if row.kind == .tag { return nil }
+        if row.kind == .trash {
+            let mask = info.draggingSourceOperationMask
+            return !urls.isEmpty && (mask.contains(.move) || mask.contains(.generic) || mask.contains(.delete)) ? .move : nil
+        }
         guard Self.rowTakes(row.path, urls: urls) else { return nil }
         let op = dragOperation(info, into: row.path, urls: urls)
         return op.isEmpty ? nil : op
@@ -532,10 +700,11 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         guard !urls.isEmpty else { return false }
         if let row = item as? Row, index == NSOutlineViewDropOnItemIndex, row.kind != .stack, let op = dropIntoRow(row, urls: urls, info: info) {
+            if row.kind == .trash { return OperationCenter.shared.trash(urls.map(\.path)) }
             return window.drop(urls: urls, into: row.path, copy: op == .copy)
         }
         guard let section = item as? Section else { return false }
-        if section === sections[0] {
+        if section === favouritesSection {
             AppDelegate.shared.addFavourites(urls.map(\.path).filter { p in
                 var d: ObjCBool = false
                 return FileManager.default.fileExists(atPath: p, isDirectory: &d) && d.boolValue
@@ -551,9 +720,22 @@ extension SidebarController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard let row = outline.item(atRow: outline.clickedRow) as? Row else { return }
+        fill(menu, for: row)
+    }
+
+    /// A row's right-click menu: what the row can do, with the mouse.
+    func fill(_ menu: NSMenu, for row: Row) {
         func add(_ title: String, _ handler: @escaping () -> Void) {
             let it = ClosureMenuItem(title: title, handler: handler)
             menu.addItem(it)
+        }
+        if row.kind == .tag {
+            add("Show Files Tagged “\(row.name)”") { [weak self] in self?.open(row) }
+            add("Show Them in the Other Pane") { [weak self] in
+                guard let self else { return }
+                self.showTagged(row.name, in: self.window.otherPane)
+            }
+            return
         }
         add("Open") { [weak self] in self?.open(row) }
         add("Open in Other Pane") { [weak self] in
@@ -564,15 +746,20 @@ extension SidebarController: NSMenuDelegate {
         switch row.kind {
         case .favourite:
             add("Remove from Favourites") { AppDelegate.shared.removeFavourite(row.path) }
-        case .branch:
+        case .branch, .cloud:
             add("Add to Favourites") { AppDelegate.shared.addFavourites([row.path]) }
         case .volume:
             add("Add to Favourites") { AppDelegate.shared.addFavourites([row.path]) }
-            add("Eject") { [weak self] in self?.window.eject(row.path) }
+            if Self.isEjectable(row) { add("Eject") { [weak self] in self?.window.eject(row.path) } }
+        case .trash:
+            add("Empty Trash…") { [weak self] in _ = self?.window.perform("emptyTrash") }
         case .stack:
             add("Remove from Drop Stack") { AppDelegate.shared.removeFromStack([row.path]) }
         case .recent:
             add("Add to Favourites") { AppDelegate.shared.addFavourites([row.path]) }
+            add("Remove from Recent") { AppDelegate.shared.removeRecent(row.path) }
+        case .tag:
+            break
         }
     }
 }
@@ -649,7 +836,8 @@ final class SidebarCell: NSTableCellView {
             right -= 24
         }
         if let detail {
-            let dw = textWidth(detail.stringValue, font: detail.font!) + 4
+            // At most 45% of the row: a long account name (Locations) leaves the name its room.
+            let dw = min(textWidth(detail.stringValue, font: detail.font!) + 4, (w * 0.45).rounded())
             let dh = ceil(detail.font!.boundingRectForFont.height)
             detail.frame = NSRect(x: right - dw, y: ((h - dh) / 2).rounded(), width: dw, height: dh)
             right -= dw + 6

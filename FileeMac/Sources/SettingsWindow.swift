@@ -1648,9 +1648,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         side.addSubview(searchField)
         let col = NSTableColumn(identifier: .init("section"))
         col.resizingMask = .autoresizingMask
+        col.width = Self.sidebarWidth
         sectionTable.addTableColumn(col)
         sectionTable.headerView = nil
-        sectionTable.style = .sourceList
+        // Plain, with our own rounded selection (SettingsSectionRowView): the source list's selection material drew
+        // as a black pill under cacheDisplay, and its group rows drew a line under the first heading.
+        sectionTable.style = .plain
+        sectionTable.intercellSpacing = NSSize(width: 0, height: 2)
         sectionTable.backgroundColor = .clear
         sectionTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         sectionTable.dataSource = self
@@ -1661,6 +1665,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sectionTable.action = #selector(sectionClicked(_:))
         let list = NSScrollView(frame: NSRect(x: 0, y: 0, width: Self.sidebarWidth, height: size.height - top - 28 - 8))
         list.documentView = sectionTable
+        sectionTable.sizeLastColumnToFit()
         list.hasVerticalScroller = true
         list.autohidesScrollers = true
         list.drawsBackground = false
@@ -1769,16 +1774,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     func numberOfRows(in tableView: NSTableView) -> Int { sectionRows.count }
 
-    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
+    private func isHeading(_ row: Int) -> Bool {
         if case .heading = sectionRows[row] { return true }
         return false
     }
 
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !self.tableView(tableView, isGroupRow: row) }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !isHeading(row) }
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        self.tableView(tableView, isGroupRow: row) ? 26 : 28
-    }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { isHeading(row) ? 24 : 28 }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SettingsSectionRowView() }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         switch sectionRows[row] {
@@ -1786,7 +1791,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let label = NSTextField(labelWithString: title)
             label.font = .systemFont(ofSize: 11, weight: .semibold)
             label.textColor = .secondaryLabelColor
-            return label
+            let cell = NSView()
+            label.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14),
+                label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -3),
+            ])
+            return cell
         case .pane(let id):
             let info = paneInfo.first { $0.0 == id }
             let cell = NSTableCellView()
@@ -1801,12 +1813,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             cell.imageView = icon
             cell.textField = label
             NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+                icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14),
                 icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 icon.widthAnchor.constraint(equalToConstant: 16),
                 icon.heightAnchor.constraint(equalToConstant: 16),
                 label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-                label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -4),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -10),
                 label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             ])
             return cell
@@ -2036,4 +2048,28 @@ final class SettingsPane: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+/// A row of Settings' sections list: a rounded selection in the accent colour (grey when the window isn't key), with
+/// the row's label and icon in white on it.
+final class SettingsSectionRowView: NSTableRowView {
+    override var isSelected: Bool { didSet { tint() } }
+    override var isEmphasized: Bool { didSet { tint() } }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        (isEmphasized ? NSColor.controlAccentColor : NSColor.unemphasizedSelectedContentBackgroundColor).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        tint()
+    }
+
+    private func tint() {
+        guard let cell = subviews.lazy.compactMap({ $0 as? NSTableCellView }).first else { return }
+        let onAccent = isSelected && isEmphasized
+        cell.textField?.textColor = onAccent ? .alternateSelectedControlTextColor : .labelColor
+        cell.imageView?.contentTintColor = onAccent ? .alternateSelectedControlTextColor : .controlAccentColor
+    }
 }

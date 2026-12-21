@@ -761,7 +761,8 @@ extension SidebarController: NSMenuDelegate {
             add("Manage Workspaces…") { [weak self] in _ = self?.window.perform("manageWorkspaces") }
             return
         }
-        if row.kind == .tag { “\(row.name)”") { [weak self] in self?.open(row) }
+        if row.kind == .tag {
+            add("Show Files Tagged “\(row.name)”") { [weak self] in self?.open(row) }
             add("Show Them in the Other Pane") { [weak self] in
                 guard let self else { return }
                 self.showTagged(row.name, in: self.window.otherPane)

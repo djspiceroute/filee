@@ -10,6 +10,8 @@ public enum UndoRecord: Sendable, Equatable {
     case trashed([Pair])
     /// Several records undone as 1 step, last first.
     indirect case group([UndoRecord])
+    /// An item's permissions changed (Get Info): its path, the mode bits before and after.
+    case mode(String, from: Int, to: Int)
 
     public struct Pair: Sendable, Equatable {
         public var from: String
@@ -29,6 +31,7 @@ public enum UndoRecord: Sendable, Equatable {
             // A Replace groups the replaced items' Trash record with the copy or move: name it after the copy or move.
             let main = r.first { if case .trashed = $0 { return false } else { return true } }
             return (main ?? r.first)?.title ?? "Change"
+        case .mode: return "Change Permissions"
         }
     }
 
@@ -60,6 +63,9 @@ public enum UndoRecord: Sendable, Equatable {
             var redo: [UndoRecord] = []
             for r in records.reversed() { redo.append(try r.revert()) }
             return .group(redo)
+        case .mode(let path, let from, let to):
+            try FileOps.setMode(path, FileMode(from))
+            return .mode(path, from: to, to: from)
         }
     }
 
@@ -70,6 +76,7 @@ public enum UndoRecord: Sendable, Equatable {
         case .created(let p): return p
         case .trashed: return []
         case .group(let r): return r.last?.resultPaths ?? []
+        case .mode(let p, _, _): return [p]
         }
     }
 }

@@ -9,6 +9,7 @@ folders are never written to. Each suite writes report.json and screenshots to i
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -761,6 +762,149 @@ def panes_suite(fx: dict) -> list:
         {"op": "expect", "label": "the stacked Paste still pastes", "exists": empty3 + "/two.txt"},
         {"op": "dividerGrip", "doubleClick": True},
         {"op": "expect", "label": "back to 50/50", "paneSplit": 0.5},
+    ]
+
+
+def info_suite(fx: dict) -> list:
+    """Checksums and permissions in Get Info (roadmap R3, SPEC 3 Get Info): the streaming checksum (SHA-256, SHA-1, MD5)
+    worked out only when Calculate is clicked, Cancel, Copy, the match against the clipboard; Owner, Group and Everyone
+    set from their ▾ menus, Executable, Undo, a folder (never recursive), a link (not editable); the Settings switches.
+    Light and dark shots of the panel (info-<n>-light.png, -dark.png). Only the suite's own fixture folder."""
+    if not fx["A"]:
+        return []  # listing the suite names only
+    # Beside the fixtures, not in them (as panes_suite): the Size Browser's suite walks the fixtures.
+    root = Path(fx["A"]).parent.parent / "info-fixture" / "Info"
+    if root.exists():
+        shutil.rmtree(root)
+    (root / "Shared" / "inner").mkdir(parents=True)
+    brand = root / "Brand guide.pdf"
+    data = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(40_000))  # 1.28 MB, 2 chunks
+    brand.write_bytes(data)
+    big = root / "Hero loop.mov"
+    with open(big, "wb") as f:
+        f.truncate(48 * 1024 * 1024)  # sparse: 48 MB of zeros without writing them
+    script = root / "build.sh"
+    script.write_text("#!/bin/sh\necho built\n", encoding="utf-8")
+    inner = root / "Shared" / "inner" / "notes.txt"
+    inner.write_text("x", encoding="utf-8")
+    os.chmod(brand, 0o644)
+    os.chmod(big, 0o644)
+    os.chmod(script, 0o644)
+    os.chmod(inner, 0o644)
+    os.chmod(root / "Shared", 0o755)
+    (root / "build link").symlink_to(script)
+    folder = str(root)
+    sha256 = hashlib.sha256(data).hexdigest()
+    sha1 = hashlib.sha1(data).hexdigest()
+    md5 = hashlib.md5(data).hexdigest()
+    zeros = hashlib.sha256(b"\0" * (48 * 1024 * 1024)).hexdigest()
+    wrong = sha256[:-1] + ("0" if sha256[-1] != "0" else "1")
+
+    def info(names: list) -> list:
+        return [{"op": "select", "pane": 0, "names": names}, {"op": "key", "keys": "cmd+i"}, {"op": "wait", "ms": 400}]
+
+    return [
+        {"op": "settings", "set": {"infoChecksums": True, "infoChecksumAlgorithm": "sha256", "infoEditPermissions": True}},
+        {"op": "navigate", "pane": 0, "path": folder},
+        *info(["Brand guide.pdf"]),
+        {"op": "expect", "label": "a file's Get Info: a Checksum row with Calculate, and Owner, Group, Everyone and Executable rows",
+         "infoContains": ["Checksum\tSHA-256 ▾", "Calculate", "Permissions\t-rw-r--r-- (644)", "Owner\t", "Read & Write ▾",
+                          "Group\t", "Everyone\tRead only ▾", "Executable\tNo ▾"]},
+        {"op": "expect", "label": "nothing is worked out before Calculate is clicked", "infoLacks": [sha256]},
+        {"op": "shots", "target": "info", "name": "info-01-file"},
+
+        # The checksum: Calculate, then the digest, Copy and the clipboard check.
+        {"op": "infoLink", "link": "checksum"},
+        {"op": "waitChecksum", "digest": sha256, "label": "SHA-256 of a 2-chunk file, as hashlib gives it"},
+        {"op": "expect", "label": "the digest shows, with Copy and Compare with Clipboard", "infoContains": [sha256, "Copy", "Compare with Clipboard"]},
+        {"op": "setClipboard", "text": f"SHA256 (Brand guide.pdf) = {sha256.upper()}"},
+        {"op": "infoLink", "link": "compare"},
+        {"op": "expect", "label": "a matching checksum on the clipboard (BSD format, upper case)", "infoContains": ["✓ Matches the clipboard"]},
+        {"op": "shots", "target": "info", "name": "info-02-match"},
+        {"op": "setClipboard", "text": f"{wrong}  Brand guide.pdf"},
+        {"op": "infoLink", "link": "compare"},
+        {"op": "expect", "label": "a different checksum on the clipboard", "infoContains": ["✗ Doesn't match the clipboard"]},
+        {"op": "shots", "target": "info", "name": "info-03-mismatch"},
+        {"op": "setClipboard", "text": "not a checksum"},
+        {"op": "infoLink", "link": "compare"},
+        {"op": "expect", "label": "no checksum on the clipboard", "infoContains": ["No SHA-256 on the clipboard"]},
+        {"op": "infoLink", "link": "copyChecksum"},
+        {"op": "expect", "label": "Copy puts the digest on the clipboard", "clipboard": sha256},
+
+        # The ▾ menu: another algorithm, worked out at once.
+        {"op": "infoMenu", "link": "algorithm", "titles": ["✓ SHA-256", "SHA-1", "MD5"], "pick": "MD5"},
+        {"op": "waitChecksum", "digest": md5, "label": "MD5 from the ▾ menu"},
+        {"op": "expect", "label": "the row says MD5", "infoContains": ["Checksum\tMD5 ▾", md5]},
+        {"op": "infoMenu", "link": "algorithm", "titles": ["SHA-256", "SHA-1", "✓ MD5"], "pick": "SHA-1"},
+        {"op": "waitChecksum", "digest": sha1, "label": "SHA-1 from the ▾ menu"},
+
+        # A big file: Cancel stops it; a new Get Info forgets the old digest.
+        *info(["Hero loop.mov"]),
+        {"op": "expect", "label": "a new Get Info starts again at Calculate", "infoContains": ["Calculate"], "infoLacks": [sha1]},
+        {"op": "infoLink", "link": "checksum", "then": "cancelChecksum"},
+        {"op": "waitChecksum", "state": "idle", "label": "Cancel stops the checksum"},
+        {"op": "expect", "label": "after Cancel: Calculate again, no digest", "infoContains": ["Calculate"], "infoLacks": [zeros]},
+        {"op": "infoLink", "link": "checksum"},
+        {"op": "waitChecksum", "digest": zeros, "ms": 30000, "label": "SHA-256 of 48 MB, streamed"},
+        {"op": "expect", "label": "memory under 125 MB after a 48 MB checksum", "memoryBelowMB": 125},
+
+        # Permissions: Executable, Everyone, Undo.
+        *info(["build.sh"]),
+        {"op": "infoMenu", "link": "executable", "titles": ["Yes: runs as a program", "✓ No"], "pick": "Yes"},
+        {"op": "expect", "label": "Executable: Yes makes it 755 on disk", "infoMode": "755", "modeOnDisk": [str(script), "755"],
+         "infoContains": ["Executable\tYes ▾", "-rwxr-xr-x (755)"]},
+        {"op": "shots", "target": "info", "name": "info-04-executable"},
+        {"op": "infoMenu", "link": "access", "who": "everyone", "titles": ["Read & Write", "✓ Read only", "No access"],
+         "pick": "No access"},
+        {"op": "expect", "label": "Everyone: No access takes x away too (750)", "modeOnDisk": [str(script), "750"],
+         "infoContains": ["Everyone\tNo access ▾"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "⌘Z puts the permissions back, and the open Get Info shows it", "modeOnDisk": [str(script), "755"],
+         "infoMode": "755", "infoContains": ["Everyone\tRead only ▾"]},
+        {"op": "infoMenu", "link": "access", "who": "group", "titles": ["Read & Write", "✓ Read only", "No access"],
+         "pick": "Read & Write"},
+        {"op": "expect", "label": "an edit after Undo starts from the mode on disk (775, not 770)", "modeOnDisk": [str(script), "775"],
+         "infoMode": "775"},
+
+        # A folder: x follows read, and nothing inside changes.
+        *info(["Shared"]),
+        {"op": "expect", "label": "a folder: no Checksum or Executable row", "infoLacks": ["Checksum\t", "Executable\t"],
+         "infoContains": ["Permissions\tdrwxr-xr-x (755)"]},
+        {"op": "infoMenu", "link": "access", "who": "group", "titles": ["Read & Write", "✓ Read only", "Write only (Drop Box)", "No access"],
+         "pick": "No access"},
+        {"op": "expect", "label": "a folder's group set to No access: 705, what's inside untouched",
+         "modeOnDisk": [str(root / "Shared"), "705"], "infoMode": "705"},
+        {"op": "expect", "label": "never recursive", "modeOnDisk": [str(inner), "644"]},
+        {"op": "infoMenu", "link": "access", "who": "group", "pick": "Read only"},
+        {"op": "expect", "label": "Read only gives the folder's search bit back: 755", "modeOnDisk": [str(root / "Shared"), "755"]},
+        {"op": "shots", "target": "info", "name": "info-05-folder"},
+
+        # A link: shown, not editable, no checksum.
+        *info(["build link"]),
+        {"op": "expect", "label": "a link: permissions shown without ▾, no checksum", "infoContains": ["Owner\t"],
+         "infoLacks": ["Checksum\t", "Read & Write ▾", "Read only ▾"]},
+
+        # Several items: neither.
+        *info(["Brand guide.pdf", "build.sh"]),
+        {"op": "expect", "label": "several items: no checksum and no permission rows", "infoLacks": ["Checksum\t", "Owner\t"]},
+
+        # The Settings switches (Settings > Features).
+        {"op": "settingsShots", "pane": "features", "name": "info-06-settings"},
+        {"op": "settingsSet", "key": "infoChecksumAlgorithm", "value": "md5"},
+        *info(["Brand guide.pdf"]),
+        {"op": "expect", "label": "Settings: MD5 first", "infoContains": ["Checksum\tMD5 ▾"]},
+        {"op": "settingsSet", "key": "infoChecksums", "value": False},
+        {"op": "settingsSet", "key": "infoEditPermissions", "value": False},
+        *info(["Brand guide.pdf"]),
+        {"op": "expect", "label": "Settings off: no Checksum row, permissions shown but not editable",
+         "infoLacks": ["Checksum\t", "Read & Write ▾"], "infoContains": ["Owner\t", "Read & Write"]},
+        {"op": "shots", "target": "info", "name": "info-07-settings-off"},
+        {"op": "settingsSet", "key": "infoChecksums", "value": True},
+        {"op": "settingsSet", "key": "infoEditPermissions", "value": True},
+        {"op": "settingsSet", "key": "infoChecksumAlgorithm", "value": "sha256"},
+        {"op": "infoClose"},
+        {"op": "expect", "label": "memory stays in budget after the info suite", "memoryBelowMB": 125},
     ]
 
 
@@ -2050,6 +2194,7 @@ def suites(fx: dict) -> dict:
         "actions": actions_suite(fx),
         "menus": menus_suite(fx),
         "navigation": navigation_suite(fx),
+        "info": info_suite(fx),
         "select": select_suite(fx),
         "recovery": recovery_suite(fx),
         "access": access_suite(fx),

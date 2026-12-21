@@ -35,6 +35,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var terminalAppField: NSTextField?
     private var defaultConflictPopup: NSPopUpButton?
     private var openZipsSwitch: NSSwitch?
+    private var infoChecksumsSwitch: NSSwitch?
+    private var infoChecksumPopup: NSPopUpButton?
+    private var infoPermissionsSwitch: NSSwitch?
     private var iconSetPopup: NSPopUpButton?
     private var iconWeightPopup: NSPopUpButton?
     private var duotoneSwitch: NSSwitch?
@@ -193,6 +196,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         terminalAppField?.stringValue = Theme.settings.terminalApp
         if let idx = defaultConflictOptions.firstIndex(of: Theme.settings.defaultConflictChoice) { defaultConflictPopup?.selectItem(at: idx) }
         openZipsSwitch?.state = Theme.settings.openZipsInFilee ? .on : .off
+        infoChecksumsSwitch?.state = Theme.settings.infoChecksums ? .on : .off
+        if let idx = ChecksumAlgorithm.allCases.firstIndex(where: { $0.rawValue == Theme.settings.infoChecksumAlgorithm }) { infoChecksumPopup?.selectItem(at: idx) }
+        infoChecksumPopup?.isEnabled = Theme.settings.infoChecksums
+        infoPermissionsSwitch?.state = Theme.settings.infoEditPermissions ? .on : .off
         if let idx = iconSetOptions.firstIndex(of: Theme.settings.iconSet) { iconSetPopup?.selectItem(at: idx) }
         if let idx = iconWeightOptions.firstIndex(of: Theme.settings.iconWeight) { iconWeightPopup?.selectItem(at: idx) }
         duotoneSwitch?.state = Theme.settings.duotoneSymbols ? .on : .off
@@ -457,6 +464,26 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.openZipsInFilee,
                 store: { self.openZipsSwitch = $0 },
                 action: #selector(toggleOpenZipsInFilee(_:))),
+            labeledSwitch(
+                title: "Get Info: checksums",
+                caption: "A Checksum row for a file: Calculate works out its digest (only when clicked), with Copy and a "
+                    + "check against a checksum on the clipboard. A file that changes while it's read gives no digest.",
+                initial: Theme.settings.infoChecksums,
+                store: { self.infoChecksumsSwitch = $0 },
+                action: #selector(toggleInfoChecksums(_:))),
+            labeledPicker(
+                title: "Checksum to work out:",
+                options: ChecksumAlgorithm.allCases.map { ($0.rawValue, $0.title) },
+                initial: Theme.settings.infoChecksumAlgorithm,
+                store: { self.infoChecksumPopup = $0 },
+                action: #selector(changeInfoChecksumAlgorithm(_:))),
+            labeledSwitch(
+                title: "Get Info: change permissions",
+                caption: "Owner, Group and Everyone can be set to Read & Write, Read only, Write only or No access with a "
+                    + "click, and a file made executable. That 1 item only, never what's inside a folder. Undo puts it back.",
+                initial: Theme.settings.infoEditPermissions,
+                store: { self.infoPermissionsSwitch = $0 },
+                action: #selector(toggleInfoEditPermissions(_:))),
         ])
         panes["actions"] = paneView(title: "File Actions", rows: [
             labeledSwitch(
@@ -1173,6 +1200,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.defaultConflictChoice = self.defaultConflictOptions[sender.indexOfSelectedItem] }
     }
 
+    @objc private func toggleInfoChecksums(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.infoChecksums = sender.state == .on }
+        infoChecksumPopup?.isEnabled = sender.state == .on
+    }
+
+    @objc private func changeInfoChecksumAlgorithm(_ sender: NSPopUpButton) {
+        guard ChecksumAlgorithm.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        let picked = ChecksumAlgorithm.allCases[sender.indexOfSelectedItem]
+        AppDelegate.shared.updateSettings { $0.infoChecksumAlgorithm = picked.rawValue }
+    }
+
+    @objc private func toggleInfoEditPermissions(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.infoEditPermissions = sender.state == .on }
+    }
+
     @objc private func changeFontName(_ sender: NSTextField) {
         AppDelegate.shared.updateSettings { $0.fontName = sender.stringValue }
     }
@@ -1712,6 +1754,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
         case "connectToServer": return flip(connectServerSwitch)
+        case "infoChecksums": return flip(infoChecksumsSwitch)
+        case "infoEditPermissions": return flip(infoPermissionsSwitch)
+        case "infoChecksumAlgorithm":
+            guard let popup = infoChecksumPopup, let i = ChecksumAlgorithm.allCases.firstIndex(where: { $0.rawValue == value as? String }),
+                  let a = popup.action else { return false }
+            popup.selectItem(at: i)
+            return NSApp.sendAction(a, to: self, from: popup)
         case "transferRecovery": return flip(transferRecoverySwitch)
         case "safeQuit": return flip(safeQuitSwitch)
         case "sidebarWidth":

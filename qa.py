@@ -1125,6 +1125,93 @@ def menus_suite(fx: dict) -> list:
     return steps
 
 
+def select_suite(fx: dict) -> list:
+    """Roadmap R2: Select by Pattern (Edit menu, ⌃⌘A, the empty-space right-click) and the search box's Names /
+    Contents switch, with their Settings rows. Shots in light and dark (select-<n>-light.png, -dark.png). Only the
+    fixture folders: Settings > Search first keeps searches in the folder they start from, and the fixtures sit in
+    $TMPDIR, which Spotlight never indexes, so a Contents search there shows its explanation."""
+    A = fx["A"]
+
+    def shots(name: str) -> dict:
+        return {"op": "shots", "name": name}
+
+    pngs = ["IMG01.png", "IMG02.png", "IMG03.png"]
+    return [
+        {"op": "navigate", "pane": 1, "path": fx["B"]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "A: 8 items shown", "visible": 8},
+        # Edit > Select by Pattern…, clicked: the sheet.
+        {"op": "menu", "path": ["Edit", "Select by Pattern"], "enabled": True, "press": True, "label": "Edit > Select by Pattern…"},
+        {"op": "selectPattern", "text": "*.png", "statusContains": "3 of 8 match", "button": "Select 3",
+         "shot": "select-01-wildcards", "label": "*.png: 3 of 8, as typed"},
+        {"op": "selectPattern", "text": "*.png; *.md", "statusContains": "5 of 8 match", "label": "2 patterns with ;"},
+        {"op": "selectPattern", "text": "*.png", "apply": True, "label": "Select 3"},
+        {"op": "expect", "label": "the 3 images selected", "selected": pngs},
+        shots("select-02-selected"),
+        # ⌃⌘A, a regular expression, added to the selection.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "key", "keys": "ctrl+cmd+a"},
+        {"op": "selectPattern", "text": "^img0[12]\\.png$", "regex": True, "add": True, "statusContains": "2 of 8 match",
+         "shot": "select-03-regex", "apply": True, "label": "⌃⌘A: regex, Add to selection"},
+        {"op": "expect", "label": "alpha.txt kept, IMG01 and IMG02 added", "selectedCount": 3},
+        {"op": "selectPattern", "text": "IMG0[12]", "regex": True, "caseSensitive": True, "statusContains": "2 of 8 match",
+         "label": "case sensitive regex"},
+        {"op": "selectPattern", "text": "img0[12]", "regex": True, "caseSensitive": True, "statusContains": "0 of 8 match",
+         "button": "", "label": "case sensitive: img0 matches nothing, Select greyed"},
+        {"op": "selectPattern", "text": "(unclosed", "regex": True, "statusContains": "Not a valid regular expression",
+         "button": "", "shot": "select-04-invalid", "cancel": True, "label": "a broken regex: said, Select greyed, Cancel"},
+        {"op": "expect", "label": "Cancel leaves the selection", "selectedCount": 3},
+        # The empty-space right-click: Select by Pattern… and Invert Selection.
+        {"op": "contextPick", "empty": True, "has": ["Select All", "Select by Pattern…", "Invert Selection"],
+         "pick": "Invert Selection", "label": "right-click the empty area: Invert Selection"},
+        {"op": "expect", "label": "inverted: the other 5", "selectedCount": 5},
+        {"op": "contextPick", "empty": True, "pick": "Select by Pattern…", "label": "right-click: Select by Pattern…"},
+        {"op": "selectPattern", "text": "beta", "statusContains": "1 of 8 match", "apply": True, "label": "no wildcard: contains"},
+        {"op": "expect", "label": "beta.md alone", "selected": ["beta.md"]},
+        {"op": "menu", "path": ["Edit", "Invert Selection"], "enabled": True, "press": True, "label": "Edit > Invert Selection"},
+        {"op": "expect", "label": "every item but beta.md", "selectedCount": 7},
+
+        # Settings: Browser > Select by Pattern starts with, Search > Names / Contents switch.
+        {"op": "settings", "set": {"selectPatternMode": "regex"}},
+        {"op": "expect", "label": "settings.json: Select by Pattern starts with a regex", "settingsAre": {"selectPatternMode": "regex"}},
+        {"op": "settingsPane", "id": "browser", "name": "select-05-settings-browser"},
+        {"op": "settings", "set": {"selectPatternMode": "wildcard"}},
+        {"op": "settingsSearch", "control": "scope", "index": 2, "shot": "select-06-settings-search", "close": True},
+        {"op": "expect", "label": "searches stay in the folder they start from",
+         "settingsAre": {"searchScope": "folder", "searchContentsSwitch": True}},
+
+        # The Names / Contents switch beside the search box.
+        {"op": "command", "id": "searchDisk", "label": "Search the Mac…: the box"},
+        {"op": "expect", "label": "the switch beside the box, on Names", "searchEditing": True, "searchSwitchShown": True,
+         "searchSwitchSegment": 0},
+        {"op": "searchSwitch", "contents": True, "label": "a click on Contents keeps the box open"},
+        {"op": "expect", "label": "Contents on, the box still edited", "searchEditing": True, "searchSwitchSegment": 1,
+         "statusContains": "Spotlight's index"},
+        shots("select-07-contents-switch"),
+        {"op": "searchBox", "text": "alpha", "contents": True, "label": "Contents: alpha, Return"},
+        {"op": "expect", "label": "searched as text:alpha (inside files)", "isSearch": True, "searchText": "text:alpha",
+         "searchEngine": "spotlight", "searchSwitchShown": False},
+        {"op": "expect", "label": "$TMPDIR isn't in Spotlight's index: the pane says so and offers names",
+         "messageContains": "Nothing found inside files", "statusContains": "Spotlight doesn't index"},
+        shots("select-08-contents-explained"),
+        {"op": "command", "id": "searchDisk", "label": "Change Search…: back on Contents, the word shown plain"},
+        {"op": "expect", "label": "the box shows alpha, Contents on", "searchSwitchSegment": 1, "fieldContains": "alpha"},
+        {"op": "searchBox", "text": "alpha", "contents": False, "label": "Names: alpha, Return"},
+        {"op": "expect", "label": "Names: alpha.txt by its name", "searchText": "alpha", "searchHas": ["alpha.txt"]},
+        {"op": "searchBox", "text": "alpha", "contents": True},
+        {"op": "messageAction", "label": "Search Names Instead"},
+        {"op": "waitSearch"},
+        {"op": "expect", "label": "Search Names Instead: alpha by name", "searchText": "alpha", "searchHas": ["alpha.txt"]},
+        {"op": "settings", "set": {"searchContentsSwitch": False}},
+        {"op": "command", "id": "searchDisk"},
+        {"op": "expect", "label": "switch off in Settings: no switch, the box as before", "searchEditing": True,
+         "searchSwitchShown": False},
+        {"op": "settings", "set": {"searchContentsSwitch": True}},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "memory under 125 MB after the sheets and searches", "memoryBelowMB": 125},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -1756,6 +1843,7 @@ def suites(fx: dict) -> dict:
         "actions": actions_suite(fx),
         "menus": menus_suite(fx),
         "navigation": navigation_suite(fx),
+        "select": select_suite(fx),
     }
 
 

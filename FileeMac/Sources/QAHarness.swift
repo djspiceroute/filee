@@ -703,7 +703,8 @@ final class QAHarness {
                     case "cloudBadges": return s.cloudBadges == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     case "groupBy": return s.groupBy == v as? String
-                    case "sortBy": return s.sortBy == v as? String
+                    // "name" alone is read as "name ascending".
+                    case "sortBy": return s.sortBy == (v as? String).flatMap { FileSortOrder(parsing: $0)?.text }
                     case "folderSorts": return s.folderSorts == v as? [String: String]
                     default: return true
                     }

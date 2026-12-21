@@ -2981,13 +2981,13 @@ def queue_suite(fx: dict) -> list:
 
         # The queue off: every copy starts at once.
         {"op": "settings", "set": {"transferQueue": False}},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": C, "pauseMs": 1200},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": C, "pauseMs": 1200},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": C, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": C, "pauseMs": ms},
         {"op": "queue", "label": "Queue copies off: both run at once", "states": ["running", "running"]},
         {"op": "waitTransfers"},
         {"op": "settings", "set": {"transferQueue": True, "transferHistory": False}},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": C, "pauseMs": 1200},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": C, "pauseMs": 1200},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": C, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": C, "pauseMs": ms},
         {"op": "queue", "label": "History off: no History tab, nothing kept", "tabs": ["Queue · 2"], "states": ["running", "waiting"]},
         {"op": "waitTransfers"},
         # Off writes nothing new; the 3 kept from before (the quit's copy and the 2 with the queue off) stay.

@@ -62,8 +62,8 @@ final class FolderGrants {
     }
 
     /// Grant Access…: an open panel on the protected folder that holds `path`, as a sheet on `window`. `done(true)` once
-    /// the user chose a folder that covers `path`.
-    func ask(for path: String, window: NSWindow?, done: @escaping (Bool) -> Void) {
+    /// the user chose a folder that covers `path`, `done(false)` for one that doesn't, `done(nil)` when they cancelled.
+    func ask(for path: String, window: NSWindow?, done: @escaping (Bool?) -> Void) {
         let target = FolderAccess.grantTarget(for: path)
         let name = (target as NSString).lastPathComponent
         let panel = NSOpenPanel()
@@ -76,7 +76,7 @@ final class FolderGrants {
         // The panel opens inside the folder: with nothing selected, Grant Access picks the folder shown, so it's 1 click.
         panel.directoryURL = URL(fileURLWithPath: target)
         let finish: (NSApplication.ModalResponse) -> Void = { [weak self] r in
-            guard r == .OK, let url = panel.url, let self else { done(false); return }
+            guard r == .OK, let url = panel.url, let self else { done(nil); return }
             self.add(url)
             done(FolderAccess.covering(path, in: [url.path]) != nil)
         }

@@ -2110,6 +2110,7 @@ final class QAHarness {
         // Per-folder access (SPEC 3.6): why the pane's folder isn't listed, the folders
         // kept in state.json, the link Open Privacy Settings opened.
         if let r = step["refusal"] as? String { ok = ok && (p.folderModel.refusal?.rawValue ?? "") == r }
+        if let inside = step["messageButtonsInside"] as? Bool { ok = ok && p.qaMessageButtonsInside == inside }
         if let want = step["grants"] as? [String] {
             ok = ok && FolderGrants.shared.paths == want.map { canonicalFolder($0.expandingHome) }
                 && Set(AppDelegate.shared.state.folderGrants.keys) == Set(FolderGrants.shared.paths)

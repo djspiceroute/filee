@@ -573,6 +573,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     var qaMessageAction: String { qaMessageActions.first ?? "" }
     var qaMessageActions: [String] { messageButtons.filter { !$0.isHidden }.map(\.title) }
     var qaMessageIcon: Bool { !messageIcon.isHidden }
+    /// QA: every shown message button lies inside the pane (a narrow pane stacks them).
+    var qaMessageButtonsInside: Bool {
+        messageButtons.filter { !$0.isHidden }.allSatisfy { container.bounds.contains($0.frame) }
+    }
     func qaRunMessageAction(index: Int = 0) -> Bool {
         guard index < messageButtons.count, !messageButtons[index].isHidden else { return false }
         let button = messageButtons[index]
@@ -656,7 +660,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func grantAccess() {
         let path = folderModel.path
         FolderGrants.shared.ask(for: path, window: container.window) { [weak self] granted in
-            guard let self else { return }
+            // Cancel or Esc: nothing chosen, the pane stays as it was.
+            guard let self, let granted else { return }
             AppDelegate.shared.windows.forEach { $0.folderAccessChanged() }
             if !granted { self.window.toast.show("That folder doesn't cover “\((path as NSString).lastPathComponent.singleLine)”",
                                                  detail: "Choose the folder Grant Access… opens on.", error: true) }
@@ -753,13 +758,23 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let iconShown = !messageIcon.isHidden
         messageIcon.frame = NSRect(x: ((b.width - 32) / 2).rounded(), y: top + filterH + 36, width: 32, height: 32)
         messageLabel.frame = NSRect(x: 30, y: top + filterH + (iconShown ? 76 : 60), width: max(0, b.width - 60), height: iconShown ? 42 : 60)
-        // The buttons side by side, centred as a group, 10 px apart.
+        // The buttons side by side, centred as a group, 10 px apart. In a pane too narrow for that (240 pt at the least)
+        // they stack, centred, each as wide as the pane allows: never past its edges, where clicks would miss them.
         let shown = messageButtons.filter { !$0.isHidden }
         let widths = shown.map { max(120, textWidth($0.title, font: $0.font ?? Theme.ui(13)) + 36 + ($0.image == nil ? 0 : 22)) }
-        var bx = ((b.width - widths.reduce(0, +) - CGFloat(max(0, shown.count - 1)) * 10) / 2).rounded()
-        for (button, w) in zip(shown, widths) {
-            button.frame = NSRect(x: bx, y: top + filterH + 124, width: w, height: 28)
-            bx += w + 10
+        let room = max(0, b.width - 20)
+        let row = widths.reduce(0, +) + CGFloat(max(0, shown.count - 1)) * 10
+        if row <= room {
+            var bx = ((b.width - row) / 2).rounded()
+            for (button, w) in zip(shown, widths) {
+                button.frame = NSRect(x: bx, y: top + filterH + 124, width: w, height: 28)
+                bx += w + 10
+            }
+        } else {
+            for (i, (button, w)) in zip(shown, widths).enumerated() {
+                let bw = min(w, room)
+                button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: top + filterH + 124 + CGFloat(i) * 36, width: bw, height: 28)
+            }
         }
         // Over everything else, from the bar at the top to the bottom: nothing moves when it shows.
         activeEdge.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)

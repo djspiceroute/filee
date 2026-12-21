@@ -5,7 +5,7 @@
 #   ./build.sh --install  also copy it to /Applications/Filee.app (quits a running Filee first)
 #   ./build.sh --test     run the FileeCore unit tests first
 #
-# Steps: app icon (assets/AppIcon.svg), XcodeGen project, xcodebuild, codesign.
+# Steps: app icon (AppIcon.icon from assets/AppIcon.svg), XcodeGen project, xcodebuild, codesign.
 #
 # Signing identity: $FILEE_SIGN_IDENTITY, else FILEE_SIGN_IDENTITY in .private/signing.env (git-ignored), for example
 #   FILEE_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
@@ -37,24 +37,14 @@ if $TEST; then
   (cd FileeCore && swift test 2>&1 | grep -E "Executed .* tests|error:" | tail -3)
 fi
 
-# 1. App icon: the Path chevrons (DJ's final pick, 20th December 2026): 3 chevrons, faint to solid, on an indigo plate
-#    that fills the whole canvas. assets/AppIcon.svg from 128 px up, assets/AppIcon-small.svg (simpler chevrons) for
-#    16 to 64 px. Don't redraw them; the dark and graphite variants wait in assets/app-icon-variants/.
-#    Rebuilt when an SVG changes.
-if [[ ! -f "$RES/AppIcon.icns" || assets/AppIcon.svg -nt "$RES/AppIcon.icns" || assets/AppIcon-small.svg -nt "$RES/AppIcon.icns" ]]; then
+# 1. App icon: the Path chevrons (DJ's final pick, 20th December 2026), layered for Icon Composer so macOS 26 draws
+#    it in Default, Dark, Tinted and Clear: FileeMac/Resources/AppIcon.icon, written by app_icon.py from
+#    assets/AppIcon.svg and assets/app-icon-variants/AppIcon-dark.svg (the art isn't redrawn). actool compiles it into
+#    Assets.car and AppIcon.icns. Rewritten when an SVG changes.
+if [[ ! -f "$RES/AppIcon.icon/icon.json" || assets/AppIcon.svg -nt "$RES/AppIcon.icon/icon.json" \
+   || assets/app-icon-variants/AppIcon-dark.svg -nt "$RES/AppIcon.icon/icon.json" ]]; then
   echo "🎨 App icon"
-  ICONSET=build/AppIcon.iconset
-  rm -rf "$ICONSET" && mkdir -p "$ICONSET"
-  render() { # $1 = pixel size, $2 = output file
-    local svg=assets/AppIcon.svg
-    (( $1 < 128 )) && svg=assets/AppIcon-small.svg
-    rsvg-convert -w $1 -h $1 "$svg" -o "$2"
-  }
-  for size in 16 32 128 256 512; do
-    render $size "$ICONSET/icon_${size}x${size}.png"
-    render $((size*2)) "$ICONSET/icon_${size}x${size}@2x.png"
-  done
-  iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
+  python3 app_icon.py
 fi
 
 # 2. Project and build (unsigned; signed below).

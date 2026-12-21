@@ -490,6 +490,58 @@ final class QAHarness {
             record(step, ok: ok, ["pressed": press, "title": rows[i].title, "detail": rows[i].detail])
             done()
 
+        case "queue":
+            // The transfer queue (SPEC 5.7). First what to do, then what to check, on the active window's panel:
+            // "disks" {folder: name} makes folders stand for other disks; "press" clicks the queue's button on row
+            // "row" (default 0); "header" clicks Queue, History, Pause All, Resume All or Clear History; "retry"
+            // clicks Retry on History row n; "move" [row, to] reorders. Checks: "jobs", "states" (queue order),
+            // "rows" (count), "titles"/"details"/"actions" (prefix match per row), "history" (count), "historyTitle"
+            // (first row contains), "headerShown", "tabs", "showingHistory", "pauseAll", "resumeAll", "menu" (titles of
+            // row 0's right-click menu).
+            let ops = OperationCenter.shared
+            let panel = wc.transfers
+            if let d = step["disks"] as? [String: String] {
+                ops.qaDisks = Dictionary(uniqueKeysWithValues: d.map { ($0.key.expandingHome, $0.value) })
+            }
+            var pressed: Any = NSNull()
+            var ok = true
+            if let press = step["press"] as? String {
+                let got = panel.qaPressAction(row: step["row"] as? Int ?? 0)
+                ok = ok && got == press
+                pressed = got as Any
+            }
+            if let h = step["header"] as? String { ok = ok && panel.qaPressHeader(h) }
+            if let n = step["retry"] as? Int { ok = ok && panel.qaPressHistoryRetry(n) }
+            if let m = step["move"] as? [Int], m.count == 2, m[0] < ops.jobs.count { ops.moveJob(ops.jobs[m[0]].id, to: m[1]) }
+            let rows = panel.qaRows
+            let hist = panel.qaHistoryRows
+            let header = panel.qaHeader
+            let states = ops.jobs.map(\.state.rawValue)
+            let menu = ops.jobs.first.flatMap { ops.menu(for: $0) }?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? []
+            func prefixes(_ want: [String]?, _ got: [String]) -> Bool {
+                guard let want else { return true }
+                return want.count <= got.count && zip(want, got).allSatisfy { $1.hasPrefix($0) || $1.contains($0) }
+            }
+            if let n = step["jobs"] as? Int { ok = ok && ops.jobs.count == n }
+            if let want = step["states"] as? [String] { ok = ok && states == want }
+            if let n = step["rows"] as? Int { ok = ok && rows.count == n }
+            ok = ok && prefixes(step["titles"] as? [String], rows.map { $0.title })
+            ok = ok && prefixes(step["details"] as? [String], rows.map { $0.detail })
+            if let want = step["actions"] as? [String] { ok = ok && want == rows.map { $0.action ?? "" } }
+            if let n = step["history"] as? Int { ok = ok && ops.history.entries.count == n }
+            if let t = step["historyTitle"] as? String { ok = ok && (hist.first?.title.contains(t) ?? false) }
+            if let b = step["historyRetry"] as? Bool { ok = ok && (hist.first?.retry ?? false) == b }
+            for key in ["headerShown", "showingHistory", "pauseAll", "resumeAll", "clearHistory"] {
+                let k = key == "headerShown" ? "shown" : key == "showingHistory" ? "history" : key
+                if let b = step[key] as? Bool { ok = ok && (header[k] as? Bool) == b }
+            }
+            if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
+            if let want = step["menu"] as? [String] { ok = ok && menu == want }
+            record(step, ok: ok, ["pressed": pressed, "states": states, "menu": menu, "header": header,
+                                  "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
+                                  "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
+            done()
+
         case "actionSwitches":
             // Settings > Actions: the 3 switches as drawn, against "on" (key -> Bool).
             _ = SettingsWindowController.shared.qaPane("actions")
@@ -548,6 +600,8 @@ final class QAHarness {
                     case "connectToServer": return s.connectToServer == v as? Bool
                     case "transferRecovery": return s.transferRecovery == v as? Bool
                     case "safeQuit": return s.safeQuit == v as? Bool
+                    case "transferQueue": return s.transferQueue == v as? Bool
+                    case "transferHistory": return s.transferHistory == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
                     case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
                     case "sidebarLocations": return s.sidebarLocations == v as? Bool

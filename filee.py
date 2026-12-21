@@ -195,6 +195,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         "active_path": live.get("active_path") if running else None,
         "selection_count": live.get("selection_count") if running else None,
         "transfers": live.get("transfers") if running else None,
+        "transfers_waiting": live.get("transfers_waiting", 0) if running else None,
+        "transfers_paused": live.get("transfers_paused", 0) if running else None,
         "stack": len(stack or []),
         "home": str(HOME),
     }

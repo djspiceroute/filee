@@ -8,6 +8,16 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Transfer queue** (Window > Transfers): copies and moves to a disk another
+  copy is using wait their turn, 1 per disk at a time, in order; a copy to
+  another disk runs alongside. Each row has **Pause** (the copy stops at the
+  next chunk and goes on from the same byte), **Resume**, **Move Up**, and a
+  right-click menu (Move to Top, Move Down, Cancel). **Pause All** and
+  **Resume All** in the panel's header and the Window menu. A **History** tab
+  keeps the last 100 copies and moves with what failed and why, and **Retry**
+  copies again only the items that weren't done. Quit or eject that waits
+  resumes a paused copy. Settings > Actions: `transferQueue`,
+  `transferHistory`. `qa.py --only queue`.
 - macOS 27.3 fixes. **Square window corners** are gated by macOS version:
   Filee answers AppKit's private corner question only on a release its
   corners suite passed on (26.0 to 27.3.x). Anywhere else the windows keep

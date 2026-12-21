@@ -60,14 +60,20 @@ extension OperationCenter {
         let busy = transfers(on: volume)
         guard !busy.isEmpty, Theme.settings.safeQuit else {
             busy.forEach { $0.cancel.cancel() }
+            pumpQueue()
             if busy.isEmpty { go() } else { waiters.append((ready: { [weak self] in self?.transfers(on: volume).isEmpty ?? true }, run: go)) }
             return
         }
         let answer = qaAnswer ?? SafetyAlert.ask(SafetyAlert.eject(snapshots(on: volume), name: name))
         switch answer {
         case .keep: return
-        case .cancel: busy.forEach { $0.cancel.cancel() }
-        case .wait: AppDelegate.shared.activeWindow?.showMessage("⏏ \(name) ejects when its copies finish")
+        case .cancel:
+            busy.forEach { $0.cancel.cancel() }
+            pumpQueue()
+        case .wait:
+            // A paused copy would never finish: waiting resumes it (SPEC 5.7).
+            resumePaused(busy)
+            AppDelegate.shared.activeWindow?.showMessage("⏏ \(name) ejects when its copies finish")
         }
         waiters.append((ready: { [weak self] in self?.transfers(on: volume).isEmpty ?? true }, run: go))
         // The transfers may have ended while the question was open: look again on the next turn.
@@ -86,6 +92,7 @@ extension OperationCenter {
                     self.stopReasons[ObjectIdentifier(t)] = "Stopped: \(volumeName) was ejected"
                     t.cancel.cancel()
                 }
+                self.pumpQueue()
             }
         }
     }
@@ -203,7 +210,9 @@ extension AppDelegate {
         switch answer {
         case .keep: return .terminateCancel
         case .cancel: ops.cancelAll()
-        case .wait: activeWindow?.showMessage("Filee quits when the copies finish")
+        case .wait:
+            ops.resumePaused(ops.running)
+            activeWindow?.showMessage("Filee quits when the copies finish")
         }
         // The app stays live meanwhile (✕ on a row still cancels it); the quit runs again once they've stopped.
         let qa = qaAnswer != nil

@@ -1,0 +1,358 @@
+import AppKit
+import FileeCore
+
+/// 1 copy or move in the queue (SPEC 5.7): its transfer, the disks it uses, and where its row is.
+final class TransferJob {
+    private static var lastID = 0
+    let id: Int
+    let transfer: Transfer
+    let disks: Set<String>
+    /// False for a move within 1 disk (renames), which never waits.
+    let needsLane: Bool
+    var state: QueueState = .waiting
+    /// Its transfer has begun (a paused or resumed job has a thread waiting at the pause gate).
+    var started = false
+    /// Paused by Pause All, so Resume All resumes it and not the ones paused by hand.
+    var pausedByAll = false
+    weak var panel: TransferPanel?
+    let completion: (([String]) -> Void)?
+    let added = Date()
+    var startedAt: Date?
+
+    init(_ t: Transfer, disks: Set<String>, needsLane: Bool, panel: TransferPanel?, completion: (([String]) -> Void)?) {
+        Self.lastID += 1
+        id = Self.lastID
+        transfer = t
+        self.disks = disks
+        self.needsLane = needsLane
+        self.panel = panel
+        self.completion = completion
+    }
+
+    var slot: QueueSlot { QueueSlot(id: id, disks: disks, state: state, needsLane: needsLane) }
+
+    /// "Copy 3 items to DJ_SSD", "Move “Raw” to Backup".
+    var what: String {
+        let t = transfer
+        let items = t.sources.count == 1 ? "“\((t.sources[0] as NSString).lastPathComponent.singleLine)”" : Format.items(t.sources.count)
+        return "\(t.mode == .copy ? "Copy" : "Move") \(items) to \(OperationCenter.placeName(t.destinationFolder))"
+    }
+}
+
+/// The transfer queue (SPEC 5.7): 1 copy or move per disk at a time, the others wait in order; Pause, Resume,
+/// Move Up, Retry; a bounded History. The rules are FileeCore's TransferLanes; this is the app's side.
+extension OperationCenter {
+    // MARK: Adding and starting
+
+    func enqueue(_ t: Transfer, panel: TransferPanel?, completion: (([String]) -> Void)?) {
+        let dest = disk(of: t.destinationFolder)
+        var disks: Set<String> = [dest]
+        for s in t.sources { disks.insert(disk(of: (s as NSString).deletingLastPathComponent)) }
+        // A move within 1 disk is a rename: nothing to wait for.
+        let needsLane = !(t.mode == .move && disks == [dest])
+        let job = TransferJob(t, disks: disks, needsLane: needsLane, panel: panel, completion: completion)
+        jobs.append(job)
+        panel?.update(t, OperationProgress(title: t.mode == .copy ? "Copying" : "Moving", currentName: "", itemsDone: 0,
+                                           itemsTotal: t.sources.count, bytesDone: 0, bytesTotal: 0)) { [weak self] in
+            self?.cancelJob(job.id)
+        }
+        panel?.setMenu(t) { [weak self, weak job] in job.flatMap { self?.menu(for: $0) } }
+        pumpQueue()
+        LiveState.publish()
+    }
+
+    /// The disk a folder is on: its volume's root ("/" for the startup disk). QA's `qaDisks` stands in for others.
+    func disk(of folder: String) -> String {
+        if let hit = qaDisks.keys.filter({ folder == $0 || folder.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) {
+            return qaDisks[hit]!
+        }
+        // Folders under /Volumes: the volume by its path, without a stat that could hang on a share.
+        let parts = folder.split(separator: "/", omittingEmptySubsequences: true)
+        if parts.count >= 2, parts[0] == "Volumes" { return "/Volumes/" + parts[1] }
+        return (try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeURLKey]))?.volume?.path ?? "/"
+    }
+
+    /// Starts or resumes what may run now, drops waiting jobs that were cancelled, and says what the rest wait for.
+    func pumpQueue() {
+        for job in jobs where !job.started && job.transfer.cancel.isCancelled { end(job, record: nil, startedNever: true) }
+        let ready = Set(TransferLanes.startable(jobs.map(\.slot), oneAtATime: Theme.settings.transferQueue))
+        for job in jobs where ready.contains(job.id) {
+            job.state = .running
+            if job.started {
+                job.transfer.pause.resume()
+                job.panel?.release(job.transfer)
+            } else {
+                begin(job)
+            }
+        }
+        refreshQueueRows()
+        LiveState.publish()
+    }
+
+    private func begin(_ job: TransferJob) {
+        job.started = true
+        job.startedAt = Date()
+        let t = job.transfer
+        let panel = job.panel
+        panel?.release(t)
+        var lastUpdate: TimeInterval = 0
+        // The rows of the item being copied now (source and target) fill with its progress (calm motion).
+        var filling: [String] = []
+        func fill(_ p: OperationProgress?) {
+            var values: [String: Double?] = [:]
+            for path in filling { values[path] = .some(nil) }
+            filling = p.map { [$0.currentSource, $0.currentTarget].filter { !$0.isEmpty } } ?? []
+            if let p { for path in filling { values[path] = p.currentFraction } }
+            RowProgress.set(values)
+        }
+        t.onProgress = { p in
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - lastUpdate > 0.1 || p.itemsDone == p.itemsTotal else { return }
+            lastUpdate = now
+            DispatchQueue.main.async { [weak self] in
+                panel?.update(t, p) { self?.cancelJob(job.id) }
+                fill(p)
+            }
+        }
+        queue.async { [weak self] in
+            let record = t.run()
+            DispatchQueue.main.async {
+                fill(nil)
+                self?.end(job, record: record, startedNever: false)
+            }
+        }
+    }
+
+    /// A job ended (finished, failed, cancelled, or cancelled before it started): its row says how, History keeps
+    /// it, the next job on its disks starts.
+    private func end(_ job: TransferJob, record: UndoRecord?, startedNever: Bool) {
+        let t = job.transfer
+        let panel = job.panel
+        let folder = t.destinationFolder
+        jobs.removeAll { $0 === job }
+        let stopped = stopReasons.removeValue(forKey: ObjectIdentifier(t))
+        if let record { undoStack.push(record) }
+        let verb = t.mode == .copy ? "Copied" : "Moved"
+        let retry: (() -> Void)? = t.unfinished.isEmpty ? nil : { [weak self, weak panel] in
+            self?.retry(t.mode, t.unfinished, into: folder, panel: panel)
+        }
+        let unfinished = startedNever ? t.sources : t.unfinished
+        let outcome: TransferHistoryEntry.Outcome
+        // The transfer row already shows the result in place — no need for a second, duplicate toast.
+        if startedNever {
+            outcome = .cancelled
+            panel?.finish(t, text: "Cancelled before it started: \(job.what)", error: true)
+        } else if let stopped {
+            outcome = .stopped
+            panel?.finish(t, text: "⏏ \(stopped) · \(Format.items(t.results.count)) done", error: true, sticky: true, retry: retry)
+        } else if !t.errors.isEmpty {
+            outcome = t.stoppedReason == nil ? .failed : .stopped
+            let text = "❌ " + t.errors.prefix(3).joined(separator: " · ")
+            panel?.finish(t, text: text, error: true, sticky: true, retry: retry)
+        } else if t.cancel.isCancelled {
+            outcome = .cancelled
+            let text = "Cancelled after \(t.results.count.formatted()) of \(t.sources.count.formatted())"
+            panel?.finish(t, text: text, error: true)
+        } else {
+            outcome = .done
+            let text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
+            panel?.finish(t, text: text, error: false)
+        }
+        var errors = t.errors
+        if let stopped { errors.insert(stopped, at: 0) }
+        remember(TransferHistoryEntry(mode: t.mode == .copy ? "copy" : "move", sources: t.sources, destination: folder,
+                                      destinationName: Self.placeName(folder), outcome: outcome,
+                                      started: job.startedAt ?? job.added, ended: Date(),
+                                      bytes: t.lastProgress?.bytesDone ?? 0, itemsDone: t.results.count, errors: errors,
+                                      unfinished: unfinished))
+        if !startedNever {
+            let sourceFolders = Array(Set(t.sources.map { ($0 as NSString).deletingLastPathComponent }))
+            touched([folder] + (t.mode == .move ? sourceFolders : []))
+            job.completion?(t.results)
+        }
+        pumpQueue()
+        runWaiters()
+    }
+
+    // MARK: Pause, resume, reorder, cancel
+
+    func job(_ id: Int) -> TransferJob? { jobs.first { $0.id == id } }
+
+    /// Pause: a running job stops at the next chunk or item and gives up its disk; a waiting one won't start.
+    func pauseJob(_ id: Int, all: Bool = false) {
+        guard let job = job(id), job.state != .paused else { return }
+        job.transfer.pause.pause()
+        job.state = .paused
+        job.pausedByAll = all
+        pumpQueue()
+    }
+
+    /// Resume: the job waits for its disk again, and goes on from where it paused (the same byte of the same file).
+    func resumeJob(_ id: Int) {
+        guard let job = job(id), job.state == .paused else { return }
+        job.state = .waiting
+        job.pausedByAll = false
+        pumpQueue()
+    }
+
+    func pauseAll() {
+        for j in jobs where j.state != .paused { pauseJob(j.id, all: true) }
+    }
+
+    func resumeAll() {
+        for j in jobs where j.state == .paused { resumeJob(j.id) }
+    }
+
+    /// ✕ on a row: a waiting job goes at once; a running or paused one stops cleanly (its partial item removed).
+    func cancelJob(_ id: Int) {
+        guard let job = job(id) else { return }
+        job.transfer.cancel.cancel()
+        pumpQueue()
+    }
+
+    /// Move Up, Move Down, Move to Top: the order waiting jobs start in. Running jobs keep running.
+    func moveJob(_ id: Int, to index: Int) {
+        let order = TransferLanes.move(id, to: index, in: jobs.map(\.id))
+        jobs = order.compactMap { i in jobs.first { $0.id == i } }
+        for w in AppDelegate.shared.windows { w.transfers.reorder(jobs.map(\.transfer)) }
+        pumpQueue()
+    }
+
+    /// Resumes paused jobs, for a quit or an eject that chose to wait for them (else it would wait for ever).
+    func resumePaused(_ transfers: [Transfer]) {
+        for j in jobs where j.state == .paused && transfers.contains(where: { $0 === j.transfer }) { resumeJob(j.id) }
+    }
+
+    /// Retry: the items a job didn't do, as a new job. Items that are gone since are left out.
+    func retry(_ mode: Transfer.Mode, _ sources: [String], into folder: String, panel: TransferPanel? = nil) {
+        let fm = FileManager.default
+        let left = sources.filter { fm.fileExists(atPath: $0) || (try? fm.destinationOfSymbolicLink(atPath: $0)) != nil }
+        guard !left.isEmpty else {
+            window?.showMessage("❌ Nothing to retry: the items are gone", error: true)
+            return
+        }
+        if left.count < sources.count {
+            window?.showMessage("Retrying \(Format.items(left.count)): \(Format.items(sources.count - left.count)) are gone")
+        }
+        transfer(mode, left, into: folder) { [weak self] r in self?.window?.selectInPanes(r) }
+    }
+
+    func retry(_ e: TransferHistoryEntry) {
+        retry(e.mode == "move" ? .move : .copy, e.unfinished, into: e.destination)
+    }
+
+    // MARK: History
+
+    private func remember(_ e: TransferHistoryEntry) {
+        guard Theme.settings.transferHistory else { return }
+        history.add(e)
+        saveHistory()
+    }
+
+    func clearHistory() {
+        history.clear()
+        saveHistory()
+    }
+
+    func forgetHistory(_ id: String) {
+        history.remove(id: id)
+        saveHistory()
+    }
+
+    private func saveHistory() {
+        let h = history
+        let url = AppDelegate.shared.config.transferHistoryURL
+        if !readOnly { DispatchQueue.global(qos: .utility).async { try? h.save(to: url) } }
+        for w in AppDelegate.shared.windows { w.transfers.historyChanged() }
+    }
+
+    // MARK: Rows
+
+    /// Each row's words and button as its job stands: Pause while it runs, Resume when paused, Move Up while it waits.
+    func refreshQueueRows() {
+        let slots = jobs.map(\.slot)
+        let waiting = jobs.filter { $0.state == .waiting && !$0.started }
+        for job in jobs {
+            guard let panel = job.panel else { continue }
+            let t = job.transfer
+            let cancel: () -> Void = { [weak self] in self?.cancelJob(job.id) }
+            switch job.state {
+            case .running:
+                panel.setAction(t, "Pause") { [weak self] in self?.pauseJob(job.id) }
+            case .paused:
+                let p = t.lastProgress
+                let title = "Paused · " + (job.started ? "\(job.what) · \(min((p?.itemsDone ?? 0) + 1, t.sources.count)) of \(t.sources.count)" : job.what)
+                panel.hold(t, title: title, detail: job.pausedByAll ? "paused (Pause All)" : "paused by you",
+                           fraction: p?.fraction, onCancel: cancel)
+                panel.setAction(t, "Resume") { [weak self] in self?.resumeJob(job.id) }
+            case .waiting:
+                var detail = "waiting"
+                if let b = TransferLanes.blocker(of: job.id, in: slots), let other = self.job(b) {
+                    detail = other.state == .running ? "waiting for \(other.what)" : "after \(other.what)"
+                }
+                panel.hold(t, title: (job.started ? "Resuming · " : "Waiting · ") + job.what, detail: detail,
+                           fraction: t.lastProgress?.fraction, onCancel: cancel)
+                // Move Up for a waiting job that has another waiting job ahead of it.
+                if let i = waiting.firstIndex(where: { $0 === job }), i > 0, let at = jobs.firstIndex(where: { $0 === waiting[i - 1] }) {
+                    panel.setAction(t, "Move Up") { [weak self] in self?.moveJob(job.id, to: at) }
+                } else {
+                    panel.setAction(t, nil, nil)
+                }
+            }
+        }
+        for w in AppDelegate.shared.windows { w.transfers.headerChanged() }
+    }
+
+    /// A row's right-click menu: Pause or Resume, the moves, Cancel, and the History.
+    func menu(for job: TransferJob) -> NSMenu? {
+        guard jobs.contains(where: { $0 === job }) else { return nil }
+        let id = job.id
+        var items: [(String, () -> Void)?] = []
+        if job.state == .paused {
+            items.append(("Resume", { [weak self] in self?.resumeJob(id) }))
+        } else {
+            items.append(("Pause", { [weak self] in self?.pauseJob(id) }))
+        }
+        if job.state != .running, jobs.count > 1 {
+            items.append(nil)
+            items.append(("Move to Top", { [weak self] in self?.moveJob(id, to: 0) }))
+            if let i = jobs.firstIndex(where: { $0 === job }) {
+                if i > 0 { items.append(("Move Up", { [weak self] in self?.moveJob(id, to: i - 1) })) }
+                if i < jobs.count - 1 { items.append(("Move Down", { [weak self] in self?.moveJob(id, to: i + 1) })) }
+            }
+        }
+        items.append(nil)
+        items.append(("Cancel", { [weak self] in self?.cancelJob(id) }))
+        if Theme.settings.transferHistory {
+            items.append(("Show History", { [weak job] in job?.panel?.show(history: true) }))
+        }
+        return TransferPanel.menu(items)
+    }
+
+    /// A History row's right-click menu.
+    func historyMenu(for e: TransferHistoryEntry) -> NSMenu {
+        var items: [(String, () -> Void)?] = []
+        if e.canRetry { items.append(("Retry", { [weak self] in self?.retry(e) })) }
+        items.append(("Show Destination", { [weak self] in self?.window?.activePane.navigate(to: e.destination) }))
+        items.append(nil)
+        items.append(("Remove from History", { [weak self] in self?.forgetHistory(e.id) }))
+        items.append(("Clear History", { [weak self] in self?.clearHistory() }))
+        return TransferPanel.menu(items)
+    }
+
+    /// Wires a window's panel to the queue and the history.
+    func connect(_ panel: TransferPanel) {
+        panel.historyEntries = { [weak self] in self?.history.entries ?? [] }
+        panel.historyEnabled = { Theme.settings.transferHistory }
+        panel.queueCounts = { [weak self] in
+            let jobs = self?.jobs ?? []
+            return (jobs.count, jobs.filter { $0.state == .paused }.count)
+        }
+        panel.onPauseAll = { [weak self] in self?.pauseAll() }
+        panel.onResumeAll = { [weak self] in self?.resumeAll() }
+        panel.onClearHistory = { [weak self] in self?.clearHistory() }
+        panel.onRetry = { [weak self] e in self?.retry(e) }
+        panel.historyMenu = { [weak self] e in self?.historyMenu(for: e) }
+        panel.headerChanged()
+    }
+}

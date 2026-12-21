@@ -32,6 +32,89 @@ public struct OperationProgress: Sendable {
 /// What to do when the target name exists.
 public enum ConflictChoice: String, Codable, Sendable {
     case replace, keepBoth, skip, stop
+    /// Replace only when the item being copied is newer than the one already there, else Skip.
+    case keepNewer
+    /// Folders only: the copied folder's items go into the existing folder, each clash inside asked again.
+    case merge
+
+    /// The answer as it applies to 2 folders: Keep Newer merges them (newer items win inside).
+    public var forFolders: ConflictChoice { self == .keepNewer ? .merge : self }
+    /// The answer as it applies to anything but 2 folders: Merge keeps the newer item.
+    public var forItems: ConflictChoice { self == .merge ? .keepNewer : self }
+}
+
+/// 1 name clash: the item being copied or moved, and the one already there (SPEC 5.7).
+public struct Clash: Sendable, Equatable {
+    public struct Side: Sendable, Equatable {
+        public var path: String
+        /// A real folder: not a package (an app, a bundle) and not a link to a folder.
+        public var isFolder: Bool
+        public var isPackage: Bool
+        public var modified: Date?
+        /// Bytes, for a file. Nil for a folder (sizing it could take long).
+        public var size: Int64?
+        /// Items inside, for a folder.
+        public var itemCount: Int?
+
+        public init(path: String, isFolder: Bool, isPackage: Bool = false, modified: Date?, size: Int64?, itemCount: Int? = nil) {
+            self.path = path
+            self.isFolder = isFolder
+            self.isPackage = isPackage
+            self.modified = modified
+            self.size = size
+            self.itemCount = itemCount
+        }
+
+        /// Reads the item at `path` without following a final symbolic link.
+        public static func read(_ path: String) -> Side {
+            let url = URL(fileURLWithPath: path)
+            let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey,
+                                                      .contentModificationDateKey, .fileSizeKey])
+            let dir = v?.isDirectory == true && v?.isSymbolicLink != true
+            let package = dir && v?.isPackage == true
+            let folder = dir && !package
+            var count: Int?
+            if folder { count = (try? FileManager.default.contentsOfDirectory(atPath: path))?.filter { $0 != ".DS_Store" }.count }
+            return Side(path: path, isFolder: folder, isPackage: package, modified: v?.contentModificationDate,
+                        size: folder ? nil : v?.fileSize.map(Int64.init), itemCount: count)
+        }
+    }
+
+    public var source: Side
+    public var target: Side
+    /// Clashes still to come among the transfer's own items (not counting those inside a merged folder).
+    public var remaining: Int
+    /// The clash is inside a folder being merged.
+    public var insideMerge: Bool
+
+    public init(source: Side, target: Side, remaining: Int = 0, insideMerge: Bool = false) {
+        self.source = source
+        self.target = target
+        self.remaining = remaining
+        self.insideMerge = insideMerge
+    }
+
+    public static func read(source: String, target: String, remaining: Int = 0, insideMerge: Bool = false) -> Clash {
+        Clash(source: .read(source), target: .read(target), remaining: remaining, insideMerge: insideMerge)
+    }
+
+    public var name: String { (target.path as NSString).lastPathComponent }
+    /// Both are real folders: Merge is offered.
+    public var bothFolders: Bool { source.isFolder && target.isFolder }
+
+    /// Dates closer than this count as the same (FAT and SMB keep 2-second times).
+    public static let sameTime: TimeInterval = 2
+
+    /// true: the item being copied is newer; false: older; nil: the same time, or a date is missing.
+    public var sourceIsNewer: Bool? {
+        guard let s = source.modified, let t = target.modified else { return nil }
+        let d = s.timeIntervalSince(t)
+        if abs(d) < Self.sameTime { return nil }
+        return d > 0
+    }
+
+    /// What Keep Newer does here: Replace when the copy is newer, else Skip.
+    public var keepNewerResult: ConflictChoice { sourceIsNewer == true ? .replace : .skip }
 }
 
 public enum OperationError: Error, LocalizedError {

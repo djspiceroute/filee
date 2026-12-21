@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Name-clash sheet**: a copy or move onto a name already there shows both
+  items side by side, with preview, kind, date, size and which is newer.
+  Skip, Keep Both, **Keep Newer** and Replace; 2 folders get **Merge** (each
+  clash inside asked in turn); "Do this for the other N clashes". It sits on
+  the window as a sheet, so the rest of Filee keeps working while it waits.
+  Settings > Features: Keep Newer as the default policy, and a switch for the
+  short question instead. `qa.py --only clash`.
 - macOS 27.3 fixes. **Square window corners** are gated by macOS version:
   Filee answers AppKit's private corner question only on a release its
   corners suite passed on (26.0 to 27.3.x). Anywhere else the windows keep

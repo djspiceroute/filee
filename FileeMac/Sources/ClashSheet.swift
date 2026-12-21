@@ -1,0 +1,297 @@
+import AppKit
+import FileeCore
+import QuickLookThumbnailing
+
+/// The name-clash sheet (SPEC 5.7, roadmap item 10): the item being copied and the one already there side by side,
+/// each with its preview, kind, date and size, and which is newer. Skip, Keep Both, Keep Newer (2 folders: Merge),
+/// Replace, Stop, and "Do this for the other N clashes". A window sheet, not an app-modal alert: the transfer waits
+/// on its own thread, the window and its other panes keep working, and QA can read and press it.
+/// `clashSheetDetails` off: a short question with the same answers (`OperationCenter.askConflict`).
+final class ClashSheet: NSObject {
+    /// The sheets on screen, oldest first (several transfers can clash at once; AppKit queues their sheets).
+    private(set) static var open: [ClashSheet] = []
+
+    let clash: Clash
+    let mode: Transfer.Mode
+    let panel: NSWindow
+    private let applyBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private var buttons: [(ConflictChoice, NSButton)] = []
+    private var labels: [String: NSTextField] = [:]
+    private var thumbs: [NSImageView] = []
+    private var answer: ((ConflictChoice, Bool) -> Void)?
+
+    static let minSize = NSSize(width: 600, height: 336)
+
+    /// Shows the sheet on `window` (or as a panel of its own without one) and calls `done` once, on main.
+    @discardableResult
+    static func ask(_ clash: Clash, mode: Transfer.Mode, in window: NSWindow?, done: @escaping (ConflictChoice, Bool) -> Void) -> ClashSheet {
+        let s = ClashSheet(clash: clash, mode: mode, done: done)
+        open.append(s)
+        if let window {
+            window.beginSheet(s.panel) { _ in }
+        } else {
+            s.panel.center()
+            s.panel.makeKeyAndOrderFront(nil)
+        }
+        return s
+    }
+
+    private init(clash: Clash, mode: Transfer.Mode, done: @escaping (ConflictChoice, Bool) -> Void) {
+        self.clash = clash
+        self.mode = mode
+        answer = done
+        panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.minSize), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        super.init()
+        panel.title = "Name clash"
+        panel.contentMinSize = Self.minSize
+        build()
+        if let size = AppDelegate.shared.panelSize("clashSheet", min: Self.minSize, window: panel) { panel.setContentSize(size) }
+        loadThumbnails()
+    }
+
+    // MARK: Words
+
+    private var verb: String { mode == .copy ? "copying" : "moving" }
+
+    static func title(_ clash: Clash) -> String {
+        let folder = ((clash.target.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+        return "“\(clash.name.singleLine)” is already in \(folder.singleLine)"
+    }
+
+    /// "NEWER · copying", "OLDER · there", or the side alone when the times are the same.
+    func badge(source: Bool) -> String {
+        let side = source ? verb : "there"
+        switch clash.sourceIsNewer {
+        case .some(let newer): return "\(newer == source ? "NEWER" : "OLDER") · \(side)"
+        case .none: return clash.source.modified != nil && clash.target.modified != nil ? "SAME TIME · \(side)" : side
+        }
+    }
+
+    static func details(_ side: Clash.Side) -> (kind: String, date: String, size: String) {
+        let url = URL(fileURLWithPath: side.path)
+        let kind = (try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey]))?.localizedTypeDescription
+            ?? (side.isFolder ? "Folder" : "Item")
+        let date = side.modified.map { Format.date($0.timeIntervalSince1970) } ?? "--"
+        let size: String
+        if let n = side.itemCount, side.isFolder {
+            size = Count.of(n, "item", "items")
+        } else if let b = side.size {
+            size = Format.size(b)
+        } else {
+            size = "--"
+        }
+        return (kind, date, size)
+    }
+
+    var applyTitle: String {
+        if clash.insideMerge { return clash.bothFolders ? "Do this for the other folders inside" : "Do this for the other clashes inside" }
+        let n = clash.remaining
+        return "Do this for the other \(Count.of(n, "clash", "clashes"))"
+    }
+
+    /// The answers on the sheet, left to right after Stop. 2 folders: Merge in place of Keep Newer.
+    var choices: [(ConflictChoice, String)] {
+        [(.skip, "Skip"), (.keepBoth, "Keep Both"), clash.bothFolders ? (.merge, "Merge") : (.keepNewer, "Keep Newer"), (.replace, "Replace")]
+    }
+
+    func tooltip(_ c: ConflictChoice) -> String {
+        switch c {
+        case .skip: return "Leave the one already there and don't \(mode == .copy ? "copy" : "move") this one"
+        case .keepBoth: return "\(mode == .copy ? "Copy" : "Move") this one under a new name: “\(FileOps.uniqueName(clash.name, in: (clash.target.path as NSString).deletingLastPathComponent))”"
+        case .keepNewer:
+            switch clash.sourceIsNewer {
+            case .some(true): return "This one is newer: it replaces the one there (which goes to the Trash)"
+            case .some(false): return "The one there is newer: it stays, this one is skipped"
+            case .none: return "Same time: the one there stays, this one is skipped"
+            }
+        case .merge: return "Put this folder's items into the one there. Each clash inside is asked about"
+        case .replace: return "The one there goes to the Trash, once this one is complete"
+        case .stop: return "Stop the \(mode == .copy ? "copy" : "move") here. What's done stays done"
+        }
+    }
+
+    // MARK: Layout
+
+    private func build() {
+        let scroll = NSScrollView(frame: NSRect(origin: .zero, size: Self.minSize))
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.autoresizingMask = [.width, .height]
+        let v = FlippedView(frame: NSRect(origin: .zero, size: Self.minSize))
+        v.autoresizingMask = [.width]
+        scroll.documentView = v
+        panel.contentView = scroll
+        let w = Self.minSize.width
+
+        let title = label(Self.title(clash), size: 15, weight: .bold, color: Theme.fg)
+        title.frame = NSRect(x: 20, y: 16, width: w - 40, height: 20)
+        title.autoresizingMask = [.width]
+        title.setAccessibilityRole(.staticText)
+        labels["title"] = title
+        let from = ((clash.source.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+        let sub = label("\(mode == .copy ? "Copying" : "Moving") from \(from.singleLine). Replace moves the one already there to the Trash.",
+                        size: 12, color: Theme.muted)
+        sub.frame = NSRect(x: 20, y: 40, width: w - 40, height: 16)
+        sub.autoresizingMask = [.width]
+        labels["subtitle"] = sub
+
+        let gap: CGFloat = 12
+        let cardW = (w - 40 - gap) / 2
+        for (i, side) in [clash.source, clash.target].enumerated() {
+            let isSource = i == 0
+            let card = ClashCard(frame: NSRect(x: 20 + CGFloat(i) * (cardW + gap), y: 68, width: cardW, height: 150))
+            card.newer = isSource ? clash.sourceIsNewer == true : clash.sourceIsNewer == false
+            card.autoresizingMask = i == 0 ? [.width, .maxXMargin] : [.width, .minXMargin]
+            let key = isSource ? "source" : "target"
+            let thumb = NSImageView(frame: NSRect(x: 12, y: 12, width: 64, height: 64))
+            thumb.imageScaling = .scaleProportionallyUpOrDown
+            thumb.image = Icons.small(NSWorkspace.shared.icon(forFile: side.path))
+            thumb.setAccessibilityLabel("Preview of the one \(isSource ? verb : "there")")
+            thumbs.append(thumb)
+            let badgeLabel = label(badge(source: isSource), size: 10.5, weight: .semibold, color: card.newer ? Theme.accentText : Theme.muted)
+            badgeLabel.frame = NSRect(x: 88, y: 12, width: cardW - 100, height: 14)
+            badgeLabel.autoresizingMask = [.width]
+            let name = label(clash.name.singleLine, size: 13, weight: .semibold, color: Theme.fg)
+            name.frame = NSRect(x: 88, y: 30, width: cardW - 100, height: 18)
+            name.autoresizingMask = [.width]
+            let d = Self.details(side)
+            let kind = label(d.kind, size: 12, color: Theme.fg2)
+            kind.frame = NSRect(x: 88, y: 52, width: cardW - 100, height: 16)
+            kind.autoresizingMask = [.width]
+            let date = label("Modified \(d.date)", size: 12, color: Theme.fg2)
+            date.frame = NSRect(x: 12, y: 92, width: cardW - 24, height: 16)
+            date.autoresizingMask = [.width]
+            let size = label(d.size, size: 12, color: Theme.fg2)
+            size.frame = NSRect(x: 12, y: 112, width: cardW - 24, height: 16)
+            size.autoresizingMask = [.width]
+            let path = label((side.path as NSString).abbreviatingWithTildeInPath.singleLine, size: 10.5, color: Theme.muted)
+            path.frame = NSRect(x: 12, y: 130, width: cardW - 24, height: 14)
+            path.autoresizingMask = [.width]
+            for s in [thumb, badgeLabel, name, kind, date, size, path] as [NSView] { card.addSubview(s) }
+            labels["\(key)Badge"] = badgeLabel
+            labels["\(key)Date"] = date
+            labels["\(key)Size"] = size
+            labels["\(key)Kind"] = kind
+            card.setAccessibilityElement(true)
+            card.setAccessibilityRole(.group)
+            card.setAccessibilityLabel("\(isSource ? "Being \(mode == .copy ? "copied" : "moved")" : "Already there"): \(badgeLabel.stringValue), modified \(d.date), \(d.size)")
+            v.addSubview(card)
+        }
+
+        applyBox.title = applyTitle
+        applyBox.frame = NSRect(x: 20, y: 236, width: w - 40, height: 20)
+        applyBox.autoresizingMask = [.width]
+        // Only when there is something else it would answer.
+        applyBox.isHidden = !clash.insideMerge && clash.remaining == 0
+        v.addSubview(applyBox)
+
+        let stop = NSButton(title: "Stop", target: self, action: #selector(press(_:)))
+        stop.keyEquivalent = "\u{1b}"
+        stop.frame = NSRect(x: 20, y: 284, width: 84, height: 30)
+        stop.toolTip = tooltip(.stop)
+        stop.autoresizingMask = [.maxXMargin]
+        buttons.append((.stop, stop))
+        v.addSubview(stop)
+        var x = w - 20
+        for (c, t) in choices.reversed() {
+            let b = NSButton(title: t, target: self, action: #selector(press(_:)))
+            b.bezelStyle = .rounded
+            b.sizeToFit()
+            let bw = max(84, b.frame.width + 8)
+            x -= bw
+            b.frame = NSRect(x: x, y: 284, width: bw, height: 30)
+            x -= 8
+            b.toolTip = tooltip(c)
+            b.autoresizingMask = [.minXMargin]
+            // ↩ is Keep Both: nothing is lost whatever was chosen without reading.
+            if c == .keepBoth { b.keyEquivalent = "\r" }
+            if c == .replace { b.hasDestructiveAction = true }
+            buttons.insert((c, b), at: 0)
+            v.addSubview(b)
+        }
+        v.frame.size.height = Self.minSize.height
+    }
+
+    /// Previews: Quick Look thumbnails in the background, the icon until then (and for folders).
+    private func loadThumbnails() {
+        for (i, side) in [clash.source, clash.target].enumerated() where !side.isFolder {
+            let req = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: side.path), size: CGSize(width: 64, height: 64),
+                                                   scale: panel.backingScaleFactor > 0 ? panel.backingScaleFactor : 2,
+                                                   representationTypes: .thumbnail)
+            QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { [weak self] rep, _ in
+                guard let cg = rep?.cgImage else { return }
+                DispatchQueue.main.async {
+                    guard let self, i < self.thumbs.count else { return }
+                    self.thumbs[i].image = NSImage(cgImage: cg, size: NSSize(width: 64, height: 64))
+                }
+            }
+        }
+    }
+
+    // MARK: Answers
+
+    @objc private func press(_ sender: NSButton) {
+        guard let c = buttons.first(where: { $0.1 === sender })?.0 else { return }
+        finish(c)
+    }
+
+    /// Ends the sheet with `choice`. `all` defaults to the tick (never for Stop).
+    func finish(_ choice: ConflictChoice, all: Bool? = nil) {
+        guard let done = answer else { return }
+        answer = nil
+        let tick = !applyBox.isHidden && (all ?? (applyBox.state == .on))
+        AppDelegate.shared.rememberPanelSize("clashSheet", panel.contentRect(forFrameRect: panel.frame).size)
+        if let parent = panel.sheetParent { parent.endSheet(panel) } else { panel.orderOut(nil) }
+        Self.open.removeAll { $0 === self }
+        done(choice, choice == .stop ? false : tick)
+    }
+
+    // MARK: QA
+
+    /// What QA reads: the words, the buttons (title, enabled, default), the tick.
+    var qaState: [String: Any] {
+        var out: [String: Any] = [:]
+        for (k, l) in labels { out[k] = l.stringValue }
+        out["buttons"] = buttons.map { $0.1.title }
+        out["defaultButton"] = buttons.first { $0.1.keyEquivalent == "\r" }?.1.title ?? ""
+        out["apply"] = applyBox.isHidden ? "" : applyBox.title
+        out["applyOn"] = applyBox.state == .on
+        out["bothFolders"] = clash.bothFolders
+        out["attached"] = panel.sheetParent != nil
+        out["tooltips"] = Dictionary(buttons.map { ($0.1.title, $0.1.toolTip ?? "") }, uniquingKeysWith: { a, _ in a })
+        return out
+    }
+
+    /// QA: presses the button titled `title`, with the tick set to `all`.
+    func qaPress(_ title: String, all: Bool) -> Bool {
+        guard let c = buttons.first(where: { $0.1.title == title })?.0 else { return false }
+        applyBox.state = all ? .on : .off
+        finish(c)
+        return true
+    }
+}
+
+/// 1 side of the clash: a rounded card, outlined in the accent when it is the newer one.
+private final class ClashCard: FlippedView {
+    var newer = false { didSet { needsDisplay = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    // Layer colours are fixed CGColors: resolved here, in the view's own appearance, and again on every change.
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Theme.surface.cgColor
+            layer?.borderColor = (newer ? Theme.accent : Theme.line).cgColor
+        }
+        layer?.borderWidth = newer ? 1.5 : 1
+        layer?.cornerRadius = Theme.radius(8)
+    }
+}

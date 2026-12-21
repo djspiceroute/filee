@@ -127,6 +127,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var transferRecovery: Bool
     /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
     public var safeQuit: Bool
+    /// The name-clash sheet (SPEC 5.7) shows both items side by side: preview, kind, date and size, which one is newer.
+    /// Off: a short question with the same answers.
+    public var clashSheetDetails: Bool
     /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
@@ -203,6 +206,7 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = true
         transferRecovery = true
         safeQuit = true
+        clashSheetDetails = true
         driveBar = true
         pathFolderMenus = true
         sidebarLocations = true
@@ -272,6 +276,7 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
         transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
         safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
+        clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
         pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations

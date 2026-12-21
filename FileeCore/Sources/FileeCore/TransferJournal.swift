@@ -106,9 +106,11 @@ public final class JournalWriter: @unchecked Sendable {
         try? data.write(to: planURL, options: .atomic)
     }
 
-    public func begin(item index: Int, target: String, landing: String) {
+    /// `phase` other than `.copying`: a merged folder's item renamed into place on the same volume, recorded
+    /// in 1 write once whole (SPEC 5.7), so no record ever calls a complete item "copying".
+    public func begin(item index: Int, target: String, landing: String, phase: JournalState.Phase = .copying) {
         state.cursor = index
-        state.phase = .copying
+        state.phase = phase
         state.target = target
         state.landing = landing
         write()

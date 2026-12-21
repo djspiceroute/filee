@@ -27,6 +27,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   Toast (messages), TransferPanel (copy and move progress, and the recovery rows after a crash),
+                  ClashSheet (SPEC 5.7: the name-clash sheet, both items side by side; Keep Newer, Merge; Transfer's resolveClash),
                   TransferSafety (SPEC 5.6: recovery at launch, Wait/Cancel Copies before quit and eject, unmounts stop transfers),
                   FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),

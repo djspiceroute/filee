@@ -46,6 +46,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var connectServerSwitch: NSSwitch?
     private var transferRecoverySwitch: NSSwitch?
     private var safeQuitSwitch: NSSwitch?
+    private var clashDetailsSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -213,6 +214,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
         transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
         safeQuitSwitch?.state = Theme.settings.safeQuit ? .on : .off
+        clashDetailsSwitch?.state = Theme.settings.clashSheetDetails ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -436,10 +438,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                       actions: [#selector(editKeybindings(_:)), #selector(editActions(_:))]),
             labeledPicker(
                 title: "Default conflict policy:",
-                options: [(nil, "Always Ask"), (.keepBoth, "Keep Both"), (.replace, "Replace"), (.skip, "Skip")] as [(ConflictChoice?, String)],
+                options: [(nil, "Always Ask"), (.keepBoth, "Keep Both"), (.replace, "Replace"), (.skip, "Skip"),
+                          (.keepNewer, "Keep Newer (folders: Merge)")] as [(ConflictChoice?, String)],
                 initial: Theme.settings.defaultConflictChoice,
                 store: { self.defaultConflictPopup = $0 },
                 action: #selector(changeDefaultConflictChoice(_:))),
+            labeledSwitch(
+                title: "Show both items when names clash",
+                caption: "The question about a name already there shows the one being copied and the one there side by "
+                    + "side: preview, kind, date, size, and which is newer. Off: a short question with the same answers.",
+                initial: Theme.settings.clashSheetDetails,
+                store: { self.clashDetailsSwitch = $0 },
+                action: #selector(toggleClashDetails(_:))),
             labeledSwitch(
                 title: "Size Browser: skip private folders",
                 caption: "Sizing a folder leaves out the ones macOS asks about (Desktop, Documents, Downloads, "
@@ -1216,7 +1226,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
     }
 
-    private let defaultConflictOptions: [ConflictChoice?] = [nil, .keepBoth, .replace, .skip]
+    private let defaultConflictOptions: [ConflictChoice?] = [nil, .keepBoth, .replace, .skip, .keepNewer]
+
+    @objc private func toggleClashDetails(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.clashSheetDetails = sender.state == .on }
+    }
 
     @objc private func changeDefaultConflictChoice(_ sender: NSPopUpButton) {
         guard defaultConflictOptions.indices.contains(sender.indexOfSelectedItem) else { return }
@@ -1786,6 +1800,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             return NSApp.sendAction(a, to: self, from: popup)
         case "transferRecovery": return flip(transferRecoverySwitch)
         case "safeQuit": return flip(safeQuitSwitch)
+        case "clashSheetDetails": return flip(clashDetailsSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue

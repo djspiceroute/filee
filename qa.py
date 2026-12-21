@@ -2292,9 +2292,106 @@ def suites(fx: dict) -> dict:
         "info": info_suite(fx),
         "select": select_suite(fx),
         "recovery": recovery_suite(fx),
+        "clash": clash_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
     }
+
+
+def clash_suite(fx: dict) -> list:
+    """The name-clash sheet (SPEC 5.7, roadmap item 10): both items side by side (preview, kind, date, size, which is
+    newer), Skip / Keep Both / Keep Newer / Replace / Stop, Merge for 2 folders, "Do this for the other N clashes".
+    Sheets drawn alone first (Light and Dark), then real copies and moves answered on the sheet a transfer puts up."""
+    A = fx["A"]
+    if not A:
+        return []
+    root = Path(A).parent / "clash"
+    src, dst, src2 = root / "Incoming", root / "Selects", root / "Card"
+    old = time.time() - 18 * 86400
+
+    def put(path: Path, text: str, mtime: float = 0) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        if mtime:
+            os.utime(path, (mtime, mtime))
+
+    put(src / "Budget 2027.xlsx", "budget, new and longer")
+    put(dst / "Budget 2027.xlsx", "budget, old", old)
+    (src / "cover.png").write_bytes(png_bytes(96, 64, (11, 107, 203)))
+    os.utime(src / "cover.png", (old, old))
+    (dst / "cover.png").write_bytes(png_bytes(96, 64, (231, 76, 60)))
+    put(src / "Shoot" / "a.txt", "a new")
+    put(src / "Shoot" / "only-new.txt", "new")
+    put(src / "Shoot" / "Sub" / "deep.txt", "deep")
+    put(dst / "Shoot" / "a.txt", "a old", old)
+    put(dst / "Shoot" / "kept.txt", "kept")
+    put(dst / "Shoot" / "Sub" / "other.txt", "other")
+    put(src2 / "Roll" / "x.txt", "card x")
+    put(dst / "Roll" / "x.txt", "selects x")
+    S, D, C = str(src), str(dst), str(src2)
+    return [
+        {"op": "navigate", "pane": 0, "path": D},
+        {"op": "navigate", "pane": 1, "path": S},
+        # Drawn alone: nothing is copied.
+        {"op": "clash", "label": "file clash: both sides, the newer marked, ↩ is Keep Both",
+         "source": S + "/Budget 2027.xlsx", "target": D + "/Budget 2027.xlsx", "remaining": 4,
+         "expect": {"title": "“Budget 2027.xlsx” is already in Selects", "sourceBadge": "NEWER · copying",
+                    "targetBadge": "OLDER · there", "sourceSize": "22 B", "targetSize": "11 B",
+                    "buttons": ["Skip", "Keep Both", "Keep Newer", "Replace", "Stop"], "defaultButton": "Keep Both",
+                    "apply": "Do this for the other 4 clashes", "attached": True},
+         "shot": "clash-01-file", "press": "Skip"},
+        {"op": "clash", "label": "2 folders: Merge in place of Keep Newer, item counts, no tick for a lone clash",
+         "source": S + "/Shoot", "target": D + "/Shoot",
+         "expect": {"buttons": ["Skip", "Keep Both", "Merge", "Replace", "Stop"], "sourceSize": "3 items",
+                    "targetSize": "3 items", "bothFolders": True, "apply": ""},
+         "shot": "clash-02-folder", "press": "Skip"},
+        {"op": "clash", "label": "a move says moving; an older copy is marked older", "mode": "move",
+         "source": S + "/cover.png", "target": D + "/cover.png", "remaining": 1,
+         "expect": {"sourceBadge": "OLDER · moving", "targetBadge": "NEWER · there", "subtitle": "Moving from Incoming"},
+         "shot": "clash-03-move", "press": "Skip"},
+
+        # A real copy of 3 clashing items, answered once: Keep Newer for all. The newer budget replaces the old one,
+        # the older cover is skipped, the Shoot folders merge, and inside them the newer a.txt wins: 1 sheet only.
+        {"op": "autoConflict", "set": None},
+        {"op": "startTransfer", "mode": "copy", "paths": [S + "/Budget 2027.xlsx", S + "/cover.png", S + "/Shoot"], "into": D},
+        {"op": "clash", "label": "the copy waits on its sheet, attached to the window", "ms": 5000,
+         "expect": {"sourceBadge": "NEWER · copying", "apply": "Do this for the other 2 clashes", "attached": True},
+         "press": "Keep Newer", "all": True},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "Keep Newer for all: the newer budget replaced the old, the older cover stayed",
+         "fileText": {D + "/Budget 2027.xlsx": "budget, new and longer"}, "missing": D + "/cover 2.png"},
+        {"op": "expect", "label": "and the folders merged: new items in, the folder's own kept, newer a.txt won",
+         "exists": [D + "/Shoot/only-new.txt", D + "/Shoot/kept.txt", D + "/Shoot/Sub/deep.txt", D + "/Shoot/Sub/other.txt"],
+         "fileText": {D + "/Shoot/a.txt": "a new"}, "missing": D + "/Shoot 2"},
+        {"op": "expect", "label": "the copy left its sources alone", "exists": [S + "/Shoot/a.txt", S + "/cover.png"]},
+
+        # A move: Merge on the folder sheet, then the clash inside gets its own sheet; Keep Both there.
+        {"op": "startTransfer", "mode": "move", "paths": [C + "/Roll"], "into": D},
+        {"op": "clash", "label": "move: the folder sheet", "ms": 5000, "expect": {"bothFolders": True, "sourceBadge": "moving"},
+         "press": "Merge"},
+        {"op": "clash", "label": "inside the merge: a sheet for x.txt, its tick for the clashes inside", "ms": 5000,
+         "expect": {"title": "“x.txt” is already in Roll", "apply": "Do this for the other clashes inside", "bothFolders": False},
+         "shot": "clash-04-inside", "press": "Keep Both"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "Merge + Keep Both: both x.txt in Selects/Roll, the emptied card folder gone",
+         "fileText": {D + "/Roll/x.txt": "selects x", D + "/Roll/x 2.txt": "card x"}, "missing": C + "/Roll"},
+
+        # Stop on the sheet stops the transfer; nothing more is copied.
+        {"op": "startTransfer", "mode": "copy", "paths": [S + "/cover.png", S + "/Budget 2027.xlsx"], "into": D},
+        {"op": "clash", "label": "Stop", "ms": 5000, "press": "Stop"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "Stop: the second item wasn't asked about or copied", "missing": [D + "/cover 2.png", D + "/Budget 2027 2.xlsx"]},
+
+        # Settings: the short question instead (not opened here: it's app-modal), and Keep Newer as a default.
+        {"op": "settings", "set": {"clashSheetDetails": False}, "label": "clashSheetDetails off loads"},
+        {"op": "settings", "set": {"clashSheetDetails": True}, "label": "and on again"},
+        {"op": "settings", "set": {"defaultConflictChoice": "keepNewer"}, "label": "Keep Newer as the default policy loads"},
+        {"op": "startTransfer", "mode": "copy", "paths": [S + "/Shoot"], "into": D},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "default Keep Newer: no sheet, the folder merged again (no Shoot 2)", "missing": D + "/Shoot 2"},
+        {"op": "settings", "set": {"defaultConflictChoice": None}},
+        {"op": "expect", "label": "memory under 125 MB after the sheets", "memoryBelowMB": 125},
+    ]
 
 
 def access_suite(fx: dict) -> list:

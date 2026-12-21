@@ -41,6 +41,11 @@ public enum UndoRecord: Sendable, Equatable {
         case .moved(let pairs):
             var done: [Pair] = []
             for p in pairs.reversed() {
+                // A merged move took its emptied folder away: undo puts the folder back first.
+                let parent = (p.from as NSString).deletingLastPathComponent
+                if !FileManager.default.fileExists(atPath: parent) {
+                    try? FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+                }
                 try FileOps.moveItem(p.to, to: p.from)
                 done.append(Pair(p.to, p.from))
             }
@@ -110,6 +115,8 @@ public final class Transfer: @unchecked Sendable {
     public let cancel = CancelToken()
     /// Called on the transfer's thread. Return the choice for 1 conflicting name. `applyToAll` is the user's tick.
     public var resolveConflict: ((String) -> (ConflictChoice, Bool))?
+    /// Like `resolveConflict`, with both items' details (the clash sheet, SPEC 5.7). Asked first when set.
+    public var resolveClash: ((Clash) -> (ConflictChoice, Bool))?
     public var onProgress: ((OperationProgress) -> Void)?
 
     public private(set) var errors: [String] = []
@@ -171,7 +178,9 @@ public final class Transfer: @unchecked Sendable {
             userProgress?(p)
         }
 
-        var allChoice: ConflictChoice?
+        // "Apply to all", kept apart for files and for folders (a folder's Merge means nothing to a file).
+        var allItems: ConflictChoice?
+        var allFolders: ConflictChoice?
         var moved: [UndoRecord.Pair] = []
         var created: [String] = []
         /// Items that a Replace moved to the Trash: (original path, path in the Trash).
@@ -180,8 +189,37 @@ public final class Transfer: @unchecked Sendable {
         var copiedNotMoved: [String] = []
         var bytesBefore: Int64 = 0
 
-        for (index, source) in sources.enumerated() {
-            if pauseBeforeEachItem > 0 {
+        // The transfer's own clashes, counted up front for the sheet's "Do this for the other 4 clashes".
+        var clashesLeft = sources.filter { s in
+            let t = (destinationFolder as NSString).appendingPathComponent((s as NSString).lastPathComponent)
+            return t != s && Self.exists(t)
+        }.count
+
+        // A stack of work: the transfer's own items, and the children of a folder being merged (SPEC 5.7), which
+        // keep their parent's index. A merged folder's children go on top, then a marker that ends the merge.
+        var work: [WorkItem] = sources.enumerated().reversed().map { WorkItem(index: $0.offset, source: $0.element, folder: destinationFolder) }
+        var mergeFailed: Set<Int> = []
+
+        while let item = work.popLast() {
+            let index = item.index
+            let source = item.source
+            let folder = item.folder
+            if let merged = item.endsMerge {
+                // Every item of a merged folder is done: a move takes the emptied folder away (only if empty).
+                if mode == .move, !cancel.isCancelled { _ = Darwin.rmdir(source) }
+                if item.child {
+                    record?.begin(item: index, target: "", landing: "")
+                } else {
+                    record?.finishItem(failed: mergeFailed.contains(index))
+                    results.append(merged)
+                    bytesBefore = item.base + sizes[index]
+                    progress.bytesDone = bytesBefore
+                    progress.itemsDone += 1
+                    publish(progress)
+                }
+                continue
+            }
+            if !item.child, pauseBeforeEachItem > 0 {
                 let until = Date().addingTimeInterval(pauseBeforeEachItem)
                 while Date() < until, !cancel.isCancelled { Thread.sleep(forTimeInterval: 0.02) }
             }
@@ -193,39 +231,81 @@ public final class Transfer: @unchecked Sendable {
                 break
             }
             let name = (source as NSString).lastPathComponent
-            var target = (destinationFolder as NSString).appendingPathComponent(name)
+            var target = (folder as NSString).appendingPathComponent(name)
             var replacing = false
             progress.currentName = name
             publish(progress)
 
-            if FileManager.default.fileExists(atPath: target) || (try? FileManager.default.destinationOfSymbolicLink(atPath: target)) != nil {
-                if target == source, mode == .copy {
-                    // Copy into its own folder: always a duplicate.
-                    target = (destinationFolder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: destinationFolder))
-                } else if target == source {
+            /// The item is done without a change: Skip, or a move onto itself.
+            func skipped() {
+                if item.child {
+                    record?.begin(item: index, target: "", landing: "")
+                } else {
                     progress.itemsDone += 1
                     record?.skip(item: index)
+                }
+            }
+
+            if Self.exists(target) {
+                if target == source, mode == .copy {
+                    // Copy into its own folder: always a duplicate.
+                    target = (folder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: folder))
+                } else if target == source {
+                    skipped()
                     continue
                 } else {
-                    var choice = allChoice
-                    if choice == nil {
-                        let (c, all) = resolveConflict?(name) ?? (.keepBoth, false)
+                    let clash = Clash.read(source: source, target: target, remaining: item.child ? 0 : max(0, clashesLeft - 1),
+                                           insideMerge: item.child)
+                    if !item.child { clashesLeft -= 1 }
+                    var choice: ConflictChoice
+                    if item.child, name == ".DS_Store" {
+                        // Finder's view settings: the folder already there keeps its own, never a question.
+                        choice = .skip
+                    } else if let all = clash.bothFolders ? allFolders : allItems {
+                        choice = all
+                    } else {
+                        let (c, all) = resolveClash?(clash) ?? resolveConflict?(name) ?? (.keepBoth, false)
                         choice = c
-                        if all { allChoice = c }
+                        if all {
+                            if clash.bothFolders {
+                                allFolders = c.forFolders
+                                if c != .merge { allItems = c.forItems }
+                            } else {
+                                allItems = c.forItems
+                                allFolders = c.forFolders
+                            }
+                        }
                     }
-                    switch choice! {
+                    choice = clash.bothFolders ? choice.forFolders : choice.forItems
+                    if choice == .keepNewer { choice = clash.keepNewerResult }
+                    switch choice {
                     case .stop:
                         cancel.cancel()
                         continue
                     case .skip:
-                        progress.itemsDone += 1
-                        record?.skip(item: index)
+                        skipped()
                         continue
                     case .keepBoth:
-                        target = (destinationFolder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: destinationFolder))
+                        target = (folder as NSString).appendingPathComponent(FileOps.uniqueName(name, in: folder))
                     case .replace:
                         // The old item stays until the new one is complete (see below).
                         replacing = true
+                    case .merge:
+                        if target.hasPrefix(source + "/") {
+                            errors.append(OperationError.intoItself(name).localizedDescription)
+                            if !item.child { mergeFailed.insert(index) }
+                            skipped()
+                            continue
+                        }
+                        let children = ((try? FileManager.default.contentsOfDirectory(atPath: source)) ?? []).sorted()
+                        work.append(WorkItem(index: index, source: source, folder: folder, child: item.child, endsMerge: target, base: bytesBefore))
+                        for c in children.reversed() {
+                            work.append(WorkItem(index: index, source: (source as NSString).appendingPathComponent(c), folder: target, child: true))
+                        }
+                        record?.begin(item: index, target: "", landing: "")
+                        continue
+                    case .keepNewer:
+                        continue // Resolved above.
                     }
                 }
             }
@@ -234,18 +314,45 @@ public final class Transfer: @unchecked Sendable {
             progress.currentSource = source
             progress.currentTarget = target
             progress.currentFraction = 0
-            let itemBytes = sizes[index]
+            // A merged folder's items weren't sized one by one: their progress counts on from the folder's start.
+            let itemBytes = item.child ? 0 : sizes[index]
+            var lastDone: Int64 = 0
             let report: (Int64) -> Void = { done in
+                lastDone = done
                 var p = progress
                 p.bytesDone = base + done
                 p.currentFraction = itemBytes > 0 ? min(1, Double(done) / Double(itemBytes)) : 0
                 publish(p)
             }
+            /// The item is done (or failed): the journal moves on, the counts too. A merged folder's item only
+            /// adds its bytes: the folder counts as 1 item when its merge ends.
+            func finished(failed: Bool) {
+                if item.child {
+                    record?.begin(item: index, target: "", landing: "")
+                    if failed { mergeFailed.insert(index) }
+                    bytesBefore += lastDone
+                } else {
+                    record?.finishItem(failed: failed)
+                    bytesBefore += sizes[index]
+                    progress.itemsDone += 1
+                    progress.currentFraction = 1
+                }
+                progress.bytesDone = bytesBefore
+                publish(progress)
+            }
             do {
                 // A Replace copies or moves to a hidden name next to the target first, so a failure or a
                 // cancel leaves the old item untouched. Only then does the old item go to the Trash.
-                let landing = replacing ? Self.stagingPath(for: name, in: destinationFolder) : target
-                record?.begin(item: index, target: target, landing: landing)
+                let landing = replacing ? Self.stagingPath(for: name, in: folder) : target
+                // A merged folder's item moved on the same volume is a rename: all or nothing. The record says
+                // nothing about it until it is whole, since the plan's source (the merged folder) is still there
+                // and recovery would take the renamed item for a partial copy.
+                let renameInMerge = item.child && mode == .move && FileOps.sameVolume(source, folder)
+                if renameInMerge {
+                    record?.begin(item: index, target: "", landing: "")
+                } else {
+                    record?.begin(item: index, target: target, landing: landing)
+                }
                 let sourceGoes: () -> Void = { record?.phase(.removingSource) }
                 if mode == .copy {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
@@ -257,14 +364,10 @@ public final class Transfer: @unchecked Sendable {
                         // original stayed. Finish the Replace with the copy and report the original.
                         record?.phase(.replacing)
                         try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true).map { replaced.append($0) }
-                        record?.finishItem()
                         copiedNotMoved.append(target)
-                        results.append(target)
+                        if !item.child { results.append(target) }
                         errors.append(OperationError.sourceKept(n, reason).localizedDescription)
-                        bytesBefore += sizes[index]
-                        progress.bytesDone = bytesBefore
-                        progress.itemsDone += 1
-                        publish(progress)
+                        finished(failed: false)
                         continue
                     }
                 } else {
@@ -272,25 +375,24 @@ public final class Transfer: @unchecked Sendable {
                 }
                 if replacing {
                     // From here the new item is whole: a crash leaves it at the landing, and recovery finishes the Replace.
-                    record?.phase(.replacing)
+                    if renameInMerge {
+                        record?.begin(item: index, target: target, landing: landing, phase: .replacing)
+                    } else {
+                        record?.phase(.replacing)
+                    }
                     if let pair = try finishReplace(staged: landing, target: target, source: source) {
                         replaced.append(pair)
                     }
                 }
                 if mode == .copy { created.append(target) } else { moved.append(.init(source, target)) }
-                results.append(target)
-                record?.finishItem()
+                if !item.child { results.append(target) }
+                finished(failed: false)
             } catch OperationError.cancelled {
                 break
             } catch {
                 errors.append(error.localizedDescription)
-                record?.finishItem(failed: true)
+                finished(failed: true)
             }
-            bytesBefore += sizes[index]
-            progress.bytesDone = bytesBefore
-            progress.itemsDone += 1
-            progress.currentFraction = 1
-            publish(progress)
         }
         let main: UndoRecord? = mode == .copy ? (created.isEmpty ? nil : .created(created))
                                               : (moved.isEmpty ? nil : .moved(moved))
@@ -301,6 +403,23 @@ public final class Transfer: @unchecked Sendable {
         if let main { records.append(main) }
         if records.isEmpty { return nil }
         return records.count == 1 ? records[0] : .group(records)
+    }
+
+    /// 1 item of work: 1 of the transfer's own items, or an item inside a folder being merged (`child`).
+    /// `endsMerge` marks the end of a merge: `source` is the merged folder, `endsMerge` the folder it went into.
+    private struct WorkItem {
+        var index: Int
+        var source: String
+        var folder: String
+        var child = false
+        var endsMerge: String?
+        /// Bytes done when the merge started.
+        var base: Int64 = 0
+    }
+
+    /// Something is at `path`, a broken symbolic link included.
+    static func exists(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: path) || (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil
     }
 
     /// A hidden, unused name in `folder` for an item on its way to replace `name` (kept for the call sites' clarity).

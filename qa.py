@@ -2129,6 +2129,7 @@ def recovery_suite(fx: dict) -> list:
         {"op": "wait", "ms": 400},
         {"op": "safety", "label": "Recover copies off: no record is written", "running": 1, "journalFiles": 2},
         {"op": "waitTransfers"},
+        {"op": "settingsShots", "pane": "actions", "name": "recovery-06-settings-off"},
         {"op": "actionSwitches", "on": {"transferRecovery": False, "safeQuit": True}, "label": "the switches follow settings.json"},
         {"op": "settings", "set": {"transferRecovery": True}},
     ]

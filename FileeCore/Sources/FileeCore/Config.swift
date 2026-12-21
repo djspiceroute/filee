@@ -130,6 +130,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var transferRecovery: Bool
     /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
     public var safeQuit: Bool
+    /// Copy verification (SPEC 5.9): off, moves (a move to another disk and a Replace, before the original or the
+    /// replaced item goes) or all (every copy too). Checks with SHA-256 by default (`verifyAlgorithm`).
+    public var verifyCopies: String
+    public var verifyAlgorithm: String
     /// The name-clash sheet (SPEC 5.8) shows both items side by side: preview, kind, date and size, which one is newer.
     /// Off: a short question with the same answers.
     public var clashSheetDetails: Bool
@@ -214,6 +218,8 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = true
         transferRecovery = true
         safeQuit = true
+        verifyCopies = VerifyMode.off.rawValue
+        verifyAlgorithm = ChecksumAlgorithm.sha256.rawValue
         clashSheetDetails = true
         transferQueue = true
         transferHistory = true
@@ -287,6 +293,9 @@ public struct Settings: Codable, Equatable, Sendable {
         connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
         transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
         safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
+        verifyCopies = VerifyMode(rawValue: try c.decodeIfPresent(String.self, forKey: .verifyCopies) ?? "")?.rawValue ?? d.verifyCopies
+        verifyAlgorithm = ChecksumAlgorithm(rawValue: try c.decodeIfPresent(String.self, forKey: .verifyAlgorithm) ?? "")?.rawValue
+            ?? d.verifyAlgorithm
         clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
         transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
         transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
@@ -327,6 +336,8 @@ public struct Settings: Codable, Equatable, Sendable {
         // cloudBadges, cloudDownloads: cloud status badges and Download Now / Remove Download (Settings > Cloud).
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
         // infoChecksums, infoChecksumAlgorithm (sha256, sha1 or md5), infoEditPermissions: Get Info (Settings > Features).
+        // verifyCopies: off, moves (moves to another disk and Replaces) or all (every copy too); verifyAlgorithm: sha256,
+        // sha1 or md5. A copy that doesn't match is removed and the original kept (Settings > Actions).
 
         """ + body + "\n"
     }

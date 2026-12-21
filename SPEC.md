@@ -374,6 +374,15 @@ Default actions at first launch, as examples: open in TextEdit, compare 2 files 
 - **Apply to all.** "Do this for the other 4 clashes" (the transfer's own clashes still to come), shown only when there are others. A file's answer also covers folders (Keep Newer merges them, newer items winning inside); a folder's Merge covers the other folders, and files still ask.
 - Settings > Features: the default conflict policy gains Keep Newer (folders: Merge); `clashSheetDetails` (on) shows both items, off asks a short question with the same answers. QA suite `clash` (sheets drawn alone in Light and Dark, then real copies and moves answered on the sheet).
 
+### 5.9 Copy verification and metadata fidelity (DJ, 21st December 2026, roadmap items 12 and 35)
+
+- **Opt-in.** Settings > Actions > Verify copies (`verifyCopies`): **Off** (default), **Moves and replaces**, or **Every copy and move**. Verify with (`verifyAlgorithm`): SHA-256 (default), SHA-1 or MD5, through FileeCore's streaming `Checksum` (1 MB chunks, flat memory, cancellable).
+- **What is checked.** `CopyVerifier` compares the copy with its original: the same names in every folder, the same kind of item at each name, the same link targets, and each file's bytes by checksum. A file that changes while it's read gives no verdict ("The original changed while it was checked"), never a wrong one. Metadata is not part of the verdict, because exFAT, FAT and SMB can't hold all of it.
+- **When.** Moves and replaces: a move to another disk is checked after the copy and before the original is deleted (`FileOps.moveItem`'s `verify`, before `willRemoveSource`), and a Replace is checked at its hidden staging name before the old item goes to the Trash. Every copy and move: plain copies as well. A rename on the same disk moves no bytes and is never checked. The journal stays in `copying` while a check runs, so a crash during a check recovers like a crash during the copy.
+- **A mismatch.** The copy is removed, the original stays, and so does the item a Replace would have replaced. The row says "“photo.raw”: not verified. The copy's bytes differ from the original, so Filee removed the copy and kept the original." The row shows "Verifying 1 of 3 · name" while it checks, and the result ends ", verified" when every item matched.
+- **Metadata fidelity.** `MetadataSnapshot` records what a disk keeps beside the bytes (mode, BSD flags, modification date, extended attributes such as Finder tags, comments and resource forks, ACLs, link targets). The FileeCore tests copy a fixture with each kind onto APFS (nothing may be lost) and onto disk images in other formats (Mac OS Extended, exFAT, FAT32), pinning what each loses. SMB needs a server, so it isn't covered by the automated tests yet.
+- QA suite `verify` (a disk image as the second disk).
+
 ---
 
 ## 6. Sidebar and drop stack

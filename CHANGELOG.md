@@ -8,6 +8,15 @@ this file is the human-readable summary of it.
 
 ## 2026-12-21
 
+- **Copy verification** (Settings > Actions > Verify copies, off by default):
+  Moves and replaces checks a move to another disk before the original is
+  deleted, and a Replace before the old item goes to the Trash; Every copy
+  and move checks plain copies too. The check compares names, kinds, link
+  targets and every file's bytes by SHA-256 (or SHA-1, MD5). A copy that
+  differs is removed and the original kept; the row says "verified" when all
+  matched. Metadata fidelity tests copy tags, comments, resource forks,
+  modes, flags, ACLs, dates and links onto APFS, Mac OS Extended, exFAT and
+  FAT32 disk images. `qa.py --only verify`.
 - **Name-clash sheet**: a copy or move onto a name already there shows both
   items side by side, with preview, kind, date, size and which is newer.
   Skip, Keep Both, **Keep Newer** and Replace; 2 folders get **Merge** (each

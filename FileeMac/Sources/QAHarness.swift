@@ -422,10 +422,13 @@ final class QAHarness {
             // A copy or move started as a paste or drop would ("mode" copy or move, "paths", "into"), each item
             // after "pauseMs", so the next steps find it running. Doesn't wait for it.
             let ops = OperationCenter.shared
+            // "corruptCopy": a byte of each copy changes before it's verified (SPEC 5.9), so the check must fail.
             ops.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+            ops.qaCorruptCopy = step["corruptCopy"] as? Bool ?? false
             let mode: Transfer.Mode = step["mode"] as? String == "move" ? .move : .copy
             ops.transfer(mode, step["paths"] as? [String] ?? [], into: (step["into"] as? String ?? "").expandingHome)
             ops.qaPauseBeforeItem = 0
+            ops.qaCorruptCopy = false
             record(step, ok: !ops.running.isEmpty)
             done()
 
@@ -564,6 +567,25 @@ final class QAHarness {
             record(step, ok: want.allSatisfy { drawn[$0.key] == $0.value }, ["switches": drawn])
             done()
 
+        case "verifyPickers":
+            // Settings > Actions: Verify copies and Verify with, as drawn, against "want" (verifyCopies,
+            // verifyAlgorithm, algorithmEnabled).
+            // refresh(): the pane may already sit in a window (settingsShots), where qaPane leaves it as it is.
+            _ = SettingsWindowController.shared.qaPane("actions")
+            SettingsWindowController.shared.refresh()
+            let drawn = SettingsWindowController.shared.qaVerifyPickers
+            let want = step["want"] as? [String: Any] ?? [:]
+            let ok = want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }
+            record(step, ok: ok, ["pickers": drawn])
+            done()
+
+        case "transferRow":
+            // The last finished transfer row's text in the window's Transfers panel contains "contains".
+            let text = wc.transfers.qaLastFinishedText ?? ""
+            var ok = text.contains(step["contains"] as? String ?? "")
+            if let lacks = step["lacks"] as? String { ok = ok && !text.contains(lacks) }
+            record(step, ok: ok, ["text": text])
+            done()
         case "clash":
             // The name-clash sheet (SPEC 5.8). "source" and "target": shows a sheet for those 2 items (nothing is
             // copied; "mode" copy or move, "remaining" the count). Without them: waits up to "ms" for the sheet a
@@ -2380,6 +2402,9 @@ final class QAHarness {
         ok = ok && checkPanePolish(step, p)
         ok = ok && checkNavigation(step, p)
         ok = ok && checkCloud(step, p)
+        if let t = step["fileText"] as? [String: String] {
+            ok = ok && t.allSatisfy { (try? String(contentsOfFile: $0.key.expandingHome, encoding: .utf8)) == $0.value }
+        }
         ok = ok && checkGroups(step, p)
         if let e = step["missing"] as? String { ok = ok && !FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["missing"] as? [String] { ok = ok && e.allSatisfy { !FileManager.default.fileExists(atPath: $0.expandingHome) } }

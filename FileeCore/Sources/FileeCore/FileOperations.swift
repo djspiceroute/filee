@@ -125,6 +125,9 @@ public enum OperationError: Error, LocalizedError {
     case noTrash(String)
     /// A move to another volume copied the item but couldn't remove the original.
     case sourceKept(String, String)
+    /// The copy didn't match its original (SPEC 5.9): the copy was removed, the original and any item it would
+    /// have replaced stay as they were.
+    case notVerified(String, String)
 
     public var errorDescription: String? {
         switch self {
@@ -133,6 +136,7 @@ public enum OperationError: Error, LocalizedError {
         case .failed(let name, let why): return "\(name): \(why)"
         case .noTrash(let name): return "\(name): this volume has no Trash"
         case .sourceKept(let name, let why): return "\(name): copied, but the original couldn't be removed: \(why)"
+        case .notVerified(let name, let why): return "\(name): not verified. \(why), so Filee removed the copy and kept the original"
         }
     }
 }
@@ -269,7 +273,30 @@ public enum FileOps {
             if box.cancel?.isCancelled == true { throw OperationError.cancelled }
             throw OperationError.failed((source as NSString).lastPathComponent, String(cString: strerror(err)))
         }
+        if isDir.boolValue, !keepFolderDates(source, destination, cancel: cancel) {
+            // Cancelled during the dates pass (a big tree, a slow share): the copy is incomplete as far as the user
+            // is concerned, so it goes like any cancelled copy, and a move never reaches its source.
+            if !existedBefore { try? fm.removeItem(atPath: destination) }
+            throw OperationError.cancelled
+        }
         box.finish()
+    }
+
+    /// copyfile's recursive copy can leave a folder inside the copy with the date of the copy (a link written into
+    /// it after its dates were set): the metadata fidelity tests caught it. Each folder gets its original's dates
+    /// back, deepest first, so setting one doesn't move its parent's again.
+    /// False when `cancel` was flipped part way.
+    static func keepFolderDates(_ source: String, _ destination: String, cancel: CancelToken? = nil) -> Bool {
+        if cancel?.isCancelled == true { return false }
+        var st = stat()
+        guard lstat(source, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else { return true }
+        for name in (try? CopyVerifier.names(source)) ?? [] {
+            guard keepFolderDates((source as NSString).appendingPathComponent(name),
+                                  (destination as NSString).appendingPathComponent(name), cancel: cancel) else { return false }
+        }
+        var times = [st.st_atimespec, st.st_mtimespec]
+        _ = utimensat(AT_FDCWD, destination, &times, AT_SYMLINK_NOFOLLOW)
+        return true
     }
 
     private final class CopyContext {
@@ -300,8 +327,11 @@ public enum FileOps {
     /// Moves 1 item to `destination` (full target path). Same volume: a rename. Else copy, then delete.
     /// `willRemoveSource` runs once the copy to another volume is complete, before the original is removed
     /// (the transfer journal's boundary: SPEC 5.6). The original is never removed before its copy is whole.
+    /// `verify` (SPEC 5.9) runs on a move to another volume once the copy is complete, before `willRemoveSource`:
+    /// if it throws, the copy is removed and the original stays where it was.
     public static func moveItem(_ source: String, to destination: String, cancel: CancelToken? = nil,
-                                progress: ((Int64) -> Void)? = nil, willRemoveSource: (() -> Void)? = nil) throws {
+                                progress: ((Int64) -> Void)? = nil, verify: ((String, String) throws -> Void)? = nil,
+                                willRemoveSource: (() -> Void)? = nil) throws {
         if destination == source { return }
         if destination.hasPrefix(source + "/") { throw OperationError.intoItself((source as NSString).lastPathComponent) }
         if sameVolume(source, (destination as NSString).deletingLastPathComponent) {
@@ -313,6 +343,14 @@ public enum FileOps {
             return
         }
         try copyItem(source, to: destination, cancel: cancel, progress: progress)
+        if let verify {
+            do {
+                try verify(source, destination)
+            } catch {
+                try? fm.removeItem(atPath: destination)
+                throw error
+            }
+        }
         willRemoveSource?()
         do {
             try fm.removeItem(atPath: source)

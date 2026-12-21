@@ -163,7 +163,9 @@ extension OperationCenter {
             panel?.finish(t, text: text, error: true)
         } else {
             outcome = .done
-            let text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
+            var text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
+            // SPEC 5.9: every item checked against its original.
+            if t.verified > 0 { text += t.verified >= t.results.count ? ", verified" : ", \(t.verified.formatted()) verified" }
             panel?.finish(t, text: text, error: false)
         }
         var errors = t.errors

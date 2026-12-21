@@ -538,9 +538,13 @@ final class TransferPanel: FlippedView {
 
     /// Fills the bar, shows the result, removes the row after 2 s (5 s for an error).
     /// `sticky`: a failure stays, with its full text selectable, until its ✕ is clicked.
+    /// QA: the text the last finished row showed ("✅ Copied 3 items to …, verified").
+    private(set) var qaLastFinishedText: String?
+
     /// `retry`: a failed row offers Retry (the items not done), on the row and in its right-click menu.
     func finish(_ key: AnyObject, text: String, error: Bool, sticky: Bool = false, retry: (() -> Void)? = nil) {
         let id = ObjectIdentifier(key)
+        qaLastFinishedText = text
         guard let row = rows[id] else { return }
         row.finished = true
         row.held = false

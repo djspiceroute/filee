@@ -145,6 +145,13 @@ public final class Transfer: @unchecked Sendable {
     }
     /// QA: a pause before each item, so a transfer is still running when a step looks at it.
     public var pauseBeforeEachItem: TimeInterval = 0
+    /// Which items are checked against their original once copied (SPEC 5.9): settings.json `verifyCopies`.
+    public var verify: VerifyMode = .off
+    public var verifyAlgorithm: ChecksumAlgorithm = .sha256
+    /// Tests and QA: runs on the copy just before it's checked (to change a byte of it).
+    public var willVerify: ((String) -> Void)?
+    /// How many items were checked and matched.
+    public private(set) var verified = 0
     /// The destination volume's UUID, read when the transfer starts. `volumeID` is replaced by tests.
     public var volumeID: (String) -> String? = TransferJournal.volumeID
 
@@ -367,6 +374,32 @@ public final class Transfer: @unchecked Sendable {
                 p.currentFraction = itemBytes > 0 ? min(1, Double(done) / Double(itemBytes)) : 0
                 publish(p)
             }
+            // SPEC 5.9: the copy is checked before anything is removed (the original of a move, the item a Replace
+            // replaces). A mismatch removes the copy and leaves both as they were.
+            let crossVolumeMove = mode == .move && !FileOps.sameVolume(source, folder)
+            let checks = verify.verifies(copy: mode == .copy, crossVolumeMove: crossVolumeMove, replacing: replacing)
+            let check: (String, String) throws -> Void = { [self] original, copy in
+                var p = progress
+                p.title = "Verifying"
+                p.bytesDone = base + itemBytes
+                p.currentFraction = 0
+                publish(p)
+                willVerify?(copy)
+                do {
+                    try CopyVerifier.verify(original, copy: copy, algorithm: verifyAlgorithm, cancelled: { [cancel] in cancel.isCancelled }) { done in
+                        var q = p
+                        q.currentFraction = itemBytes > 0 ? min(1, Double(done) / Double(itemBytes)) : 1
+                        publish(q)
+                    }
+                } catch VerifyError.cancelled {
+                    try? FileManager.default.removeItem(atPath: copy)
+                    throw OperationError.cancelled
+                } catch {
+                    try? FileManager.default.removeItem(atPath: copy)
+                    throw OperationError.notVerified(name, error.localizedDescription)
+                }
+                verified += 1
+            }
             /// The item is done (or failed): the journal moves on, the counts too. A merged folder's item only
             /// adds its bytes: the folder counts as 1 item when its merge ends.
             func finished(failed: Bool) {
@@ -394,9 +427,11 @@ public final class Transfer: @unchecked Sendable {
                 let sourceGoes: () -> Void = { record?.phase(.removingSource) }
                 if mode == .copy {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
+                    if checks { try check(source, landing) }
                 } else if replacing {
                     do {
-                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, willRemoveSource: { record?.phase(.replacing) })
+                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, verify: checks ? check : nil,
+                                            willRemoveSource: { record?.phase(.replacing) })
                     } catch OperationError.sourceKept(let n, let reason) {
                         // The copy is complete (a failed copy removes its own partial target), only the
                         // original stayed. Finish the Replace with the copy and report the original.
@@ -409,7 +444,8 @@ public final class Transfer: @unchecked Sendable {
                         continue
                     }
                 } else {
-                    try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, willRemoveSource: sourceGoes)
+                    try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, verify: checks ? check : nil,
+                                        willRemoveSource: sourceGoes)
                 }
                 if replacing {
                     // From here the new item is whole: a crash leaves it at the landing, and recovery finishes the Replace.

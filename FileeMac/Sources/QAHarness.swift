@@ -676,7 +676,7 @@ final class QAHarness {
             // "titleCopy" or "pathField": mouse down and up at the view's centre, through NSWindow.sendEvent.
             guard let window = wc.window else { record(step, ok: false); done(); return }
             let p = pane(step)
-            let targets: [String: NSView] = ["titleCopy": wc.titleBar.copyButton, "titleTheme": wc.titleBar.themeButton]
+            let targets: [String: NSView] = ["titleCopy": wc.topBar.title.copyButton, "titleTheme": wc.statusBar.themeButton]
             let target = step["target"] as? String ?? ""
             let typeButton = target.hasPrefix("type:") ? FileTypeFilter(rawValue: String(target.dropFirst(5))).flatMap { p.typeBar.button(for: $0) } : nil
             let view = targets[target] ?? typeButton ?? (p.pathField.isHidden ? p.crumbs : p.pathField)
@@ -777,22 +777,26 @@ final class QAHarness {
         // MARK: UX ops: the mouse paths, without a real mouse
 
         case "bar":
-            // A click on a command bar button by id ("cut", "toggleFilter", "viewColumns"…). Menu buttons: "barMenu".
-            guard let b = wc.commandBar.buttons[step["id"] as? String ?? ""], !b.isHidden, b.isEnabled else {
-                record(step, ok: false, ["error": "no enabled button"]); done(); return
+            // A click on a top bar button by id ("cut", "viewColumns"…), as the capsule sends it; a group AppKit has put in
+            // the » overflow menu is clicked there ("via": "overflow"). "toggleFilter" is the filter field's own
+            // button: it arms the filter (the old Filter button). Menu buttons: "barMenu".
+            let id = step["id"] as? String ?? ""
+            if id == "toggleFilter" {
+                guard wc.topBar.searchItem != nil else { record(step, ok: false, ["error": "no filter field"]); done(); return }
+                wc.perform("toggleFilter")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step); done() }
+                return
             }
-            // A real click must reach it: nothing (another group, an overlay) sits over the button.
-            let bar = wc.commandBar
-            if let sup = bar.superview, bar.hitTest(sup.convert(NSPoint(x: b.frame.midX, y: b.frame.midY), from: bar)) !== b {
-                record(step, ok: false, ["error": "covered"]); done(); return
+            guard let via = wc.topBar.qaClick(id) else {
+                record(step, ok: false, ["error": "no enabled button", "layout": wc.topBar.qaLayout.items]); done(); return
             }
-            b.performClick(nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step); done() }
+            if !id.hasPrefix("toggle"), (wc.window?.firstResponder as? NSTextView)?.isFieldEditor != true { wc.activePane.focusContent() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step, ["via": via]); done() }
 
         case "barMenu":
-            // A command bar menu button ("newMenu", "typeMenu", "sortMenu") and the item picked in its menu.
+            // A top bar menu button ("newMenu", "typeMenu", "sortMenu", "stackMenu") and the item picked in its menu.
             let id = step["id"] as? String ?? ""
-            guard let b = wc.commandBar.buttons[id], !b.isHidden, let menu = wc.commandBarMenu(id) else {
+            guard wc.topBar.qaSegments(id) != nil, let menu = wc.commandBarMenu(id) else {
                 record(step, ok: false, ["error": "no menu"]); done(); return
             }
             let titles = menuTitles(menu)
@@ -800,22 +804,96 @@ final class QAHarness {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["items": titles]); done() }
 
         case "barLayout":
-            // Every shown command bar button: inside the bar, and no 2 of them overlap (narrow windows).
-            let bar = wc.commandBar
-            let shown = bar.buttons.filter { !$0.value.isHidden && $0.value.frame.width > 0 }
+            // The top bar at this width: every default group in it, in order, the folder title and Back/Forward
+            // on screen, and whatever doesn't fit in AppKit's » overflow menu (never off the window's edge).
+            let tb = wc.topBar
+            tb.toolbar.validateVisibleItems()
+            wc.window?.layoutIfNeeded()
+            let (items, overflow) = tb.qaLayout
+            let defaults = TopBarLayout.defaultOrder
+            var ok = defaults.allSatisfy(items.contains) && wc.toolbarVisible
+            ok = ok && !overflow.contains("nav") && !overflow.contains(TopBarLayout.title)
+            if let w = step["maxOverflow"] as? Int { ok = ok && overflow.count <= w }
+            if let w = step["minOverflow"] as? Int { ok = ok && overflow.count >= w }
+            // Every capsule on screen sits inside the window, and no 2 overlap.
+            var frames: [String: NSRect] = [:]
+            for (gid, seg) in tb.segments where seg.window != nil && !overflow.contains(gid) {
+                frames[gid] = seg.convert(seg.bounds, to: nil)
+            }
+            let width = wc.window?.frame.width ?? 0
+            let outside = frames.filter { $0.value.minX < 0 || $0.value.maxX > width + 0.5 }.map(\.key)
             var overlaps: [String] = []
-            let ids = shown.keys.sorted()
+            let ids = frames.keys.sorted()
             for (i, a) in ids.enumerated() {
-                for b in ids[(i + 1)...] where shown[a]!.frame.insetBy(dx: 0.5, dy: 0.5).intersects(shown[b]!.frame) {
-                    overlaps.append("\(a)+\(b)")
+                for b in ids[(i + 1)...] where frames[a]!.insetBy(dx: 0.5, dy: 0.5).intersects(frames[b]!) { overlaps.append("\(a)+\(b)") }
+            }
+            ok = ok && outside.isEmpty && overlaps.isEmpty
+            record(step, ok: ok, ["items": items, "overflow": overflow, "outside": outside, "overlaps": overlaps,
+                                  "frames": frames.mapValues { NSStringFromRect($0) }, "height": wc.titleBarHeight])
+            done()
+
+        case "windowShot":
+            // The window as macOS draws it, glass and traffic lights included: qa.py runs `screencapture -l` for the
+            // request file and writes <name>.png. Without Screen Recording permission no picture comes: "captured" false.
+            let name = step["name"] as? String ?? "window-\(index)"
+            let png = out.appendingPathComponent(name + ".png")
+            let request = out.appendingPathComponent(name + ".capture")
+            try? FileManager.default.removeItem(at: png)
+            try? "\(wc.window?.windowNumber ?? 0)".write(to: request, atomically: true, encoding: .utf8)
+            let start = ProcessInfo.processInfo.systemUptime
+            func poll() {
+                let have = FileManager.default.fileExists(atPath: png.path)
+                    && !FileManager.default.fileExists(atPath: request.path)
+                if have || ProcessInfo.processInfo.systemUptime - start > 6 {
+                    try? FileManager.default.removeItem(at: request)
+                    self.record(step, ["captured": have])
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
                 }
             }
-            let outside = ids.filter { !bar.bounds.contains(shown[$0]!.frame) }
-            let frames = Dictionary(uniqueKeysWithValues: ids.map { ($0, NSStringFromRect(shown[$0]!.frame)) })
-            record(step, ok: overlaps.isEmpty && outside.isEmpty,
-                   ["overlaps": overlaps, "outside": outside, "shown": ids.count, "hidden": bar.buttons.count - ids.count,
-                    "bar": NSStringFromRect(bar.bounds), "frames": frames])
-            done()
+            poll()
+
+        case "toolbarMenu":
+            // The right-click menu on a capsule ("group", default views): Icon Only, Icon and Text, Customize Toolbar…,
+            // the mode checked, and "pick" chosen as a click would.
+            let gid = step["group"] as? String ?? "views"
+            guard let menu = wc.topBar.segments[gid]?.menu else { record(step, ok: false, ["error": "no capsule"]); done(); return }
+            menu.delegate?.menuNeedsUpdate?(menu)
+            let checked = menu.items.filter { $0.state == .on }.map(\.title)
+            let titles = menuTitles(menu)
+            var ok = ["Icon Only", "Icon and Text", "Customize Toolbar…"].allSatisfy(titles.contains)
+            if let want = step["checked"] as? String { ok = ok && checked == [want] }
+            if let p = step["pick"] as? String { ok = ok && pick(menu, p) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["items": titles, "checked": checked]); done() }
+
+        case "filterField":
+            // Typing in the top bar's filter field, 1 character at a time as the field sends each; "" clears it.
+            guard let field = wc.topBar.searchItem?.searchField, let action = field.action else {
+                record(step, ok: false, ["error": "no filter field"]); done(); return
+            }
+            let text = step["text"] as? String ?? ""
+            var typed = ""
+            for c in text {
+                typed.append(c)
+                field.stringValue = typed
+                NSApp.sendAction(action, to: field.target, from: field)
+            }
+            if text.isEmpty {
+                field.stringValue = ""
+                NSApp.sendAction(action, to: field.target, from: field)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step); done() }
+
+        case "toolbarItems":
+            // Customize Toolbar without the sheet: groups dragged in ("add") or out ("remove").
+            wc.topBar.qaInsert(step["add"] as? [String] ?? [])
+            wc.topBar.qaRemove(step["remove"] as? [String] ?? [])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.wc.refreshCommandBar()
+                self.record(step, ["items": self.wc.topBar.qaLayout.items])
+                done()
+            }
 
         case "crumbMenu":
             // The ">" after a folder in the path: the folders inside it, and the one picked.
@@ -1218,9 +1296,10 @@ final class QAHarness {
             let name = step["name"] as? String ?? "closeup-\(index)"
             let view: NSView? = {
                 switch step["target"] as? String {
-                case "commandBar": return wc.commandBar
+                // The title bar's own view, which holds the toolbar (the top bar).
+                case "topBar": return wc.window?.standardWindowButton(.closeButton)?.superview
                 case "sidebar": return wc.sidebar.scroll
-                case "titleBar": return wc.titleBar
+                case "title": return wc.topBar.title
                 default: return nil
                 }
             }()
@@ -1640,12 +1719,16 @@ final class QAHarness {
         if let f = step["favouritesContain"] as? String { ok = ok && wc.sidebar.favouritesOutline.contains(f) }
         if let f = step["favouritesLack"] as? String { ok = ok && !wc.sidebar.favouritesOutline.contains(f) }
         if step["titleBar"] as? Bool == true {
-            // Logo, name and folder at the top; the panes and the sidebar start below it.
-            let t = wc.titleBar
-            ok = ok && !t.isHidden && t.frame.minY == 0 && t.frame.height >= 44 && t.logo.image != nil && t.name.stringValue == "Filee"
-                && t.path.stringValue == wc.activePane.folderModel.displayPath && t.logo.frame.minX > 60
-            ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.minY >= t.frame.maxY }
-                && wc.sidebar.scroll.frame.minY >= t.frame.maxY
+            // The top bar: the chevrons, the folder's name and its path, in the window's toolbar; the panes and the
+            // sidebar start below it.
+            let t = wc.topBar.title
+            let top = wc.titleBarHeight
+            let path = wc.activePane.folderModel.displayPath
+            ok = ok && wc.window?.toolbar === wc.topBar.toolbar && wc.topBar.toolbar.isVisible && top >= 44
+                && t.window != nil && t.logo.image != nil && t.path.stringValue == path
+                && t.name.stringValue == (wc.activePane.path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent)
+            ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.minY >= top }
+                && wc.sidebar.scroll.frame.minY >= top
             ok = ok && wc.window?.titleVisibility == .hidden
         }
         if step["volumeIcons"] as? Bool == true {
@@ -1686,23 +1769,21 @@ final class QAHarness {
                     accent = Theme.activeBar.usingColorSpace(.sRGB)
                 }
                 ok = ok && bar != nil && bar == accent
-                // The title bar's theme button shows the other theme.
-                // Its label, not the image's description: the image is a shared icon (Icons.symbol).
-                let icon = wc.titleBar.themeButton.accessibilityLabel() ?? ""
-                ok = ok && wc.titleBar.isDark == (t == "dark") && icon.contains(t == "dark" ? "light" : "dark")
+                // The window (and the top bar in it) follows the theme.
+                let dark = wc.window?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ok = ok && dark == (t == "dark")
             }
         }
         if let want = step["barEnabled"] as? [String: Bool] {
             for (id, v) in want {
-                let on = wc.commandBar.buttons[id].map { $0.isEnabled && !$0.isHidden } ?? false
-                if on != v { ok = false }
+                if wc.topBar.qaEnabled(id) != v { ok = false }
             }
         }
         if let want = step["barOn"] as? [String: Bool] {
-            for (id, v) in want { ok = ok && (wc.commandBar.buttons[id]?.state == .on) == v }
+            for (id, v) in want { ok = ok && (id == "toggleFilter" ? p.filterOn : wc.topBar.qaOn(id)) == v }
         }
         if let want = step["barTitle"] as? [String: String] {
-            for (id, v) in want { ok = ok && wc.commandBar.buttons[id]?.title == v }
+            for (id, v) in want { ok = ok && wc.topBar.qaWord(id) == v }
         }
         if let k = step["sort"] as? String { ok = ok && p.folderModel.sortKey.rawValue == k }
         if let a = step["ascending"] as? Bool { ok = ok && p.folderModel.ascending == a }
@@ -1729,7 +1810,26 @@ final class QAHarness {
             }
         }
         if let v = step["preview"] as? Bool { ok = ok && wc.previewVisible == v }
-        if let v = step["toolbar"] as? Bool { ok = ok && wc.toolbarVisible == v && wc.commandBar.isHidden == !v }
+        if let v = step["toolbarLabels"] as? Bool {
+            // settings.json and every capsule in the bar: words beside the icons, or none.
+            ok = ok && Theme.settings.toolbarLabels == v && !wc.topBar.segments.isEmpty
+                && wc.topBar.segments.values.allSatisfy { seg in
+                    seg.showsLabels == v && (0..<seg.segmentCount).allSatisfy { i in
+                        let id = seg.group.items[i].id
+                        return v ? !(seg.label(forSegment: i) ?? "").isEmpty : (seg.label(forSegment: i) ?? "").isEmpty || seg.highlighted.contains(id)
+                    }
+                }
+        }
+        if let want = step["topBarOrder"] as? [String] { ok = ok && wc.topBar.qaLayout.items == want }
+        if let f = step["filterField"] as? String { ok = ok && wc.topBar.searchItem?.searchField.stringValue == f }
+        if let want = step["barTips"] as? [String: String] {
+            // A button's tooltip contains the words (where Paste and Copy to Other go).
+            for (id, v) in want {
+                guard let hit = wc.topBar.qaSegments(id) else { ok = false; continue }
+                ok = ok && (hit.0.toolTip(forSegment: hit.1) ?? "").contains(v)
+            }
+        }
+        if let v = step["toolbar"] as? Bool { ok = ok && wc.toolbarVisible == v && wc.window?.toolbar?.isVisible == v }
         if let n = step["sidebarWidth"] as? NSNumber { ok = ok && wc.sidebarWidth == CGFloat(n.doubleValue) }
         if let c = step["columns"] as? [String] { ok = ok && Theme.settings.columns == c }
         if let f = step["favourites"] as? [String] { ok = ok && Theme.settings.favourites.map(\.name) == f }
@@ -1746,7 +1846,7 @@ final class QAHarness {
             // Every name in icons.json has its SVGs in the app and an SF Symbol for the SF Symbols set; the title bar
             // shows the chevrons. The report lists what's missing ("iconsMissing").
             ok = ok && Icons.symbolTable.count >= 60 && Self.missingIcons().isEmpty && Icons.titleBarSymbol != nil
-                && wc.titleBar.logo.image === Icons.titleBarSymbol
+                && wc.topBar.title.logo.image === Icons.titleBarSymbol
         }
         if let set = step["iconSet"] as? String { ok = ok && Theme.settings.iconSet == set && Icons.usesPhosphor == (set == "phosphor") }
         if let on = step["featureDuotone"] as? Bool {
@@ -1834,7 +1934,8 @@ final class QAHarness {
     /// `background`: a colour painted under the view first, for views that leave the window to draw their
     /// background (the Settings panes): cacheDisplay leaves those pixels clear, and dark text vanished on them.
     private func screenshot(_ name: String, of target: NSView? = nil, background: NSColor? = nil) {
-        guard let view = target ?? wc.window?.contentView else { return }
+        // The whole window: the theme frame, so the top bar (the toolbar, in the title bar) is in the picture.
+        guard let view = target ?? wc.window?.contentView?.superview ?? wc.window?.contentView else { return }
         guard var rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         if let background, let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide,

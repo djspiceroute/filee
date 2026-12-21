@@ -101,6 +101,9 @@
   "duotone": true,
   "icon": "folder"
  },
+ "folder.badge.plus": {
+  "icon": "folder-plus"
+ },
  "gearshape": {
   "icon": "gear-six"
  },

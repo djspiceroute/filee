@@ -2832,6 +2832,7 @@ def queue_suite(fx: dict) -> list:
         {"op": "settingsShots", "pane": "actions", "name": "queue-06-settings-off"},
         {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": False}, "label": "the switches follow settings.json"},
         {"op": "settings", "set": {"transferHistory": True}},
+        {"op": "wait", "ms": 800},
         {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": True}, "label": "Settings > Actions: both on by default"},
         {"op": "settingsShots", "pane": "actions", "name": "queue-07-settings"},
     ]

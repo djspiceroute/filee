@@ -78,8 +78,9 @@ extension OperationCenter {
         let ready = Set(TransferLanes.startable(jobs.map(\.slot), oneAtATime: Theme.settings.transferQueue))
         for job in jobs where ready.contains(job.id) {
             job.state = .running
+            // A job paused before it started has its gate shut too: open it either way.
+            job.transfer.pause.resume()
             if job.started {
-                job.transfer.pause.resume()
                 job.panel?.release(job.transfer)
             } else {
                 begin(job)
@@ -271,7 +272,7 @@ extension OperationCenter {
     /// Each row's words and button as its job stands: Pause while it runs, Resume when paused, Move Up while it waits.
     func refreshQueueRows() {
         let slots = jobs.map(\.slot)
-        let waiting = jobs.filter { $0.state == .waiting && !$0.started }
+        let waiting = jobs.filter { $0.state == .waiting }
         for job in jobs {
             guard let panel = job.panel else { continue }
             let t = job.transfer

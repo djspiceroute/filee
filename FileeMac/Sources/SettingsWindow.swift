@@ -99,12 +99,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         // Resizable (DJ, 21st December 2026): every tab of the toolbar shows, and every pane scrolls instead of
         // clipping. The size the user leaves it at is kept in state.json (`panelSizes.settings`).
         window.contentMinSize = Self.minSize
-        if let saved = AppDelegate.shared.panelSize("settings", min: Self.minSize, screen: window.screen) {
-            userSize = saved
-            window.setContentSize(saved)
-        } else {
-            window.setContentSize(NSSize(width: Self.defaultWidth, height: 300))
-        }
+        window.setContentSize(NSSize(width: Self.defaultWidth, height: 300))
         super.init(window: window)
         window.delegate = self
         let toolbar = NSToolbar(identifier: "SettingsToolbar")
@@ -112,6 +107,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         toolbar.displayMode = .iconAndLabel
         if #available(macOS 11.0, *) { window.toolbarStyle = .preference }
         window.toolbar = toolbar
+        // After the toolbar: the restored size leaves room for it on the screen.
+        if let saved = AppDelegate.shared.panelSize("settings", min: Self.minSize, window: window) {
+            userSize = saved
+            window.setContentSize(saved)
+        }
         buildPanes()
         toolbar.selectedItemIdentifier = .init("general")
         window.contentView = panes["general"]

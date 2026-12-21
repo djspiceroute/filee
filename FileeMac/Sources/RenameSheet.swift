@@ -47,7 +47,11 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         build()
         // Resizable: a long list of names, or long names, get more room. The fields keep their place; the list grows.
         sheet.contentMinSize = Self.minSize
-        if let size = AppDelegate.shared.panelSize("rename", min: Self.minSize, screen: browser.window?.screen) { sheet.setContentSize(size) }
+        // A sheet hangs under the window's title bar: it gets at most the window's own content height.
+        if let size = AppDelegate.shared.panelSize("rename", min: Self.minSize, window: sheet,
+                                                  room: browser.window.map { $0.contentRect(forFrameRect: $0.frame).size }) {
+            sheet.setContentSize(size)
+        }
         update()
     }
 
@@ -179,9 +183,12 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         if isNew, let p = e.problem { text += "   ⚠ \(p)" }
         let l = label(text, size: 12.5, color: isNew ? (e.problem != nil ? Theme.dangerText : (e.newName != e.oldName ? Theme.fg : Theme.muted)) : Theme.fg2)
         l.lineBreakMode = .byTruncatingMiddle
-        let v = NSTableCellView()
+        // The cell starts at the column's width and the label tracks it: widening the sheet shows more of each name.
+        let width = tableColumn?.width ?? 300
+        let v = NSTableCellView(frame: NSRect(x: 0, y: 0, width: width, height: tableView.rowHeight))
         v.addSubview(l)
-        l.frame = NSRect(x: 4, y: 2, width: (tableColumn?.width ?? 300) - 8, height: 17)
+        l.frame = NSRect(x: 4, y: 2, width: width - 8, height: 17)
+        l.autoresizingMask = [.width]
         return v
     }
 

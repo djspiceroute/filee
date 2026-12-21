@@ -37,7 +37,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         // Resizable: a long path or a list of tags reads on fewer lines. The size is kept in state.json.
         panel.contentMinSize = Self.minSize
-        if let size = AppDelegate.shared.panelSize("info", min: Self.minSize, screen: panel.screen) { panel.setContentSize(size) }
+        if let size = AppDelegate.shared.panelSize("info", min: Self.minSize, window: panel) { panel.setContentSize(size) }
         panel.delegate = self
         let scroll = NSScrollView(frame: panel.contentRect(forFrameRect: panel.frame))
         scroll.autoresizingMask = [.width, .height]

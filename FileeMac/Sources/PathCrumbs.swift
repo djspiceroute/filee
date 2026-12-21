@@ -35,6 +35,9 @@ final class PathCrumbs: NSView {
     private var openSeparator: Int?
     /// The ▾ menus are on (Settings > Navigation): a "›" after the current folder too, for the folders inside it.
     private var menusOn: Bool { Theme.settings.pathFolderMenus }
+    /// The "›" after the current folder fits in the free space after it. It takes no room from the folders: they fold
+    /// as they did without it, and it shows only when the path leaves room for it.
+    private var trailFits = false
     private var dropIndex: Int?
     private var dragged: [URL] = []
 
@@ -119,10 +122,9 @@ final class PathCrumbs: NSView {
         let widths = all.enumerated().map { width($0.element, current: $0.offset == all.count - 1) }
         let ellipsis = Crumb(title: "…", path: nil)
         let ellipsisW = width(ellipsis, current: false)
-        let trail = menusOn ? separatorWidth : 0
         func total(_ fold: Int) -> CGFloat {
             let kept = widths.enumerated().filter { $0.offset == 0 || $0.offset > fold }.map(\.element)
-            return kept.reduce(0, +) + (fold > 0 ? ellipsisW : 0) + separatorWidth * CGFloat(kept.count - (fold > 0 ? 0 : 1)) + trail
+            return kept.reduce(0, +) + (fold > 0 ? ellipsisW : 0) + separatorWidth * CGFloat(kept.count - (fold > 0 ? 0 : 1))
         }
         var fold = 0
         while fold < all.count - 2, total(fold) > bounds.width { fold += 1 }
@@ -135,10 +137,11 @@ final class PathCrumbs: NSView {
         var x: CGFloat = 0
         for i in shown.indices {
             let current = i == shown.count - 1
-            let w = current ? max(30, min(width(shown[i], current: true), bounds.width - x - trail)) : width(shown[i], current: false)
+            let w = current ? max(30, min(width(shown[i], current: true), bounds.width - x)) : width(shown[i], current: false)
             shown[i].rect = NSRect(x: x, y: 0, width: w, height: bounds.height)
             x += w + separatorWidth
         }
+        trailFits = menusOn && shown.last?.path != nil && x <= bounds.width + 0.5
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
         Profile.mark("path crumbs", t)
@@ -190,7 +193,7 @@ final class PathCrumbs: NSView {
             let text = NSAttributedString(string: c.title, attributes: [.font: current ? currentFont : font, .foregroundColor: color, .paragraphStyle: para])
             text.draw(with: NSRect(x: x, y: ((bounds.height - lineH) / 2).rounded(), width: max(0, c.rect.maxX - pad - x), height: lineH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            if !current || (menusOn && c.path != nil) {
+            if !current || (trailFits && c.path != nil) {
                 let lit = menusOn && (i == hoverSeparator || i == openSeparator)
                 if lit {
                     Theme.surface2.setFill()
@@ -219,7 +222,9 @@ final class PathCrumbs: NSView {
     /// menus off.
     private func separator(at point: NSPoint) -> Int? {
         guard menusOn else { return nil }
-        return shown.indices.first { separatorRect($0).contains(point) && shown[$0].path != nil }
+        return shown.indices.first {
+            separatorRect($0).contains(point) && shown[$0].path != nil && ($0 < shown.count - 1 || trailFits)
+        }
     }
 
     /// The folders inside a crumb's folder, A to Z, without invisible ones; the one on the path is checked.
@@ -345,7 +350,7 @@ final class PathCrumbs: NSView {
             addCursorRect(c.rect, cursor: .pointingHand)
             if c.path != nil, menusOn { addCursorRect(separatorRect(i), cursor: .pointingHand) }
         }
-        if menusOn, last.path != nil {
+        if trailFits {
             let arrow = separatorRect(shown.count - 1)
             addCursorRect(NSRect(x: last.rect.minX, y: 0, width: last.rect.width, height: bounds.height), cursor: .iBeam)
             addCursorRect(arrow, cursor: .pointingHand)

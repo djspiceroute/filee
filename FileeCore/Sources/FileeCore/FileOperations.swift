@@ -190,7 +190,21 @@ public enum FileOps {
             if box.cancel?.isCancelled == true { throw OperationError.cancelled }
             throw OperationError.failed((source as NSString).lastPathComponent, String(cString: strerror(err)))
         }
+        if isDir.boolValue { keepFolderDates(source, destination) }
         box.finish()
+    }
+
+    /// copyfile's recursive copy can leave a folder inside the copy with the date of the copy (a link written into
+    /// it after its dates were set): the metadata fidelity tests caught it. Each folder gets its original's dates
+    /// back, deepest first, so setting one doesn't move its parent's again.
+    static func keepFolderDates(_ source: String, _ destination: String) {
+        var st = stat()
+        guard lstat(source, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else { return }
+        for name in (try? CopyVerifier.names(source)) ?? [] {
+            keepFolderDates((source as NSString).appendingPathComponent(name), (destination as NSString).appendingPathComponent(name))
+        }
+        var times = [st.st_atimespec, st.st_mtimespec]
+        _ = utimensat(AT_FDCWD, destination, &times, AT_SYMLINK_NOFOLLOW)
     }
 
     private final class CopyContext {

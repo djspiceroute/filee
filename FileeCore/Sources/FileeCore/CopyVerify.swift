@@ -111,17 +111,7 @@ public enum CopyVerifier {
             guard let ta = try? fm.destinationOfSymbolicLink(atPath: a) else { throw VerifyError.changed(relative) }
             guard let tb = try? fm.destinationOfSymbolicLink(atPath: b), ta == tb else { throw VerifyError.linkDiffers(relative) }
         case S_IFDIR:
-            let na: [String], nb: [String]
-            do {
-                na = try FileManager.default.contentsOfDirectory(atPath: a)
-            } catch {
-                throw VerifyError.unreadable(relative, error.localizedDescription)
-            }
-            do {
-                nb = try FileManager.default.contentsOfDirectory(atPath: b)
-            } catch {
-                throw VerifyError.unreadable(relative, error.localizedDescription)
-            }
+            let na = try names(a, relative), nb = try names(b, relative)
             let sa = Set(na)
             // exFAT, FAT and SMB keep a file's extended attributes in a "._name" file beside it (AppleDouble):
             // one the original doesn't have belongs to an item it has, not to the copy's contents.
@@ -140,6 +130,20 @@ public enum CopyVerifier {
             // Pipes, sockets, devices: the same kind is all a copy can match.
             break
         }
+    }
+
+    /// Every name in a folder, from readdir: FileManager's listing leaves out "._" names, which a copy can add.
+    static func names(_ folder: String, _ relative: String = "") throws -> [String] {
+        guard let dir = opendir(folder) else { throw VerifyError.unreadable(relative, String(cString: strerror(errno))) }
+        defer { closedir(dir) }
+        var out: [String] = []
+        while let e = readdir(dir) {
+            let name = withUnsafeBytes(of: e.pointee.d_name) { raw in
+                String(decoding: raw.prefix(Int(e.pointee.d_namlen)), as: UTF8.self)
+            }
+            if name != ".", name != ".." { out.append(name) }
+        }
+        return out
     }
 
     private static func map(_ e: ChecksumError, _ relative: String) -> VerifyError {
@@ -209,7 +213,7 @@ public struct MetadataSnapshot: Equatable, Sendable {
                                modified: st.st_mtimespec.tv_sec, xattrs: xattrs(path), acl: acl(path),
                                linkTarget: type == S_IFLNK ? try? FileManager.default.destinationOfSymbolicLink(atPath: path) : nil)
         guard type == S_IFDIR else { return }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+        let names = (try? CopyVerifier.names(path)) ?? []
         let set = Set(names)
         // AppleDouble companions ("._name", exFAT and FAT) hold an item's attributes: listxattr already reads them.
         for n in names where !(n.hasPrefix("._") && set.contains(String(n.dropFirst(2)))) {

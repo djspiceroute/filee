@@ -102,18 +102,20 @@ final class MetadataFidelityTests: XCTestCase {
         XCTAssertEqual(try copyLoses(into: try DiskImage.attach(format: "APFS", in: root)), [], "another APFS disk")
     }
 
+    /// Mac OS Extended keeps everything. It stores a hidden flag in Finder info too, so that attribute appears.
     func testMacOSExtendedKeepsEverything() throws {
-        XCTAssertEqual(try copyLoses(into: try DiskImage.attach(format: "HFS+", in: root)), [])
+        XCTAssertEqual(try copyLoses(into: try DiskImage.attach(format: "HFS+", in: root)),
+                       [".hidden-but-flagged.txt: xattr com.apple.FinderInfo added"])
     }
 
-    /// exFAT and FAT32 have no modes, flags or ACLs: what they lose is only of those kinds. Extended attributes
-    /// (tags, comments, resource forks) travel in AppleDouble files and must arrive.
+    /// exFAT and FAT32 have no modes or ACLs (every item reads 700): what they lose is only of those kinds. Dates,
+    /// the hidden flag and extended attributes (tags, comments, resource forks, in AppleDouble files) must arrive.
     func testExFATAndFATLoseOnlyWhatTheyCantHold() throws {
         for format in ["ExFAT", "MS-DOS FAT32"] {
             let lost = try copyLoses(into: try DiskImage.attach(format: format, in: root))
             for line in lost {
                 let kind = line.components(separatedBy: ": ").last ?? ""
-                XCTAssertTrue(kind.hasPrefix("mode") || kind.hasPrefix("flags") || kind.hasPrefix("ACL") || kind.hasPrefix("modified"),
+                XCTAssertTrue(kind.hasPrefix("mode") || kind.hasPrefix("flags") || kind.hasPrefix("ACL"),
                               "\(format) lost more than it can't hold: \(line)")
             }
             XCTAssertFalse(lost.contains { $0.contains("xattr") }, "\(format): tags, comments and resource forks arrive")

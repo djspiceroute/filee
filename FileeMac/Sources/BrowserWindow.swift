@@ -606,6 +606,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             } else {
                 return false
             }
+        case "groupBy":
+            // args: none, kind, date, size or tags (roadmap item 15). The list view draws the groups.
+            guard let a = args, let g = GroupBy(rawValue: a), pane.tab.view == .list else { return beep() }
+            pane.setGroup(g)
+        case "collapseGroups", "expandGroups":
+            guard let list = pane.fileView as? ListView, list.setAllGroups(collapsed: id == "collapseGroups") else { return beep() }
         case "newTab": pane.newTab()
         case "openInNewTab":
             guard let f = pane.selectedItems.first(where: \.isFolder) else { return beep() }
@@ -1230,6 +1236,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "resumeAllTransfers": return OperationCenter.shared.jobs.contains { $0.state == .paused }
         case "transferHistory": return Theme.settings.transferHistory
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
+        case "groupBy": return activePane.tab.view == .list
+        case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false
+        case "expandGroups": return (activePane.fileView as? ListView)?.hasFoldedGroups ?? false
         default: return true
         }
     }
@@ -1283,6 +1292,33 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case .name, .kind, .ext: return true
         case .size, .modified, .added, .created, .items: return false
         }
+    }
+
+    /// Group By's menu (roadmap item 15): View > Group By, the Sort ▾ button, the right-click menus. Only the list
+    /// view draws groups: elsewhere the items are greyed.
+    func groupByMenu() -> NSMenu {
+        let menu = NSMenu(title: "Group By")
+        menu.autoenablesItems = false
+        let current = activePane.folderModel.groupBy
+        let list = activePane.tab.view == .list
+        for g in GroupBy.allCases {
+            let it = NSMenuItem(title: g.title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = ["groupBy", g.rawValue]
+            it.state = g == current ? .on : .off
+            it.isEnabled = list
+            menu.addItem(it)
+            if g == .none { menu.addItem(.separator()) }
+        }
+        menu.addItem(.separator())
+        for (title, id) in [("Collapse All Groups", "collapseGroups"), ("Expand All Groups", "expandGroups")] {
+            let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = [id]
+            it.isEnabled = canRun(id)
+            menu.addItem(it)
+        }
+        return menu
     }
 
     static let sortTitles: [(SortKey, String)] = [
@@ -1340,6 +1376,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 it.state = m.ascending == (dir == "ascending") ? .on : .off
                 menu.addItem(it)
             }
+            menu.addItem(.separator())
+            let group = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
+            group.submenu = groupByMenu()
+            menu.addItem(group)
             return menu
         default: return nil
         }
@@ -1413,6 +1453,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             }
             submenu("View", view)
             if let sort = commandBarMenu("sortMenu") { submenu("Sort By", sort) }
+            submenu("Group By", groupByMenu())
             add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
             add("Reload", "reload")
             menu.addItem(.separator())

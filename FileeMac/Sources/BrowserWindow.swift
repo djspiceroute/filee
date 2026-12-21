@@ -923,6 +923,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             showMessage("The startup disk can't be ejected", error: true)
             return
         }
+        // A copy or move on the volume asks first: wait for it, or cancel it cleanly (SPEC 5.6).
+        OperationCenter.shared.whenSafeToEject(volume.path, name: volume.lastPathComponent) { [weak self] in self?.unmount(volume) }
+    }
+
+    private func unmount(_ volume: URL) {
         // Panes on the volume move home first, so they don't hold it open.
         for p in panes where p.path.hasPrefix(volume.path) { p.navigate(to: NSHomeDirectory()) }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in

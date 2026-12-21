@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var launched = false
     let launchStart = ProcessInfo.processInfo.systemUptime
     private(set) var launchMilliseconds = 0
+    /// Set once the transfers a quit waited for have stopped: the next quit goes through (SPEC 5.6).
+    var quitWhenIdle = false
+    /// QA: a quit that waited would have gone through now.
+    var qaWouldQuit = false
 
     var activeWindow: BrowserWindowController? { lastKey ?? windows.first }
 
@@ -65,8 +69,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         GlobalHotKey.shared.register()
         scheduleMidnight()
         if !qa { NSApp.activate(ignoringOtherApps: true) }
+        OperationCenter.shared.offerRecovery(in: w)
         QAHarness.startIfRequested()
         LiveState.publish()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // QA ends its own runs: the question is checked through quitDecision(qaAnswer:), never shown.
+        if ProcessInfo.processInfo.environment["FILEE_QA"] != nil { return .terminateNow }
+        return quitDecision()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

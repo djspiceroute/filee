@@ -41,6 +41,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var deleteNowSwitch: NSSwitch?
     private var shareMenuSwitch: NSSwitch?
     private var connectServerSwitch: NSSwitch?
+    private var transferRecoverySwitch: NSSwitch?
+    private var safeQuitSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -192,6 +194,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         shareMenuSwitch?.state = Theme.settings.shareMenu ? .on : .off
         toolbarLabelsSwitch?.state = Theme.settings.toolbarLabels ? .on : .off
         connectServerSwitch?.state = Theme.settings.connectToServer ? .on : .off
+        transferRecoverySwitch?.state = Theme.settings.transferRecovery ? .on : .off
+        safeQuitSwitch?.state = Theme.settings.safeQuit ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -446,6 +450,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.connectToServer,
                 store: { self.connectServerSwitch = $0 },
                 action: #selector(toggleConnectToServer(_:))),
+            labeledSwitch(
+                title: "Recover copies after a crash",
+                caption: "Each copy and move keeps a small record while it runs. If Filee or the Mac stops part way, "
+                    + "the next launch shows what stopped, with Remove Partial Copy and Resume. Never on another disk "
+                    + "mounted at the same path.",
+                initial: Theme.settings.transferRecovery,
+                store: { self.transferRecoverySwitch = $0 },
+                action: #selector(toggleTransferRecovery(_:))),
+            labeledSwitch(
+                title: "Ask before quitting or ejecting during copies",
+                caption: "Quit, or an eject of a disk a copy or move uses, asks first: Wait, Then Quit, or Cancel Copies, "
+                    + "which stops them cleanly. A disk ejected outside Filee stops its copies at once. Off: Filee quits "
+                    + "straight away and ejecting cancels the copies.",
+                initial: Theme.settings.safeQuit,
+                store: { self.safeQuitSwitch = $0 },
+                action: #selector(toggleSafeQuit(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -1028,6 +1048,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.shareMenu = sender.state == .on }
     }
 
+    @objc private func toggleTransferRecovery(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.transferRecovery = sender.state == .on }
+    }
+
+    @objc private func toggleSafeQuit(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.safeQuit = sender.state == .on }
+    }
+
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
@@ -1565,6 +1593,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "deleteImmediately": return flip(deleteNowSwitch)
         case "shareMenu": return flip(shareMenuSwitch)
         case "connectToServer": return flip(connectServerSwitch)
+        case "transferRecovery": return flip(transferRecoverySwitch)
+        case "safeQuit": return flip(safeQuitSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -1844,7 +1874,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// QA: the Settings > Actions switches as drawn (nil before the panes exist).
     var qaActionSwitches: [String: Bool] {
         var out: [String: Bool] = [:]
-        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch)] {
+        for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("connectToServer", connectServerSwitch),
+                       ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out

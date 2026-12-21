@@ -12,6 +12,8 @@ final class QAHarness {
     private var records: [[String: Any]] = []
     private let out: URL
     private var failures = 0
+    /// An eject that `ejectAsk` asked about would have gone ahead (SPEC 5.6).
+    private var qaEjected = false
 
     static func startIfRequested() {
         let env = ProcessInfo.processInfo.environment
@@ -342,6 +344,8 @@ final class QAHarness {
             let alert: NSAlert
             switch step["kind"] as? String {
             case "connect": alert = ConnectToServer.shared.make(address: step["address"] as? String ?? "")
+            case "quit": alert = SafetyAlert.quit(OperationCenter.shared.snapshots())
+            case "eject": alert = SafetyAlert.eject(OperationCenter.shared.snapshots(), name: step["volume"] as? String ?? "DJ_SSD")
             default: alert = DeleteNowAlert.make(pane(step).selectedItems.map(\.path))
             }
             alert.layout()
@@ -370,6 +374,90 @@ final class QAHarness {
             if let first = step["recentFirst"] as? String { pass = pass && recent.first == first }
             if let lacks = step["recentLacks"] as? String { pass = pass && !recent.contains { $0.contains(lacks) } }
             record(step, ok: pass, ["accepted": ok, "recent": recent, "mounted": c.qaLastURL as Any])
+            done()
+
+        case "startTransfer":
+            // A copy or move started as a paste or drop would ("mode" copy or move, "paths", "into"), each item
+            // after "pauseMs", so the next steps find it running. Doesn't wait for it.
+            let ops = OperationCenter.shared
+            ops.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+            let mode: Transfer.Mode = step["mode"] as? String == "move" ? .move : .copy
+            ops.transfer(mode, step["paths"] as? [String] ?? [], into: (step["into"] as? String ?? "").expandingHome)
+            ops.qaPauseBeforeItem = 0
+            record(step, ok: !ops.running.isEmpty)
+            done()
+
+        case "waitTransfers":
+            // Until no copy or move runs (at most "ms", default 10 s).
+            let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 10000) / 1000)
+            func poll() {
+                if OperationCenter.shared.running.isEmpty || Date() > limit {
+                    record(step, ok: OperationCenter.shared.running.isEmpty)
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
+                }
+            }
+            poll()
+
+        case "safety":
+            // SPEC 5.6, as it stands: "running" transfers, "journalFiles" in run/journal, "wouldQuit" (a quit that
+            // waited went through), "ejected" (an eject that waited went through), "recoveries" rows shown.
+            let ops = OperationCenter.shared
+            let files = ((try? FileManager.default.contentsOfDirectory(atPath: ops.journal.folder.path)) ?? []).sorted()
+            let rows = wc.transfers.qaRecoveries
+            var seen: [String: Any] = ["running": ops.running.count, "journalFiles": files, "wouldQuit": AppDelegate.shared.qaWouldQuit,
+                                       "ejected": qaEjected, "recoveries": rows.map { r -> [String: Any] in ["title": r.title, "detail": r.detail, "buttons": r.buttons] }]
+            var ok = true
+            if let n = step["running"] as? Int { ok = ok && ops.running.count == n }
+            if let n = step["journalFiles"] as? Int { ok = ok && files.count == n }
+            if let b = step["wouldQuit"] as? Bool { ok = ok && AppDelegate.shared.qaWouldQuit == b }
+            if let b = step["ejected"] as? Bool { ok = ok && qaEjected == b }
+            if let n = step["recoveries"] as? Int { ok = ok && rows.count == n }
+            if let text = step["detailContains"] as? String { ok = ok && rows.contains { $0.detail.contains(text) } }
+            if let want = step["buttons"] as? [String] { ok = ok && rows.first?.buttons == want }
+            if let text = step["journalContains"] as? String {
+                let all = files.compactMap { try? String(contentsOfFile: (ops.journal.folder.path as NSString).appendingPathComponent($0), encoding: .utf8) }
+                ok = ok && all.contains { $0.contains(text) }
+            }
+            seen["checked"] = step["label"] ?? ""
+            record(step, ok: ok, seen)
+            done()
+
+        case "quitAsk":
+            // Quit while transfers run, answered "wait", "cancel" or "keep" without the dialog. QA never quits:
+            // `safety` reads wouldQuit once they've stopped. "reply": now, cancel (Filee stays for now).
+            let answer = OperationCenter.WaitAnswer(rawValue: step["answer"] as? String ?? "") ?? .keep
+            AppDelegate.shared.qaWouldQuit = false
+            let reply = AppDelegate.shared.quitDecision(qaAnswer: answer)
+            let got = reply == .terminateNow ? "now" : "cancel"
+            record(step, ok: (step["reply"] as? String).map { $0 == got } ?? true, ["reply": got])
+            done()
+
+        case "ejectAsk":
+            // An eject of the volume at "root" (any folder stands for a volume here: QA never ejects), answered
+            // "wait", "cancel" or "keep". `safety` reads ejected once it would have gone ahead.
+            qaEjected = false
+            let root = (step["root"] as? String ?? "").expandingHome
+            OperationCenter.shared.whenSafeToEject(root, name: (root as NSString).lastPathComponent,
+                                                   qaAnswer: OperationCenter.WaitAnswer(rawValue: step["answer"] as? String ?? "")) { [weak self] in
+                self?.qaEjected = true
+            }
+            record(step, ok: true, ["ejectedAtOnce": qaEjected])
+            done()
+
+        case "recovery":
+            // Clicks a recovery row's button ("press": Resume, Remove Partial Copy, Forget or Later) on the row
+            // at "index" (default 0).
+            let rows = wc.transfers.qaRecoveries
+            let i = step["index"] as? Int ?? 0
+            guard i < rows.count, let press = step["press"] as? String else {
+                record(step, ok: step["press"] == nil, ["rows": rows.count])
+                done()
+                return
+            }
+            let ok = wc.transfers.qaPress(recovery: rows[i].id, press)
+            record(step, ok: ok, ["pressed": press, "title": rows[i].title, "detail": rows[i].detail])
             done()
 
         case "actionSwitches":
@@ -424,6 +512,8 @@ final class QAHarness {
                     case "deleteImmediately": return s.deleteImmediately == v as? Bool
                     case "shareMenu": return s.shareMenu == v as? Bool
                     case "connectToServer": return s.connectToServer == v as? Bool
+                    case "transferRecovery": return s.transferRecovery == v as? Bool
+                    case "safeQuit": return s.safeQuit == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
                     case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
                     case "sidebarLocations": return s.sidebarLocations == v as? Bool

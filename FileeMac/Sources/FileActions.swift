@@ -69,7 +69,7 @@ final class FileMenuUpdater: NSObject, NSMenuDelegate {
     }
 }
 
-/// Go > Connect to Server… (⇧⌘K): an address field and the recent servers, then macOS mounts the share (NetFS,
+/// Go > Connect to Server… (⌘K): an address field and the recent servers, then macOS mounts the share (NetFS,
 /// with its own sign-in window and Keychain). The volume then shows in the sidebar and opens in the active pane.
 final class ConnectToServer {
     static let shared = ConnectToServer()

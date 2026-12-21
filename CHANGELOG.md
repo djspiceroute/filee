@@ -6,6 +6,11 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-21
+
+- **Go > Connect to Server…** is now ⌘K, as in Finder. The command palette
+  moved from ⌘K to ⇧⌘P (it was free); ⇧⌘P in the palette closes it again.
+
 ## 2026-12-20
 
 - New look for icons: the interface uses Phosphor icons (MIT, credited in
@@ -19,7 +24,7 @@ this file is the human-readable summary of it.
 - File actions: **Delete Immediately** (File menu, right-click, ⌥⌘⌫) asks
   first with Cancel as the default button and refuses the home folder and
   volumes; a **Share** menu (AirDrop, Mail, Messages…) in the right-click
-  menu and the File menu; **Go > Connect to Server…** (⇧⌘K) mounts SMB, AFP,
+  menu and the File menu; **Go > Connect to Server…** (⌘K) mounts SMB, AFP,
   NFS and FTP through macOS and keeps 10 recent servers without passwords.
   A new Settings > Actions pane has a switch for each. New `actions` QA
   suite, light and dark.

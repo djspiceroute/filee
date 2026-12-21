@@ -23,7 +23,7 @@ enum CommandCatalog {
         .init(id: "editPath", title: "Go to Folder (Edit Path)", key: "ctrl+g", args: nil),
         .init(id: "editPath", title: "Go to Folder (Edit Path)", key: "cmd+g", args: nil),
         .init(id: "editPath", title: "Go to Folder (Edit Path)", key: "cmd+o", args: nil),
-        .init(id: "palette", title: "Command Palette", key: "cmd+k", args: nil),
+        .init(id: "palette", title: "Command Palette", key: "shift+cmd+p", args: nil),
         // Disk search (SPEC 7.3): ⌘F is Paste and ⇧⌘F Favourites on Nic's keys, so ⌥⌘S.
         .init(id: "searchDisk", title: "Search the Mac…", key: "alt+cmd+s", args: nil),
         .init(id: "searchHere", title: "Search in This Folder…", key: nil, args: nil),
@@ -113,8 +113,8 @@ enum CommandCatalog {
         .init(id: "emptyTrash", title: "Empty Trash…", key: "shift+cmd+backspace", args: nil),
         .init(id: "deleteNow", title: "Delete Immediately…", key: "alt+cmd+backspace", args: nil),
         .init(id: "share", title: "Share…", key: nil, args: nil),
-        // ⌘K is the palette (SPEC 4.3), so Connect to Server takes ⇧⌘K, not Finder's ⌘K.
-        .init(id: "connectServer", title: "Connect to Server…", key: "shift+cmd+k", args: nil),
+        // ⌘K as in Finder (DJ, 21st December 2026); the palette moved to ⇧⌘P.
+        .init(id: "connectServer", title: "Connect to Server…", key: "cmd+k", args: nil),
         .init(id: "undo", title: "Undo", key: "cmd+z", args: nil),
         .init(id: "redo", title: "Redo", key: "shift+cmd+z", args: nil),
         .init(id: "eject", title: "Eject", key: "cmd+e", args: nil),
@@ -297,7 +297,7 @@ final class Keymap {
             if editingText {
                 let first = b.chords[0]
                 if !(first.cmd || first.ctrl) || CommandCatalog.textCommands.contains(b.command) { continue }
-                // ⌘L, ⌘K and the like still work while the path field is open; edits (⌘⌫) stay with the text.
+                // ⌘L, ⇧⌘P and the like still work while the path field is open; edits (⌘⌫) stay with the text.
                 if b.command == "trash" || b.command == "deleteNow" || b.command == "copyPath" || b.command == "selectAll" { continue }
             }
             pending = []

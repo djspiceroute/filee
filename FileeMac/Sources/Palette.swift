@@ -1,7 +1,7 @@
 import AppKit
 import FileeCore
 
-/// ⌘K: 1 box for commands, actions, favourites, recent folders and the current folder's items (SPEC 4.3).
+/// ⇧⌘P: 1 box for commands, actions, favourites, recent folders and the current folder's items (SPEC 4.3).
 final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
     enum Mode {
         case commands
@@ -273,7 +273,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
     }
 }
 
-/// The palette's window. Esc closes it wherever the keyboard is (the field or the list), and so do ⌘W, ⌘K and ⌘.
+/// The palette's window. Esc closes it wherever the keyboard is (the field or the list), and so do ⌘W, ⌘., and ⇧⌘P (the key that opened it)
 /// The panel has no close button, so NSPanel's own Esc would only beep.
 private final class PalettePanel: FileePanel {
     var onClose: (() -> Void)?
@@ -284,7 +284,8 @@ private final class PalettePanel: FileePanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .command, let c = event.charactersIgnoringModifiers?.lowercased(), ["w", "k", "."].contains(c) {
+        let c = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if (flags == .command && ["w", "."].contains(c)) || (flags == [.command, .shift] && c == "p") {
             onClose?()
             return true
         }

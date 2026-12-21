@@ -15,6 +15,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import zlib
@@ -150,7 +151,9 @@ def ux_suite(fx: dict) -> list:
         return {"op": "shots", "name": name}
 
     steps = [
-        # Command bar: every file command is a button, greyed when it can't run.
+        # The top bar: every file command is a button, greyed when it can't run. The old command bar's other buttons
+        # (Cut, Rename, Quick Look, Info, Undo, Type, Search) go in as Customize Toolbar puts them.
+        {"op": "toolbarItems", "add": ["edit", "look", "history", "type", "searchMac"]},
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
@@ -190,11 +193,11 @@ def ux_suite(fx: dict) -> list:
         # Type menu.
         {"op": "barMenu", "id": "typeMenu", "pick": "Images"},
         {"op": "expect", "label": "Type ▾ > Images shows the images and the folders, the button says so",
-         "types": "images", "visible": 5, "barTitle": {"typeMenu": "Images ▾"}},
+         "types": "images", "visible": 5, "barTitle": {"typeMenu": "Images"}, "barOn": {"typeMenu": True}},
         shots("ux-05-type-images"),
         {"op": "barMenu", "id": "typeMenu", "pick": "All Files"},
         {"op": "expect", "label": "Type ▾ > All Files shows everything again", "types": "all", "visible": 9,
-         "barTitle": {"typeMenu": "Type ▾"}},
+         "barTitle": {"typeMenu": "Type"}, "barOn": {"typeMenu": False}},
 
         # View buttons.
         {"op": "bar", "id": "viewColumns"},
@@ -388,12 +391,15 @@ def ux_suite(fx: dict) -> list:
         {"op": "messageAction"},
         {"op": "expect", "label": "Show All Files in the message", "types": "all", "messageAction": ""},
 
-        # Narrow windows: the command bar hides buttons rather than overlap them (640 is the minimum width).
+        # Narrow windows: AppKit puts the groups that don't fit in the » menu, never 1 capsule over another
+        # (640 is the minimum width).
+        {"op": "toolbarItems", "remove": ["edit", "look", "history", "type", "searchMac"]},
     ]
     for width in (1000, 800, 640):
         steps += [
             {"op": "window", "width": width, "height": 900},
-            {"op": "barLayout", "label": f"command bar at {width} px: no button over another, all inside the bar"},
+            {"op": "barLayout", "label": f"top bar at {width} px: no capsule over another, the rest in »",
+             **({"minOverflow": 1} if width == 640 else {})},
             shots(f"ux-21-bar-{width}"),
         ]
     steps += [{"op": "window", "width": 1400, "height": 900}]
@@ -429,8 +435,9 @@ def search_suite(fx: dict) -> list:
         {"op": "expect", "label": "Settings > Search: always walk the folders", "settingsAre": {"searchEngine": "walk"}},
         {"op": "settingsSearch", "control": "engine", "index": 0, "close": True},
 
-        # The command bar's Search opens the search box where the path was.
-        {"op": "bar", "id": "searchDisk", "label": "command bar: Search"},
+        # The top bar's Search (added from Customize Toolbar) opens the search box where the path was.
+        {"op": "toolbarItems", "add": ["searchMac"]},
+        {"op": "bar", "id": "searchDisk", "label": "top bar: Search"},
         {"op": "expect", "label": "Search opens the search box", "searchEditing": True},
         shots("search-01-box"),
         {"op": "searchBox", "text": "txt", "label": "typed: txt, Return"},
@@ -687,7 +694,7 @@ def icons_suite(fx: dict) -> list:
                {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
 
     def close_ups(name: str) -> list:
-        return [{"op": "closeUp", "target": t, "name": f"{name}-{t}"} for t in ("commandBar", "sidebar", "titleBar")]
+        return [{"op": "closeUp", "target": t, "name": f"{name}-{t}"} for t in ("topBar", "sidebar", "title")]
 
     return [
         {"op": "demoVolumes", "volumes": volumes},
@@ -738,6 +745,123 @@ def icons_suite(fx: dict) -> list:
         {"op": "wait", "ms": 800},
         {"op": "shots", "name": "icons-06-size-browser"},
         {"op": "command", "id": "viewList"},
+    ]
+
+
+def topbar_suite(fx: dict) -> list:
+    """The top bar (SPEC 3, Top bar; DJ's Keep list, PR 3): 1 row of capsules in the window's toolbar, the folder's name
+    and path, every button greyed by canRun and lit by isOn, the filter field, Show toolbar labels from Settings and from
+    the right-click menu, Customize Toolbar, the » overflow at narrow widths, and the idle memory budget. Each state is
+    shot in light and dark (the window, a 3x close-up of the bar, and macOS's own picture of the window with its glass)."""
+    A, B = fx["A"], fx["B"]
+
+    def shots(name: str) -> list:
+        # The window and a 3x close-up of the bar, each in light and dark. (windowShot, macOS's own picture with the
+        # glass, isn't used: with Stage Manager on, a window in the background is captured as its tilted thumbnail.)
+        return [{"op": "shots", "name": name},
+                {"op": "closeUp", "target": "topBar", "name": name + "-bar"}]
+
+    return [
+        {"op": "settings", "set": {"toolbarLabels": False}},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "expect", "label": "the default bar: Back/Forward, the folder, views, Sort, files, Filee, panes, filter",
+         "topBarOrder": ["nav", "title", "flexible", "views", "sort", "files", "filee", "panes", "filter"]},
+        {"op": "expect", "label": "the folder's name and its path in the bar, the panes below it", "titleBar": True},
+        {"op": "expect", "label": "icons only by default", "toolbarLabels": False},
+        # Memory before any screenshot (the 1st shots step adds about 54 MB: icon-foundation notes).
+        {"op": "wait", "ms": 1000},
+        {"op": "expect", "label": "memory under 125 MB with the top bar drawn", "memoryBelowMB": 125},
+        {"op": "expect", "label": "nothing selected: Copy, Trash and Copy to Other greyed, Paste greyed, views and panes on",
+         "barEnabled": {"copy": False, "trash": False, "copyToOther": False, "pasteHere": False, "back": False,
+                        "viewList": True, "toggleSidebar": True, "newMenu": True, "sortMenu": True, "stackMenu": True},
+         "barOn": {"viewList": True, "viewColumns": False, "toggleSidebar": True, "toggleDualPane": True, "togglePreview": False}},
+        *shots("topbar-01-icons"),
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "expect", "label": "a selection: Copy, Trash and Copy to Other on; the tooltips name where files go",
+         "barEnabled": {"copy": True, "trash": True, "copyToOther": True},
+         "barTips": {"copyToOther": "in the other pane", "pasteHere": "Paste into"}},
+        {"op": "bar", "id": "copy"},
+        {"op": "expect", "label": "Copy lights Paste", "barEnabled": {"pasteHere": True}},
+        {"op": "bar", "id": "viewColumns"},
+        {"op": "expect", "label": "the Columns button: columns, lit, List off", "view": "columns",
+         "barOn": {"viewColumns": True, "viewList": False}},
+        {"op": "bar", "id": "viewList"},
+        {"op": "bar", "id": "togglePreview"},
+        {"op": "expect", "label": "the Preview button shows the preview, lit", "preview": True, "barOn": {"togglePreview": True}},
+        {"op": "bar", "id": "togglePreview"},
+        {"op": "expect", "label": "and hides it", "preview": False, "barOn": {"togglePreview": False}},
+        {"op": "navigate", "pane": 0, "path": A + "/sub"},
+        {"op": "expect", "label": "the bar follows the folder; Back lights", "titleBar": True, "barEnabled": {"back": True}},
+        {"op": "bar", "id": "back"},
+        {"op": "expect", "label": "the Back button goes back", "path": A},
+        {"op": "barMenu", "id": "stackMenu", "pick": "Add Selection to Drop Stack", "label": "Stack ▾ lists the drop stack's commands"},
+        {"op": "expect", "label": "Stack ▾ > Add puts the selection on the drop stack", "stackNames": ["alpha.txt"]},
+        {"op": "barMenu", "id": "stackMenu", "pick": "Clear Drop Stack"},
+        {"op": "expect", "label": "Stack ▾ > Clear empties it", "stackNames": []},
+
+        # The filter field: typed there or in the files, the same filter.
+        {"op": "filterField", "text": "alp"},
+        {"op": "expect", "label": "typing in the filter field filters the folder", "query": "alp", "visible": 1},
+        *shots("topbar-02-filter"),
+        {"op": "filterField", "text": ""},
+        {"op": "expect", "label": "an empty field shows everything", "query": "", "filterField": ""},
+        {"op": "type", "text": "bet"},
+        {"op": "expect", "label": "typing in the files shows in the field", "query": "bet", "filterField": "bet"},
+        {"op": "key", "keys": "escape"},
+        {"op": "expect", "label": "Esc clears both", "query": "", "filterField": ""},
+
+        # Labels: from the right-click menu, then from Settings.
+        {"op": "toolbarMenu", "checked": "Icon Only", "pick": "Icon and Text", "label": "right-click a capsule: Icon and Text"},
+        {"op": "expect", "label": "Icon and Text: a word beside each icon, saved in settings.json", "toolbarLabels": True},
+        {"op": "toolbarMenu", "checked": "Icon and Text"},
+        {"op": "barLayout", "label": "with labels at 1400 px: no capsule over another"},
+        *shots("topbar-03-labels"),
+        {"op": "settingsSet", "key": "toolbarLabels", "value": False},
+        {"op": "expect", "label": "Settings > Window > Show toolbar labels off: icons only again", "toolbarLabels": False},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": True},
+        {"op": "expect", "label": "and on", "toolbarLabels": True},
+        {"op": "command", "id": "toggleToolbarLabels"},
+        {"op": "expect", "label": "View > Toolbar Labels switches them too", "toolbarLabels": False},
+
+        # Customize Toolbar: the old command bar's buttons go back in.
+        {"op": "toolbarItems", "add": ["edit", "history"]},
+        {"op": "expect", "label": "Customize Toolbar adds Edit and Undo/Redo before the filter",
+         "topBarOrder": ["nav", "title", "flexible", "views", "sort", "files", "filee", "panes", "edit", "history", "filter"],
+         "barEnabled": {"cut": True, "rename": True, "undo": False}},
+        {"op": "bar", "id": "rename"},
+        {"op": "expect", "label": "the Rename button opens the name in place", "editing": True},
+        {"op": "key", "keys": "escape"},
+        {"op": "toolbarItems", "remove": ["edit", "history"]},
+        {"op": "expect", "label": "and takes them out", "topBarOrder": ["nav", "title", "flexible", "views", "sort", "files", "filee", "panes", "filter"]},
+
+        # Type filter highlighted in its capsule while it narrows the listing.
+        {"op": "toolbarItems", "add": ["type"]},
+        {"op": "barMenu", "id": "typeMenu", "pick": "Images"},
+        {"op": "expect", "label": "Type ▾ > Images: the button says Images and is lit, icons only too",
+         "types": "images", "barTitle": {"typeMenu": "Images"}, "barOn": {"typeMenu": True}, "toolbarLabels": False},
+        {"op": "barMenu", "id": "typeMenu", "pick": "All Files"},
+        {"op": "toolbarItems", "remove": ["type"]},
+
+        # Hidden and shown: the panes move up into its room and back.
+        {"op": "command", "id": "toggleToolbar"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "View > Show or Hide Toolbar hides the top bar", "toolbar": False},
+        {"op": "shots", "name": "topbar-04-hidden"},
+        {"op": "command", "id": "toggleToolbar"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "and shows it again", "toolbar": True, "titleBar": True},
+    ] + [step for width in (1000, 800, 640) for step in [
+        {"op": "window", "width": width, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "barLayout", "label": f"top bar at {width} px: the rest in », Back/Forward and the folder stay",
+         **({"minOverflow": 1} if width == 640 else {})},
+        *shots(f"topbar-05-{width}"),
+    ]] + [
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "barLayout", "label": "back at 1400 px: every default group in the bar", "maxOverflow": 0},
     ]
 
 
@@ -1110,7 +1234,7 @@ def suites(fx: dict) -> dict:
             {"op": "key", "keys": "alt+cmd+left"},
             {"op": "expect", "label": "alt+cmd+left collapses all, selects the top folder", "rows": 8, "selected": ["sub"]},
             {"op": "click", "target": "titleCopy"},
-            {"op": "expect", "label": "the title bar copy button copies the full path", "clipboard": A},
+            {"op": "expect", "label": "the top bar copy button copies the full path", "clipboard": A},
             {"op": "click", "pane": 1, "target": "pathField"},
             {"op": "expect", "label": "a click on a pane's path opens it for editing in that pane", "pathEditing": True, "activePane": 1},
             {"op": "pastePath", "pane": 1, "text": "'" + A + "/sub/inner.txt'\n"},
@@ -1165,7 +1289,7 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "single then dual pane keeps the divider where it was", "dual": True, "paneLeft": 240},
             {"op": "command", "id": "equalPanes"},
             {"op": "expect", "label": "Make Panes Equal Width (and a double-click on the divider) resets it", "paneSplit": 0.5},
-            {"op": "expect", "label": "title bar: logo, Filee and the folder, above the panes", "titleBar": True},
+            {"op": "expect", "label": "top bar: the chevrons, the folder and its path, above the panes", "titleBar": True},
             {"op": "expect", "label": "sidebar rows sized from sidebarFontSize (14)", "sidebarFont": 14},
             {"op": "expect", "label": "each mounted volume has an icon and its own colour", "volumeIcons": True},
             *([{"op": "expect", "label": "the Dropbox folder shows the Dropbox logo (read only)", "customIcon": "~/Dropbox"}]
@@ -1207,7 +1331,7 @@ def suites(fx: dict) -> dict:
             {"op": "screenshot", "name": "05b-theme-2"},
             {"op": "click", "target": "titleTheme"},
             {"op": "wait", "ms": 300},
-            {"op": "expect", "label": "the title bar theme button switches back", "theme": first},
+            {"op": "expect", "label": "the status bar theme button switches back", "theme": first},
             {"op": "command", "id": "systemTheme"},
             {"op": "wait", "ms": 300},
             {"op": "expect", "label": "Use System Theme follows macOS again", "theme": "system"},
@@ -1628,6 +1752,7 @@ def suites(fx: dict) -> dict:
         "panes": panes_suite(fx),
         "zip": zip_suite(fx),
         "icons": icons_suite(fx),
+        "topbar": topbar_suite(fx),
         "actions": actions_suite(fx),
         "menus": menus_suite(fx),
         "navigation": navigation_suite(fx),
@@ -1647,10 +1772,14 @@ def settings_suite(fx: dict) -> list:
     steps += [
         # Window: the layout toggles run the window's own commands.
         {"op": "settingsSet", "key": "commandBar", "value": False},
-        {"op": "expect", "label": "Settings > Window hides the command bar", "toolbar": False},
-        {"op": "shots", "name": "settings-effect-no-command-bar"},
+        {"op": "expect", "label": "Settings > Window hides the toolbar", "toolbar": False},
+        {"op": "shots", "name": "settings-effect-no-toolbar"},
         {"op": "settingsSet", "key": "commandBar", "value": True},
         {"op": "expect", "label": "and shows it again", "toolbar": True},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": True},
+        {"op": "expect", "label": "Settings > Window > Show toolbar labels puts words beside the icons", "toolbarLabels": True},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": False},
+        {"op": "expect", "label": "and takes them away", "toolbarLabels": False},
         {"op": "settingsSet", "key": "sidebar", "value": False},
         {"op": "expect", "label": "Settings > Window hides the sidebar", "sidebar": False},
         {"op": "settingsSet", "key": "sidebar", "value": True},
@@ -2175,6 +2304,23 @@ def worst_suite(fx: dict) -> list:
     return steps
 
 
+def window_shots(out: Path, stop: threading.Event):
+    """The windowShot op: macOS's own picture of the window (the toolbar's glass, the traffic lights), which the app's
+    cacheDisplay can't draw. The app writes <name>.capture with its window number; this writes <name>.png and removes
+    the request. Without Screen Recording permission screencapture fails and the step reports captured: false."""
+    while not stop.is_set():
+        for req in out.glob("*.capture"):
+            try:
+                wid = req.read_text(encoding="utf-8").strip()
+                png = req.with_suffix(".png")
+                subprocess.run(["screencapture", "-x", "-o", "-l", wid, str(png)], timeout=10,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            req.unlink(missing_ok=True)
+        stop.wait(0.1)
+
+
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     script = out / "steps.json"
@@ -2183,12 +2329,17 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     env.update({"FILEE_HOME": str(home), "FILEE_QA": str(script), "FILEE_QA_OUT": str(out), "FILEE_QA_CONFLICT": "keepBoth"})
     env.pop("PYTHONPATH", None)
     start = time.time()
+    stop = threading.Event()
+    shooter = threading.Thread(target=window_shots, args=(out, stop), daemon=True)
+    shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
         subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout=600 if name == "worst" else 180,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}
+    finally:
+        stop.set()
     report_path = out / "report.json"
     if not report_path.exists():
         return {"suite": name, "error": "no report"}

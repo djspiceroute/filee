@@ -526,6 +526,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     var filterOn: Bool { !folderModel.query.isEmpty || filterArmed }
 
+    /// The top bar's filter field, as typed: the same filter as typing in the files. "" clears it.
+    func setFilterText(_ text: String) {
+        guard text != folderModel.query else { return }
+        if text.isEmpty { clearFilter() } else { folderModel.query = text }
+    }
+
     /// The Back or Forward history menu: nearest folder first.
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let id = menu.identifier?.rawValue, id == "back" || id == "forward" else { return }

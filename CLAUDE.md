@@ -17,12 +17,13 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView / ColumnsView / ThumbnailsView,
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
-                  CommandBar (the buttons under the title bar: file commands, Sort, views, panes, sidebar; greyed by `canRun`),
+                  TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
+                  TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
                   PreviewPane (the side preview: QLPreviewView and the file's details), 
                   Corners (FileeWindow and FileePanel: square window corners from settings.json),
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
-                  Toast (messages), TransferPanel (copy and move progress), TitleBar (logo, name, folder),
+                  Toast (messages), TransferPanel (copy and move progress),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
@@ -143,8 +144,9 @@ filee tabs --json                     # every pane's tabs
 - `getattrlistbulk` packs directory attributes only for folders and file attributes only for files. `ATTR_CMN_ERROR` sits right after the returned-attributes set, before the name.
 - Mounted volume names and free space can take 150 ms on network shares: the sidebar loads them in the background.
 - Layer colours (`layer.backgroundColor`) are fixed CGColors: they don't follow a theme switch. `RootView.viewDidChangeEffectiveAppearance` sets them again through `appearanceChanged()`. A new layer colour must be added there.
-- The window uses a full-size content view, a transparent title bar and an empty unified toolbar (for the height): `TitleBar` sits at y=0 with the title bar's height, and everything else starts below it. QA screenshots (`cacheDisplay`) don't show the traffic lights; to see them, run a QA build with `FILEE_QA_KEEP_OPEN=1` and `screencapture -l <window id>`.
-- Never draw `NSApp.applicationIconImage` or a raw `NSWorkspace` icon in the window: AppKit decodes its 1024 px representations and the footprint grew 35-65 MB (budgets failed). The title bar uses the chevron symbol (`Icons.titleBarSymbol`, a 1 KB SVG); sidebar icons go through `Icons.small` (a 64 px bitmap).
+- The window uses a full-size content view, a transparent title bar and the top bar as its unified toolbar: a flat strip (`topStrip`) sits under it at y=0 with the title bar's height (`titleBarHeight`, from `contentLayoutRect`, observed), and everything else starts below it. QA screenshots (`cacheDisplay`) draw the theme frame, toolbar included, but not its glass or the traffic lights; the `windowShot` op asks qa.py for `screencapture -l` (needs Screen Recording for the terminal).
+- The top bar's capsules are plain NSToolbarItems whose view is an NSSegmentedControl (`TopBarSegments`), not NSToolbarItemGroup subitems: per-segment enabled state, tooltips, on state and inline labels stay ours. Its order is autosaved in user defaults, except under QA (`FILEE_QA`), which shares Nic's defaults domain.
+- Never draw `NSApp.applicationIconImage` or a raw `NSWorkspace` icon in the window: AppKit decodes its 1024 px representations and the footprint grew 35-65 MB (budgets failed). The top bar uses the chevron symbol (`Icons.titleBarSymbol`, a 1 KB SVG); sidebar icons go through `Icons.small` (a 64 px bitmap).
 - Plain keys go to the sidebar while it has the keyboard: `Keymap.handle` steps aside for `SidebarOutline`, else ↩ would open the pane's selection.
 - The sidebar outline draws its own chevrons and indents (`SidebarOutline`): `frameOfOutlineCell` is zero and every cell gets the full row width.
 - `cacheDisplay` (QA screenshots) draws the inactive pane's 85% alpha as grey. The real window is correct.

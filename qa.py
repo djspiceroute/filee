@@ -3138,6 +3138,7 @@ def quick_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["photo.jpg", "pic.png"]},
         {"op": "quick", "run": "quick.resizeImages", "args": "1024", "said": "pic.png is already 1024 px or smaller",
          "label": "Resize skips an image already that small, and says so"},
+        {"op": "select", "pane": 0, "names": ["photo.jpg", "pic.png"]},
         {"op": "quick", "run": "quick.removeLocation", "said": "Removed the location from 2 items"},
         {"op": "quick", "label": "Remove Photo Location: the JPEG copy has none", "file": Q + "/photo (no location).jpg",
          "location": False, "pixels": [2000, 1000]},
@@ -3151,7 +3152,7 @@ def quick_suite(fx: dict) -> list:
 
         # Make Video Smaller: in the transfer queue, with Pause and Resume.
         {"op": "select", "pane": 0, "names": ["clip.mov"]},
-        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720", "pauseMs": 1500},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720", "pauseMs": 8000},
         {"op": "queue", "label": "Make Video Smaller runs in the queue", "states": ["running"],
          "titles": ["Make Video Smaller"], "actions": ["Pause"]},
         {"op": "shots", "name": "quick-02-video-running"},

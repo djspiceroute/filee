@@ -232,7 +232,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
                 let enabled = item.id.hasSuffix("Menu") || canRun(item.id)
                 if seg.isEnabled(forSegment: i) != enabled { seg.setEnabled(enabled, forSegment: i) }
                 let on = item.toggle && isOn(item.id) || seg.highlightedItems.contains(item.id)
-                if seg.trackingMode != .momentary, seg.isSelected(forSegment: i) != on { seg.setOn(on, segment: i) }
+                if seg.trackingMode != .momentary { seg.setOn(on, segment: i) }
             }
         }
         // The » menu: the same greying and check marks, for groups that don't fit.
@@ -392,11 +392,15 @@ final class TopBarSegments: NSSegmentedControl {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    private var plainIcons = Set<Int>()
+
     /// Lights a button. A feature's 2-colour icon would lose its accent on the accent: it's plain while on.
     func setOn(_ on: Bool, segment i: Int) {
-        setSelected(on, forSegment: i)
+        if isSelected(forSegment: i) != on { setSelected(on, forSegment: i) }
         let item = group.items[i]
-        guard Self.features.contains(item.id) else { return }
+        // Kept apart from the selection: a click lights the button before this runs.
+        guard Self.features.contains(item.id), plainIcons.contains(i) != on else { return }
+        if on { plainIcons.insert(i) } else { plainIcons.remove(i) }
         setImage(on ? Icons.symbol(item.symbol) : Self.image(for: item), forSegment: i)
     }
 

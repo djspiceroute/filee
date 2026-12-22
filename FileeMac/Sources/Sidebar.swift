@@ -23,6 +23,12 @@ final class SidebarOutline: NSOutlineView {
         hover.track(self)
     }
 
+    /// AppKit may not ask for the tracking areas of a window that never came to the front.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { hover.track(self) }
+    }
+
     override func didAdd(_ rowView: NSTableRowView, forRow row: Int) {
         super.didAdd(rowView, forRow: row)
         hover.rowsChanged()

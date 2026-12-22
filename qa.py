@@ -2273,6 +2273,8 @@ def rows_suite(fx: dict) -> list:
         {"op": "expect", "label": "folder sizes that come in later aren't cut either", "sizesWhole": True},
         {"op": "window", "width": 1400, "height": 900},
         {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "wide again: sizes whole", "sizesWhole": True},
+        {"op": "expect", "pane": 1, "label": "wide again: the other pane's sizes whole too", "sizesWhole": True},
         {"op": "command", "id": "sort", "args": "kind"},
         {"op": "expect", "label": "sorted by the words Kind shows: Archive, Code, CSV, Excel", "sort": "kind",
          "visibleNames": ["01 Brief", "02 Design", "backup.zip", "Timeline.csv", "app.ts", "Budget.xlsx"]},

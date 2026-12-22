@@ -2679,6 +2679,12 @@ final class QAHarness {
             for (n, k) in want { ok = ok && (cell(n, "kind")?.toolTip ?? "").localizedCaseInsensitiveContains(k) }
         }
         if step["sizesWhole"] as? Bool == true, let list = p.fileView as? ListView {
+            // The rows on screen first, as they are: no layout asked for, so one that was missed shows.
+            let col = list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier("size"))
+            list.outline.enumerateAvailableRowViews { rv, _ in
+                guard col >= 0, let c = rv.view(atColumn: col) as? TextCellView, !c.text.stringValue.isEmpty else { return }
+                ok = ok && c.text.frame.width >= c.text.intrinsicContentSize.width
+            }
             // Every size and unit has the room its label asks for.
             for r in 0..<list.outline.numberOfRows {
                 guard let n = (list.outline.item(atRow: r) as? ListNode)?.item.name else { continue }
@@ -2691,7 +2697,7 @@ final class QAHarness {
             // Squeezed: Kind is at its narrowest and the name has the rest. Not: every kind and name shows whole.
             func width(_ id: String) -> CGFloat { list.outline.tableColumns.first { $0.identifier.rawValue == id }?.width ?? 0 }
             let small = Theme.listFont(size: max(9, Theme.listSize - 1))
-            let least = textWidth("Folder", font: small) + 14
+            let least = ListView.leastKind(small)
             let widest = p.folderModel.visible.map { textWidth(Format.shortKind($0), font: small) }.max() ?? 0
             ok = ok && (want ? abs(width("kind") - least) <= 1 && width("name") >= 160 : width("kind") >= widest + 8)
         }

@@ -333,6 +333,13 @@ final class TextCellView: NSTableCellView {
         return (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad
     }
 
+    /// The labels follow the column's width at once.
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed { needsLayout = true }
+    }
+
     override func layout() {
         super.layout()
         let fh = text.intrinsicContentSize.height

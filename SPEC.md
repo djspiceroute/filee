@@ -159,7 +159,7 @@ Visible by default: name, size, modified, kind. Available: date added, created, 
 
 Every column fits its content, every time the folder loads or changes. The name column fits the longest name, up to the space left by the other columns. Nothing is stored per folder. Dragging a column edge is allowed but lasts only until the next folder.
 
-Names get their space first (roadmap item 9, 22nd December 2026): in a narrow pane Kind gives way before the name does, down to the width of "Folder" (`ColumnFit`). Kind uses short words (Excel, Movie, Word, Image; `Format.shortKind`), and sorting by Kind follows them; the whole kind ("Office Open XML spreadsheet") is in its tooltip and in Get Info. The Size column always has room for the widest size there is, its unit included, and can't be dragged narrower. No setting.
+Names get their space first (roadmap item 9, 22nd December 2026): in a narrow pane Kind gives way before the name does, down to the width of "Archive" (`ColumnFit`). Kind uses short words (Excel, Movie, Word, Image; `Format.shortKind`), and sorting by Kind follows them; the whole kind ("Office Open XML spreadsheet") is in its tooltip and in Get Info. The Size column always has room for the widest size there is, its unit included, and can't be dragged narrower. No setting.
 
 ### 3.4 "New today" marker (decision 50)
 

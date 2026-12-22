@@ -44,6 +44,12 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
         hover.track(self)
     }
 
+    /// AppKit may not ask for the tracking areas of a window that never came to the front.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { hover.track(self) }
+    }
+
     override func didAdd(_ rowView: NSTableRowView, forRow row: Int) {
         super.didAdd(rowView, forRow: row)
         hover.rowsChanged()
@@ -727,6 +733,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     // MARK: Auto-size (SPEC 3.3)
 
     /// Every column fits its content. The name column takes the longest name, up to what the others leave.
+    /// The narrowest Kind gets: most of its words still show whole ("Archive"), only the longest are cut.
+    static func leastKind(_ font: NSFont) -> CGFloat { ceil(textWidth("Archive", font: font) + 14) }
+
     func autosize() {
         guard let model else { return }
         let small = Theme.listFont(size: max(9, Theme.listSize - 1))
@@ -777,7 +786,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let available = scroll.contentSize.width - gaps
         let others = columns.filter { $0 != .name && $0 != .kind }.reduce(CGFloat(0)) { $0 + (widths[$1] ?? 60) }
         let fit = ColumnFit.widths(name: Double(widths[.name] ?? 0), kind: widths[.kind].map { Double($0) },
-                                   minKind: Double(textWidth("Folder", font: small) + 14), others: Double(others), available: Double(available))
+                                   minKind: Double(Self.leastKind(small)), others: Double(others), available: Double(available))
         widths[.name] = CGFloat(fit.name)
         widths[.kind] = fit.kind.map { CGFloat($0) }
         for col in outline.tableColumns {

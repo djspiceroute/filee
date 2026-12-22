@@ -1413,9 +1413,10 @@ def panes_suite(fx: dict) -> list:
         {"op": "expect", "label": "the other pane has none", "pane": 1, "activeEdge": False},
         # 6. Sizes: 3 significant digits, numbers and units each in a straight line, tabular digits.
         {"op": "expect", "label": "sizes in 3 digits, the unit apart, numbers and units lined up", "sizeCells": three},
-        # 10. Bigger type-filter buttons, with a hover.
+        # 10. Bigger type-filter buttons, with a hover, each with its word (roadmap item 33).
         {"op": "hoverType", "type": "images"},
-        {"op": "expect", "label": "type-filter buttons are 28 px; the pointer lights the Images button", "typeButtonSize": 28,
+        {"op": "expect", "label": "type-filter buttons are 28 px wide, each with its short word; the pointer lights the Images button",
+         "typeButtonSize": 28, "typeWords": ["ALL", "PDF", "PPT", "DOC", "XLS", "MD", "VID", "IMG"],
          "typeHover": "images"},
         {"op": "shots", "name": "panes-01-edge-sizes-types"},
         {"op": "hoverType"},
@@ -3128,8 +3129,8 @@ def rows_suite(fx: dict) -> list:
         {"op": "pointer", "name": "Hero loop.mp4", "from": "fading", "label": "Size Browser: the pointer on a file"},
         {"op": "expect", "label": "Size Browser: only that row has the tint", "pointed": "Hero loop.mp4"},
 
-        # Item 11: on is the accent, off is plain.
-        {"op": "expect", "label": "the views and the panes' buttons are on in the same accent", "barOn": {"viewSizes": True, "viewList": False},
+        # Items 11 and 34: on is a light tint of the accent, off is plain, and only the selected row has the accent itself.
+        {"op": "expect", "label": "the views and the panes' buttons are on in the same light accent", "barOn": {"viewSizes": True, "viewList": False},
          "barAccent": ["viewSizes", "toggleSidebar", "toggleDualPane"]},
         {"op": "shots", "name": "rows-07-pointer-sizes"},
         {"op": "closeUp", "target": "topBar", "name": "rows-08-bar-sizes"},
@@ -3138,14 +3139,17 @@ def rows_suite(fx: dict) -> list:
         {"op": "bar", "id": "viewList"},
         {"op": "expect", "label": "a 2nd click on List leaves it on", "view": "list", "barOn": {"viewList": True, "viewSizes": False},
          "barAccent": ["viewList"]},
-        {"op": "expect", "label": "All types, the pane's drive: the selected row's accent", "typeOn": "all", "driveOn": True},
-        {"op": "expect", "label": "the other pane's drive is grey, as its selection", "pane": 1, "typeOn": "all", "driveOn": False},
+        {"op": "expect", "label": "All types, the pane's drive and its current folder: the light accent", "typeOn": "all", "driveOn": True},
+        {"op": "expect", "label": "the other pane's drive, folder and type button are grey, as its selection", "pane": 1, "typeOn": "all", "typeGrey": True, "driveOn": False},
         {"op": "click", "target": "type:images"},
-        {"op": "expect", "label": "Images on: the accent moves to it", "types": "images", "typeOn": "images"},
+        {"op": "expect", "label": "Images on: the light accent moves to it, the others keep their full colours", "types": "images", "typeOn": "images",
+         "typeButtonSize": 28},
+        {"op": "select", "pane": 0, "names": ["Mood.png"]},
+        {"op": "expect", "label": "the selected row stands out from everything that is lit", "accentOnlyOnRow": 1.4},
         {"op": "shots", "name": "rows-09-on"},
         {"op": "closeUp", "target": "topBar", "name": "rows-10-bar-list"},
         {"op": "theme", "theme": "dark"},
-        {"op": "expect", "label": "the same in dark", "typeOn": "images", "driveOn": True, "barAccent": ["viewList", "toggleSidebar"]},
+        {"op": "expect", "label": "the same in dark", "accentOnlyOnRow": 1.4, "typeOn": "images", "driveOn": True, "barAccent": ["viewList", "toggleSidebar"]},
         {"op": "theme", "theme": "light"},
         {"op": "click", "target": "type:all"},
         {"op": "keyWindow", "value": False},
@@ -3864,6 +3868,7 @@ def suites(fx: dict) -> dict:
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
+        "progress": progress_suite(fx),
         "menubar": menubar_suite(fx),
         "quick": quick_suite(fx),
         "access": access_suite(fx),
@@ -5148,6 +5153,33 @@ def quick_suite(fx: dict) -> list:
         {"op": "settingsControls", "want": {"quickActions": True}, "label": "Settings > Files and menus: Quick Actions on by default"},
         {"op": "settingsShots", "pane": "files/quickActions", "name": "quick-07-settings"},
         {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
+    ]
+
+
+def progress_suite(fx: dict) -> list:
+    """Roadmap item 25: a copy's bar glides between reports and never runs ahead of them, a paused or failed one stops at
+    once, Done holds, then the panel slides away. Under Reduce motion, all of it at once. Measured on screen every 10 ms."""
+    A, B = fx["A"], fx["B"]
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "reduceMotion", "value": False},
+        {"op": "progressGlide", "motion": True, "label": "the bar glides, stops, holds; the panel slides in and out, and turns round"},
+        {"op": "reduceMotion", "value": True},
+        {"op": "progressGlide", "motion": False, "label": "Reduce motion: the same, without the glide and the slide"},
+        {"op": "reduceMotion", "value": False},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "key", "keys": "f5"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a real copy: its row shows Done", "exists": B + "/alpha.txt", "transferRows": 1},
+        {"op": "wait", "ms": 600},
+        {"op": "shots", "name": "progress-01-done"},
+        {"op": "wait", "ms": 5500},
+        {"op": "expect", "label": "the row and the panel are gone", "transferRows": 0, "transfersShown": False},
+        {"op": "transferDemo", "keep": True, "file": "Hero loop.mp4"},
+        {"op": "wait", "ms": 600},
+        {"op": "shots", "name": "progress-02-halfway"},
+        {"op": "reduceMotion"},
     ]
 
 

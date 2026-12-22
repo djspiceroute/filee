@@ -25,6 +25,13 @@ this file is the human-readable summary of it.
   Compare Panes and its sizes, Download and Remove Download, folder menus in
   the path bar, and the Size Browser's delay. An old `settings.json` still
   loads.
+- **Copy progress moves smoothly**: the bar glides between real reports and
+  never runs ahead of them. A paused or failed copy stops it at once. When the
+  last copy is done, the panel slides away.
+- **Type filters have short labels**: PDF, PPT, DOC, XLS, MD, VID and IMG under
+  the app icons. Buttons that are off keep their full colours.
+- **The accent colour is for the selected row**: lit buttons, the drive, the
+  current folder and the active pane's edge take a light tint of it.
 - **Find Duplicates**: right-click a folder (Tools) or empty space to find
   files with the same contents in a folder or disk. Choose which copy stays;
   the others go to the Trash, with 1 Undo for all of them. A file that changed

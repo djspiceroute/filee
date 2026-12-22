@@ -132,9 +132,9 @@ final class DriveBar: NSView {
 
     private var overflow: [Drive] = []
 
-    /// The pane is the active one of the key window: its drive takes the accent, as its current folder and selection do.
+    /// The pane is the active one of the key window: its drive takes the light accent, as its current folder does.
     var active = true { didSet { if active != oldValue { needsDisplay = true } } }
-    var currentFill: NSColor { active ? (paneTint?.fill ?? Theme.accentFill) : (paneTint?.soft ?? Theme.selectionInactive) }
+    var currentFill: NSColor { active ? (paneTint?.soft ?? Theme.accentOn) : Theme.selectionInactive }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -147,8 +147,6 @@ final class DriveBar: NSView {
         let r = Theme.radius(.small)
         for (i, d) in shown.enumerated() {
             let isCurrent = d.path == current
-            // On the accent, everything in the chip is white.
-            let onFill = isCurrent && active && i != dropIndex ? (paneTint?.fillText ?? Theme.accentFillText) : nil
             if i == dropIndex {
                 Theme.accentSoft.setFill()
                 Theme.accent.setStroke()
@@ -166,22 +164,22 @@ final class DriveBar: NSView {
             let iconRect = NSRect(x: x, y: (d.rect.midY - iconSide / 2).rounded(), width: iconSide, height: iconSide)
             if let logo = d.logo {
                 logo.draw(in: iconRect)
-            } else if let img = Icons.symbol(d.symbol, size: iconSide, style: .tinted(onFill ?? d.colour)) {
+            } else if let img = Icons.symbol(d.symbol, size: iconSide, style: .tinted(d.colour)) {
                 img.draw(in: iconRect)
             }
             x += iconSide + gap
             let f = isCurrent ? currentFont : font
             let lineH = ceil(f.ascender - f.descender)
             let right = d.ejectable ? d.ejectRect.minX - gap : d.rect.maxX - pad
-            let text = NSAttributedString(string: d.name.singleLine, attributes: [.font: f, .foregroundColor: onFill ?? (isCurrent || i == hover ? Theme.fg : Theme.fg2), .paragraphStyle: para])
+            let text = NSAttributedString(string: d.name.singleLine, attributes: [.font: f, .foregroundColor: isCurrent || i == hover ? Theme.fg : Theme.fg2, .paragraphStyle: para])
             text.draw(with: NSRect(x: x, y: (d.rect.midY - lineH / 2).rounded(), width: max(0, right - x), height: lineH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             if d.ejectable {
                 if i == hoverEject {
-                    (onFill?.withAlphaComponent(0.25) ?? Theme.line2).setFill()
+                    Theme.line2.setFill()
                     NSBezierPath(roundedRect: d.ejectRect, xRadius: r, yRadius: r).fill()
                 }
-                if let img = Icons.symbol("eject.fill", size: 10, style: .tinted(onFill ?? (i == hoverEject ? Theme.fg : Theme.muted))) {
+                if let img = Icons.symbol("eject.fill", size: 10, style: .tinted(i == hoverEject || isCurrent ? Theme.fg : Theme.muted)) {
                     img.draw(in: NSRect(x: d.ejectRect.midX - 5, y: d.ejectRect.midY - 5, width: 10, height: 10))
                 }
             }

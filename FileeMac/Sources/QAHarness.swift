@@ -1457,6 +1457,13 @@ final class QAHarness {
                 done()
             }
 
+        case "progressGlide":
+            // A copy's bar and the panel's slide (roadmap item 25), measured on screen: ProgressQA. "motion": what to expect.
+            ProgressQA.run(wc.transfers, motion: step["motion"] as? Bool ?? true) { [weak self] problems, seen in
+                self?.record(step, ok: problems.isEmpty, ["problems": problems, "seen": seen])
+                done()
+            }
+
         case "transferDemo":
             // A copy halfway through, for the screenshot: real copies on APFS are clones and finish at once.
             // "keep": the row stays, for a capture.
@@ -3276,7 +3283,7 @@ final class QAHarness {
             p.container.layoutSubtreeIfNeeded()
             // Shown: 26 px above the tabs, the tabs below it. Hidden: the tabs right under the pane's top bar.
             ok = ok && p.driveBar.isHidden == !want
-                && (want ? p.driveBar.frame.height == DriveBar.height && p.tabStrip.frame.minY >= p.driveBar.frame.maxY : p.tabStrip.frame.minY <= 3)
+                && (want ? p.driveBar.frame.height == DriveBar.height && p.tabStrip.frame.minY >= p.driveBar.frame.maxY : p.tabStrip.frame.minY < DriveBar.height)
         }
         if let want = step["searchScopeTitle"] as? String { ok = ok && p.folderModel.diskSearch?.scopeTitle == want }
         if let want = step["trailingArrow"] as? Bool { ok = ok && p.crumbs.qaTrailingArrow == want }
@@ -3461,20 +3468,35 @@ final class QAHarness {
             return abs(x.redComponent - y.redComponent) + abs(x.greenComponent - y.greenComponent) + abs(x.blueComponent - y.blueComponent)
                 + abs(x.alphaComponent - y.alphaComponent) < 0.02
         }
-        let fill = p.container.tint?.fill ?? Theme.accentFill
+        // On is a light tint; the accent itself is the selected row's (roadmap item 34).
+        let on = p.container.tint?.soft ?? Theme.accentOn
         if let t = (step["typeOn"] as? String).flatMap(FileTypeFilter.init(rawValue:)) {
-            // The type button that is on has the selected row's fill; the others have none.
+            // The type button that is on has the light accent, grey in the other pane (`typeGrey`); the others have none.
+            let fill = step["typeGrey"] as? Bool == true ? Theme.selectionInactive : on
             for f in FileTypeFilter.allCases { ok = ok && same(p.typeBar.qaFill(f), f == t ? fill : .clear) }
         }
         if let v = step["driveOn"] as? Bool {
-            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? fill : (p.container.tint?.soft ?? Theme.selectionInactive))
+            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? on : Theme.selectionInactive)
+                && same(p.crumbs.currentFill.cgColor(in: p.container), v ? on : Theme.selectionInactive)
+        }
+        if let v = step["accentOnlyOnRow"] as? Double {
+            // The selected row's accent stands out: at least v times as far from the background as anything else that is lit.
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance {
+                let row = NSColor.contrast(p.container.tint?.fill ?? Theme.accentFill, Theme.bg)
+                for lit in [on, Theme.accentOn, Theme.activeBar] {
+                    let c = NSColor.contrast(lit, Theme.bg)
+                    ok = ok && c > 1.05 && row >= v * c
+                }
+                // What is lit still differs from what is grey, and its text reads.
+                ok = ok && !same(Theme.accentOn.cgColor, Theme.selectionInactive) && NSColor.contrast(Theme.fg, Theme.accentOn) >= 4.5
+            }
         }
         if let ids = step["barAccent"] as? [String] {
-            // Buttons that are on, in a capsule that marks them in the row's accent (.selectOne would mark them grey).
+            // Buttons that are on, in a capsule that marks them in the light accent (.selectOne would mark them grey).
             for id in ids {
                 guard let (seg, i) = wc.topBar.qaSegments(id) else { ok = false; continue }
                 ok = ok && seg.isSelected(forSegment: i) && seg.trackingMode == .selectAny
-                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentFill) && seg.image(forSegment: i)?.isTemplate == true
+                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentOn) && seg.image(forSegment: i)?.isTemplate == true
             }
         }
         return ok
@@ -3553,8 +3575,9 @@ final class QAHarness {
         }
         if let h = step["typeButtonSize"] as? Double {
             p.container.layoutSubtreeIfNeeded()
-            ok = ok && Double(p.typeBar.qaButtonSize) == h && Double(p.typeBar.buttonHeight) == h
+            ok = ok && Double(p.typeBar.qaButtonSize) == h && p.typeBar.qaButtonsWhole
         }
+        if let w = step["typeWords"] as? [String] { ok = ok && p.typeBar.qaWords == w }
         if let t = step["typeHover"] as? String {
             ok = ok && p.typeBar.qaHovered == FileTypeFilter.allCases.firstIndex { $0.rawValue == t }
         }
@@ -3668,7 +3691,7 @@ final class QAHarness {
         if let z = step["zoom"] as? Int {
             p.container.layoutSubtreeIfNeeded()
             ok = ok && Theme.zoomSteps == z && p.tabStrip.frame.height == Theme.tabHeight
-                && p.tabStrip.titleFontSize == Theme.listSize && p.typeBar.buttonHeight == p.typeBar.qaButtonSize
+                && p.tabStrip.titleFontSize == Theme.listSize && (p.typeBar.isHidden || p.typeBar.qaButtonsWhole)
                 && p.crumbs.fontSize == Theme.listSize
         }
         if let c = step["corners"] as? String, let w = wc.window {
@@ -3825,9 +3848,9 @@ final class QAHarness {
         if let v = step["pathBar"] as? Bool {
             ok = ok && wc.pathBarVisible == v && p.crumbs.isHidden == !v && p.countLabel.isHidden == !v
         }
-        if let v = step["transfersShown"] as? Bool { ok = ok && (!wc.transfers.isHidden && wc.transfers.frame.height > 30) == v }
+        if let v = step["transfersShown"] as? Bool { ok = ok && (wc.transfers.targetHeight > 30) == v && (wc.transfers.isSliding || (!wc.transfers.isHidden && wc.transfers.frame.height > 30) == v) }
         if let t = step["transfersEmptyText"] as? String { ok = ok && wc.transfers.qaEmptyText == t }
-        if let n = step["transferRows"] as? Int { ok = ok && wc.transfers.rows.count == n && (n == 0 || wc.transfers.frame.height > 50) }
+        if let n = step["transferRows"] as? Int { ok = ok && wc.transfers.rows.count == n && (n == 0 || wc.transfers.targetHeight > 50) }
         if step["ejectButtons"] as? Bool == true {
             // Every volume under /Volumes has an eject button, the startup disk has none.
             let outline = wc.sidebar.outline

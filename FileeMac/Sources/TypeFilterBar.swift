@@ -2,21 +2,28 @@ import AppKit
 import FileeCore
 import UniformTypeIdentifiers
 
-/// The active tab's file-type filter, right of the tabs: All, then the icon of each family's app.
+/// The active tab's file-type filter, right of the tabs: All, then the icon of each family's app, each with a short
+/// word under it (PDF, DOC, IMG).
 /// A click shows only that family (folders stay); a 2nd click, or All, shows everything again.
 final class TypeFilterBar: FlippedView {
     var selected: FileTypeFilter = .all { didSet { refresh() } }
     var onSelect: ((FileTypeFilter) -> Void)?
-    private var buttons: [NSButton] = []
+    /// The pane has the keys: its button that is on takes the light accent, grey in the other pane, as its drive and folder.
+    var active = true { didSet { if active != oldValue { refresh() } } }
+    private var buttons: [TypeButton] = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         for (i, f) in FileTypeFilter.allCases.enumerated() {
-            let b = NSButton(image: Self.image(for: f, size: max(28, Theme.tabHeight - 2) - 4), target: self, action: #selector(clicked(_:)))
+            let b = TypeButton(frame: .zero)
+            b.title = ""
+            b.word = f.shortLabel
+            b.icon = Self.image(for: f, size: Self.iconSize)
+            b.target = self
+            b.action = #selector(clicked(_:))
             b.tag = i
             b.isBordered = false
             b.bezelStyle = .regularSquare
-            b.imageScaling = .scaleNone
             b.setButtonType(.momentaryChange)
             b.toolTip = f == .all ? "Show all files" : "Show only \(f.title) files. Folders stay"
             b.setAccessibilityLabel(f == .all ? "All files" : "\(f.title) files only")
@@ -36,18 +43,22 @@ final class TypeFilterBar: FlippedView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// Buttons fill the tab strip's height, which follows the file list's font size (⌘+ and ⌘-).
-    /// At least 28 px, nearly the row's full height, easier to hit with the mouse.
-    private var size: CGFloat { max(28, Theme.tabHeight - 2) }
+    /// At least 28 px wide, easy to hit with the mouse, and as tall as the icon and its word.
+    private static var size: CGFloat { max(28, Theme.tabHeight - 2) }
+    private static var iconSize: CGFloat { (size * 0.72).rounded() }
+    private static var height: CGFloat { TypeButton.height(icon: iconSize) }
+    /// The height of the row the buttons sit in.
+    var rowHeight: CGFloat { Self.height + 2 }
     /// Room between 2 buttons.
     private let gap = Theme.Space.xs
-    /// The button under the pointer (`largeTypeFilter`): a soft grey behind it.
+    /// The button under the pointer: a soft grey behind it.
     private var hovered: Int? { didSet { if hovered != oldValue { refresh() } } }
     private var tracking: NSTrackingArea?
 
     /// Zoom or settings changed: new icon sizes and corners.
     func styleChanged() {
         for (i, f) in FileTypeFilter.allCases.enumerated() {
-            buttons[i].image = Self.image(for: f, size: size - 4)
+            buttons[i].icon = Self.image(for: f, size: Self.iconSize)
             buttons[i].layer?.cornerRadius = Theme.radius(.small)
         }
         needsLayout = true
@@ -55,17 +66,23 @@ final class TypeFilterBar: FlippedView {
 
     private func showAppIcons() {
         for (i, f) in FileTypeFilter.allCases.enumerated() where f != .all {
-            buttons[i].image = Self.image(for: f, size: size - 4)
+            buttons[i].icon = Self.image(for: f, size: Self.iconSize)
             if let app = Self.appIcons?[f]?.app, !app.isEmpty {
                 buttons[i].toolTip = "Show only \(f.title) files (\(app)). Folders stay"
             }
         }
     }
 
-    var width: CGFloat { CGFloat(buttons.count) * (size + gap) - gap }
+    var width: CGFloat { CGFloat(buttons.count) * (Self.size + gap) - gap }
 
-    /// The height of 1 button, for QA.
-    var qaButtonSize: CGFloat { size }
+    /// The width of 1 button, for QA; and whether each shows its whole word under its icon, at full strength.
+    var qaButtonSize: CGFloat { Self.size }
+    var qaButtonsWhole: Bool {
+        layoutSubtreeIfNeeded()
+        return buttons.allSatisfy { $0.frame.size == NSSize(width: Self.size, height: Self.height) && $0.isWhole && $0.alphaValue == 1 }
+            && Self.height <= bounds.height
+    }
+    var qaWords: [String] { buttons.map(\.word) }
     var qaHovered: Int? { hovered }
     /// QA: the pointer over a button (QA drops real mouse input).
     func qaHover(_ f: FileTypeFilter?) { hovered = f.flatMap { FileTypeFilter.allCases.firstIndex(of: $0) } }
@@ -84,20 +101,19 @@ final class TypeFilterBar: FlippedView {
     }
 
     override func mouseExited(with event: NSEvent) { hovered = nil }
-    var buttonHeight: CGFloat { buttons.first?.frame.height ?? 0 }
 
     func button(for f: FileTypeFilter) -> NSButton? {
         FileTypeFilter.allCases.firstIndex(of: f).map { buttons[$0] }
     }
 
-    /// The All symbol. The other buttons stay empty until `loadAppIcons` brings their app's icon.
+    /// All draws its own symbol. The other buttons stay empty until `loadAppIcons` brings their app's icon.
     private static func image(for f: FileTypeFilter, size: CGFloat) -> NSImage {
         guard f == .all else {
             guard let entry = appIcons?[f] else { return NSImage() }
             guard let image = entry.image else { return badge(for: f, size: size - 2) }
             return NSImage(cgImage: image, size: NSSize(width: size, height: size))
         }
-        return Icons.symbol("square.grid.2x2", size: (size * 0.75).rounded()) ?? NSImage()
+        return NSImage()
     }
 
     /// Each family's app icon (nil: no app opens it, the badge stands in) and app name, shared by every bar.
@@ -218,8 +234,8 @@ final class TypeFilterBar: FlippedView {
         refresh()
     }
 
-    /// The fill of the button that is on: the selected row's (Location colours: the pane's).
-    static func onFill(_ tint: PaneTint?) -> NSColor { tint?.fill ?? Theme.accentFill }
+    /// The fill of the button that is on: a light tint of the accent (Location colours: of the pane's colour).
+    var onFill: NSColor { active ? (paneTint?.soft ?? Theme.accentOn) : Theme.selectionInactive }
 
     /// QA: the button's background now.
     func qaFill(_ f: FileTypeFilter) -> CGColor? { button(for: f)?.layer?.backgroundColor }
@@ -231,18 +247,67 @@ final class TypeFilterBar: FlippedView {
                 let on = FileTypeFilter.allCases[i] == selected
                 b.setAccessibilityValue(on ? 1 : 0)
                 let hover = !on && hovered == i
-                b.layer?.backgroundColor = (on ? Self.onFill(paneTint) : hover ? Theme.surface2 : NSColor.clear).cgColor
-                b.alphaValue = on || hover || selected == .all ? 1 : 0.5
-                b.contentTintColor = on ? (paneTint?.fillText ?? Theme.accentFillText) : Theme.muted
+                b.layer?.backgroundColor = (on ? onFill : hover ? Theme.surface2 : NSColor.clear).cgColor
+                // The ones that are off keep their full colours: off isn't unavailable.
+                b.on = on
             }
         }
     }
 
     override func layout() {
         super.layout()
-        let s = size, g = gap
+        let s = Self.size, h = Self.height, g = gap
         for (i, b) in buttons.enumerated() {
-            b.frame = NSRect(x: CGFloat(i) * (s + g), y: ((bounds.height - s) / 2).rounded(), width: s, height: s)
+            b.frame = NSRect(x: CGFloat(i) * (s + g), y: ((bounds.height - h) / 2).rounded(), width: s, height: h)
         }
+    }
+}
+
+/// 1 type button: the app's icon with its word right under it. Drawn here: AppKit's own image-over-title leaves a line's
+/// room under capitals that have no descenders.
+final class TypeButton: NSButton {
+    var icon: NSImage? { didSet { needsDisplay = true } }
+    var word = "" { didSet { needsDisplay = true } }
+    var on = false { didSet { needsDisplay = true } }
+
+    override var isFlipped: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
+    }
+
+    private static let edge: CGFloat = 3, gap: CGFloat = 3
+    private static func font(on: Bool) -> NSFont {
+        Theme.ui(points: max(Theme.TextSize.caption.rawValue, (Theme.tabHeight * 0.36).rounded()), weight: on ? .bold : .regular)
+    }
+
+    static func height(icon: CGFloat) -> CGFloat { edge + icon + gap + ceil(font(on: true).capHeight) + edge }
+
+    private var text: NSAttributedString {
+        NSAttributedString(string: word, attributes: [.font: Self.font(on: on), .foregroundColor: on ? Theme.fg : Theme.fg2])
+    }
+
+    /// The word fits the button, on (bold) and off.
+    var isWhole: Bool {
+        [true, false].allSatisfy { textWidth(word, font: Self.font(on: $0)) <= bounds.width }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let font = Self.font(on: on), cap = ceil(font.capHeight)
+        let side = bounds.height - 2 * Self.edge - Self.gap - cap
+        let r = NSRect(x: ((bounds.width - side) / 2).rounded(), y: Self.edge, width: side, height: side)
+        let pressed: CGFloat = isHighlighted ? 0.6 : 1
+        if tag == 0 {
+            // The symbol is smaller than an app's icon, in the middle of the same square.
+            let s = (side * 0.85).rounded()
+            Icons.symbol("square.grid.2x2", size: s, style: .tinted(on ? Theme.fg : Theme.fg2))?
+                .draw(in: NSRect(x: ((bounds.width - s) / 2).rounded(), y: r.minY + ((side - s) / 2).rounded(), width: s, height: s),
+                      from: .zero, operation: .sourceOver, fraction: pressed, respectFlipped: true, hints: nil)
+        } else {
+            icon?.draw(in: r, from: .zero, operation: .sourceOver, fraction: pressed, respectFlipped: true, hints: nil)
+        }
+        let t = text
+        // The capitals' top is what sits a gap under the icon, not the line's.
+        t.draw(at: NSPoint(x: ((bounds.width - t.size().width) / 2), y: r.maxY + Self.gap - (font.ascender - font.capHeight)))
     }
 }

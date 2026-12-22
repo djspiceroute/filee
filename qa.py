@@ -204,6 +204,17 @@ def undo_suite(fx: dict) -> list:
         {"op": "key", "keys": "cmd+z"},
         {"op": "waitIdle"},
         {"op": "expect", "label": "⌘Z twice: the copy goes, then the trashed file is back", "exists": A + "/alpha.txt", "missing": B + "/beta.md"},
+        # A row's right-click menu open while another copy ends: its Undo no longer applies, and does nothing.
+        *copy("alpha.txt"),
+        {"op": "rowMenu", "open": 0},
+        *copy("beta.md"),
+        {"op": "rowMenu", "pick": "Undo", "label": "the 1st copy's menu, still open: a click on its Undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "undoes nothing: the newer copy is still there", "exists": [B + "/alpha.txt", B + "/beta.md"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
         # The pictures, last: they take longer than a row's 5 s.
         *copy("alpha.txt"),
         {"op": "theme", "theme": "light"},

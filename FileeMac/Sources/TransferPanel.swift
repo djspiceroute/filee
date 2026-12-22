@@ -486,6 +486,9 @@ final class TransferPanel: FlippedView {
         return title
     }
 
+    /// QA: the right-click menu of the row at `index`, as it is when it opens.
+    func qaMenu(row index: Int) -> NSMenu? { index < order.count ? rows[order[index]]?.menuProvider?() : nil }
+
     /// QA: a click on a History row's Retry, a header button, or the header's switch.
     func qaPressHistoryRetry(_ index: Int) -> Bool {
         guard index < historyRows.count, let b = historyRows[index].retry else { return false }
@@ -575,8 +578,10 @@ final class TransferPanel: FlippedView {
             self.onHeightChange?()
         }
         if let undo, OperationCenter.shared.undoStack.isNext(undo.step) {
-            // The row goes first: "Copied 3 items" is no longer true once they're undone.
+            // The row goes first: "Copied 3 items" is no longer true once they're undone. Asked again at the click: a
+            // right-click menu already open keeps its Undo after another copy ends, and would undo that one.
             let run = {
+                guard OperationCenter.shared.undoStack.isNext(undo.step) else { return NSSound.beep() }
                 remove()
                 undo.run()
             }

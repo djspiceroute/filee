@@ -640,6 +640,18 @@ final class QAHarness {
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
             done()
 
+        case "rowMenu":
+            // A transfer row's right-click menu, kept open across steps: "open" takes the menu of row n, "pick" clicks
+            // one of its items later, whatever happened to the row since.
+            var ok = true
+            if let n = step["open"] as? Int { qaRowMenu = wc.transfers.qaMenu(row: n) }
+            if let title = step["pick"] as? String {
+                let i = qaRowMenu?.indexOfItem(withTitle: title) ?? -1
+                if i >= 0 { qaRowMenu?.performActionForItem(at: i) } else { ok = false }
+            }
+            record(step, ok: ok && qaRowMenu != nil, ["items": qaRowMenu?.items.map(\.title) ?? []])
+            done()
+
         case "actionSwitches":
             // Settings > Actions: the 3 switches as drawn, against "on" (key -> Bool).
             _ = SettingsWindowController.shared.qaPane("actions")

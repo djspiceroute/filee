@@ -536,6 +536,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 }
             }
         }
+        // Sorted another way: the files inside folders opened in place follow, also those a filter hides just now.
+        if model.sort != childrenSort {
+            for node in nodeCache.values where node.children != nil { sortChildren(of: node, model) }
+            childrenSort = model.sort
+        }
         buildTop(model)
         var t = Profile.mark("nodes", t0)
         // Changed on disk: the cloud statuses on screen are read again as their rows draw.
@@ -562,6 +567,17 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             outline.expandItem(n)
             if let c = n.children { restoreExpansion(c) }
         }
+    }
+
+    /// The sort the rows inside open folders have.
+    private var childrenSort: FileSortOrder?
+
+    /// The rows inside a folder in the model's sort, without reading the disk. They stay the same nodes, so they stay open.
+    private func sortChildren(of node: ListNode, _ model: FolderModel) {
+        guard let children = node.children, !children.isEmpty else { return }
+        let byPath = Dictionary(children.map { ($0.item.path, $0) }, uniquingKeysWith: { a, _ in a })
+        node.children = FolderModel.sortItems(children.map(\.item), order: model.sort, sizes: model.folderSizes).compactMap { byPath[$0.path] }
+        for c in children { sortChildren(of: c, model) }
     }
 
     private func loadChildren(of node: ListNode) -> [ListNode] {
@@ -867,8 +883,36 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         delegate?.fileViewSelectionChanged()
     }
 
-    /// QA: the sort rank marks drawn on the column headers (e.g. {"kind": "1", "modified": "2"}, {} with 1 sort).
-    var qaSortMarks: [String: String] { sortHeader.marks.mapValues { "\($0.rank)" } }
+    /// QA: the sort rank marks on the headings themselves (e.g. {"kind": "1", "modified": "2"}, {} with 1 sort).
+    /// "not drawn" when the heading's picture has no number where it belongs.
+    var qaSortMarks: [String: String] {
+        var out: [String: String] = [:]
+        for (i, col) in outline.tableColumns.enumerated() {
+            guard let cell = col.headerCell as? SortHeaderCell, let mark = cell.mark else { continue }
+            // The same heading with the other number: the pictures differ only if the number is drawn.
+            let real = qaMarkPicture(i, cell)
+            cell.mark = .init(rank: 3 - mark.rank, ascending: mark.ascending)
+            let other = qaMarkPicture(i, cell)
+            cell.mark = mark
+            out[col.identifier.rawValue] = real != nil && real != other ? "\(mark.rank)" : "not drawn"
+        }
+        return out
+    }
+
+    /// QA: the heading's picture just before its arrow, where the number is.
+    private func qaMarkPicture(_ column: Int, _ cell: SortHeaderCell) -> Data? {
+        let rect = sortHeader.headerRect(ofColumn: column)
+        let arrow = cell.sortIndicatorRect(forBounds: rect)
+        let area = NSRect(x: arrow.minX - 10, y: rect.minY, width: 9, height: rect.height)
+        guard area.minX >= rect.minX, let rep = sortHeader.bitmapImageRepForCachingDisplay(in: area) else { return nil }
+        sortHeader.cacheDisplay(in: area, to: rep)
+        return rep.tiffRepresentation
+    }
+
+    /// QA: the files' names as the rows show them, from the top: group by group, with those inside open folders.
+    var qaRowNames: [String] {
+        (0..<outline.numberOfRows).compactMap { (outline.item(atRow: $0) as? ListNode)?.item.name }
+    }
 
     private static func sortTitle(_ key: SortKey) -> String {
         BrowserWindowController.sortTitles.first { $0.0 == key }?.1 ?? key.rawValue

@@ -15,6 +15,9 @@ this file is the human-readable summary of it.
   `folderSorts` in `settings.json` take them ("kind ascending, modified
   descending"). A first click on the Kind or Extension heading now sorts A to
   Z, as Sort By does.
+- **Sorting reaches every row**: files inside a folder opened in place, and the
+  other pane showing the same folder, follow a new sort at once. A workspace's
+  sort no longer changes when a setting does.
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with
   Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.

@@ -1869,6 +1869,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tab.sortOverride = nil
         if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, order) }
         m.resort()
+        if !m.isSearch { sortOthers(showing: m.path) }
+    }
+
+    /// The other panes showing this folder, in every window, follow its sort too: a folder has 1.
+    private func sortOthers(showing path: String) {
+        for w in AppDelegate.shared.windows {
+            for p in w.panes where p !== self && !p.folderModel.isSearch && p.folderModel.path == path { p.applySavedSort() }
+            w.refreshCommandBar()
+        }
     }
 
     /// Where this folder's sort comes from: its own, a `folderSorts` rule or the default (Sort By's grey line).
@@ -1878,9 +1887,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// The sort this folder should show now, after settings.json changed or the folder forgot its own.
     /// A search keeps the sort given to it: it isn't kept anywhere, so a settings change must not replace it.
+    /// So does a workspace's tab, until it is sorted again or goes elsewhere (SPEC 3.7).
     func applySavedSort() {
         let m = folderModel
-        guard !m.isSearch else { return }
+        guard !m.isSearch, tab.sortOverride?.path != m.path else { return }
         let sort = AppDelegate.shared.sort(for: m.path).order
         guard sort != m.sort else { return }
         m.sort = sort
@@ -1893,10 +1903,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let path = folderModel.path
         AppDelegate.shared.forgetSort(for: path)
         // Every pane showing this folder, in every window, follows its rule or the default again.
-        for w in AppDelegate.shared.windows {
-            for p in w.panes where !p.folderModel.isSearch && p.folderModel.path == path { p.applySavedSort() }
-            w.refreshCommandBar()
-        }
+        tab.sortOverride = nil
+        applySavedSort()
+        sortOthers(showing: path)
     }
 
     /// View > Group By (roadmap item 15): this folder's groups, remembered like its sort. A search's aren't kept.

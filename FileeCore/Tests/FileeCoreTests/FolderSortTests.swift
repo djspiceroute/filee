@@ -128,6 +128,15 @@ final class FolderSortTests: XCTestCase {
         let oddTab = try JSONDecoder().decode(TabState.self, from: Data(#"{"path":"~/a","sort":"kind","then":42}"#.utf8))
         XCTAssertNil(oddTab.then)
 
+        // The whole state.json: an odd entry loses only its odd value, never the rest of the file.
+        let state = try JSONDecoder().decode(AppState.self, from: Data(#"{"zoomSteps":3,"folders":{"~/a":{"sort":"kind","ascending":true,"then":42,"group":"kind"},"~/b":{"sort":"sideways","view":"columns","then":"size descending"}}}"#.utf8))
+        XCTAssertEqual(state.zoomSteps, 3)
+        XCTAssertEqual(state.folders["~/a"]?.sort, .kind)
+        XCTAssertEqual(state.folders["~/a"]?.group, "kind")
+        XCTAssertNil(state.folders["~/a"]?.then)
+        XCTAssertNil(state.folders["~/b"]?.sort)
+        XCTAssertEqual(state.folders["~/b"]?.view, .columns)
+
         // Round trip with `then`.
         var fv = FolderView()
         fv.sort = .kind

@@ -259,6 +259,10 @@
   "icon": "image",
   "weight": "fill"
  },
+ "pause.fill": {
+  "icon": "pause",
+  "weight": "fill"
+ },
  "play.fill": {
   "icon": "play",
   "weight": "fill"

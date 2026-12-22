@@ -162,6 +162,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var transferQueue: Bool
     /// Window > Transfers keeps the last 100 transfers in a History tab, with Retry (`run/transfer-history.json`).
     public var transferHistory: Bool
+    /// While copies and moves run, an icon in the menu bar with their progress, Pause, Cancel and Show in Filee.
+    public var menuBarTransfers: Bool
     /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
@@ -255,6 +257,7 @@ public struct Settings: Codable, Equatable, Sendable {
         clashSheetDetails = true
         transferQueue = true
         transferHistory = true
+        menuBarTransfers = true
         driveBar = true
         pathFolderMenus = true
         sidebarLocations = true
@@ -341,6 +344,7 @@ public struct Settings: Codable, Equatable, Sendable {
         clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
         transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
         transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
+        menuBarTransfers = try c.decodeIfPresent(Bool.self, forKey: .menuBarTransfers) ?? d.menuBarTransfers
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
         pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations

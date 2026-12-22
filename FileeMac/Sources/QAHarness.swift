@@ -214,7 +214,9 @@ final class QAHarness {
         }
         walk(menu, 0)
         let rowH: CGFloat = 24, sepH: CGFloat = 11, width: CGFloat = 340, pad: CGFloat = 8
-        let height = rows.reduce(pad * 2) { $0 + ($1.item.isSeparatorItem ? sepH : rowH) }
+        let subH: CGFloat = 14
+        func hasSubtitle(_ it: NSMenuItem) -> Bool { !(it.subtitle ?? "").isEmpty }
+        let height = rows.reduce(pad * 2) { $0 + ($1.item.isSeparatorItem ? sepH : rowH + (hasSubtitle($1.item) ? subH : 0)) }
         let view = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         view.wantsLayer = true
@@ -250,6 +252,15 @@ final class QAHarness {
             label.lineBreakMode = .byTruncatingTail
             view.addSubview(label)
             y += rowH
+            if hasSubtitle(it) {
+                let sub = NSTextField(labelWithString: it.subtitle ?? "")
+                sub.font = .menuFont(ofSize: NSFont.smallSystemFontSize)
+                sub.textColor = .secondaryLabelColor
+                sub.frame = NSRect(x: x + 26, y: y - 4, width: width - x - 34, height: 15)
+                sub.lineBreakMode = .byTruncatingTail
+                view.addSubview(sub)
+                y += subH
+            }
         }
         view.layoutSubtreeIfNeeded()
         return view
@@ -657,6 +668,79 @@ final class QAHarness {
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
             done()
 
+        case "menuBar":
+            // The menu bar icon of the transfers (SPEC 5.7). "allow": QA may put the real icon in the menu bar.
+            // "orphan" {paths, into, pauseMs}: a copy whose window was closed (no panel holds its row). "open": the menu
+            // is made as macOS makes it when it opens, and stays open for the next steps; "close" closes it. "press"
+            // [titles]: clicks an item, through its submenus. Checks: "shown", "words" (the tooltip contains), "paused",
+            // "titles" (the menu's lines, prefix each, the same number), "sub" (line 0's submenu), "details" (contains,
+            // per line), "icons" (every item has one), "rowTitles" (the window's Transfers rows contain). "shot": the
+            // icon and the open menu in light and dark.
+            let bar = MenuBarTransfers.shared
+            let ops = OperationCenter.shared
+            var ok = true
+            if let a = step["allow"] as? Bool { bar.qaAllowed = a }
+            if let o = step["orphan"] as? [String: Any] {
+                let t = Transfer(mode: .copy, sources: o["paths"] as? [String] ?? [], into: o["into"] as? String ?? "")
+                t.pauseBeforeEachItem = (o["pauseMs"] as? Double ?? 0) / 1000
+                ops.enqueue(t, panel: nil, completion: nil)
+            }
+            if step["open"] as? Bool == true {
+                bar.menuNeedsUpdate(bar.menu)
+                bar.menuWillOpen(bar.menu)
+            }
+            if let path = step["press"] as? [String] {
+                var menu: NSMenu? = bar.menu
+                for (n, title) in path.enumerated() {
+                    guard let m = menu, let i = m.items.firstIndex(where: { $0.title.hasPrefix(title) }) else { ok = false; break }
+                    if n == path.count - 1 { m.performActionForItem(at: i) } else { menu = m.items[i].submenu }
+                }
+            }
+            if step["close"] as? Bool == true { bar.menuDidClose(bar.menu) }
+            let items = bar.menu.items.filter { !$0.isSeparatorItem }
+            let words = bar.item?.button?.toolTip ?? ""
+            let rowTitles = wc.transfers.qaRows.map(\.title)
+            if let b = step["shown"] as? Bool { ok = ok && (bar.item?.button?.image != nil) == b }
+            if let s = step["words"] as? String { ok = ok && words.contains(s) && bar.item?.button?.accessibilityLabel() == words }
+            if let b = step["paused"] as? Bool { ok = ok && bar.progress.paused == b }
+            if let want = step["titles"] as? [String] {
+                ok = ok && want.count == items.count && zip(want, items).allSatisfy { $1.title.hasPrefix($0) }
+            }
+            if let want = step["sub"] as? [String] { ok = ok && items.first?.submenu?.items.map(\.title) == want }
+            if let want = step["details"] as? [String] {
+                ok = ok && want.count <= items.count && zip(want, items).allSatisfy { ($1.subtitle ?? "").contains($0) }
+            }
+            if step["icons"] as? Bool == true { ok = ok && allItems(bar.menu).allSatisfy { $0.isSeparatorItem || $0.image != nil } }
+            if let want = step["rowTitles"] as? [String] { ok = ok && want.allSatisfy { w in rowTitles.contains { $0.contains(w) } } }
+            if let name = step["shot"] as? String {
+                for look in ["light", "dark"] {
+                    let picture = Self.menuPicture(bar.menu, dark: look == "dark")
+                    let icon = NSImageView(frame: NSRect(x: 12, y: 8, width: 54, height: 54))
+                    // 3 times its size in the menu bar.
+                    icon.image = MenuBarTransfers.ring(bar.progress.fraction, paused: bar.progress.paused, size: 54)
+                    icon.contentTintColor = .labelColor
+                    let view = FlippedView(frame: NSRect(x: 0, y: 0, width: picture.frame.width, height: picture.frame.height + 70))
+                    view.appearance = picture.appearance
+                    view.wantsLayer = true
+                    view.layer?.backgroundColor = picture.layer?.backgroundColor
+                    picture.frame.origin.y = 70
+                    view.addSubview(icon)
+                    view.addSubview(picture)
+                    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+                                                     pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+                    else { ok = false; continue }
+                    rep.size = view.bounds.size
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name)-\(look).png"))
+                }
+            }
+            record(step, ok: ok, ["shown": bar.item != nil, "words": words, "fraction": bar.progress.fraction,
+                                  "items": items.map { ["title": $0.title, "detail": $0.subtitle ?? "",
+                                                        "sub": $0.submenu?.items.map(\.title) ?? []] as [String: Any] },
+                                  "states": ops.jobs.map(\.state.rawValue), "rows": rowTitles])
+            done()
+
         case "rowMenu":
             // A transfer row's right-click menu, kept open across steps: "open" takes the menu of row n, "pick" clicks
             // one of its items later, whatever happened to the row since.
@@ -806,6 +890,7 @@ final class QAHarness {
                     case "clashSheetDetails": return s.clashSheetDetails == v as? Bool
                     case "transferQueue": return s.transferQueue == v as? Bool
                     case "transferHistory": return s.transferHistory == v as? Bool
+                    case "menuBarTransfers": return s.menuBarTransfers == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
                     case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
                     case "sidebarLocations": return s.sidebarLocations == v as? Bool

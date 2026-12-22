@@ -78,7 +78,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 - **A right-click menu for everything:** Open With, Copy Path, New (folder, text file, blank Word or Excel document), Share, Copy to the other pane, Stage in Drop Stack, and an icon on every item.
 - **Quick Actions by file type:** shrink or combine PDFs, convert, resize or remove the location from photos, and make a video smaller (1080p, 720p or 480p, with the estimated size). Only the actions that work on every selected file show.
-- **A transfer queue:** 1 copy per disk at a time, copies to other disks alongside, with Pause, Resume, Move Up, Pause All, and a History tab that can Retry only what failed.
+- **A transfer queue:** 1 copy per disk at a time, copies to other disks alongside, with Pause, Resume, Move Up, Pause All, and a History tab that can Retry only what failed. An icon in the menu bar shows the progress while Filee is hidden.
 - **A name-clash sheet** that shows both items side by side, with Skip, Keep Both, Keep Newer, Replace, and Merge for 2 folders.
 - **Copy verification** (optional): a move to another disk is checked by checksum before the original goes.
 - **Crash recovery:** if Filee quits mid-copy, the next launch shows what stopped and offers Resume or Remove Partial Copy. Quit and eject wait for running copies, or cancel them cleanly.

@@ -108,6 +108,8 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
         help.stringValue = mode == .wildcard
             ? "* any characters, ? 1 character, [a-z] 1 of them. Several: *.jpg; *.png. No wildcard: names that contain it."
             : "Found anywhere in the name: ^ and $ anchor it. \\d a digit, (a|b) either, .* anything."
+        // The sheet's smallest width cuts it: whole under the pointer.
+        help.toolTip = help.stringValue
         field.placeholderString = mode == .wildcard ? "*.pdf" : "^IMG_\\d+\\.(jpg|png)$"
         recount(now: true)
     }

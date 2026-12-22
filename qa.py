@@ -222,6 +222,234 @@ def build_preview_fixtures(base: Path) -> str:
     return str(d)
 
 
+def build_details_fixtures(base: Path) -> str:
+    """Folder E for the details suite: 2 text files to change, a link and a folder."""
+    e = base / "E"
+    (e / "Plans").mkdir(parents=True, exist_ok=True)
+    for name in ("report.txt", "second.txt"):
+        (e / name).write_text(name, encoding="utf-8")
+        (e / name).chmod(0o644)
+    (e / "link.txt").symlink_to(e / "report.txt")
+    return str(e)
+
+
+def details_suite(fx: dict) -> list:
+    """The preview's details change the file (item 18, SPEC 5.5): Finder tags, the comment, the app that opens its type and
+    its permissions, each with Undo, by mouse and from the command palette. The default app is kept in memory and the
+    comment written without Finder, so a run changes nothing on this Mac but its own files."""
+    E = fx.get("E", "")
+    report, second = E + "/report.txt", E + "/second.txt"
+
+    def pick(*names: str) -> list:
+        return [{"op": "select", "pane": 0, "names": list(names)}, {"op": "wait", "ms": 700}]
+
+    def undo(label: str, **want) -> list:
+        return [{"op": "toastAction", "label": f"Undo on the message: {label}"}, {"op": "wait", "ms": 500},
+                {"op": "fileIs", "path": report, "label": f"undone: {label}", **want}]
+
+    return [
+        {"op": "navigate", "pane": 0, "path": E},
+        *pick("report.txt"),
+        {"op": "bar", "id": "togglePreview"},
+        {"op": "wait", "ms": 1000},
+        {"op": "expect", "label": "nothing set yet: the rows say what a click adds", "previewAligned": True,
+         "previewContains": ["Opens with: ", "Tags: Add tags", "Comment: "]},
+        {"op": "shots", "name": "details-01-empty"},
+
+        # Tags.
+        {"op": "detailMenu", "row": "Tags", "has": ["New Tag…"], "lacks": ["Remove All Tags"], "checked": [],
+         "shot": "details-02-tags-menu", "label": "Tags ▾: Finder's tags, none checked"},
+        {"op": "command", "id": "editTags"},
+        {"op": "detailMenu", "row": "Tags", "pick": "New Tag…", "label": "Tags ▾ > New Tag…"},
+        {"op": "ask", "title": "New Tag", "initial": "", "text": "Client work", "shot": "details-03-new-tag", "press": "Add Tag",
+         "label": "a tag typed by name"},
+        {"op": "fileIs", "path": report, "tags": ["Client work"], "label": "the file has the tag"},
+        {"op": "detailMenu", "row": "Tags", "checked": ["Client work"], "has": ["Remove All Tags"], "pick": "Red",
+         "label": "it is checked in the menu; Red picked too"},
+        {"op": "fileIs", "path": report, "tags": ["Client work", "Red"], "label": "both tags are on the file"},
+        {"op": "expect", "label": "and in the preview, lined up", "previewContains": ["Client work", "Red"], "previewAligned": True},
+        *undo("the 2nd tag", tags=["Client work"]),
+        {"op": "command", "id": "redo"},
+        {"op": "fileIs", "path": report, "tags": ["Client work", "Red"], "label": "Redo tags it again"},
+        {"op": "detailMenu", "row": "Tags", "checked": ["Red", "Client work"], "pick": "Client work", "label": "a checked tag, clicked"},
+        {"op": "fileIs", "path": report, "tags": ["Red"], "label": "comes off"},
+
+        # The comment.
+        {"op": "comment", "text": "Sent to the client on Monday", "end": "return", "label": "a comment typed, saved with ↩"},
+        {"op": "fileIs", "path": report, "comment": "Sent to the client on Monday", "tags": ["Red"], "label": "the file has it"},
+        {"op": "comment", "text": "not this", "end": "escape", "label": "Esc while typing"},
+        {"op": "fileIs", "path": report, "comment": "Sent to the client on Monday", "label": "keeps the old comment"},
+        {"op": "expect", "label": "and shows it", "previewContains": ["Comment: Sent to the client on Monday"], "previewLacks": ["not this"]},
+        {"op": "comment", "text": "A longer comment that needs more than 1 line in the preview, to check that the rows below make room for it",
+         "end": "stay", "label": "a long comment, still typing"},
+        {"op": "expect", "label": "the rows make room while it's typed", "previewAligned": True},
+        {"op": "shots", "name": "details-04-typing"},
+        *pick("second.txt"),
+        {"op": "fileIs", "path": report, "comment": "A longer comment that needs more than 1 line in the preview, to check that "
+         "the rows below make room for it", "label": "another file selected: saved to the file it was typed for"},
+        {"op": "fileIs", "path": second, "comment": "", "label": "never to the new one"},
+        {"op": "expect", "label": "the new file shows its own details", "previewContains": ["second.txt", "Tags: Add tags"],
+         "previewLacks": ["A longer comment", "Red"]},
+        *pick("report.txt"),
+        *undo("the comment", comment="Sent to the client on Monday"),
+        {"op": "comment", "text": "Undone at once", "end": "return", "undoNow": True, "label": "a comment saved, ⌘Z before Finder is done"},
+        {"op": "fileIs", "path": report, "comment": "Sent to the client on Monday", "tags": ["Red"],
+         "label": "takes the comment back, not the step before it"},
+
+        # The default app: another one of the apps this Mac has for .txt.
+        {"op": "detailMenu", "row": "Opens with", "has": ["Open all .txt files with", "Other…"], "pickOtherApp": True,
+         "shot": "details-05-apps-menu", "label": "Opens with ▾: the apps for .txt, another one picked"},
+        {"op": "opensWith", "picked": True, "label": "the preview says the new app"},
+        *pick("second.txt"),
+        {"op": "opensWith", "picked": True, "label": "for every .txt file"},
+        {"op": "toastAction", "label": "Undo on the message: the default app"},
+        {"op": "wait", "ms": 700},
+        {"op": "opensWith", "picked": False, "label": "undone: the old app is back"},
+        *pick("report.txt"),
+
+        # Permissions, under Technical details.
+        {"op": "command", "id": "editPermissions"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "Change Permissions… opens the technical details", "previewTechnical": True, "previewAligned": True,
+         "previewContains": ["Permissions: -rw-r--r-- (644)"]},
+        {"op": "detailMenu", "row": "Permissions", "has": ["Owner: Read & Write", "Group: Read only", "Everyone: Read only"],
+         "pick": "Everyone: Read only > No access", "shot": "details-06-permissions-menu", "label": "Permissions ▾ > Everyone > No access"},
+        {"op": "fileIs", "path": report, "mode": "640", "label": "the file's mode changed"},
+        {"op": "expect", "label": "the row says so", "previewContains": ["(640)"]},
+        *undo("the permissions", mode="644"),
+        {"op": "detailMenu", "row": "Permissions", "pick": "Runs as a Program", "label": "Permissions ▾ > Runs as a Program"},
+        {"op": "fileIs", "path": report, "mode": "755", "label": "x is set where it can be read"},
+        *undo("x", mode="644"),
+        {"op": "shots", "name": "details-07-filled"},
+        *audited("the changeable rows", names=["Tags", "Comment", "Opens with", "Permissions"]),
+
+        # What can't change says so by not looking like a button.
+        *pick("link.txt"),
+        {"op": "detailMenu", "row": "Tags", "none": True, "label": "a link: its tags aren't changed here"},
+        {"op": "detailMenu", "row": "Permissions", "none": True, "label": "nor its permissions"},
+        *pick("report.txt", "second.txt"),
+        {"op": "detailMenu", "row": "Tags", "none": True, "label": "several files: nothing to click"},
+        *pick("Plans"),
+        {"op": "detailMenu", "row": "Opens with", "none": True, "label": "a folder has no app"},
+        {"op": "detailMenu", "row": "Tags", "pick": "Blue", "label": "but tags"},
+        {"op": "fileIs", "path": E + "/Plans", "tags": ["Blue"], "label": "the folder is tagged"},
+        {"op": "settings", "set": {"infoEditPermissions": False}},
+        *pick("report.txt"),
+        {"op": "detailMenu", "row": "Permissions", "none": True, "label": "Get Info's permission editing off: off here too"},
+    ]
+
+
+def write_templates(home: Path):
+    """The person's own templates for the newfiles suite: 2 that share a name, an old one, a folder and an invisible file."""
+    t = home / "templates"
+    (t / "Project kit" / "Notes").mkdir(parents=True, exist_ok=True)
+    (t / "Invoice.csv").write_text("item,price\n", encoding="utf-8")
+    (t / "Letter.md").write_text("Dear", encoding="utf-8")
+    (t / "Letter.txt").write_text("Dear,", encoding="utf-8")
+    (t / ".DS_Store").write_bytes(b"")
+    old = datetime(2020, 1, 1).timestamp()
+    os.utime(t / "Invoice.csv", (old, old))
+
+
+def newfiles_suite(fx: dict) -> list:
+    """The New menu (item 19, SPEC 5.5), from File, the empty area's right-click and the top bar: a blank PowerPoint file, the
+    person's own templates by name, Other… with any extension."""
+    A = fx["A"]
+    kinds = ["Folder", "Text File", "Word Document", "Excel Spreadsheet", "PowerPoint Presentation"]
+    own = ["Invoice", "Letter.md", "Letter.txt", "Project kit"]
+    every = [*kinds, *own, "Other…", "Open Templates Folder"]
+    done = {"op": "key", "keys": "escape"}   # leaves the new item's name as it is
+    clear = {"op": "select", "pane": 0, "names": []}
+
+    def other(name: str) -> list:
+        return [clear, {"op": "newMenu", "pick": "Other…", "label": f"File > New > Other…: {name}"},
+                {"op": "ask", "title": "New File", "initial": "untitled.txt", "text": name, "press": "Create", "label": f"{name}, Create"}]
+
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        clear,
+        {"op": "newMenu", "has": every, "lacks": [".DS_Store", "Letter"], "label": "File > New: the kinds, the templates by name, Other…"},
+        {"op": "contextPick", "empty": True, "has": every, "pick": "PowerPoint Presentation", "label": "right-click > New > PowerPoint Presentation"},
+        done,
+        {"op": "fileIs", "path": A + "/New Presentation.pptx", "startsWith": "PK", "newerThan": 60, "label": "a real, blank .pptx"},
+        {"op": "menuShot", "name": "newfiles-01-menu", "menu": "empty"},
+        clear,
+        {"op": "barMenu", "id": "newMenu", "pick": "Invoice", "label": "top bar New ▾ > Invoice"},
+        done,
+        {"op": "fileIs", "path": A + "/Invoice.csv", "startsWith": "item,price", "newerThan": 60, "label": "a copy of the template, dated now"},
+        clear,
+        {"op": "barMenu", "id": "newMenu", "pick": "Invoice", "label": "the same again"},
+        done,
+        {"op": "expect", "label": "gets the next free name", "exists": [A + "/Invoice.csv", A + "/Invoice 2.csv"]},
+        {"op": "command", "id": "undo"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "Undo takes the 2nd away", "exists": A + "/Invoice.csv", "missing": A + "/Invoice 2.csv"},
+        clear,
+        {"op": "newMenu", "pick": "Project kit", "label": "a template folder"},
+        done,
+        {"op": "expect", "label": "comes with what's in it", "exists": A + "/Project kit/Notes"},
+
+        clear,
+        {"op": "newMenu", "pick": "Other…"},
+        {"op": "ask", "title": "New File", "initial": "untitled.txt", "shot": "newfiles-02-other", "press": "Cancel", "label": "Other…, cancelled"},
+        {"op": "expect", "label": "makes nothing", "missing": A + "/untitled.txt"},
+        *other("script.py"),
+        {"op": "fileIs", "path": A + "/script.py", "bytes": 0, "label": "an empty .py file"},
+        {"op": "expect", "label": "selected", "selected": ["script.py"]},
+        *other("Budget.xlsx"),
+        {"op": "fileIs", "path": A + "/Budget.xlsx", "startsWith": "PK", "label": "an Office name gets a real blank document"},
+        *other("memo.rtf"),
+        {"op": "fileIs", "path": A + "/memo.rtf", "startsWith": "{\\rtf1", "label": "a valid .rtf"},
+        *other("alpha.txt"),
+        {"op": "fileIs", "path": A + "/alpha.txt", "startsWith": "alpha", "label": "a name that is taken: the old file is untouched"},
+        *other("a/b.txt"),
+        {"op": "expect", "label": "a “/” is refused in words", "statusContains": "can't have a “/”", "missing": A + "/a"},
+        {"op": "command", "id": "templatesFolder"},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "Open Templates Folder: in a tab, 4 templates", "visible": 4},
+        {"op": "shots", "name": "newfiles-03-templates-folder"},
+    ]
+
+
+def hide_suite(fx: dict) -> list:
+    """Hide File and Show File (item 20, SPEC 5.5): the file's own invisible flag, by right-click and File menu, with Undo;
+    Copy Name in Copy As."""
+    A = fx["A"]
+    alpha, beta = A + "/alpha.txt", A + "/beta.md"
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "contextPick", "has": ["Hide File", "Copy Name"], "lacks": ["Show File"], "pick": "Copy Name", "label": "right-click > Copy As > Copy Name"},
+        {"op": "expect", "label": "the name is on the clipboard", "clipboard": "alpha.txt"},
+        {"op": "menuShot", "name": "hide-01-menu", "menu": "selection"},
+        {"op": "contextPick", "pick": "Hide File", "label": "right-click > Hide File"},
+        {"op": "fileIs", "path": alpha, "hidden": True, "label": "its invisible flag is set"},
+        {"op": "expect", "label": "it leaves the list, 7 stay, the next file is selected; Undo is offered", "visible": 7, "statusContains": "Hid “alpha.txt”",
+         "toastAction": "Undo", "exists": alpha},
+        {"op": "shots", "name": "hide-02-hidden"},
+        {"op": "toastAction", "label": "Undo on the message"},
+        {"op": "wait", "ms": 400},
+        {"op": "fileIs", "path": alpha, "hidden": False, "label": "undone"},
+        {"op": "expect", "label": "back in the list", "visible": 8},
+
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "menu", "path": ["File", "Hide 2 Items"], "enabled": True, "press": True, "label": "File > Hide 2 Items"},
+        {"op": "fileIs", "path": beta, "hidden": True, "label": "both are hidden"},
+        {"op": "command", "id": "toggleHidden"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "with invisible files shown they're back, dimmed", "visible": 9},
+        {"op": "shots", "name": "hide-03-invisible-shown"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "contextPick", "has": ["Show File"], "lacks": ["Hide File"], "pick": "Show File", "label": "right-click > Show File on a hidden one"},
+        {"op": "fileIs", "path": alpha, "hidden": False, "label": "the flag is gone"},
+        {"op": "select", "pane": 0, "names": ["sub"]},
+        {"op": "contextPick", "has": ["Hide Folder"], "label": "a folder: Hide Folder"},
+        {"op": "select", "pane": 0, "names": [".hidden"]},
+        {"op": "contextPick", "greyed": "Show File", "tip": "starts with a dot", "label": "a dot name: greyed, and its tooltip says why"},
+        {"op": "menu", "path": ["File", "Hide File"], "enabled": False, "label": "File > Hide File greyed for it too"},
+    ]
+
+
 def design_suite(fx: dict) -> list:
     """The design rules (SPEC 3): every label at a shared text size, motion by kind and none under Reduce motion, each main
     view drawn in light and dark. design_test.py checks the code for numbers typed by hand."""
@@ -250,6 +478,120 @@ def design_suite(fx: dict) -> list:
             {"op": "command", "id": "viewList"},
             {"op": "palette", "screenshot": f"design-palette-{theme}", "shortcutsFit": True, "label": f"the command palette, {theme}"},
         ]
+    return steps
+
+
+def a11y_suite(fx: dict) -> list:
+    """Accessibility (SPEC 3.11, issue #77): in each view, sheet and panel, light and dark, every control has a name, every
+    row says name, kind, size and date, every button takes the keyboard and shows its focus ring, and all text reads at
+    4.5:1. The audit walks what VoiceOver reads, in the app itself; it can't hear VoiceOver. Pictures: a11y-<n>-<theme>.png."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    CL, CR, pics = fx.get("CL", A), fx.get("CR", B), fx["pics"]
+    locked = Path(A).parent / "a11y locked.bin"
+    if not locked.exists():
+        locked.write_bytes(b"0" * 1000)
+        locked.chmod(0)
+
+    def both(n: str, what: str, target: str = "", **more) -> list:
+        """The audit and a picture in each theme. "target" is what is drawn: the window without it."""
+        shot = {"target": target} if target else {}
+        return [s for theme in ("dark", "light") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "a11y", "label": f"{what}, {theme}", **more},
+            {"op": "screenshot", "name": f"a11y-{n}-{theme}", **shot})]
+
+    steps = [
+        # Made-up drives and accounts: the pictures show no real ones.
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+                                          {"name": "Backup", "free": "1.2 TB"}]},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        *both("01-list", "the list, 2 panes", atLeast={"file rows": 8, "buttons": 8, "texts": 30},
+              names=["Files", "Sidebar"]),
+        {"op": "command", "id": "viewColumns"},
+        *both("02-columns", "columns", atLeast={"file rows": 8}),
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 500},
+        *both("03-thumbnails", "thumbnails", atLeast={"tiles": 4}),
+        {"op": "command", "id": "viewSizes"},
+        {"op": "waitSizeWalk"},
+        *both("04-sizes", "the Size Browser", atLeast={"file rows": 4}, names=["Files by size"]),
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "wait", "ms": 500},
+        *both("05-preview", "the preview"),
+        {"op": "command", "id": "togglePreview"},
+
+        # Compare: names with room show whole beside their mark, in the list and in columns.
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "namesWhole", "label": "Compare, list: every name shows whole"},
+        *both("06-compare", "Compare Panes", atLeast={"file rows": 8}),
+        {"op": "command", "id": "viewColumns"},
+        {"op": "namesWhole", "label": "Compare, columns: every name shows whole"},
+        *both("07-compare-columns", "Compare Panes in columns"),
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # Filter, no match, search results.
+        {"op": "type", "text": "alp"},
+        *both("08-filter", "a filtered list"),
+        # macOS's own picture too: the open search field in the top bar (QA's own light drawing can show it as an empty circle).
+        {"op": "windowShot", "name": "a11y-08-filter-window"},
+        {"op": "type", "text": "zzz"},
+        *both("09-no-match", "no match: a message with its button", names=["Clear Filter"]),
+        {"op": "key", "keys": "esc"},
+        # "in:": the default is the whole Mac, whose real files don't belong in a check or its pictures.
+        {"op": "search", "text": f"png in:../{Path(A).name}", "base": A},
+        *both("10-search", "search results", atLeast={"file rows": 2}),
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # Palette, sheets and panels.
+        {"op": "paletteOpen", "text": "copy"},
+        *both("11-palette", "the command palette", names=["Command or folder", "Results"], target="palette"),
+        {"op": "paletteResign"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "command", "id": "info"},
+        {"op": "wait", "ms": 400},
+        *both("12-info", "Get Info", target="info"),
+        {"op": "infoClose"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "command", "id": "batchRename"},
+        {"op": "wait", "ms": 500},
+        *both("13-rename", "Batch Rename", target="sheet"),
+        {"op": "renameCancel"},
+        {"op": "wait", "ms": 400},
+        {"op": "selectPattern", "text": "*.png"},
+        *both("14-pattern", "Select by Pattern", target="sheet"),
+        {"op": "selectPattern", "cancel": True},
+        {"op": "clash", "source": A + "/alpha.txt", "target": A + "/beta.md", "remaining": 2, "label": "a clash sheet"},
+        *both("15-clash", "the name-clash sheet", target="sheet"),
+        {"op": "clash", "press": "Skip"},
+        {"op": "wait", "ms": 400},
+
+        # Transfers: one running, one failed (an icon and words, not only red).
+        {"op": "startTransfer", "mode": "copy", "paths": [str(locked)], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "queue", "label": "a failed copy says so in words", "looks": ["failed"], "actions": ["Retry"]},
+        *both("16-failed", "a failed copy", names=["Retry"]),
+
+        # Drawn buttons answer VoiceOver's press, where they are drawn.
+        {"op": "navigate", "pane": 0, "path": A + "/sub"},
+        {"op": "axPress", "pane": 0, "in": "path", "name": Path(A).name, "label": "VoiceOver's press on a folder in the path"},
+        {"op": "expect", "label": "opens it", "path": A},
+
+        # The keyboard on a top bar button: Space presses it, Esc goes back to the files.
+        {"op": "keyFocus", "focus": "viewList", "keys": ["esc"], "inFiles": True, "label": "Esc in the top bar goes back to the files"},
+    ]
+    for pane in ("general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare", "navigation",
+                 "cloud", "search", "icons", "colours", "features", "actions", "finder"):
+        steps += [{"op": "settingsShow", "pane": pane}, *both(f"settings-{pane}", f"Settings > {pane}", target="settings", wait=700)]
     return steps
 
 
@@ -297,6 +639,185 @@ def tabs_suite(fx: dict) -> list:
         {"op": "expect", "label": "closes it too", "tabs": 4},
         {"op": "key", "keys": "cmd+w"},
         {"op": "expect", "label": "and so does ⌘W", "tabs": 3},
+    ]
+
+
+def build_pathbar_fixtures(root: Path) -> str:
+    """Folders to suggest, and a Git repository with 1 file of each kind of change (a git of the Mac's own, no network).
+    1 commit is still to push. Returns the last commit."""
+    shutil.rmtree(root, ignore_errors=True)
+    for d in ("Albatross", "Alpha", "Beta", "Malta", ".archive", "Alpha/Inside", "Plain"):
+        (root / d).mkdir(parents=True)
+    (root / "almond.txt").write_text("a file, never suggested", encoding="utf-8")
+    repo = root / "Website"
+    (repo / "src" / "deep").mkdir(parents=True)
+    (repo / "clean").mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=QA", "-c", "user.email=qa@example.com", "-c", "commit.gpgsign=false", *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    for name in ("index.html", "style.css", "old name.txt", "gone.txt", "src/deep/app.js", "clean/readme.md"):
+        (repo / name).write_text(f"{name}, the first version\n" * 5, encoding="utf-8")
+    git("init", "-b", "feature/path-bar")
+    git("add", "-A")
+    git("commit", "-m", "First")
+    git("config", "remote.origin.url", str(root / "no-such-remote"))
+    git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+    git("config", "branch.feature/path-bar.remote", "origin")
+    git("config", "branch.feature/path-bar.merge", "refs/heads/feature/path-bar")
+    git("update-ref", "refs/remotes/origin/feature/path-bar", "HEAD")
+    git("commit", "--allow-empty", "-m", "Second")
+    (repo / "index.html").write_text("changed", encoding="utf-8")
+    (repo / "src" / "deep" / "app.js").write_text("changed", encoding="utf-8")
+    git("mv", "old name.txt", "new name.txt")
+    (repo / "added.txt").write_text("added", encoding="utf-8")
+    git("add", "added.txt")
+    (repo / "notes.txt").write_text("new", encoding="utf-8")
+    (repo / "Drafts").mkdir()
+    (repo / "Drafts" / "draft.txt").write_text("new", encoding="utf-8")
+    (repo / "Drafts" / "build.log").write_text("ignored", encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    return git("rev-parse", "HEAD")
+
+
+def audited(what: str, **more) -> list:
+    """The accessibility check (see a11y_suite) on what shows now, in dark, then light: for the views other suites open."""
+    return [s for theme in ("dark", "light") for s in (
+        {"op": "theme", "theme": theme, "quiet": True}, {"op": "a11y", "label": f"accessible: {what}, {theme}", **more})]
+
+
+def pathbar_suite(fx: dict) -> list:
+    """The path row (SPEC 3.9, 4.4): folders suggested while a path is typed, with the mouse and the keyboard; the Git branch
+    and the tags on changed files, and their switch; the current folder's name whole in a narrow pane and at the largest zoom."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []  # listing the suite names only: no fixtures to build
+    root = Path(A).parent.parent / "pathbar-fixture" / "Projects"
+    last_commit = build_pathbar_fixtures(root)
+    P, repo = str(root), str(root / "Website")
+    marks = {"index.html": "M", "style.css": "", "new name.txt": "R", "added.txt": "A", "notes.txt": "U", "Drafts": "U", "src": "•", "clean": ""}
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": P + "/Alpha"},
+        {"op": "navigate", "pane": 0, "path": P},
+
+        # Item 17: suggestions.
+        {"op": "key", "keys": "cmd+l"},
+        {"op": "expect", "label": "⌘L opens the field, no list before the first letter", "pathEditing": True, "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/al"},
+        {"op": "expect", "label": "the recent folder first, then names that start with it, then those that hold it; no files, no invisible ones",
+         "suggestionsShown": True, "suggestions": ["Alpha", "Albatross", "Malta"], "suggestionsRecent": 1, "suggestionChosen": ""},
+        {"op": "pointer", "name": "Alpha"},
+        {"op": "expect", "label": "the rows under the list don't answer the pointer", "pointed": ""},
+        {"op": "pointer"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "expect", "label": "↓ ↓ chooses the 2nd folder", "suggestionChosen": "Albatross", "pathEditing": True},
+        {"op": "shots", "name": "pathbar-01-suggestions"},
+        *audited("the suggested folders", names=["Folder suggestions"], atLeast={"suggestions": 3}),
+        {"op": "expect", "label": "the check leaves the list and the choice alone", "suggestionChosen": "Albatross", "pathEditing": True},
+        {"op": "pathKey", "key": "up"},
+        {"op": "pathKey", "key": "up"},
+        {"op": "expect", "label": "↑ past the top: nothing chosen", "suggestionChosen": "", "suggestionsShown": True},
+        {"op": "suggestClick", "name": "Malta"},
+        {"op": "expect", "label": "a click goes there and ends the edit", "path": P + "/Malta", "pathEditing": False, "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/be"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "pathKey", "key": "return"},
+        {"op": "expect", "label": "↩ goes to the chosen folder", "path": P + "/Beta", "pathEditing": False, "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/Alb"},
+        {"op": "pathKey", "key": "tab"},
+        {"op": "expect", "label": "⇥ completes the path as before", "pathText": P + "/Albatross/"},
+        {"op": "typePath", "text": P + "/alp"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "pathKey", "key": "tab"},
+        {"op": "expect", "label": "⇥ on a chosen folder fills it in and lists what's inside", "pathText": P + "/Alpha/", "suggestions": ["Inside"]},
+        {"op": "typePath", "text": P + "/al"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "typePath", "label": "typing on forgets the chosen folder at once", "text": P + "/Alpha/"},
+        {"op": "expect", "label": "and only what is typed counts", "suggestionChosen": "", "suggestions": ["Inside"]},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "expect", "label": "Esc closes the list, the edit stays", "suggestionsShown": False, "pathEditing": True},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "expect", "label": "Esc again ends the edit", "pathEditing": False, "path": P + "/Beta"},
+        {"op": "typePath", "text": P + "/Alpha"},
+        {"op": "pathKey", "key": "return"},
+        {"op": "expect", "label": "↩ with nothing chosen goes to the typed path, as before", "path": P + "/Alpha", "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/.ar"},
+        {"op": "expect", "label": "a dot finds invisible folders", "suggestions": [".archive"]},
+        {"op": "typePath", "text": P + "/zzz"},
+        {"op": "expect", "label": "no match: no list", "suggestionsShown": False, "pathEditing": True},
+        {"op": "typePath", "text": "inside"},
+        {"op": "expect", "label": "a plain word: the folders here", "suggestions": ["Inside"], "suggestionsShown": True},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "typePath", "text": fx["big"] + "/"},
+        {"op": "expect", "label": "10,000 files and no folder: no list", "suggestionsShown": False},
+        {"op": "pathKey", "key": "escape"},
+
+        # Item 58: Git.
+        {"op": "gitExpect", "label": "outside a repository: no branch", "gitBranch": ""},
+        {"op": "navigate", "pane": 0, "path": repo},
+        {"op": "gitExpect", "label": "the branch, and a tag on each changed file", "gitBranch": "feature/path-bar", "gitMarks": marks,
+         "pathNameWhole": True, "taggedNamesWhole": True},
+        *audited("the branch and the Git tags", names=["Git branch feature/path-bar"]),
+        {"op": "gitExpect", "label": "the tooltip counts the changes", "gitTip": "4 changed · 2 new"},
+        {"op": "gitExpect", "label": "and what is left to push", "gitTip": "1 commit to push"},
+        {"op": "touch", "path": repo + "/.git/refs/remotes/origin/feature/path-bar", "text": last_commit + "\n"},
+        {"op": "gitExpect", "label": "a push that changes only the remote branch: nothing left to push", "gitTipWithout": "to push"},
+        {"op": "select", "pane": 0, "names": ["index.html"]},
+        {"op": "shots", "name": "pathbar-02-git"},
+        {"op": "gitMenu", "label": "the branch's menu", "contains": ["feature/path-bar", "4 changed · 2 new", "Copy Branch Name", "Go to “Website”"],
+         "pick": "Copy Branch Name"},
+        {"op": "expect", "label": "Copy Branch Name", "clipboard": "feature/path-bar"},
+        {"op": "touch", "path": repo + "/later.txt"},
+        {"op": "gitExpect", "label": "a file made later gets its tag by itself", "gitMarks": {"later.txt": "U"}},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "gitExpect", "label": "tags in the columns, the names whole", "gitMarks": marks, "taggedNamesWhole": True},
+        {"op": "shots", "name": "pathbar-03-columns"},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 500},
+        {"op": "gitExpect", "label": "tags on the thumbnails", "gitMarks": {"index.html": "M", "notes.txt": "U", "style.css": ""}},
+        {"op": "shots", "name": "pathbar-04-thumbnails"},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 0, "path": repo + "/src/deep"},
+        {"op": "gitExpect", "label": "inside the repository", "gitBranch": "feature/path-bar", "gitMarks": {"app.js": "M"}},
+        {"op": "navigate", "pane": 0, "path": repo + "/Drafts"},
+        {"op": "gitExpect", "label": "in a new folder: a tag on the new file, none on the ignored one", "gitMarks": {"draft.txt": "U", "build.log": ""}},
+        {"op": "gitMenu", "label": "back to the repository's top", "pick": "Go to “Website”"},
+        {"op": "expect", "label": "the top folder shows", "path": repo},
+        {"op": "settingsShots", "pane": "panes", "name": "pathbar-08-settings"},
+        {"op": "settingsSet", "key": "gitStatus", "value": False},
+        {"op": "gitExpect", "label": "Settings > Panes > Show Git status, off: no branch, no tags", "gitBranch": "",
+         "gitMarks": {"index.html": "", "notes.txt": "", "src": ""}},
+        {"op": "settingsSet", "key": "gitStatus", "value": True},
+        {"op": "gitExpect", "label": "and back on", "gitBranch": "feature/path-bar", "gitMarks": marks},
+
+        # The current folder's name stays whole.
+        {"op": "window", "width": 1000, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "narrow panes: the folder's name whole", "pathNameWhole": True},
+        {"op": "expect", "pane": 1, "label": "the other pane's too", "pathNameWhole": True},
+        {"op": "shots", "name": "pathbar-05-narrow"},
+        {"op": "window", "width": 1400, "height": 900},
+        *[{"op": "key", "keys": "cmd+="}] * 8,
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "the largest zoom: the folder's name whole", "pathNameWhole": True},
+        {"op": "shots", "name": "pathbar-06-largest"},
+        {"op": "window", "width": 1000, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "the largest zoom in narrow panes: whole", "pathNameWhole": True},
+        {"op": "typePath", "text": P + "/al"},
+        {"op": "expect", "label": "the list fits the window at the largest zoom", "suggestionsShown": True},
+        {"op": "shots", "name": "pathbar-07-largest-narrow"},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "back to normal: the branch and the count", "gitBranch": "feature/path-bar", "countShown": True,
+         "countContains": ["folders", "files"], "pathNameWhole": True},
     ]
 
 
@@ -441,6 +962,7 @@ def ux_suite(fx: dict) -> list:
          "barOn": {"toggleFilter": True}},
         {"op": "type", "text": "alp"},
         {"op": "expect", "label": "typing after the Filter button filters", "query": "alp", "visible": 1},
+        {"op": "windowShot", "name": "ux-03-filter-window"},
         shots("ux-03-filter"),
         {"op": "bar", "id": "toggleFilter"},
         {"op": "expect", "label": "a 2nd click on Filter clears it", "query": "", "filterShows": "", "barOn": {"toggleFilter": False}},
@@ -3145,17 +3667,24 @@ def suites(fx: dict) -> dict:
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
+        "menubar": menubar_suite(fx),
         "quick": quick_suite(fx),
         "access": access_suite(fx),
+        "slow": slow_suite(fx),
         "cloud": cloud_suite(fx),
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
         "design": design_suite(fx),
+        "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
+        "pathbar": pathbar_suite(fx),
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
         "shortcuts": shortcuts_suite(fx),
+        "details": details_suite(fx),
+        "newfiles": newfiles_suite(fx),
+        "hide": hide_suite(fx),
     }
 
 
@@ -3282,6 +3811,17 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsFile", "write": shadowed},
         {"op": "shortcutsList", "label": "a key a custom action has isn't shown in the menu", "text": "rename",
          "menuPath": ["File", "Rename…"], "menuKey": "", "screenshot": "shortcuts-shadowed"},
+        # Accessibility (SPEC 3.11): a changed key with its reset button, a command without one, a key being recorded.
+        {"op": "shortcutsList", "text": ""},
+        *audited("Keyboard Shortcuts", names=["Search keyboard shortcuts", "Keyboard shortcuts", "Key for Open"], atLeast={"buttons": 20}),
+        {"op": "shortcutsList", "text": "rename"},
+        *audited("a changed key", names=["Key for Rename…", "Rename…: back to ⌘R"]),
+        {"op": "shortcutsList", "text": "new word"},
+        *audited("a command without a key", names=["Key for New Word Document"]),
+        {"op": "shortcutsRecord", "id": "newWordDoc", "recording": True, "screenshot": "shortcuts-recording"},
+        *audited("a key being recorded", names=["Key for New Word Document"]),
+        {"op": "shortcutsRecord", "keys": "escape", "recording": False},
+        {"op": "shortcutsList", "label": "the new file commands are in Files", "text": "files", "id": "newWordDoc", "keys": [], "countAtLeast": 20},
         {"op": "shortcutsClose"},
         {"op": "shortcutsFile", "write": no_undo},
         {"op": "select", "pane": 0, "names": ["beta.md"]},
@@ -3659,6 +4199,123 @@ def clash_suite(fx: dict) -> list:
         {"op": "expect", "label": "default Keep Newer: no sheet, the folder merged again (no Shoot 2)", "missing": D + "/Shoot 2"},
         {"op": "settings", "set": {"defaultConflictChoice": None}},
         {"op": "expect", "label": "memory under 125 MB after the sheets", "memoryBelowMB": 125},
+    ]
+
+
+def slow_suite(fx: dict) -> list:
+    """Slow folders and network drives (SPEC 3.10; roadmap items 21 and 22). A fixture lists slowly and counts as on a network
+    drive (the op slowFolder): the window isn't held, grey rows follow the files that have arrived in every view, and there
+    are none in an ordinary folder. Thumbnails and the side preview stay off there until Show Preview or the setting."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    root = Path(A).parent / "NAS"
+    photos, small = root / "Photos", root / "Notes"
+    photos.mkdir(parents=True, exist_ok=True)
+    small.mkdir(exist_ok=True)
+    names = [f"photo-{i:02d}.png" for i in range(24)]
+    for i, n in enumerate(names):
+        (photos / n).write_bytes(png_bytes(120, 80, (10 * i, 100, 220 - 8 * i)))
+    (small / "plan.txt").write_text("plan", encoding="utf-8")
+    P, S = str(photos), str(small)
+
+    def slowly(view: str, name: str) -> list:
+        """Opens Photos slowly in a view: grey rows with the files so far, then the whole folder."""
+        return [
+            {"op": "slowFolder", "open": P, "heldMs": budget(250), "label": f"{view}: the window isn't held for a slow drive"},
+            {"op": "expect", "label": f"{view}: the last folder's files are gone at once, and it doesn't say Empty folder", "visible": 0,
+             "messageActions": [], "countContains": ["Loading…"], "countLacks": "0 items"},
+            {"op": "wait", "ms": 1600},
+            {"op": "expect", "label": f"{view}: files that have arrived, then grey ones", "view": view, "loading": "slow", "hasPlaceholders": True,
+             "countContains": ["Loading…", "so far"], "messageActions": []},
+            {"op": "a11y", "wait": 0, "label": f"{view}: accessible with grey rows"},
+            {"op": "command", "id": "selectAll"},
+            {"op": "shots", "name": name},
+            {"op": "waitLoaded", "label": f"{view}: the grey ones go when it's done"},
+            {"op": "expect", "label": f"{view}: the whole folder", "visible": 24, "loading": "no", "hasPlaceholders": False,
+             "countContains": ["24 files"], "countLacks": "Loading"},
+        ]
+
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        # An ordinary folder, 10,000 files too: no grey rows.
+        {"op": "slowFolder", "open": fx["big"], "label": "an ordinary folder of 10,000 files"},
+        {"op": "waitLoaded", "sawPlaceholders": False, "label": "never shows grey rows"},
+        {"op": "expect", "label": "and lists whole", "visible": 10000, "selected": ["file-00000.txt"]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "slowFolder", "network": str(root), "slow": P, "batch": 4, "delayMs": 700},
+        *slowly("list", "slow-01-list"),
+        # Left while it lists: nothing of it lands in the next folder.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "slowFolder", "open": P},
+        {"op": "wait", "ms": 900},
+        {"op": "slowFolder", "open": S},
+        {"op": "waitLoaded", "label": "another folder, opened while a slow one lists"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "shows its own files only", "path": S, "visible": 1, "selected": ["plan.txt"], "hasPlaceholders": False},
+        # A choice made while it lists stays.
+        {"op": "slowFolder", "open": P},
+        # A folder gives its files in any order: wait for this one, however slow the Mac is.
+        {"op": "waitLoaded", "arrived": names[1]},
+        {"op": "select", "pane": 0, "names": [names[1]]},
+        {"op": "waitLoaded"},
+        {"op": "expect", "label": "a file selected while the folder lists stays selected", "selected": [names[1]]},
+        # Thumbnails (item 21): off, and an image folder doesn't switch to them on its own.
+        {"op": "expect", "label": "an image folder on a network drive opens as a list", "view": "list"},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "thumbnails there: the type's icon, no file is read, and it says why", "view": "thumbnails",
+         "asksThumbnails": False, "statusContains": "Thumbnails are off on network drives"},
+        {"op": "shots", "name": "slow-02-thumbnails-off"},
+        {"op": "navigate", "pane": 0, "path": A},
+        # Fewer at a time: the grey tiles are in the picture, not under the last visible row.
+        {"op": "slowFolder", "slow": P, "batch": 2, "delayMs": 700},
+        *slowly("thumbnails", "slow-03-thumbnails"),
+        {"op": "slowFolder", "slow": P, "batch": 4, "delayMs": 700},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "navigate", "pane": 0, "path": A},
+        *slowly("columns", "slow-04-columns"),
+        {"op": "command", "id": "viewList"},
+        # The side preview.
+        {"op": "select", "pane": 0, "names": [names[2]]},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the preview is off, with a button; the details don't open the image", "previewOff": True, "previewShows": "",
+         "previewContains": [names[2], "Kind: ", "Size: "], "previewLacks": ["Dimensions"]},
+        {"op": "shots", "name": "slow-05-preview-off"},
+        *audited("the preview switched off, with its button", names=["Show Preview"]),
+        {"op": "showPreview", "label": "a click on Show Preview"},
+        {"op": "wait", "ms": 900},
+        {"op": "expect", "label": "shows this file, with its dimensions", "previewOff": False, "previewShows": names[2],
+         "previewContains": ["Dimensions: 120 × 80 px"]},
+        {"op": "select", "pane": 0, "names": [names[3]]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the next file is off again", "previewOff": True, "previewShows": ""},
+        {"op": "select", "pane": 0, "names": [names[2]]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the one asked for still shows", "previewOff": False, "previewShows": names[2]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "a file on this Mac previews as always", "previewOff": False, "previewShows": "IMG01.png"},
+        # The switch.
+        {"op": "settingsShots", "pane": "browser", "name": "slow-06-settings"},
+        {"op": "settingsSet", "key": "networkPreviews", "value": True},
+        {"op": "settings", "expect": {"networkPreviews": True}},
+        {"op": "navigate", "pane": 0, "path": P},
+        {"op": "select", "pane": 0, "names": [names[3]]},
+        {"op": "wait", "ms": 900},
+        {"op": "expect", "label": "Settings > Browser on: network files preview", "previewOff": False, "previewShows": names[3]},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 900},
+        {"op": "expect", "label": "and have thumbnails", "view": "thumbnails", "asksThumbnails": True},
+        {"op": "shots", "name": "slow-07-previews-on"},
+        {"op": "settingsSet", "key": "networkPreviews", "value": False},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "and off again", "previewOff": True},
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "slowFolder", "clear": True},
     ]
 
 
@@ -4440,6 +5097,90 @@ def queue_suite(fx: dict) -> list:
     ]
 
 
+def menubar_suite(fx: dict) -> list:
+    """The menu bar icon of copies and moves (SPEC 5.7, item 66): there after 1 s, gone with the last transfer; its menu
+    with 1 transfer and with several, Pause, Resume, Cancel, Pause All, Show in Filee, and the switch off. The menu is
+    read and clicked without opening on screen. The icon itself is a real one, for the seconds this suite takes."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    if not A:
+        return []
+    C = str(Path(A).parent / "C")
+    Path(C).mkdir(exist_ok=True)
+    long = Path(A).parent / ("A very long name " * 8 + "end.txt")
+    long.write_text("long", encoding="utf-8")
+    ms = 6000
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "queue", "disks": {A: "SSD-A", B: "SSD-B", pics: "SSD-P", C: "SSD-C"}, "jobs": 0},
+        {"op": "menuBar", "allow": True, "label": "nothing runs: no icon", "shown": False},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        {"op": "menuBar", "label": "a quick copy doesn't flash the icon", "shown": False},
+        {"op": "waitTransfers"},
+        {"op": "wait", "ms": 1300},
+        {"op": "menuBar", "label": "nor after it ended", "shown": False},
+
+        # 1 transfer: its commands sit right under it.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": ms},
+        {"op": "wait", "ms": 1700},
+        {"op": "menuBar", "open": True, "label": "a longer copy shows it, with its commands", "shown": True, "paused": False,
+         "words": "Filee: 1 transfer, 0% done", "titles": ["Copy 2 items to B", "Pause", "Cancel", "Show in Filee"],
+         "details": ["0%"], "icons": True, "shot": "menubar-01-one"},
+        {"op": "menuBar", "press": ["Pause"], "label": "Pause: the open menu follows", "paused": True,
+         "titles": ["Copy 2 items to B", "Resume", "Cancel", "Show in Filee"], "details": ["Paused at 0%"]},
+        {"op": "queue", "label": "its row is paused too", "states": ["paused"]},
+        {"op": "wait", "ms": 700},
+        {"op": "menuBar", "label": "the icon says so", "words": "Filee: 1 transfer paused at 0%", "shot": "menubar-02-paused"},
+        {"op": "menuBar", "press": ["Resume"], "label": "Resume", "paused": False},
+        {"op": "queue", "states": ["running"], "label": "it runs again"},
+        # 2 files of the same size: the ring is half full once the 1st is there.
+        {"op": "wait", "ms": 4800},
+        {"op": "menuBar", "label": "half way: the ring and the line say 50%", "words": "Filee: 1 transfer, 50% done",
+         "details": ["50% · 156 B of 312 B"], "shot": "menubar-02b-half"},
+
+        # Several: a submenu each, then Pause All.
+        {"op": "startTransfer", "mode": "copy", "paths": [str(long)], "into": B, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [pics + "/photo-0.png", pics + "/photo-1.png"], "into": C, "pauseMs": ms},
+        {"op": "menuBar", "label": "3 transfers: a line and a submenu each", "words": "Filee: 3 transfers",
+         "titles": ["Copy 2 items to B", "Copy “A very long name", "Copy 2 items to C", "Pause All"],
+         "sub": ["Pause", "Cancel", "Show in Filee"], "details": ["%", "Waiting for its turn", "0%"], "icons": True,
+         "shot": "menubar-03-several"},
+        {"op": "menuBar", "press": ["Pause All"], "label": "Pause All", "paused": True,
+         "titles": ["Copy 2 items to B", "Copy “A very long name", "Copy 2 items to C", "Resume All"]},
+        {"op": "menuBar", "press": ["Resume All"], "label": "Resume All", "paused": False},
+        {"op": "menuBar", "press": ["Copy “A very long name", "Cancel"], "label": "Cancel 1 of them, from its submenu"},
+        # It had started (while the 1st was paused), so it stops on its own thread; the open menu follows.
+        {"op": "wait", "ms": 1200},
+        {"op": "menuBar", "label": "its line goes from the open menu",
+         "titles": ["Copy 2 items to B", "Copy 2 items to C", "Pause All"]},
+        {"op": "waitTransfers", "ms": 60000},
+        {"op": "menuBar", "close": True, "label": "all done: the icon goes", "shown": False},
+        {"op": "expect", "label": "the others landed, the cancelled one didn't",
+         "exists": [B + "/IMG02.png", B + "/IMG03.png", C + "/photo-0.png", C + "/photo-1.png"], "missing": [B + "/" + long.name]},
+
+        # The window a copy started from is closed: Show in Filee puts its row in the one that's open.
+        {"op": "wait", "ms": 5600},
+        {"op": "menuBar", "orphan": {"paths": [A + "/IMG02.png"], "into": C, "pauseMs": 3 * ms}, "label": "a copy without a window"},
+        {"op": "queue", "label": "no row for it", "rows": 0, "jobs": 1},
+        {"op": "wait", "ms": 1700},
+        {"op": "menuBar", "open": True, "press": ["Show in Filee"], "close": True, "shown": True,
+         "label": "Show in Filee: its row is in this window", "rowTitles": ["Copying 1 of 1 to C"]},
+        {"op": "shots", "name": "menubar-04-show-in-filee"},
+        {"op": "queue", "press": "Pause", "row": 0, "label": "and its button works", "states": ["paused"]},
+        {"op": "queue", "press": "Resume", "row": 0, "states": ["running"]},
+
+        # Settings > Actions: off, the icon goes at once; on, it's back.
+        {"op": "settings", "set": {"menuBarTransfers": False}},
+        {"op": "menuBar", "label": "switched off: no icon while a copy runs", "shown": False},
+        {"op": "actionSwitches", "on": {"menuBarTransfers": False}, "label": "the switch follows settings.json"},
+        {"op": "settings", "set": {"menuBarTransfers": True}},
+        {"op": "menuBar", "label": "switched on: it's back", "shown": True},
+        {"op": "settingsShots", "pane": "actions", "name": "menubar-05-settings"},
+        {"op": "waitTransfers"},
+        {"op": "menuBar", "allow": False, "label": "gone at the end", "shown": False},
+        {"op": "expect", "label": "the copy without a window landed", "exists": [C + "/IMG02.png"]},
+    ]
+
+
 def zip_suite(fx: dict) -> list:
     """Zips that must not be extracted (SPEC 5.3): each is refused before anything is written, with a message that
     says why, shot in light and dark. Fixtures from build_zip_fixtures, never real folders."""
@@ -4837,7 +5578,7 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
-        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "ux": 300}.get(name, 180),
+        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300}.get(name, 180),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}
@@ -5107,11 +5848,15 @@ def main():
                 Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
             if name == "preview":
                 fx["D"] = build_preview_fixtures(base / "fixtures")
+            if name == "details":
+                fx["E"] = build_details_fixtures(base / "fixtures")
+            if name == "newfiles":
+                write_templates(home)
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
             if name == "workspaces":
                 write_workspace_state(home, fx)
-            if name == "compare":
+            if name in ("compare", "a11y"):
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
             if name == "sorts":
                 fx["S"] = build_sort_fixtures(base / "fixtures")

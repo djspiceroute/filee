@@ -164,6 +164,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         table.fileDelegate = delegate
         table.owner = self
         table.dataSource = self
+        table.setAccessibilityLabel("Files by size")
         table.delegate = self
         table.headerView = NSTableHeaderView()
         table.allowsMultipleSelection = true
@@ -462,6 +463,14 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rv = FileRowView()
         rv.activePane = table.activePane
+        if row < rows.count {
+            let r = rows[row]
+            rv.words = { [weak self] in
+                let total = self?.folderTotal ?? 0
+                let share = r.bytes >= 0 && total > 0 ? [String(format: "%.1f %% of the folder", Double(r.bytes) * 100 / Double(total))] : []
+                return RowWords.of(r.item, size: r.bytes, owner: nil, more: share)
+            }
+        }
         return rv
     }
 

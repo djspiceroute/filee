@@ -214,6 +214,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     /// The outline's top level: `roots`, or with Group By the headers, each followed by its rows unless folded.
     private var top: [AnyObject] = []
     private var headers: [GroupHeader] = []
+    /// The grey rows after the files that have arrived, while a slow folder lists (item 22).
+    private var placeholders: [PlaceholderRow] = []
+
+    /// A group's header or a grey row: a row that is never a file.
+    private static func isNoFile(_ item: Any?) -> Bool { item is GroupHeader || item is PlaceholderRow }
+
+    /// QA: the grey rows shown.
+    var qaPlaceholders: Int { placeholders.count }
     private var collapsedGroups = Set<String>()
     private var groupedBy: GroupBy = .none
     private var columns: [ListColumn] = []
@@ -229,6 +237,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         super.init()
         outline.fileDelegate = delegate
         outline.dataSource = self
+        outline.setAccessibilityLabel("Files")
         outline.delegate = self
         outline.headerView = NSTableHeaderView()
         outline.allowsMultipleSelection = true
@@ -245,13 +254,15 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.target = self
         outline.doubleAction = #selector(doubleClicked)
         outline.onSlowClick = { [weak self] in _ = self?.beginInlineRename() }
-        outline.isHeaderRow = { [weak self] r in self?.outline.item(atRow: r) is GroupHeader }
+        outline.isHeaderRow = { [weak self] r in Self.isNoFile(self?.outline.item(atRow: r)) }
         outline.onHeaderClick = { [weak self] r, all in
             guard let self, let h = self.outline.item(atRow: r) as? GroupHeader else { return }
             if all { self.setAllGroups(collapsed: !self.collapsedGroups.contains(h.id)) } else { self.toggleGroup(h) }
         }
         outline.headerMenu = { [weak self] r in
-            guard let self, let h = self.outline.item(atRow: r) as? GroupHeader else { return nil }
+            guard let self else { return nil }
+            // A grey row is empty space.
+            guard let h = self.outline.item(atRow: r) as? GroupHeader else { return self.delegate?.fileViewMenu(for: []) }
             return self.headerMenu(for: h)
         }
         outline.registerForDraggedTypes([.fileURL])
@@ -270,6 +281,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
         // Pane resized: the columns fit again.
         scroll.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak self] _ in
@@ -391,7 +403,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         }
         if reloaded {
             // Expanded rows keep their children, refreshed from disk. Items gone from disk leave the cache.
-            for node in roots where node.children != nil { node.children = loadChildren(of: node) }
+            // Not while a slow folder still lists: each update would list them again, on this thread.
+            for node in roots where node.children != nil && model.loading == .no { node.children = loadChildren(of: node) }
             if model.query.isEmpty {
                 let present = Set(model.visible.map(\.path))
                 for (path, node) in nodeCache where !present.contains(path) {
@@ -461,10 +474,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             groupedBy = model.groupBy
             collapsedGroups = []
         }
+        let fitting = Int((scroll.contentSize.height / max(1, outline.rowHeight)).rounded(.up))
+        placeholders = model.loading == .slow ? (0..<SlowFolder.placeholders(rows: roots.count, fitting: fitting)).map { PlaceholderRow($0) } : []
         guard model.groupBy != .none, !roots.isEmpty else {
             headers = []
-            top = roots
-            outline.hasHeaders = false
+            top = (roots as [AnyObject]) + (placeholders as [AnyObject])
+            outline.hasHeaders = !placeholders.isEmpty
             return
         }
         let t = Profile.now
@@ -489,6 +504,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             t.append(h)
             if !collapsedGroups.contains(h.id) { t.append(contentsOf: h.nodes) }
         }
+        t.append(contentsOf: placeholders)
         top = t
     }
 
@@ -578,7 +594,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     // MARK: Data source
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        if item is GroupHeader { return 0 }
+        if Self.isNoFile(item) { return 0 }
         guard let node = item as? ListNode else { return top.count }
         if node.children == nil { node.children = loadChildren(of: node) }
         return node.children?.count ?? 0
@@ -597,8 +613,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     /// A header is never selected: an arrow key onto one goes on to the next row past it, the way the key went.
     func outlineView(_ outlineView: NSOutlineView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
-        guard !headers.isEmpty else { return proposed }
-        let isHeader = { (r: Int) in outlineView.item(atRow: r) is GroupHeader }
+        guard outline.hasHeaders else { return proposed }
+        let isHeader = { (r: Int) in Self.isNoFile(outlineView.item(atRow: r)) }
         guard proposed.contains(where: isHeader) else { return proposed }
         let current = outlineView.selectedRowIndexes
         var files = proposed.filteredIndexSet { !isHeader($0) }
@@ -621,9 +637,16 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         if item is GroupHeader { return GroupRowView() }
+        if item is PlaceholderRow { return PlaceholderRowView() }
         let rv = FileRowView()
         rv.activePane = outline.activePane
-        rv.path = (item as? ListNode)?.item.path
+        if let it = (item as? ListNode)?.item {
+            rv.path = it.path
+            rv.words = { [weak self] in
+                RowWords.of(it, size: self?.model?.size(of: it) ?? -1, owner: CompareMarks.owner(of: self?.delegate),
+                            search: self?.model?.isSearch == true)
+            }
+        }
         return rv
     }
 
@@ -640,6 +663,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.show(title: h.title, count: h.nodes.count, collapsed: collapsedGroups.contains(h.id))
             return cell
         }
+        if let p = item as? PlaceholderRow, let id = tableColumn?.identifier, let col = ListColumn(rawValue: id.rawValue) {
+            return PlaceholderCell.make(in: outlineView, index: p.index, name: col == .name, alignRight: col.alignRight)
+        }
         guard let node = item as? ListNode, let id = tableColumn?.identifier, let col = ListColumn(rawValue: id.rawValue) else { return nil }
         let it = node.item
         if col == .name {
@@ -654,12 +680,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.name.isEditable = false
             cell.name.delegate = self
             cell.icon.image = Icons.icon(for: it)
-            cell.icon.alphaValue = it.isHidden ? 0.5 : 1
-            // Cut, waiting for a paste: the whole name fades (Windows Explorer).
-            cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
+            // Cut, waiting for a paste: the name fades, its icon more (Windows Explorer).
+            let cut = CutState.contains(it.path)
+            cell.icon.alphaValue = it.isHidden || cut ? 0.5 : 1
+            cell.alphaValue = cut ? Theme.fade : 1
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
             cell.showCloud(CloudStatusCache.shared.badge(for: it))
             cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+            cell.showGit(GitCenter.shared.mark(for: it))
             return cell
         }
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? TextCellView) ?? {
@@ -767,9 +795,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             case .name:
                 let iconSpace = NameCellView.iconX + min(18, (Theme.listSize * 1.3).rounded()) + NameCellView.iconGap + 10
                 // Measure the longest names only: the 150 longest by character count.
+                let owner = CompareMarks.owner(of: delegate)
+                let cloud = CloudStatusCache.shared.showsBadges(in: model.path) ? 1 : 0
                 let candidates = rows.map { ($0, $0.0.name.utf16.count + $0.1 * 3) }.sorted { $0.1 > $1.1 }.prefix(150)
                 for ((it, level), _) in candidates {
-                    w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16)
+                    // A cloud badge, a compare mark and a Git tag each need their own room after the name.
+                    let badges = cloud + (CompareMarks.hasBadge(it.path, owner: owner) ? 1 : 0) + (GitCenter.shared.mark(for: it) == nil ? 0 : 1)
+                    w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16
+                        + NameCellView.badgeRoom(badges))
                 }
             case .kind:
                 var kinds = Set<String>()
@@ -786,6 +819,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                     if seen.insert(t).inserted { w = max(w, textWidth(t, font: small) + 14) }
                 }
             }
+            // Grey rows: room for names and dates still to come, so the columns don't jump as they arrive.
+            if !placeholders.isEmpty { w = max(w, textWidth(c == .name ? "A file with a name of ordinary length.pdf" : "3 days ago", font: regular)) }
             widths[c] = ceil(w)
         }
         let gaps = CGFloat(max(0, columns.count - 1)) * outline.intercellSpacing.width
@@ -864,7 +899,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     func selectLast() {
         var row = outline.numberOfRows - 1
         // The last group folded: its header isn't an item, the last row above it is.
-        while row >= 0, outline.item(atRow: row) is GroupHeader { row -= 1 }
+        while row >= 0, Self.isNoFile(outline.item(atRow: row)) { row -= 1 }
         guard row >= 0 else { return }
         outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         outline.scrollRowToVisible(row)
@@ -943,6 +978,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         // The whole column for the new name: the cloud badge comes back when the row draws again.
         cell.showCloud(nil)
         cell.compare.show(nil, size: NameCellView.cloudSize)
+        cell.showGit(nil)
         cell.layoutSubtreeIfNeeded()
         outline.window?.makeFirstResponder(cell.name)
         if let editor = cell.name.currentEditor() {
@@ -1043,6 +1079,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     /// Cloud statuses read in the background: the name cells of those rows on screen draw their badge again.
     @objc private func cloudChanged(_ n: Notification) {
         guard editingNode == nil, let paths = n.userInfo?["paths"] as? Set<String> else { return }
+        // A compare mark takes room after its name: the column grows for it.
+        if n.name == CompareMarks.changed { autosize() }
         let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
         let visible = outline.rows(in: outline.visibleRect)
         guard col >= 0, visible.length > 0 else { return }
@@ -1051,6 +1089,21 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if let node = outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
         }
         if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: col)) }
+    }
+
+    /// The Git status is in: the rows on screen show their tags, without a reload.
+    @objc private func gitChanged() {
+        let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+        guard editingNode == nil, col >= 0 else { return }
+        var cut = false
+        outline.enumerateAvailableRowViews { rv, row in
+            guard let node = self.outline.item(atRow: row) as? ListNode, col < rv.numberOfColumns,
+                  let cell = rv.view(atColumn: col) as? NameCellView else { return }
+            cell.showGit(GitCenter.shared.mark(for: node.item))
+            cut = cut || cell.gitCutsName
+        }
+        // The columns move only when a tag would cut a name.
+        if cut { autosize() }
     }
 
     /// The copy fill moved on: the rows on screen redraw it.
@@ -1116,6 +1169,7 @@ final class GroupHeaderView: NSTableCellView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         chevron.imageScaling = .scaleProportionallyDown
+        chevron.skippedByVoiceOver()
         title.lineBreakMode = .byTruncatingTail
         count.lineBreakMode = .byClipping
         for v in [chevron, title, count] as [NSView] { addSubview(v) }

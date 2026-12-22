@@ -32,6 +32,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var newTabPathField: NSTextField?
     private var revealInNewTabPopup: NSPopUpButton?
     private var springLoadedSwitch: NSSwitch?
+    private var networkPreviewsSwitch: NSSwitch?
     // Features pane
     private var vimKeysSwitch: NSSwitch?
     private var terminalAppField: NSTextField?
@@ -55,6 +56,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var clashDetailsSwitch: NSSwitch?
     private var transferQueueSwitch: NSSwitch?
     private var transferHistorySwitch: NSSwitch?
+    private var menuBarTransfersSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -79,6 +81,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var calmMotionSwitch: NSSwitch?
     private var emptyFolderHelpSwitch: NSSwitch?
     private var dividerGripSwitch: NSSwitch?
+    private var gitStatusSwitch: NSSwitch?
     // Navigation pane
     private var driveBarSwitch: NSSwitch?
     private var pathMenusSwitch: NSSwitch?
@@ -138,7 +141,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private let locationScroll = NSScrollView()
     private var locationScrollHeight: NSLayoutConstraint?
     private let locationRowsMaxHeight: CGFloat = 260
-    private var locationSection: NSView?
 
     // The sections' list (option C)
     private let sectionTable = NSTableView()
@@ -222,6 +224,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         newTabPathField?.stringValue = Theme.settings.newTabPath
         revealInNewTabPopup?.selectItem(at: Theme.settings.revealInNewTab ? 1 : 0)
         springLoadedSwitch?.state = Theme.settings.springLoadedFolders ? .on : .off
+        networkPreviewsSwitch?.state = Theme.settings.networkPreviews ? .on : .off
         vimKeysSwitch?.state = Theme.settings.vimKeys ? .on : .off
         terminalAppField?.stringValue = Theme.settings.terminalApp
         if let idx = defaultConflictOptions.firstIndex(of: Theme.settings.defaultConflictChoice) { defaultConflictPopup?.selectItem(at: idx) }
@@ -249,6 +252,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         clashDetailsSwitch?.state = Theme.settings.clashSheetDetails ? .on : .off
         transferQueueSwitch?.state = Theme.settings.transferQueue ? .on : .off
         transferHistorySwitch?.state = Theme.settings.transferHistory ? .on : .off
+        menuBarTransfersSwitch?.state = Theme.settings.menuBarTransfers ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -270,6 +274,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         calmMotionSwitch?.state = Theme.settings.calmMotion ? .on : .off
         emptyFolderHelpSwitch?.state = Theme.settings.emptyFolderHelp ? .on : .off
         dividerGripSwitch?.state = Theme.settings.dividerGrip ? .on : .off
+        gitStatusSwitch?.state = Theme.settings.gitStatus ? .on : .off
         driveBarSwitch?.state = Theme.settings.driveBar ? .on : .off
         pathMenusSwitch?.state = Theme.settings.pathFolderMenus ? .on : .off
         locationsSwitch?.state = Theme.settings.sidebarLocations ? .on : .off
@@ -464,6 +469,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.springLoadedFolders,
                 store: { self.springLoadedSwitch = $0 },
                 action: #selector(toggleSpringLoadedFolders(_:))),
+            labeledSwitch(
+                title: "Previews on network drives",
+                caption: "Thumbnails and the side preview for files on a server or NAS. Off: a large image can't hold up a slow "
+                    + "drive, and the preview has a button to show 1 file.",
+                initial: Theme.settings.networkPreviews,
+                store: { self.networkPreviewsSwitch = $0 },
+                action: #selector(toggleNetworkPreviews(_:))),
             labeledPicker(
                 title: "Select by Pattern starts with:",
                 options: [("wildcard", "Wildcards (*.pdf)"), ("regex", "Regular expression")],
@@ -648,6 +660,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.transferHistory,
                 store: { self.transferHistorySwitch = $0 },
                 action: #selector(toggleTransferHistory(_:))),
+            labeledSwitch(
+                title: "Show transfers in the menu bar",
+                caption: "While copies and moves run, an icon in the menu bar fills with their progress, even with Filee "
+                    + "hidden. Its menu has Pause, Cancel and Show in Filee. It goes when they're done.",
+                initial: Theme.settings.menuBarTransfers,
+                store: { self.menuBarTransfersSwitch = $0 },
+                action: #selector(toggleMenuBarTransfers(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -722,6 +741,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.dividerGrip,
                 store: { self.dividerGripSwitch = $0 },
                 action: #selector(toggleDividerGrip(_:))),
+            labeledSwitch(
+                title: "Show Git status",
+                caption: "Inside a Git repository: the branch at the end of the path bar, and a small tag on changed files "
+                    + "(M changed, A added, U new). Filee only reads; it never changes the repository.",
+                initial: Theme.settings.gitStatus,
+                store: { self.gitStatusSwitch = $0 },
+                action: #selector(toggleGitStatus(_:))),
         ])
         panes["navigation"] = paneView(title: "Navigation", rows: [
             labeledSwitch(
@@ -966,7 +992,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func placeholderPane() -> NSView {
         let label = NSTextField(labelWithString: "Nothing here yet.")
-        label.textColor = .secondaryLabelColor
+        label.textColor = Theme.muted
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 300))
         label.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(label)
@@ -982,6 +1008,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func labeledSwitch(title: String, caption: String, initial: Bool,
                                 store: (NSSwitch) -> Void, action: Selector) -> NSView {
         let toggle = NSSwitch()
+        toggle.setAccessibilityLabel(title)
+        toggle.setAccessibilityHelp(caption)
         toggle.state = initial ? .on : .off
         toggle.target = self
         toggle.action = action
@@ -991,7 +1019,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         row.orientation = .horizontal
         row.spacing = Theme.Space.s
         let captionLabel = NSTextField(wrappingLabelWithString: caption)
-        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.textColor = Theme.muted
         captionLabel.font = Theme.system(.caption)
         captionLabel.preferredMaxLayoutWidth = 408
         let column = NSStackView(views: [row, captionLabel])
@@ -1018,7 +1046,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         popup.toolTip = note
         let caption = NSTextField(wrappingLabelWithString: note)
         caption.font = Theme.system(.caption)
-        caption.textColor = .secondaryLabelColor
+        caption.textColor = Theme.muted
         caption.preferredMaxLayoutWidth = 360
         windowCornersNote = caption
         let stack = NSStackView(views: [row, caption])
@@ -1036,6 +1064,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         popup.target = self
         popup.action = action
         store(popup)
+        popup.setAccessibilityLabel(title.withoutColon)
         let titleLabel = NSTextField(labelWithString: title)
         let row = NSStackView(views: [titleLabel, popup])
         row.orientation = .horizontal
@@ -1054,6 +1083,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         slider.translatesAutoresizingMaskIntoConstraints = false
         slider.widthAnchor.constraint(equalToConstant: 180).isActive = true
         store(slider)
+        slider.setAccessibilityLabel(title.withoutColon)
         let valueLabel = NSTextField(labelWithString: "\(Int(initial.rounded()))")
         valueLabel.translatesAutoresizingMaskIntoConstraints = false
         valueLabel.widthAnchor.constraint(equalToConstant: 32).isActive = true
@@ -1078,6 +1108,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         field.target = self
         field.action = action
         store(field)
+        field.setAccessibilityLabel(title.withoutColon)
         let titleLabel = NSTextField(labelWithString: title)
         var views: [NSView] = [titleLabel, field]
         if let choose {
@@ -1086,6 +1117,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 self.choose(choose, for: field)
             }
             b.title = "Choose…"
+            b.setAccessibilityLabel("Choose " + title.withoutColon)
             b.imagePosition = .noImage
             b.isBordered = true
             b.bezelStyle = .rounded
@@ -1113,7 +1145,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// A control row with a small grey caption under it, like labeledSwitch's.
     private func captioned(_ view: NSView, caption: String) -> NSView {
         let captionLabel = NSTextField(wrappingLabelWithString: caption)
-        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.textColor = Theme.muted
         captionLabel.font = Theme.system(.caption)
         captionLabel.preferredMaxLayoutWidth = 408
         let column = NSStackView(views: [view, captionLabel])
@@ -1396,6 +1428,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.springLoadedFolders = sender.state == .on }
     }
 
+    @objc private func toggleNetworkPreviews(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.networkPreviews = sender.state == .on }
+    }
+
     @objc private func toggleOpenZipsInFilee(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.openZipsInFilee = sender.state == .on }
     }
@@ -1440,6 +1476,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func toggleTransferHistory(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.transferHistory = sender.state == .on }
+    }
+
+    @objc private func toggleMenuBarTransfers(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.menuBarTransfers = sender.state == .on }
     }
 
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
@@ -1625,6 +1665,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         order.selectItem(at: sort.ascending ? 0 : 1)
         order.target = self
         order.action = #selector(changeSortOrder(_:))
+        key.setAccessibilityLabel("Sort folders by")
+        order.setAccessibilityLabel("Sort direction")
         sortByPopup = key
         sortOrderPopup = order
         let row = NSStackView(views: [NSTextField(labelWithString: "Sort folders by:"), key, order])
@@ -1703,7 +1745,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// A wrapping note under a pane's controls.
     private func captionRow(_ text: String) -> NSView {
         let label = NSTextField(wrappingLabelWithString: text)
-        label.textColor = .secondaryLabelColor
+        label.textColor = Theme.muted
         label.font = Theme.system(.caption)
         label.preferredMaxLayoutWidth = 432
         return label
@@ -1779,6 +1821,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func toggleDividerGrip(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.dividerGrip = sender.state == .on }
+    }
+
+    @objc private func toggleGitStatus(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.gitStatus = sender.state == .on }
     }
 
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
@@ -1892,7 +1938,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let caption = NSTextField(wrappingLabelWithString: "Each pane takes the colour of the place it shows: the bar over it, "
             + "its tabs and path, its selection. A volume keeps its sidebar colour, your Mac is blue, and a folder you add "
             + "colours everything inside it. Click a colour to change it.")
-        caption.textColor = .secondaryLabelColor
+        caption.textColor = Theme.muted
         caption.font = Theme.system(.caption)
         caption.preferredMaxLayoutWidth = 408
         let add = NSButton(title: "Add Folder…", target: self, action: #selector(addLocationFolder(_:)))
@@ -1927,7 +1973,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         section.spacing = Theme.Space.s
         section.identifier = Self.stretches
         locationScroll.trailingAnchor.constraint(equalTo: section.trailingAnchor).isActive = true
-        locationSection = section
         let pane = paneView(title: "Colours", rows: [
             labeledPicker(
                 title: "Colour theme:",
@@ -1998,7 +2043,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         locationRows.layoutSubtreeIfNeeded()
         locationScrollHeight?.constant = min(locationRows.fittingSize.height, locationRowsMaxHeight)
         // The rows only show in the Location theme: dimmed in the accent theme, still there to set up first.
-        locationSection?.alphaValue = Theme.locationTheme ? 1 : 0.55
+        // Their heading, words and Add Folder… stay as they are: all of it works in both themes, so all of it reads.
+        locationScroll.alphaValue = Theme.locationTheme ? 1 : Theme.fade
     }
 
     @objc private func changeColourTheme(_ sender: NSPopUpButton) {
@@ -2102,6 +2148,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "calmMotion": return flip(calmMotionSwitch)
         case "emptyFolderHelp": return flip(emptyFolderHelpSwitch)
         case "dividerGrip": return flip(dividerGripSwitch)
+        case "gitStatus": return flip(gitStatusSwitch)
         case "menuIcons": return flip(menuIconsSwitch)
         case "driveBar": return flip(driveBarSwitch)
         case "pathFolderMenus": return flip(pathMenusSwitch)
@@ -2111,6 +2158,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "sidebarTags": return flip(tagsSwitch)
         case "sidebarWorkspaces": return flip(sidebarWorkspacesSwitch)
         case "cloudBadges": return flip(cloudBadgesSwitch)
+        case "networkPreviews": return flip(networkPreviewsSwitch)
         case "comparePanes": return flip(comparePanesSwitch)
         case "compareSizes": return flip(compareSizesSwitch)
         case "compareDates": return flip(compareDatesSwitch)
@@ -2139,6 +2187,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "clashSheetDetails": return flip(clashDetailsSwitch)
         case "transferQueue": return flip(transferQueueSwitch)
         case "transferHistory": return flip(transferHistorySwitch)
+        case "menuBarTransfers": return flip(menuBarTransfersSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -2375,7 +2424,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .heading(let title):
             let label = NSTextField(labelWithString: title)
             label.font = Theme.system(.caption, weight: .semibold)
-            label.textColor = .secondaryLabelColor
+            label.textColor = Theme.muted
             let cell = NSView()
             label.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(label)
@@ -2389,6 +2438,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let cell = NSTableCellView()
             let icon = NSImageView(image: info.flatMap { Icons.feature($0.2, size: 16, line: .labelColor) ?? Icons.symbol($0.2, size: 16) } ?? NSImage())
             icon.contentTintColor = .controlAccentColor
+            icon.skippedByVoiceOver()
             let label = NSTextField(labelWithString: info?.1 ?? id)
             label.lineBreakMode = .byTruncatingTail
             for v in [icon, label] as [NSView] {
@@ -2431,7 +2481,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         var out: [String: Bool] = [:]
         for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("quickActions", quickActionsSwitch), ("connectToServer", connectServerSwitch),
                        ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch),
-                       ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch)] {
+                       ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch),
+                       ("menuBarTransfers", menuBarTransfersSwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out

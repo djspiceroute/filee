@@ -735,6 +735,7 @@ final class ClosureButton: NSButton {
         bezelStyle = .regularSquare
         contentTintColor = Theme.muted
         toolTip = tip
+        setAccessibilityLabel(tip.withoutKey)
         imageScaling = .scaleProportionallyDown
     }
 

@@ -6,6 +6,8 @@ import QuickLookThumbnailing
 /// events go through the same path as the keyboard. Writes report.json and screenshots to FILEE_QA_OUT.
 final class QAHarness {
     static private(set) var isRunning = false
+    /// The app `detailMenu`'s pickOtherApp chose.
+    private var qaPicked = ""
     private static var instance: QAHarness?
 
     private var steps: [[String: Any]]
@@ -122,6 +124,21 @@ final class QAHarness {
         return false
     }
 
+    /// A menu drawn off screen (`menuPicture`) in light and dark: <name>-light.png, -dark.png.
+    private func shootMenu(_ menu: NSMenu, _ name: String) {
+        for look in ["light", "dark"] {
+            let view = Self.menuPicture(menu, dark: look == "dark")
+            let scale: CGFloat = 2
+            if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
+                                          pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+                rep.size = view.bounds.size
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name)-\(look).png"))
+            }
+        }
+    }
+
     private func names(_ items: [FileItem]) -> [String] { items.map(\.name) }
 
     /// Every item title in a menu, including submenus (Copy As, Naming, Tools, New, Open With…).
@@ -214,7 +231,9 @@ final class QAHarness {
         }
         walk(menu, 0)
         let rowH: CGFloat = 24, sepH: CGFloat = 11, width: CGFloat = 340, pad: CGFloat = 8
-        let height = rows.reduce(pad * 2) { $0 + ($1.item.isSeparatorItem ? sepH : rowH) }
+        let subH: CGFloat = 14
+        func hasSubtitle(_ it: NSMenuItem) -> Bool { !(it.subtitle ?? "").isEmpty }
+        let height = rows.reduce(pad * 2) { $0 + ($1.item.isSeparatorItem ? sepH : rowH + (hasSubtitle($1.item) ? subH : 0)) }
         let view = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         view.wantsLayer = true
@@ -250,6 +269,15 @@ final class QAHarness {
             label.lineBreakMode = .byTruncatingTail
             view.addSubview(label)
             y += rowH
+            if hasSubtitle(it) {
+                let sub = NSTextField(labelWithString: it.subtitle ?? "")
+                sub.font = .menuFont(ofSize: NSFont.smallSystemFontSize)
+                sub.textColor = .secondaryLabelColor
+                sub.frame = NSRect(x: x + 26, y: y - 4, width: width - x - 34, height: 15)
+                sub.lineBreakMode = .byTruncatingTail
+                view.addSubview(sub)
+                y += subH
+            }
         }
         view.layoutSubtreeIfNeeded()
         return view
@@ -657,6 +685,79 @@ final class QAHarness {
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
             done()
 
+        case "menuBar":
+            // The menu bar icon of the transfers (SPEC 5.7). "allow": QA may put the real icon in the menu bar.
+            // "orphan" {paths, into, pauseMs}: a copy whose window was closed (no panel holds its row). "open": the menu
+            // is made as macOS makes it when it opens, and stays open for the next steps; "close" closes it. "press"
+            // [titles]: clicks an item, through its submenus. Checks: "shown", "words" (the tooltip contains), "paused",
+            // "titles" (the menu's lines, prefix each, the same number), "sub" (line 0's submenu), "details" (contains,
+            // per line), "icons" (every item has one), "rowTitles" (the window's Transfers rows contain). "shot": the
+            // icon and the open menu in light and dark.
+            let bar = MenuBarTransfers.shared
+            let ops = OperationCenter.shared
+            var ok = true
+            if let a = step["allow"] as? Bool { bar.qaAllowed = a }
+            if let o = step["orphan"] as? [String: Any] {
+                let t = Transfer(mode: .copy, sources: o["paths"] as? [String] ?? [], into: o["into"] as? String ?? "")
+                t.pauseBeforeEachItem = (o["pauseMs"] as? Double ?? 0) / 1000
+                ops.enqueue(t, panel: nil, completion: nil)
+            }
+            if step["open"] as? Bool == true {
+                bar.menuNeedsUpdate(bar.menu)
+                bar.menuWillOpen(bar.menu)
+            }
+            if let path = step["press"] as? [String] {
+                var menu: NSMenu? = bar.menu
+                for (n, title) in path.enumerated() {
+                    guard let m = menu, let i = m.items.firstIndex(where: { $0.title.hasPrefix(title) }) else { ok = false; break }
+                    if n == path.count - 1 { m.performActionForItem(at: i) } else { menu = m.items[i].submenu }
+                }
+            }
+            if step["close"] as? Bool == true { bar.menuDidClose(bar.menu) }
+            let items = bar.menu.items.filter { !$0.isSeparatorItem }
+            let words = bar.item?.button?.toolTip ?? ""
+            let rowTitles = wc.transfers.qaRows.map(\.title)
+            if let b = step["shown"] as? Bool { ok = ok && (bar.item?.button?.image != nil) == b }
+            if let s = step["words"] as? String { ok = ok && words.contains(s) && bar.item?.button?.accessibilityLabel() == words }
+            if let b = step["paused"] as? Bool { ok = ok && bar.progress.paused == b }
+            if let want = step["titles"] as? [String] {
+                ok = ok && want.count == items.count && zip(want, items).allSatisfy { $1.title.hasPrefix($0) }
+            }
+            if let want = step["sub"] as? [String] { ok = ok && items.first?.submenu?.items.map(\.title) == want }
+            if let want = step["details"] as? [String] {
+                ok = ok && want.count <= items.count && zip(want, items).allSatisfy { ($1.subtitle ?? "").contains($0) }
+            }
+            if step["icons"] as? Bool == true { ok = ok && allItems(bar.menu).allSatisfy { $0.isSeparatorItem || $0.image != nil } }
+            if let want = step["rowTitles"] as? [String] { ok = ok && want.allSatisfy { w in rowTitles.contains { $0.contains(w) } } }
+            if let name = step["shot"] as? String {
+                for look in ["light", "dark"] {
+                    let picture = Self.menuPicture(bar.menu, dark: look == "dark")
+                    let icon = NSImageView(frame: NSRect(x: 12, y: 8, width: 54, height: 54))
+                    // 3 times its size in the menu bar.
+                    icon.image = MenuBarTransfers.ring(bar.progress.fraction, paused: bar.progress.paused, size: 54)
+                    icon.contentTintColor = .labelColor
+                    let view = FlippedView(frame: NSRect(x: 0, y: 0, width: picture.frame.width, height: picture.frame.height + 70))
+                    view.appearance = picture.appearance
+                    view.wantsLayer = true
+                    view.layer?.backgroundColor = picture.layer?.backgroundColor
+                    picture.frame.origin.y = 70
+                    view.addSubview(icon)
+                    view.addSubview(picture)
+                    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+                                                     pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+                    else { ok = false; continue }
+                    rep.size = view.bounds.size
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name)-\(look).png"))
+                }
+            }
+            record(step, ok: ok, ["shown": bar.item != nil, "words": words, "fraction": bar.progress.fraction,
+                                  "items": items.map { ["title": $0.title, "detail": $0.subtitle ?? "",
+                                                        "sub": $0.submenu?.items.map(\.title) ?? []] as [String: Any] },
+                                  "states": ops.jobs.map(\.state.rawValue), "rows": rowTitles])
+            done()
+
         case "rowMenu":
             // A transfer row's right-click menu, kept open across steps: "open" takes the menu of row n, "pick" clicks
             // one of its items later, whatever happened to the row since.
@@ -793,6 +894,7 @@ final class QAHarness {
                     case "calmMotion": return s.calmMotion == v as? Bool
                     case "emptyFolderHelp": return s.emptyFolderHelp == v as? Bool
                     case "dividerGrip": return s.dividerGrip == v as? Bool
+                    case "gitStatus": return s.gitStatus == v as? Bool
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
@@ -806,6 +908,7 @@ final class QAHarness {
                     case "clashSheetDetails": return s.clashSheetDetails == v as? Bool
                     case "transferQueue": return s.transferQueue == v as? Bool
                     case "transferHistory": return s.transferHistory == v as? Bool
+                    case "menuBarTransfers": return s.menuBarTransfers == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
                     case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
                     case "sidebarLocations": return s.sidebarLocations == v as? Bool
@@ -817,6 +920,7 @@ final class QAHarness {
                     case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
                     case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
                     case "cloudBadges": return s.cloudBadges == v as? Bool
+                    case "networkPreviews": return s.networkPreviews == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     case "groupBy": return s.groupBy == v as? String
                     case "comparePanes": return s.comparePanes == v as? Bool
@@ -944,20 +1048,113 @@ final class QAHarness {
             // greyed items grey. Off screen on purpose: a real menu would open over the person's screen, and macOS 26
             // draws a menu's items and its glass in 2 windows that no window picture holds.
             guard let menu = qaContextMenu(step) else { record(step, ok: false, ["error": "no menu"]); done(); return }
-            let name = step["name"] as? String ?? "menu-\(index)"
-            for look in ["light", "dark"] {
-                let view = Self.menuPicture(menu, dark: look == "dark")
-                let scale: CGFloat = 2
-                if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
-                                              pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
-                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
-                    rep.size = view.bounds.size
-                    view.cacheDisplay(in: view.bounds, to: rep)
-                    try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name)-\(look).png"))
-                }
-            }
+            shootMenu(menu, step["name"] as? String ?? "menu-\(index)")
             record(step, ["items": menu.numberOfItems])
             done()
+
+        case "detailMenu":
+            // A ▾ row of the preview's details ("row": Tags, Opens with, Permissions), as a click opens it: "has" and
+            // "lacks" are titles, "checked" the titles with a check mark, exactly. "shot" draws it in light and dark,
+            // "pick" clicks an item ("Everyone: Read only > Read & write" goes into a submenu).
+            // "none": true when the row must not be changeable.
+            let menu = wc.qaDetails?.qaMenu(step["row"] as? String ?? "")
+            if step["none"] as? Bool == true { record(step, ok: menu == nil); done(); return }
+            guard let menu else { record(step, ok: false, ["error": "no menu", "preview": wc.qaPreviewText]); done(); return }
+            let titles = menuTitles(menu)
+            func checkedTitles(_ m: NSMenu) -> [String] {
+                m.items.flatMap { ($0.state == .on ? [$0.title] : []) + ($0.submenu.map(checkedTitles) ?? []) }
+            }
+            let checked = checkedTitles(menu)
+            var ok = (step["has"] as? [String] ?? []).allSatisfy(titles.contains)
+                && !(step["lacks"] as? [String] ?? []).contains(where: titles.contains)
+            if let want = step["checked"] as? [String] { ok = ok && want == checked }
+            if let name = step["shot"] as? String { shootMenu(menu, name) }
+            if step["pickOtherApp"] as? Bool == true {
+                // The first app listed that isn't the default: which apps there are depends on the Mac.
+                let i = menu.items.firstIndex { $0.isEnabled && $0.state == .off && $0.image != nil && !$0.isSeparatorItem } ?? -1
+                if i >= 0 { menu.performActionForItem(at: i) } else { ok = false }
+                qaPicked = i >= 0 ? menu.items[i].title : ""
+            } else {
+                ok = pick(menu, step["pick"] as? String) && ok
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                record(step, ok: ok, ["items": titles, "checked": checked, "preview": wc.qaPreviewText])
+                done()
+            }
+
+        case "comment":
+            // The preview's comment, typed: "end" is return, escape, or stay (still typing). "undoNow": ⌘Z straight after it.
+            let ok = wc.qaDetails?.qaComment(step["text"] as? String ?? "", end: step["end"] as? String ?? "return") == true
+            if step["undoNow"] as? Bool == true { _ = OperationCenter.shared.undo() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
+                let typing = (wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true
+                record(step, ok: ok && typing == (step["end"] as? String == "stay"), ["typing": typing, "preview": wc.qaPreviewText])
+                done()
+            }
+
+        case "ask":
+            // The sheet that asks for a name (New > Other…, New Tag…): "initial" is what it starts with, "text" is typed,
+            // "shot" draws it in light and dark, "press" clicks a button by its title.
+            guard let (alert, field) = wc.qaAsk else { record(step, ok: false, ["error": "no sheet"]); done(); return }
+            var ok = (step["title"] as? String).map { $0 == alert.messageText } ?? true
+            let initial = field.stringValue
+            if let want = step["initial"] as? String { ok = ok && initial == want }
+            if let text = step["text"] as? String { field.stringValue = text }
+            if let name = step["shot"] as? String, let v = alert.window.contentView {
+                for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                    alert.window.appearance = NSAppearance(named: look)
+                    v.layoutSubtreeIfNeeded()
+                    v.display()
+                    screenshot("\(name)-\(suffix)", of: v, background: .windowBackgroundColor)
+                }
+            }
+            if let title = step["press"] as? String {
+                if let b = alert.buttons.first(where: { $0.title == title }) { b.performClick(nil) } else { ok = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
+                record(step, ok: ok, ["initial": initial, "message": wc.toast.text])
+                done()
+            }
+
+        case "fileIs":
+            // A file on disk: "tags" (names), "comment", "hidden" (its invisible flag), "mode" ("644"), "bytes",
+            // "startsWith" (its first bytes as text), "sameBytes" (as another file), "newerThan" (seconds old at most).
+            let path = (step["path"] as? String ?? "").expandingHome
+            let tags = FileTags.names(path), comment = FinderComment.read(path)
+            var st = stat()
+            var ok = lstat(path, &st) == 0
+            let hidden = st.st_flags & UInt32(UF_HIDDEN) != 0
+            let mode = FileOps.mode(path)?.octal ?? ""
+            let data = FileManager.default.contents(atPath: path)
+            if let want = step["tags"] as? [String] { ok = ok && tags == want }
+            if let want = step["comment"] as? String { ok = ok && comment == want }
+            if let want = step["hidden"] as? Bool { ok = ok && hidden == want }
+            if let want = step["mode"] as? String { ok = ok && mode == want }
+            if let want = step["bytes"] as? Int { ok = ok && data?.count == want }
+            if let want = step["startsWith"] as? String { ok = ok && data?.starts(with: Data(want.utf8)) == true }
+            if let other = step["sameBytes"] as? String { ok = ok && data != nil && data == FileManager.default.contents(atPath: other) }
+            if let age = step["newerThan"] as? Double { ok = ok && Date().timeIntervalSince1970 - Double(st.st_mtimespec.tv_sec) < age }
+            record(step, ok: ok, ["tags": tags, "comment": comment, "hidden": hidden, "mode": mode, "bytes": data?.count ?? -1])
+            done()
+
+        case "opensWith":
+            // The preview's Opens with row: "picked": true is the app the last pickOtherApp chose, false another one.
+            let shown = wc.qaPreviewText.components(separatedBy: "\n").first { $0.hasPrefix("Opens with: ") } ?? ""
+            let same = !qaPicked.isEmpty && shown.contains(qaPicked)
+            record(step, ok: !shown.isEmpty && !qaPicked.isEmpty && same == (step["picked"] as? Bool ?? true), ["shown": shown, "picked": qaPicked])
+            done()
+
+        case "newMenu":
+            // File > New's items, filled as when it opens; "has", "lacks", "pick".
+            let file = NSApp.mainMenu?.item(withTitle: "File")?.submenu
+            guard let menu = file?.item(withTitle: "New")?.submenu else { record(step, ok: false, ["error": "no menu"]); done(); return }
+            menu.delegate?.menuNeedsUpdate?(menu)
+            let titles = menuTitles(menu)
+            let ok = (step["has"] as? [String] ?? []).allSatisfy(titles.contains)
+                && !(step["lacks"] as? [String] ?? []).contains(where: titles.contains)
+                && pick(menu, step["pick"] as? String)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.record(step, ok: ok, ["items": titles]); done() }
+
         case "quickLookMarkdown":
             // Quick Look's Markdown (roadmap item 22): the same text as "<name>.md" and "<name>.txt", each drawn by
             // Quick Look. Where it renders Markdown (macOS 27.3+: headings, lists, no "#"), the 2 pictures differ;
@@ -1011,6 +1208,60 @@ final class QAHarness {
                 self.record(step, ok: ok, info)
                 done()
             }
+
+        case "slowFolder":
+            // Fixtures can't be on a slow network drive (items 21, 22). "network" makes a folder count as on one, "slow" lists it
+            // "batch" items every "delayMs"; "open" goes there as a click does, without waiting for the listing, and records
+            // how long the window was held ("heldMs": the most it may be). "clear": both off again.
+            if step["clear"] as? Bool == true {
+                NetworkFolders.qaFolders = []
+                FolderModel.qaSlow = [:]
+            }
+            if let n = step["network"] as? String { NetworkFolders.qaFolders.insert(canonicalFolder(n.expandingHome)) }
+            if let s = step["slow"] as? String {
+                FolderModel.qaSlow[canonicalFolder(s.expandingHome)] = (step["batch"] as? Int ?? 10, (step["delayMs"] as? Double ?? 200) / 1000)
+            }
+            var held = 0.0
+            if let o = step["open"] as? String {
+                let p = pane(step)
+                wc.activate(pane: p.index)
+                let t = ProcessInfo.processInfo.systemUptime
+                p.navigate(to: o.expandingHome)
+                held = (ProcessInfo.processInfo.systemUptime - t) * 1000
+                p.focusContent()
+            }
+            record(step, ok: held <= step["heldMs"] as? Double ?? .infinity, ["held_ms": held.rounded()])
+            done()
+
+        case "waitLoaded":
+            // Until the pane's folder is listed. "sawPlaceholders": grey rows showed on the way, or never did.
+            // "arrived": only until this file shows, while the rest may still be on its way.
+            let p = pane(step)
+            let arrived = step["arrived"] as? String
+            let start = Date()
+            var most = 0
+            func poll() {
+                most = max(most, Self.placeholders(p))
+                if let arrived, p.folderModel.visible.contains(where: { $0.name == arrived }) {
+                    record(step, ok: true, ["loading": !p.folderModel.loaded])
+                    done()
+                } else if p.folderModel.loaded || Date().timeIntervalSince(start) > 20 {
+                    var ok = p.folderModel.loaded && Self.placeholders(p) == 0
+                    if let saw = step["sawPlaceholders"] as? Bool { ok = ok && saw == (most > 0) }
+                    record(step, ok: ok, ["placeholders": most, "ms": Int(Date().timeIntervalSince(start) * 1000)])
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+                }
+            }
+            poll()
+
+        case "showPreview":
+            // A click on Show Preview, where previews are off (a network drive).
+            let off = wc.qaPreviewOff
+            wc.qaClickShowPreview()
+            record(step, ok: off)
+            done()
 
         case "folderAccess":
             // Per-folder access (SPEC 3.6). QA can't answer macOS's prompt, so "deny" lists a folder as macOS privacy
@@ -1512,9 +1763,9 @@ final class QAHarness {
 
         case "touch":
             // A file that appears in the folder from outside Filee (Dropbox, a script): FSEvents reloads the pane.
-            // "bytes" gives it a size (zeros), as the Size Browser's FSEvents test needs.
+            // "text" fills it; "bytes" gives it a size (zeros), as the Size Browser's FSEvents test needs.
             let path = (step["path"] as? String ?? "").expandingHome
-            let ok = FileManager.default.createFile(atPath: path, contents: Data(count: step["bytes"] as? Int ?? 0))
+            let ok = FileManager.default.createFile(atPath: path, contents: (step["text"] as? String).map { Data($0.utf8) } ?? Data(count: step["bytes"] as? Int ?? 0))
             record(step, ok: ok)
             done()
 
@@ -1694,6 +1945,79 @@ final class QAHarness {
                 self.record(step, ["items": self.wc.topBar.qaLayout.items])
                 done()
             }
+
+        case "typePath":
+            // Types into the path field as the keyboard does ("text" replaces what's there), then waits for the suggestions.
+            let p = pane(step)
+            if !p.pathField.isEditable { p.editPath() }
+            guard let editor = p.pathField.currentEditor() as? NSTextView else { record(step, ok: false, ["error": "no editor"]); done(); return }
+            editor.insertText(step["text"] as? String ?? "", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+            // Whatever ↓ chose before, new text starts with nothing chosen, before its folders are in.
+            let stale = p.suggestions.chosen?.name
+            waitSuggestions(p) { ok in
+                self.record(step, ok: ok && stale == nil, ["staleChoice": stale ?? "", "suggestions": p.suggestions.items.map(\.name)])
+                done()
+            }
+
+        case "pathKey":
+            // A key in the path field: down, up, return, tab or escape.
+            let p = pane(step)
+            let keys: [String: Selector] = ["down": #selector(NSResponder.moveDown(_:)), "up": #selector(NSResponder.moveUp(_:)),
+                                            "return": #selector(NSResponder.insertNewline(_:)), "tab": #selector(NSResponder.insertTab(_:)),
+                                            "escape": #selector(NSResponder.cancelOperation(_:))]
+            guard let editor = p.pathField.currentEditor() as? NSTextView, let key = keys[step["key"] as? String ?? ""] else {
+                record(step, ok: false, ["error": "no editor or key"]); done(); return
+            }
+            editor.doCommand(by: key)
+            waitSuggestions(p) { ok in
+                p.folderModel.load(sync: true)
+                self.record(step, ok: ok, ["text": p.pathField.stringValue, "path": p.path])
+                done()
+            }
+
+        case "suggestClick":
+            // The mouse on a suggested folder: down and up through NSWindow.sendEvent.
+            let p = pane(step)
+            guard let window = wc.window, let point = p.suggestions.qaPoint(of: step["name"] as? String ?? "") else {
+                record(step, ok: false, ["suggestions": p.suggestions.items.map(\.name)]); done(); return
+            }
+            func mouse(_ type: NSEvent.EventType) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            if let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
+            if let down = mouse(.leftMouseDown) { window.sendEvent(down) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                p.folderModel.load(sync: true)
+                self.record(step, ["path": p.path])
+                done()
+            }
+
+        case "gitExpect":
+            // As "expect", once Git has answered: checks again until it holds, at most "ms" (default 8 s).
+            let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 8000) / 1000)
+            func poll() {
+                let ok = GitCenter.shared.qaIdle && check(step)
+                if ok || Date() > limit {
+                    record(step, ok: ok, observed(step).merging(gitObserved(pane(step))) { a, _ in a })
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll() }
+                }
+            }
+            poll()
+
+        case "gitMenu":
+            // The branch's menu: "contains" these titles, "pick" one.
+            let p = pane(step)
+            let menu = p.gitBranch.branchMenu()
+            let titles = menuTitles(menu)
+            var ok = !p.gitBranch.isHidden
+            if let want = step["contains"] as? [String] { ok = ok && want.allSatisfy(titles.contains) }
+            if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
+            p.folderModel.load(sync: true)
+            record(step, ok: ok, ["items": titles, "path": p.path, "clipboard": Clipboard.board.string(forType: .string) ?? ""])
+            done()
 
         case "crumbMenu":
             // The ">" after a folder in the path: the folders inside it, and the one picked.
@@ -2065,7 +2389,14 @@ final class QAHarness {
             let apart = (step["separatorBefore"] as? [String] ?? []).allSatisfy { t in
                 menu.items.firstIndex { $0.title == t }.map { $0 > 0 && menu.items[$0 - 1].isSeparatorItem } ?? false
             }
-            let ok = pick(menu, step["pick"] as? String) && has && lacks && once && apart
+            // "greyed": an item that shows but can't be clicked, "tip" part of its tooltip.
+            var greyed = true
+            if let title = step["greyed"] as? String {
+                menu.update()
+                let item = menuItem(title, in: menu)
+                greyed = item?.isEnabled == false && (step["tip"] as? String).map { item?.toolTip?.contains($0) == true } ?? true
+            }
+            let ok = pick(menu, step["pick"] as? String) && has && lacks && once && apart && greyed
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 p.folderModel.load(sync: true)
                 self.record(step, ok: ok, ["items": titles, "path": p.path])
@@ -2144,16 +2475,14 @@ final class QAHarness {
             // Quietly: setTheme would show "Dark theme" over the message pill the step is there to capture.
             let name = step["name"] as? String ?? "shot-\(index)"
             let before = AppDelegate.shared.state.theme
-            func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
-            quietTheme("light")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let frame = shotTarget(step) ?? wc.window?.contentView?.superview
+            themed("light", frame) { light in
                 self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
-                quietTheme("dark")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.themed("dark", frame) { dark in
                     self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
-                    quietTheme(before)
+                    AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step)
+                        self.record(step, ok: light && dark, ["themes": [light, dark]])
                         done()
                     }
                 }
@@ -2166,23 +2495,20 @@ final class QAHarness {
             let ctl = SettingsWindowController.shared
             guard ctl.qaShow(pane: step["pane"] as? String ?? "general") != nil else { record(step, ok: false); done(); return }
             let before = AppDelegate.shared.state.theme
-            func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
             func shoot(_ suffix: String) {
                 if let v = ctl.window?.contentView {
                     v.layoutSubtreeIfNeeded()
                     screenshot(name + suffix, of: v, background: .windowBackgroundColor)
                 }
             }
-            quietTheme("light")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            themed("light", ctl.window?.contentView) { light in
                 shoot("-light")
-                quietTheme("dark")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.themed("dark", ctl.window?.contentView) { dark in
                     shoot("-dark")
-                    quietTheme(before)
+                    AppDelegate.shared.setTheme(before, announce: false)
                     if step["keepOpen"] as? Bool != true { ctl.window?.orderOut(nil) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step)
+                        self.record(step, ok: light && dark, ["themes": [light, dark]])
                         done()
                     }
                 }
@@ -2219,6 +2545,77 @@ final class QAHarness {
             NotificationCenter.default.post(name: RowProgress.changed, object: nil)
             record(step, ok: true, ["motion": Theme.motion])
             done()
+
+        case "a11y":
+            // The accessibility check (AccessibilityAudit) over every Filee window on screen, in the theme that shows.
+            // "names": controls that must be there by name; "atLeast": counts ({"file rows": 5}); "wait" ms first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (step["wait"] as? Double ?? 300) / 1000) {
+                let windows = NSApp.windows.filter { $0.isVisible && ($0 is FileeWindow || $0 is FileePanel || $0 === self.wc.palette?.qaPanel) }
+                let audit = AccessibilityAudit(windows: windows, items: self.wc.panes.flatMap(\.folderModel.visible))
+                var problems = audit.problems
+                for n in step["names"] as? [String] ?? [] where !audit.names.contains(n) { problems.append("no control named “\(n)”") }
+                for (k, n) in step["atLeast"] as? [String: Int] ?? [:] where audit.counts[k, default: 0] < n {
+                    problems.append("only \(audit.counts[k, default: 0]) \(k), not \(n)")
+                }
+                self.record(step, ok: problems.isEmpty, ["problems": problems, "counts": audit.counts, "windows": windows.count,
+                                                         "lowestContrast": String(format: "%.2f", audit.lowest.ratio) + " " + audit.lowest.text])
+                done()
+            }
+
+        case "namesWhole":
+            // Every name on screen shows whole: its label has the room its text needs (a badge after it took letters).
+            var cut: [String] = [], seen = 0
+            func names(_ v: NSView) {
+                guard !v.isHidden, v.visibleRect.height > 1 else { return }
+                if let c = v as? NameCellView, let need = c.name.cell?.cellSize.width {
+                    seen += 1
+                    c.layoutSubtreeIfNeeded()
+                    if c.name.frame.width + 0.5 < need { cut.append("\(c.name.stringValue): \(c.name.frame.width) of \(need)") }
+                }
+                v.subviews.forEach(names)
+            }
+            wc.panes.forEach { names($0.fileView.root) }
+            record(step, ok: cut.isEmpty && seen > 0, ["cut": cut, "names": seen])
+            done()
+
+        case "keyFocus":
+            // The keyboard on a top bar button ("focus": its id), as ⌃F5 puts it there; then "keys" pressed 1 by 1.
+            // "inFiles": where the keyboard ends up.
+            var ok = true
+            if let id = step["focus"] as? String {
+                guard let (seg, i) = wc.topBar.qaSegments(id) else { record(step, ok: false); done(); return }
+                ok = wc.window?.makeFirstResponder(seg) == true
+                seg.setAccessibilityFocused(true)
+                record(["op": "keyFocus", "label": "segment \(i)"], ok: ok)
+            }
+            let keys = step["keys"] as? [String] ?? []
+            func press(_ n: Int) {
+                guard n < keys.count else {
+                    let files = wc.window?.firstResponder === wc.activePane.fileView.focusTarget
+                    if let want = step["inFiles"] as? Bool { ok = ok && files == want }
+                    record(step, ok: ok, ["firstResponder": "\(type(of: wc.window?.firstResponder as Any))"])
+                    done()
+                    return
+                }
+                sendKey(keys[n])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { press(n + 1) }
+            }
+            press(0)
+
+        case "axPress":
+            // VoiceOver's press on a drawn button ("in": path or drives, "name": its label) in a pane.
+            let p = pane(step)
+            let host: NSView = step["in"] as? String == "drives" ? p.driveBar : p.crumbs
+            let hit = (host.accessibilityChildren() as? [DrawnControls.Element] ?? []).first { $0.accessibilityLabel() == step["name"] as? String }
+            let there = hit.map { e in
+                let f = e.accessibilityFrame(), w = wc.window?.frame ?? .zero
+                return f.width > 4 && f.height > 4 && w.contains(f)
+            } ?? false
+            let ok = there && hit?.accessibilityPerformPress() == true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.record(step, ok: ok, ["frameInWindow": there])
+                done()
+            }
 
         case "design":
             // The design rules (SPEC 3): every label in Filee's windows is at one of the shared text sizes, or at a size that
@@ -2397,15 +2794,13 @@ final class QAHarness {
                     wrote += 1
                 }
             }
-            AppDelegate.shared.setTheme("light", announce: false)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            themed("light", view) { light in
                 shoot("light")
-                AppDelegate.shared.setTheme("dark", announce: false)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.themed("dark", view) { dark in
                     shoot("dark")
                     AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: wrote == 2)
+                        self.record(step, ok: wrote == 2 && light && dark, ["themes": [light, dark]])
                         done()
                     }
                 }
@@ -2757,6 +3152,11 @@ final class QAHarness {
     }
 
     /// Every list row's badge (name -> badge), for the report.
+    /// The grey rows or tiles in a pane.
+    static func placeholders(_ p: PaneController) -> Int {
+        (p.fileView as? ListView)?.qaPlaceholders ?? (p.fileView as? ColumnsView)?.qaPlaceholders ?? (p.fileView as? ThumbnailsView)?.qaPlaceholders ?? 0
+    }
+
     private func cloudBadgesShown(_ p: PaneController) -> [String: String] {
         guard let list = p.fileView as? ListView else { return [:] }
         let col = list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
@@ -2871,6 +3271,80 @@ final class QAHarness {
             return zip(v.qaTables, v.qaColumns).flatMap { t, c in rows(t, t.hover) { (c["names"] as? [String])?[$0] } }
         }
         return []
+    }
+
+    /// Until the path field's suggestions for what is typed are in (at most 5 s).
+    private func waitSuggestions(_ p: PaneController, _ then: @escaping (Bool) -> Void) {
+        let limit = Date().addingTimeInterval(5)
+        func poll() {
+            if p.suggestions.qaSettled || Date() > limit { return then(p.suggestions.qaSettled) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { poll() }
+        }
+        poll()
+    }
+
+    /// The Git tag each row or tile on screen draws (name -> letter, "" for none).
+    private func gitMarksShown(_ p: PaneController) -> [String: String] {
+        func shown(_ g: GitTagView?) -> String { g.map { $0.isHidden ? "" : ($0.mark?.letter ?? "") } ?? "" }
+        var out: [String: String] = [:]
+        if let v = p.fileView as? ListView {
+            v.outline.enumerateAvailableRowViews { rv, r in
+                guard let n = v.outline.item(atRow: r) as? ListNode, let cell = rv.view(atColumn: 0) as? NameCellView else { return }
+                out[n.item.name] = shown(cell.git)
+            }
+        } else if let v = p.fileView as? ColumnsView {
+            for t in v.qaTables {
+                t.enumerateAvailableRowViews { rv, _ in
+                    if let cell = rv.view(atColumn: 0) as? NameCellView { out[cell.name.stringValue] = shown(cell.git) }
+                }
+            }
+        } else if let v = p.fileView as? ThumbnailsView {
+            for case let cell as ThumbItem in v.grid.visibleItems() { out[cell.name.stringValue] = shown(cell.git) }
+        }
+        return out
+    }
+
+    private func gitObserved(_ p: PaneController) -> [String: Any] {
+        ["gitBranch": p.gitBranch.isHidden ? "" : p.gitBranch.title, "gitCompact": p.gitBranch.compact, "gitMarks": gitMarksShown(p),
+         "gitRuns": GitCenter.shared.runs, "gitIdle": GitCenter.shared.qaIdle, "gitTip": p.gitBranch.toolTip ?? ""]
+    }
+
+    /// The path field's suggestions (SPEC 4.4), Git in the path row and on the rows (SPEC 3.9), and the row's fit.
+    private func checkPathBar(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        if let on = step["suggestionsShown"] as? Bool { ok = ok && p.suggestions.isShown == on && (!on || (p.suggestions.qaPlaced && p.suggestions.qaNamesWhole)) }
+        if let want = step["suggestions"] as? [String] { ok = ok && p.suggestions.items.map(\.name) == want }
+        if let n = step["suggestionsRecent"] as? Int { ok = ok && p.suggestions.items.prefix { $0.isRecent }.count == n }
+        if let want = step["suggestionChosen"] as? String { ok = ok && (p.suggestions.chosen?.name ?? "") == want }
+        if let want = step["pathText"] as? String { ok = ok && p.pathField.isEditable && p.pathField.stringValue.expandingHome == want.expandingHome }
+        if let want = step["gitBranch"] as? String {
+            ok = ok && (p.gitBranch.isHidden ? "" : p.gitBranch.title) == want
+            // In the row's free room: after the path, before the count.
+            if !want.isEmpty {
+                let f = p.gitBranch.frame
+                ok = ok && f.minX >= p.crumbs.frame.maxX && f.maxX <= p.container.bounds.width
+                    && (p.countLabel.isHidden || f.maxX <= p.countLabel.frame.maxX - ceil(p.countLabel.attributedStringValue.size().width))
+            }
+        }
+        if let want = step["gitCompact"] as? Bool { ok = ok && p.gitBranch.compact == want }
+        if let want = step["gitTip"] as? String { ok = ok && p.gitBranch.toolTip?.contains(want) == true }
+        if let gone = step["gitTipWithout"] as? String { ok = ok && p.gitBranch.toolTip.map { !$0.isEmpty && !$0.contains(gone) } == true }
+        if let want = step["gitMarks"] as? [String: String] {
+            let have = gitMarksShown(p)
+            ok = ok && want.allSatisfy { have[$0.key] == $0.value }
+        }
+        if step["taggedNamesWhole"] as? Bool == true {
+            // A tag after a name never cuts it while the column has room.
+            let tables = (p.fileView as? ListView).map { [$0.outline as NSTableView] } ?? (p.fileView as? ColumnsView)?.qaTables ?? []
+            ok = ok && !tables.isEmpty
+            for t in tables {
+                t.enumerateAvailableRowViews { rv, _ in
+                    if let cell = rv.view(atColumn: 0) as? NameCellView { ok = ok && !cell.gitCutsName }
+                }
+            }
+        }
+        if let want = step["countShown"] as? Bool { ok = ok && p.countLabel.isHidden != want }
+        return ok
     }
 
     /// Clear rows (SPEC 3.3 and 3, Rows and buttons): the column widths, the tint under the pointer, 1 look for on.
@@ -3093,6 +3567,8 @@ final class QAHarness {
                 "cloudReads": CloudStatusCache.shared.readCount,
                 "cloudCalls": (CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? [],
                 "cloudBadges": cloudBadgesShown(p),
+                "placeholders": Self.placeholders(p), "loading": "\(p.folderModel.loading)", "previewOff": wc.qaPreviewOff,
+                "previewPath": wc.qaPreviewPath ?? "", "thumbnailAsks": (p.fileView as? ThumbnailsView)?.qaThumbnailAsks ?? 0,
                 "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
@@ -3110,6 +3586,7 @@ final class QAHarness {
         ok = ok && checkPanePolish(step, p)
         ok = ok && checkRows(step, p)
         ok = ok && checkNavigation(step, p)
+        ok = ok && checkPathBar(step, p)
         ok = ok && checkCloud(step, p)
         if let t = step["fileText"] as? [String: String] {
             ok = ok && t.allSatisfy { (try? String(contentsOfFile: $0.key.expandingHome, encoding: .utf8)) == $0.value }
@@ -3418,6 +3895,12 @@ final class QAHarness {
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
         if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
         if let m = step["previewContrast"] as? Double { ok = ok && wc.qaPreviewContrast >= m }
+        // Slow folders and network drives (items 21, 22).
+        if let v = step["hasPlaceholders"] as? Bool { ok = ok && (Self.placeholders(p) > 0) == v }
+        if let v = step["loading"] as? String { ok = ok && "\(p.folderModel.loading)" == v }
+        if let v = step["previewOff"] as? Bool { ok = ok && wc.qaPreviewOff == v }
+        if let v = step["previewShows"] as? String { ok = ok && ((wc.qaPreviewPath ?? "") as NSString).lastPathComponent == v }
+        if let v = step["asksThumbnails"] as? Bool { ok = ok && (((p.fileView as? ThumbnailsView)?.qaThumbnailAsks ?? 0) > 0) == v }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
         if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
         if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }
@@ -3537,6 +4020,26 @@ final class QAHarness {
         return ok
     }
 
+    /// Switches the theme quietly, then waits until `view` and what is in it really have it (at least 0.35 s, at most 3 s):
+    /// the title bar can take it later than the content, and its light picture was drawn dark. False: it never did.
+    private func themed(_ theme: String, _ view: NSView?, then: @escaping (Bool) -> Void) {
+        AppDelegate.shared.setTheme(theme, announce: false)
+        let start = Date()
+        func ready(_ v: NSView) -> Bool {
+            v.isHidden || (v.effectiveAppearance.isDark == (theme == "dark") && v.subviews.allSatisfy(ready))
+        }
+        func look() {
+            let waited = Date().timeIntervalSince(start), ok = view.map(ready) ?? true
+            guard ok && waited >= 0.35 || waited > 3 else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look)
+                return
+            }
+            view?.displayIfNeeded()
+            then(ok)
+        }
+        look()
+    }
+
     // MARK: Keys
 
     private func sendKey(_ spec: String) {
@@ -3604,13 +4107,15 @@ final class QAHarness {
         case "info": return InfoPanel.shared.qaContentView
         case "rename": return RenameSheet.qaContentView
         case "settings": return SettingsWindowController.shared.window?.contentView
+        case "sheet": return wc.window?.attachedSheet?.contentView
+        case "palette": return wc.palette?.qaPanel.contentView
         default: return nil
         }
     }
 
     /// The Settings window leaves its background to the window: cacheDisplay draws it clear, so it gets a fill.
     private func shotBackground(_ step: [String: Any]) -> NSColor? {
-        ["settings", "rename"].contains(step["target"] as? String ?? "") ? .windowBackgroundColor : nil
+        ["settings", "rename", "sheet"].contains(step["target"] as? String ?? "") ? .windowBackgroundColor : nil
     }
 
     /// `background`: a colour painted under the view first, for views that leave the window to draw their

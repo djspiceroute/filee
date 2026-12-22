@@ -13,6 +13,15 @@ final class FolderModel {
     /// QA: folders listed as macOS privacy refuses them (EPERM), since QA can't answer a real prompt.
     static var qaDenied = Set<String>()
     private(set) var loaded = false
+    /// The first listing while it isn't done (item 22): `.waiting` shows an empty view for a moment, `.slow` (after
+    /// `SlowFolder.delay`) the items that have arrived and grey rows for the rest. A folder listed again keeps its rows.
+    enum Loading { case no, waiting, slow }
+    private(set) var loading: Loading = .no
+    private var listing: Listing?
+    /// Something changed in the folder during its first listing: it's listed again once that's done.
+    private var loadAgain = false
+    /// QA: folders that list slowly, `batch` items every `delay` seconds. Fixtures can't be on a slow drive.
+    static var qaSlow: [String: (batch: Int, delay: TimeInterval)] = [:]
     private(set) var loadMilliseconds = 0
     /// Index in `visible` of the best filter match.
     private(set) var bestMatch: Int?
@@ -74,6 +83,7 @@ final class FolderModel {
     deinit {
         FolderWatch.shared.unsubscribe(watchID)
         diskSearch?.stop()
+        listing?.cancel()
     }
 
     var isSearch: Bool { search != nil }
@@ -104,56 +114,164 @@ final class FolderModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
-    /// Lists the folder in the background. `sync` lists on the calling thread (first paint, QA).
-    /// A search starts once; `refresh()` runs it again.
-    func load(sync: Bool = false) {
-        if search != nil {
-            // Back on the tab: the finished results are shown again (a walk delivers only once).
-            if diskSearch == nil { runSearch() } else { onChange?(true) }
-            return
+    /// 1 run of the listing, off the main thread: the items as they arrive, then the outcome.
+    private final class Listing: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [FileItem] = []
+        private var stopped = false
+        /// Written before the main thread is told, and read only there.
+        var result: [FileItem] = []
+        var error: String?
+        var refusal: FolderAccess.Refusal?
+        var milliseconds = 0
+
+        func cancel() {
+            lock.lock()
+            defer { lock.unlock() }
+            stopped = true
+            items = []
         }
-        generation += 1
-        let gen = generation
-        let p = path
-        let denied = !Self.qaDenied.isEmpty && Self.qaDenied.contains(canonicalFolder(p))
-        let work = { [weak self] in
+
+        /// False once cancelled: the listing stops.
+        func add(_ batch: [FileItem]) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if !stopped { items += batch }
+            return !stopped
+        }
+
+        var arrived: [FileItem] {
+            lock.lock()
+            defer { lock.unlock() }
+            return items
+        }
+
+        func run(_ path: String, denied: Bool, slow: (batch: Int, delay: TimeInterval)?) {
             let start = ProcessInfo.processInfo.systemUptime
-            var result: [FileItem] = []
-            var err: String?
-            var refusal: FolderAccess.Refusal?
             do {
                 if denied { throw POSIXError(.EPERM) }
-                result = try DirectoryLister.list(p)
+                if let slow {
+                    let all = try DirectoryLister.list(path)
+                    for i in stride(from: 0, to: all.count, by: max(1, slow.batch)) {
+                        Thread.sleep(forTimeInterval: slow.delay)
+                        guard add(Array(all[i..<min(all.count, i + max(1, slow.batch))])) else { throw POSIXError(.ECANCELED) }
+                    }
+                    result = all
+                } else {
+                    result = try DirectoryLister.list(path, onBatch: add)
+                }
             } catch let e as POSIXError {
                 // EPERM: macOS privacy (TCC) blocks Filee: the pane offers Grant Access…, never Full Disk Access.
                 // EACCES: the folder's own permissions block this user.
                 refusal = FolderAccess.refusal(errno: e.code.rawValue)
                 switch refusal ?? .other {
-                case .privacy: err = "Filee can't see this folder yet"
-                case .permissions: err = "You don't have permission to open this folder. Its permissions block your user: Get Info (⌘I) shows them."
-                case .missing: err = "This folder no longer exists."
-                default: err = e.localizedDescription
+                case .privacy: error = "Filee can't see this folder yet"
+                case .permissions: error = "You don't have permission to open this folder. Its permissions block your user: Get Info shows them."
+                case .missing: error = "This folder no longer exists."
+                default: error = e.localizedDescription
                 }
-            } catch {
+            } catch let e {
                 refusal = .other
-                err = error.localizedDescription
+                error = e.localizedDescription
             }
-            let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
-            let apply = {
-                guard let self, gen == self.generation else { return }
-                self.items = result
-                self.tagCache = [:]
-                self.error = err
-                self.refusal = refusal
-                self.loaded = true
-                self.loadMilliseconds = ms
-                self.folderSizes = self.folderSizes.filter { k, _ in result.contains { $0.path == k } }
-                self.resort(notify: false)
-                self.onChange?(true)
-            }
-            if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
+            milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
         }
-        if sync { work() } else { Self.queue.async(execute: work) }
+    }
+
+    /// Lists the folder in the background. `sync` lists on the calling thread (a rename or a new item to select, QA).
+    /// `hold` (opening a folder) waits a moment for the first listing, so an ordinary folder shows at once and whole; a
+    /// slower one goes on in the background and shows what it has (item 22).
+    /// A search starts once; `refresh()` runs it again.
+    func load(sync: Bool = false, hold: Bool = false) {
+        if search != nil {
+            // Back on the tab: the finished results are shown again (a walk delivers only once).
+            if diskSearch == nil { runSearch() } else { onChange?(true) }
+            return
+        }
+        if loading != .no, !sync {
+            // Still on its first listing, which goes on: started over at each change on disk, a slow folder would never show.
+            if hold { onChange?(true) } else { loadAgain = true }
+            return
+        }
+        generation += 1
+        let gen = generation
+        let p = path
+        let folder = canonicalFolder(p)
+        let denied = Self.qaDenied.contains(folder)
+        let slow = Self.qaSlow[folder]
+        listing?.cancel()
+        let run = Listing()
+        listing = run
+        if sync {
+            run.run(p, denied: denied, slow: nil)
+            finish(run, gen)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            run.run(p, denied: denied, slow: slow)
+            DispatchQueue.main.async { self?.finish(run, gen) }
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        Self.queue.async(execute: work)
+        guard !loaded else { return }
+        if hold, work.wait(timeout: .now() + SlowFolder.hold(network: NetworkFolders.contains(p))) == .success {
+            finish(run, gen)
+            return
+        }
+        loading = .waiting
+        let left = SlowFolder.delay - (ProcessInfo.processInfo.systemUptime - start)
+        guard left > 0 else { return showArrived(run, gen, update: 0) }
+        // The last folder's rows go now: a click on one would act on a folder already left.
+        onChange?(true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self] in self?.showArrived(run, gen, update: 0) }
+    }
+
+    /// The listing is done. Called twice when opening the folder waited for it: the 2nd does nothing.
+    private func finish(_ run: Listing, _ gen: Int) {
+        guard gen == generation, run === listing else { return }
+        listing = nil
+        items = run.result
+        tagCache = [:]
+        error = run.error
+        refusal = run.refusal
+        loaded = true
+        loading = .no
+        loadMilliseconds = run.milliseconds
+        if !folderSizes.isEmpty {
+            let present = Set(items.map(\.path))
+            folderSizes = folderSizes.filter { present.contains($0.key) }
+        }
+        resort(notify: false)
+        onChange?(true)
+        if loadAgain {
+            loadAgain = false
+            load()
+        }
+    }
+
+    /// The items that have arrived so far, then again after a pause, until the listing is done.
+    private func showArrived(_ run: Listing, _ gen: Int, update n: Int) {
+        guard gen == generation, run === listing else { return }
+        let arrived = run.arrived
+        if loading != .slow || arrived.count != items.count {
+            loading = .slow
+            items = arrived
+            tagCache = [:]
+            resort(notify: false)
+            onChange?(true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SlowFolder.pause(afterUpdate: n)) { [weak self] in
+            self?.showArrived(run, gen, update: n + 1)
+        }
+    }
+
+    /// The tab went to another folder: a listing still running stops at its next batch.
+    func stopLoading() {
+        listing?.cancel()
+        listing = nil
+        generation += 1
+        loading = .no
+        loadAgain = false
     }
 
     /// ⇧⌘R and the midnight reload: the folder listed again, or the search run again.
@@ -304,6 +422,7 @@ final class TabModel {
         }
         folder.stopWatching()
         folder.diskSearchStop()
+        folder.stopLoading()
         folder = model
         return folder
     }

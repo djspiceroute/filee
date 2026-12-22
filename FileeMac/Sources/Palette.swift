@@ -62,6 +62,8 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         table.addTableColumn(col)
         table.headerView = nil
         table.dataSource = self
+        table.setAccessibilityLabel("Results")
+        field.setAccessibilityLabel("Command or folder")
         table.delegate = self
         table.rowHeight = Self.rowHeight
         table.intercellSpacing = .zero
@@ -301,6 +303,8 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         return "square.grid.2x2" // View/window and everything else not called out above.
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PaletteRow() }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let e = shown[row]
         let cell = tableView.makeView(withIdentifier: PaletteCell.id, owner: nil) as? PaletteCell ?? PaletteCell()
@@ -311,8 +315,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         case .folder: symbol = "folder"
         case .item: symbol = e.detail.isEmpty ? "doc" : "folder"
         }
-        cell.icon.image = Icons.feature(symbol, line: Theme.muted) ?? Icons.symbol(symbol)
-        cell.icon.contentTintColor = e.kind == .action ? Theme.accent : Theme.muted
+        cell.show(symbol: symbol, tint: e.kind == .action ? Theme.accent : Theme.muted)
         cell.title.stringValue = e.title
         cell.show(detail: e.detail, asKey: e.kind == .command)
         return cell
@@ -348,6 +351,20 @@ private final class PalettePanel: FileePanel {
 
 /// A palette row: icon, title, and the shortcut (as a key cap) or the path flush right. Laid out from its own width,
 /// so the shortcut never runs past the panel's edge.
+/// The chosen result on the accent, as a selected file is: the keyboard stays in the field, so the system's own selection
+/// was dark text on the accent, or grey.
+private final class PaletteRow: NSTableRowView {
+    override var isEmphasized: Bool {
+        get { true }
+        set {}
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        Theme.accentFill.setFill()
+        bounds.fill()
+    }
+}
+
 private final class PaletteCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("paletteRow")
     let icon = NSImageView()
@@ -364,6 +381,7 @@ private final class PaletteCell: NSTableCellView {
         detail.alignment = .right
         cap.wantsLayer = true
         cap.layer?.cornerRadius = Theme.radius(.small)
+        icon.skippedByVoiceOver()
         for v in [icon, title, cap, detail] { addSubview(v) }
     }
 
@@ -375,9 +393,36 @@ private final class PaletteCell: NSTableCellView {
         detail.font = isKey ? Theme.ui(.body, weight: .medium) : Theme.ui(.body)
         detail.alignment = isKey ? .center : .right
         cap.isHidden = !isKey
-        cap.layer?.backgroundColor = Theme.surface2.cgColor
         cap.layer?.cornerRadius = Theme.radius(.small)
+        paint()
         needsLayout = true
+    }
+
+    private var symbol = "", tint = Theme.muted
+
+    func show(symbol: String, tint: NSColor) {
+        self.symbol = symbol
+        self.tint = tint
+        paint()
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { if backgroundStyle != oldValue { paint() } } }
+
+    /// White on the chosen row, the key cap a shade darker than it.
+    private func paint() {
+        let on = backgroundStyle == .emphasized
+        title.textColor = on ? Theme.accentFillText : Theme.fg
+        detail.textColor = on ? Theme.accentFillText : Theme.muted
+        icon.image = Icons.feature(symbol, line: on ? Theme.accentFillText : Theme.muted) ?? Icons.symbol(symbol)
+        icon.contentTintColor = on ? Theme.accentFillText : tint
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            cap.layer?.backgroundColor = (on ? NSColor.black.withAlphaComponent(0.2) : Theme.surface2).cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
     }
 
     override func layout() {

@@ -40,11 +40,13 @@ final class ThumbItem: NSCollectionViewItem {
     let cloud = CloudBadgeView()
     /// Compare Panes' mark, in the top left corner (the new-today dot moves right of it).
     let compare = CompareBadgeView()
+    /// The Git tag of a changed file (SPEC 3.9), in the picture's bottom right corner.
+    private(set) var git: GitTagView?
     var path = ""
     var activePane = true
 
     override func loadView() {
-        let v = FlippedView()
+        let v = ThumbTile()
         v.wantsLayer = true
         v.layer?.cornerRadius = Theme.radius(.medium)
         thumb.imageScaling = .scaleProportionallyUpOrDown
@@ -60,6 +62,8 @@ final class ThumbItem: NSCollectionViewItem {
         v.addSubview(dot)
         v.addSubview(cloud)
         v.addSubview(compare)
+        // The tile says it all in 1 go: its picture, name and badges aren't read again.
+        for part in [thumb, name, cloud, compare] as [NSView] { part.skippedByVoiceOver() }
         view = v
         imageView = thumb
         textField = name
@@ -74,6 +78,7 @@ final class ThumbItem: NSCollectionViewItem {
         compare.frame = NSRect(x: pad, y: pad, width: 16, height: 16)
         dot.frame = NSRect(x: compare.isHidden ? 2 * pad : pad + 16 + pad, y: 2 * pad, width: 8, height: 8)
         cloud.frame = NSRect(x: b.width - pad - 16, y: pad, width: 16, height: 16)
+        git?.frame = NSRect(x: b.width - pad - 16, y: thumb.frame.maxY - 16, width: 16, height: 16)
     }
 
     /// Cloud status in the tile's top right corner (SPEC 3, Cloud status).
@@ -84,8 +89,20 @@ final class ThumbItem: NSCollectionViewItem {
     func showCompare(_ path: String, owner: AnyObject?) {
         let e = CompareMarks.entry(for: path, owner: owner)
         compare.show(e, size: 16, selected: isSelected && activePane)
-        if e?.mark == .same { view.alphaValue = min(view.alphaValue, 0.55) }
+        if e?.mark == .same { view.alphaValue = min(view.alphaValue, Theme.fade) }
         view.toolTip = e?.mark == .same ? e?.detail : nil
+        view.needsLayout = true
+    }
+
+    func showGit(_ mark: GitMark?) {
+        guard mark != git?.mark else { return }
+        if git == nil {
+            let g = GitTagView()
+            view.addSubview(g)
+            g.skippedByVoiceOver()
+            git = g
+        }
+        git?.show(mark, selected: isSelected && activePane)
         view.needsLayout = true
     }
 
@@ -104,6 +121,7 @@ final class ThumbItem: NSCollectionViewItem {
         name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
         cloud.setSelected(isSelected && activePane)
         compare.setSelected(isSelected && activePane)
+        git?.setSelected(isSelected && activePane)
     }
 }
 
@@ -135,12 +153,14 @@ final class ThumbCollectionView: NSCollectionView, NSSpringLoadingDestination {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let p = convert(event.locationInWindow, from: nil)
-        if let ip = indexPathForItem(at: p), !selectionIndexPaths.contains(ip) {
+        // A grey tile (item 22) is empty space.
+        let tile = indexPathForItem(at: p).flatMap { owner?.item(at: $0.item) == nil ? nil : $0 }
+        if let ip = tile, !selectionIndexPaths.contains(ip) {
             selectionIndexPaths = [ip]
             owner?.selectionChanged()
         }
         window?.makeFirstResponder(self)
-        return fileDelegate?.fileViewMenu(for: indexPathForItem(at: p) == nil ? [] : owner?.selectedItems ?? [])
+        return fileDelegate?.fileViewMenu(for: tile == nil ? [] : owner?.selectedItems ?? [])
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -216,6 +236,12 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     private var dayStart = startOfDay()
     private var activePane = true
     private let itemID = NSUserInterfaceItemIdentifier("thumb")
+    private static let placeholderID = NSUserInterfaceItemIdentifier("placeholder")
+    /// The grey tiles after the files that have arrived, while a slow folder lists (item 22).
+    private var placeholders = 0
+    var qaPlaceholders: Int { placeholders }
+    /// QA: tiles that asked for a thumbnail of their file, since the view was made.
+    private(set) var qaThumbnailAsks = 0
 
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
@@ -224,11 +250,13 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         grid.owner = self
         grid.collectionViewLayout = layout
         grid.dataSource = self
+        grid.setAccessibilityLabel("Files")
         grid.delegate = self
         grid.isSelectable = true
         grid.allowsMultipleSelection = true
         grid.backgroundColors = [Theme.bg]
         grid.register(ThumbItem.self, forItemWithIdentifier: itemID)
+        grid.register(PlaceholderTile.self, forItemWithIdentifier: Self.placeholderID)
         grid.register(NoGapIndicator.self, forSupplementaryViewOfKind: NSCollectionView.elementKindInterItemGapIndicator,
                       withIdentifier: Self.gapID)
         grid.registerForDraggedTypes([.fileURL])
@@ -243,6 +271,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         updateSize()
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
     }
 
     var root: NSView { scroll }
@@ -273,6 +302,9 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let keep = selectedItems.map(\.path)
         items = model.visible
         updateSize()
+        let across = (scroll.contentSize.width / (layout.itemSize.width + layout.minimumInteritemSpacing)).rounded(.up)
+        let down = (scroll.contentSize.height / (layout.itemSize.height + layout.minimumLineSpacing)).rounded(.up)
+        placeholders = model.loading == .slow ? SlowFolder.placeholders(rows: items.count, fitting: Int(across * down)) : 0
         grid.reloadData()
         if !model.query.isEmpty, let best = model.bestMatch {
             selectVisible(best)
@@ -281,7 +313,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         }
     }
 
-    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count + placeholders }
 
     static let gapID = NSUserInterfaceItemIdentifier("noGap")
 
@@ -290,6 +322,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     }
 
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
+        guard indexPath.item < items.count else { return collectionView.makeItem(withIdentifier: Self.placeholderID, for: indexPath) }
         let cell = collectionView.makeItem(withIdentifier: itemID, for: indexPath) as! ThumbItem
         let it = items[indexPath.item]
         cell.path = it.path
@@ -297,16 +330,23 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.name.font = Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1))
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
-        cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
+        cell.view.alphaValue = CutState.contains(it.path) ? Theme.fade : 1
         cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+        cell.showGit(GitCenter.shared.mark(for: it))
         cell.activePane = activePane
         cell.updateSelection()
+        (cell.view as? ThumbTile)?.words = { [weak self] in
+            RowWords.of(it, size: self?.delegate?.folderModel.size(of: it) ?? -1, owner: CompareMarks.owner(of: self?.delegate))
+        }
+        (cell.view as? ThumbTile)?.open = { [weak self] in self?.delegate?.fileView(open: it) }
         let size = thumbSize
         // A 0-byte file has nothing to preview: Quick Look drew a blank tile, the type icon says what it is.
         // A cloud-only file: its type icon. A Quick Look thumbnail would download it.
-        if it.isFolder || it.kind == .other || (it.kind == .file && it.size == 0) || it.isDataless {
+        // A file on a network drive: the same, a large image can hold a slow drive (item 21, Settings > Browser).
+        if it.isFolder || it.kind == .other || (it.kind == .file && it.size == 0) || it.isDataless || NetworkFolders.previewsOff(for: it) {
             cell.thumb.image = Icons.icon(for: it, large: true)
         } else {
+            qaThumbnailAsks += 1
             let scale = collectionView.window?.backingScaleFactor ?? 2
             if let img = ThumbnailCache.shared.image(for: it, size: size, scale: scale, done: { [weak cell] img in
                 if cell?.path == it.path { cell?.thumb.image = img }
@@ -317,6 +357,10 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
             }
         }
         return cell
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, shouldSelectItemsAt indexPaths: Set<IndexPath>) -> Set<IndexPath> {
+        indexPaths.filter { $0.item < items.count }
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) { selectionChanged() }
@@ -387,8 +431,16 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         for case let cell as ThumbItem in grid.visibleItems() where paths.contains(cell.path) {
             guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
             cell.showCloud(CloudStatusCache.shared.badge(for: items[ip.item]))
-            cell.view.alphaValue = CutState.contains(cell.path) ? 0.45 : 1
+            cell.view.alphaValue = CutState.contains(cell.path) ? Theme.fade : 1
             cell.showCompare(cell.path, owner: CompareMarks.owner(of: delegate))
+        }
+    }
+
+    /// The Git status is in: the tiles on screen show their tags.
+    @objc private func gitChanged() {
+        for case let cell as ThumbItem in grid.visibleItems() {
+            guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
+            cell.showGit(GitCenter.shared.mark(for: items[ip.item]))
         }
     }
 

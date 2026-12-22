@@ -59,14 +59,26 @@ extension OperationCenter {
         let needsLane = !(t.mode == .move && disks == [dest])
         let job = TransferJob(t, disks: disks, needsLane: needsLane, panel: panel, completion: completion)
         jobs.append(job)
-        panel?.update(t, OperationProgress(title: t.workTitle ?? (t.mode == .copy ? "Copying" : "Moving"), currentName: "", itemsDone: 0,
-                                           itemsTotal: t.sources.count, bytesDone: 0, bytesTotal: 0),
-                      place: job.rowPlace) { [weak self] in
-            self?.cancelJob(job.id)
-        }
-        panel?.setMenu(t) { [weak self, weak job] in job.flatMap { self?.menu(for: $0) } }
+        if let panel { addRow(of: job, to: panel) }
         pumpQueue()
         LiveState.publish()
+    }
+
+    /// A transfer's row in a window's panel, with its ✕ and its right-click menu.
+    private func addRow(of job: TransferJob, to panel: TransferPanel) {
+        let t = job.transfer
+        let start = OperationProgress(title: t.workTitle ?? (t.mode == .copy ? "Copying" : "Moving"), currentName: "", itemsDone: 0,
+                                      itemsTotal: t.sources.count, bytesDone: 0, bytesTotal: 0)
+        panel.update(t, t.lastProgress ?? start, place: job.rowPlace) { [weak self] in self?.cancelJob(job.id) }
+        panel.setMenu(t) { [weak self, weak job] in job.flatMap { self?.menu(for: $0) } }
+    }
+
+    /// Shows a transfer's row in this window's panel: its own window was closed (the menu bar's Show in Filee).
+    func showRow(of job: TransferJob, in panel: TransferPanel) {
+        guard job.panel !== panel, jobs.contains(where: { $0 === job }) else { return }
+        job.panel = panel
+        addRow(of: job, to: panel)
+        refreshQueueRows()
     }
 
     /// The disk a folder is on: its volume's root ("/" for the startup disk). QA's `qaDisks` stands in for others.
@@ -103,14 +115,14 @@ extension OperationCenter {
         }
         refreshQueueRows()
         LiveState.publish()
+        MenuBarTransfers.shared.refresh()
     }
 
     private func begin(_ job: TransferJob) {
         job.started = true
         job.startedAt = Date()
         let t = job.transfer
-        let panel = job.panel
-        panel?.release(t)
+        job.panel?.release(t)
         var lastUpdate: TimeInterval = 0
         // The rows of the item being copied now (source and target) fill with its progress (calm motion).
         var filling: [String] = []
@@ -126,7 +138,8 @@ extension OperationCenter {
             guard now - lastUpdate > 0.1 || p.itemsDone == p.itemsTotal else { return }
             lastUpdate = now
             DispatchQueue.main.async { [weak self] in
-                panel?.update(t, p, place: job.rowPlace) { self?.cancelJob(job.id) }
+                // The job's panel now: Show in Filee can move the row to another window.
+                job.panel?.update(t, p, place: job.rowPlace) { self?.cancelJob(job.id) }
                 fill(p)
             }
         }
@@ -177,6 +190,7 @@ extension OperationCenter {
                                          started: job.startedAt ?? job.added, ended: Date(),
                                          bytes: t.lastProgress?.bytesDone ?? 0, itemsDone: t.results.count, errors: errors,
                                          unfinished: unfinished)
+        if outcome == .done { MenuBarTransfers.shared.finishedOne() }
         // The transfer row already shows the result in place — no need for a second, duplicate toast.
         switch outcome {
         case .failed, .stopped:

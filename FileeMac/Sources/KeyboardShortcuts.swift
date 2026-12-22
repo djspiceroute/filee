@@ -433,9 +433,19 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
     // MARK: Recording & Editing
 
     private func startRecording(_ target: RecordingTarget) {
+        keepKeyboard(onRowOf: target.id, args: target.args)
         recording = target
         setStatus("Type a key for “\(target.title)”. Esc cancels, ⌫ removes.")
         table.reloadData()
+    }
+
+    /// A key or reset button pressed from the keyboard goes when the rows are made again: its row takes the keyboard, so
+    /// ↩, the arrows and Tab go on from there.
+    private func keepKeyboard(onRowOf id: String, args: String?) {
+        guard let button = window?.firstResponder as? NSButton, button.isDescendant(of: table),
+              let i = rows.firstIndex(where: { if case .command(let c) = $0 { return c.id == id && c.args == args } else { return false } }) else { return }
+        table.selectRowIndexes([i], byExtendingSelection: false)
+        window?.makeFirstResponder(table)
     }
 
     func stopRecording() {
@@ -842,6 +852,7 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
                 showReset: cmd.isModified,
                 resetTip: resetTip,
                 onReset: { [weak self] in
+                    self?.keepKeyboard(onRowOf: cmd.id, args: cmd.args)
                     self?.stopRecording()
                     _ = self?.performReset(id: cmd.id, args: cmd.args, title: cmd.title, defaultSummary: cmd.defaultSummary)
                 }
@@ -1229,7 +1240,7 @@ private final class ShortcutCommandCell: NSTableCellView {
             reset.bezelStyle = .regularSquare
             reset.contentTintColor = Theme.muted
             reset.toolTip = resetTip
-            reset.setAccessibilityLabel(resetTip)
+            reset.setAccessibilityLabel("\(title): \(resetTip.prefix(1).lowercased() + resetTip.dropFirst())")
             reset.imageScaling = .scaleProportionallyDown
             reset.setButtonType(.momentaryChange)
             reset.translatesAutoresizingMaskIntoConstraints = false
@@ -1262,8 +1273,11 @@ private final class KeyCapButton: NSButton {
         super.init(frame: .zero)
         clipsToBounds = true
         isBordered = false
-        title = descriptor.title
-        font = Theme.ui(.body, weight: descriptor.muted ? .regular : .medium)
+        let f = Theme.ui(.body, weight: descriptor.muted ? .regular : .medium)
+        font = f
+        // The colours it's drawn in, on the title itself: the accessibility check measures their contrast there.
+        attributedTitle = NSAttributedString(string: descriptor.title,
+                                             attributes: [.font: f, .foregroundColor: descriptor.muted ? Theme.muted : Theme.fg])
         isEnabled = descriptor.enabled
         toolTip = descriptor.toolTip
         setAccessibilityLabel(descriptor.accessibilityLabel)
@@ -1301,7 +1315,8 @@ private final class KeyCapButton: NSButton {
             path.lineWidth = 1.5
             path.stroke()
         } else if mutedCap {
-            NSColor.clear.setFill()
+            // Its own background: grey text on a selected row's accent tint falls under 4.5:1.
+            Theme.bg.setFill()
             path.fill()
             Theme.line.setStroke()
             path.lineWidth = 1
@@ -1314,20 +1329,15 @@ private final class KeyCapButton: NSButton {
             path.stroke()
         }
 
-        let textColor: NSColor
-        if isRecordingCap {
-            textColor = Theme.accentText
-        } else if mutedCap {
-            textColor = Theme.muted
-        } else {
-            textColor = Theme.fg
-        }
+        let size = attributedTitle.size()
+        attributedTitle.draw(at: NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded()))
+    }
 
-        let f = font ?? Theme.ui(.body, weight: .medium)
-        let attrs: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: textColor]
-        let size = (title as NSString).size(withAttributes: attrs)
-        let point = NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded())
-        (title as NSString).draw(at: point, withAttributes: attrs)
+    // The focus ring follows the key's own shape.
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        let radius = Theme.radius(.small)
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius).fill()
     }
 
     @objc private func pressed() {

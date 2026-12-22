@@ -3218,7 +3218,7 @@ def duplicates_suite(fx: dict) -> list:
                                            f"Select set 1 for Trash, keeping {a}"], atLeast={"buttons": 6}),
         {"op": "duplicates", "keys": "cmd+backspace", "stays": True,
          "label": "⌘⌫ here never reaches Move to Trash, which would act on the folder selected in the window behind"},
-        {"op": "duplicates", "menuBlocked": [["File", "Move to Trash"], ["Edit", "Copy to"], ["View", "Then Sort By", "Name"]], "menuAllowed": [["View", "Zoom In"]],
+        {"op": "duplicates", "menuBlocked": [["File", "Move to Trash"], ["Edit", "Copy to"], ["View", "Then Sort By", "Kind"]], "menuAllowed": [["View", "Zoom In"]],
          "label": "whatever their keys, the menus' file commands are off here; Zoom stays on"},
         {"op": "duplicates", "keys": "cmd+z", "stays": False, "label": "⌘Z still goes to Undo"},
         {"op": "duplicates", "keepSet": 0, "keep": b, "kept": [b], "ticked": 0, "label": "changing Keep does not tick"},

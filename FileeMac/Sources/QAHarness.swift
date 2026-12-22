@@ -2797,6 +2797,7 @@ final class QAHarness {
         }
         if let s = step["messageStarts"] as? String { ok = ok && !p.messageLabel.isHidden && p.messageLabel.stringValue.hasPrefix(s) }
         if step["messageFits"] as? Bool == true { ok = ok && p.qaMessageFits }
+        if step["pathNameWhole"] as? Bool == true { ok = ok && p.crumbs.qaCurrentWhole }
         if let s = step["statusContains"] as? String { ok = ok && wc.toast.text.contains(s) }
         if let s = step["statusBar"] as? String { ok = ok && wc.statusBar.left.stringValue.contains(s) }
         if let s = step["countLacks"] as? String { ok = ok && !p.countLabel.stringValue.contains(s) }

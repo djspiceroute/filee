@@ -2837,6 +2837,7 @@ def workspaces_suite(fx: dict) -> list:
          "messageActions": ["Try Again", "Open “" + Path(O).parent.name + "”"]},
         {"op": "expect", "label": "no count for a gone folder: Unavailable, not 0 items", "pane": 0,
          "countContains": ["Unavailable"], "countLacks": "0 items", "statusBar": "Unavailable"},
+        {"op": "expect", "label": "the path still names the gone folder, not …", "pane": 0, "pathNameWhole": True},
         {"op": "shots", "name": "workspaces-04-folder-gone"},
         # The narrowest window: the message wraps, whole, with the buttons under it.
         {"op": "window", "width": 640, "height": 900},

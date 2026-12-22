@@ -594,7 +594,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let size = messageLabel.frame.size
         guard let shown = messageInk(size, maxLines: messageLabel.maximumNumberOfLines),
               let whole = messageInk(NSSize(width: size.width, height: size.height + 400), maxLines: 0) else { return false }
-        return shown > 0 && shown == whole
+        // The same text at every width a pane can give it, not only this one: 1 width can pass by luck.
+        let everyWidth = stride(from: CGFloat(120), through: 420, by: 3).allSatisfy { w in
+            let h = Self.messageHeight(messageLabel.attributedStringValue, width: w, maxLines: messageLabel.maximumNumberOfLines)
+            return messageInk(NSSize(width: w, height: h), maxLines: messageLabel.maximumNumberOfLines)
+                == messageInk(NSSize(width: w, height: h + 400), maxLines: 0)
+        }
+        return shown > 0 && shown == whole && everyWidth
             && messageButtons.filter { !$0.isHidden }.allSatisfy { $0.frame.minY >= messageLabel.frame.maxY - 0.5 }
     }
     /// The pixels the message's text covers, drawn off screen in a label of this size.
@@ -689,11 +695,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     /// The height a message needs at this width. Laid out with TextKit: the label's own `cellSize` came out too short for
-    /// wrapped text with paragraph spacing, and the last line ended in "…".
+    /// these messages, and the last line ended in "…". A label can break a line a few points earlier than TextKit does, so
+    /// it measures 12 pt narrower: at worst 1 spare line, never a cut-off one.
     private static func messageHeight(_ text: NSAttributedString, width: CGFloat, maxLines: Int) -> CGFloat {
         let storage = NSTextStorage(attributedString: text)
         let layout = NSLayoutManager()
-        let box = NSTextContainer(size: NSSize(width: width, height: 10_000))
+        let box = NSTextContainer(size: NSSize(width: max(40, width - 12), height: 10_000))
         box.lineFragmentPadding = 2   // a label's own inset on each side
         box.maximumNumberOfLines = maxLines
         layout.addTextContainer(box)
@@ -805,7 +812,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let switchShown = rowShown && editingSearch && Theme.settings.searchContentsSwitch
         searchSwitch.isHidden = !switchShown
         let switchSize = searchSwitch.fittingSize
-        let countW = switchShown ? ceil(switchSize.width) + 12
+        var countW = switchShown ? ceil(switchSize.width) + 12
             : min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + 12)
         let countH = ceil(Theme.listSize * 1.3)
         let fieldH = (Theme.listSize * 1.35).rounded()
@@ -822,11 +829,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             upButton.frame = NSRect(x: 5 + (navW + navGap) * 2, y: navY, width: navW, height: navH)
         }
         let pathX = 5 + navTotal
+        // "Unavailable" steps aside when it would cut the folder's own name to "…": the message below says it too.
+        let countSteps = !switchShown && folderModel.unavailable && b.width - countW - pathX - 10 < crumbs.leastWidth
+        if countSteps { countW = 0 }
         pathField.frame = NSRect(x: pathX + 5, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - 15, height: fieldH)
         crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
         countLabel.frame = NSRect(x: b.width - countW - 6, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
-        countLabel.isHidden = !rowShown || switchShown
+        countLabel.isHidden = !rowShown || switchShown || countSteps
         if switchShown {
             searchSwitch.frame = NSRect(x: b.width - countW + 0, y: tabTop + tabRowH + ((pathH - switchSize.height) / 2).rounded(),
                                         width: ceil(switchSize.width), height: switchSize.height)

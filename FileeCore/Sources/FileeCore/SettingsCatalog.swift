@@ -48,7 +48,7 @@ public enum SettingsCatalog {
     }
 
     public static let sections: [Section] = [
-        Section(id: "general", title: "General", icon: "filee.mark", groups: [
+        Section(id: "general", title: "General", icon: "gearshape", groups: [
             Group("New tabs", [
                 Item("newTabPath", "New tabs open in", "The folder a new tab starts in[newTab].", words: "home start"),
                 Item("defaultView", "Default view", "How a folder shows until you pick another view for it.", words: "list columns thumbnails"),
@@ -65,7 +65,7 @@ public enum SettingsCatalog {
                 Item("folderGrants", "Folders Filee may open", "Folders you granted with Grant Access…, for when macOS refused one.",
                      words: "privacy permission full disk files desktop documents downloads"),
             ]),
-            Group("Settings file", [
+            Group("By hand", [
                 Item("settingsFile", "Settings file", "Everything here is also in ~/.filee/settings.json, and an edit there applies when you save it.",
                      words: "json editor folder config"),
             ]),
@@ -73,7 +73,7 @@ public enum SettingsCatalog {
         Section(id: "window", title: "Window", icon: "macwindow", groups: [
             Group("Layout", [
                 Item("toolbarVisible", "Toolbar", "The bar of buttons at the top; right-click it to change its buttons[toggleToolbar].", words: "top bar command capsule"),
-                Item("toolbarLabels", "Words under toolbar icons", "Off: icons only, each with its name under the pointer.", words: "labels text"),
+                Item("toolbarLabels", "Words beside toolbar icons", "Off: icons only, each with its name under the pointer.", words: "labels text"),
                 Item("pathBarVisible", "Path bar", "The clickable path and the item count above each pane's files[togglePathBar].", words: "breadcrumb address"),
                 Item("previewVisible", "Preview pane", "The selected file and its details, on the right[togglePreview].", words: "quick look side"),
                 Item("transfersVisible", "Keep the Transfers panel open", "Copy and move progress stays above the status bar when nothing runs[toggleTransfers].",
@@ -127,7 +127,7 @@ public enum SettingsCatalog {
                 Item("newTodayMarker", "Dot on today's new files", "A small dot by files created today, until midnight.", words: "marker new"),
             ]),
             Group("Icons", [
-                Item("iconSet", "Icons", "Filee's own icons, or Apple's.", words: "phosphor sf symbols"),
+                Item("iconSet", "Icon style", "Filee's own icons, or Apple's.", words: "phosphor sf symbols"),
                 Item("iconWeight", "Icon weight", "How thick the lines of Filee's own icons are.", words: "bold regular"),
                 Item("duotoneSymbols", "Soft fill in icons", "Folders, drives and Filee's own features get a second, lighter colour.", words: "duotone"),
                 Item("menuIcons", "Icons in right-click menus", "The menu bar stays text only.", words: "context"),

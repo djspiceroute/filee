@@ -169,7 +169,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         toggle("driveBar", \.driveBar)
         controls["workspaces"] = .view(workspacesEditor(), stretches: true, refresh: { [weak self] in self?.fillWorkspacesTable() })
         // Sidebar
-        layout("sidebarVisible", \.sidebarVisible, on: "toggleSidebar")
+        // Not the command: in a narrow window that folds the sidebar to its strip, or opens it, and leaves this choice alone.
+        controls["sidebarVisible"] = .toggle(get: { AppDelegate.shared.activeWindow?.sidebarVisible ?? false }, set: { wanted in
+            guard let w = AppDelegate.shared.activeWindow else { return false }
+            w.setSidebar(shown: wanted)
+            return wanted
+        })
         let widths = BrowserWindowController.sidebarWidths
         controls["sidebarWidth"] = .slider(Double(widths.lowerBound)...Double(widths.upperBound),
                                            get: { Double(AppDelegate.shared.activeWindow?.sidebarWidth ?? widths.lowerBound) },

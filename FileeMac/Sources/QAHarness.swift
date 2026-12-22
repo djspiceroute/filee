@@ -76,6 +76,8 @@ final class QAHarness {
 
     /// The clash sheets' answers, for sheets a `clash` step put up itself.
     private var qaClashAnswers: [[String: Any]] = []
+    /// The plain window under Filee's while a step tests the glass sidebar.
+    private var qaBehind: NSWindow?
     /// The menu of a transfer row, opened by the "rowMenu" step.
     private var qaRowMenu: NSMenu?
 
@@ -1892,6 +1894,7 @@ final class QAHarness {
             }
             ok = ok && outside.isEmpty && overlaps.isEmpty
             record(step, ok: ok, ["items": items, "overflow": overflow, "outside": outside, "overlaps": overlaps,
+                                  "filter": wc.topBar.searchItem.map { NSStringFromRect($0.searchField.convert($0.searchField.bounds, to: nil)) } ?? "",
                                   "frames": frames.mapValues { NSStringFromRect($0) }, "height": wc.titleBarHeight])
             done()
 
@@ -2598,6 +2601,89 @@ final class QAHarness {
             RowProgress.set([:])
             NotificationCenter.default.post(name: RowProgress.changed, object: nil)
             record(step, ok: true, ["motion": Theme.motion])
+            done()
+
+        case "slide":
+            // A command that opens or shuts the sidebar or the preview, with its slide as a person sees it (other steps move
+            // the panels at once). "again": ms after which the command runs a 2nd time, which turns the slide round.
+            // "moves" false: Reduce motion, so there at once. "shot": a picture of the window on its way.
+            let id = step["command"] as? String ?? "toggleSidebar"
+            func edge() -> CGFloat { id == "togglePreview" ? wc.qaPreviewEdge : wc.panesX }
+            let start = edge(), began = PanelSlides.now
+            var seen: [(ms: Double, x: CGFloat)] = [], turnedAt: CGFloat?, shot = step["shot"] as? String
+            let onFrame = wc.slides.onFrame
+            wc.slides.onFrame = {
+                onFrame?()
+                seen.append(((PanelSlides.now - began) * 1000, edge()))
+                if let name = shot, seen.count >= 2, abs(edge() - start) > 60 {
+                    shot = nil
+                    self.screenshot(name, frame: true)
+                }
+            }
+            PanelSlides.qaSlides = true
+            wc.perform(id)
+            let first = edge()
+            if let ms = step["again"] as? Double {
+                DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000) {
+                    turnedAt = edge()
+                    self.wc.perform(id)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                PanelSlides.qaSlides = false
+                self.wc.slides.onFrame = onFrame
+                let end = edge(), moves = step["moves"] as? Bool ?? true
+                let between = seen.filter { abs($0.x - start) > 1 && (step["again"] != nil || abs($0.x - end) > 1) }
+                let last = seen.last?.ms ?? 0
+                var ok = shot == nil || step["shot"] == nil
+                if !moves {
+                    ok = ok && seen.isEmpty && abs(first - end) < 1 && abs(end - start) > 30
+                } else if step["again"] != nil {
+                    // Back where it started, never having reached the other end.
+                    ok = ok && !between.isEmpty && abs(end - start) < 1 && turnedAt.map { abs($0 - start) > 1 } == true && last < 700
+                } else {
+                    ok = ok && between.count >= 2 && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
+                }
+                self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
+                                           "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
+                done()
+            }
+
+        case "glass":
+            // The sidebar's glass ("on"), which other steps leave solid: their pictures can't draw it. "reduceTransparency"
+            // stands in for macOS's own switch. "behind": a plain window under Filee's (white, black or stripes), so a
+            // windowShot shows the worst a desktop picture can do. "isGlass": what must be there after.
+            if let on = step["on"] as? Bool { SidebarPanel.qaGlass = on }
+            if step.keys.contains("reduceTransparency") { SidebarPanel.qaReduceTransparency = step["reduceTransparency"] as? Bool }
+            let heldBefore = Double(AppDelegate.memoryHeld()) / 1_048_576, footBefore = Double(AppDelegate.memoryFootprint()) / 1_048_576
+            wc.sidebarPanel.refresh()
+            wc.layoutAll()
+            qaBehind?.orderOut(nil)
+            qaBehind = nil
+            if let what = step["behind"] as? String, let w = wc.window {
+                let under = NSWindow(contentRect: w.frame.insetBy(dx: -20, dy: -20), styleMask: [.borderless], backing: .buffered, defer: false)
+                under.isReleasedWhenClosed = false
+                under.contentView = QABackdrop(what)
+                under.order(.below, relativeTo: w.windowNumber)
+                qaBehind = under
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let glass = self.wc.sidebarPanel.isGlass, clear = self.wc.window?.isOpaque == false
+                let ok = (step["isGlass"] as? Bool).map { $0 == glass && $0 == clear } ?? true
+                self.record(step, ok: ok, ["glass": glass, "macReducesTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+                                           "macIncreasesContrast": NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
+                                           "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
+                done()
+            }
+
+        case "strip":
+            // The folded sidebar's strip: a click on its button ("press"), or its right-click menu ("pick", "has").
+            var ok = !wc.sidebarStrip.isHidden
+            if step["press"] as? Bool == true { wc.sidebarStrip.button.performClick(nil) }
+            let menu = wc.sidebarStrip.makeMenu()
+            if let has = step["has"] as? [String] { ok = ok && menu.items.map(\.title) == has && menu.items.allSatisfy { $0.image != nil } }
+            if let title = step["pick"] as? String { ok = pick(menu, title) && ok }
+            record(step, ok: ok)
             done()
 
         case "a11y":
@@ -3687,7 +3773,17 @@ final class QAHarness {
         if let n = step["selectedCount"] as? Int { ok = ok && p.selectedItems.count == n }
         if step["selectedLast"] as? Bool == true { ok = ok && names(p.selectedItems) == [p.folderModel.visible.last?.name ?? "?"] }
         if let v = step["visible"] as? Int { ok = ok && p.folderModel.visible.count == v }
-        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebar.scroll.isHidden == !s }
+        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebarPanel.isHidden == !s }
+        // "sidebarShape": open, strip (a narrow window) or hidden, as drawn; "sidebarSaved": the person's choice, in state.json.
+        if let v = step["sidebarShape"] as? String {
+            ok = ok && wc.sidebarFold.shape.rawValue == v && wc.sidebarPanel.isHidden == (v != "open") && wc.sidebarStrip.isHidden == (v != "strip")
+                && wc.isOn("toggleSidebar") == (v == "open")
+        }
+        if let v = step["sidebarSaved"] as? Bool {
+            AppDelegate.shared.saveState()
+            ok = ok && AppDelegate.shared.state.sidebarVisible == v
+        }
+        if let v = step["paneAtLeast"] as? Double { ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.width >= v } }
         if let z = step["zoom"] as? Int {
             p.container.layoutSubtreeIfNeeded()
             ok = ok && Theme.zoomSteps == z && p.tabStrip.frame.height == Theme.tabHeight
@@ -3898,7 +3994,7 @@ final class QAHarness {
                 && t.window != nil && t.logo.image != nil && t.path.stringValue == path
                 && t.name.stringValue == (wc.activePane.path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent)
             ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.minY >= top }
-                && wc.sidebar.scroll.frame.minY >= top
+                && wc.sidebarPanel.frame.minY >= top
             ok = ok && wc.window?.titleVisibility == .hidden
         }
         if step["volumeIcons"] as? Bool == true {
@@ -4236,6 +4332,25 @@ final class QAHarness {
         }
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: out.appendingPathComponent("\(name).png"))
+        }
+    }
+}
+
+/// White, black or stripes of strong colours: what shows through the glass sidebar in QA.
+private final class QABackdrop: NSView {
+    private let what: String
+    init(_ what: String) {
+        self.what = what
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        (what == "black" ? NSColor.black : .white).setFill()
+        bounds.fill()
+        guard what == "stripes" else { return }
+        for (i, c) in [NSColor.systemRed, .systemBlue, .black, .systemYellow, .systemGreen].enumerated() {
+            c.setFill()
+            NSRect(x: 0, y: CGFloat(i) * bounds.height / 5, width: bounds.width, height: bounds.height / 10).fill()
         }
     }
 }

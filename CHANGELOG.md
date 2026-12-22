@@ -32,6 +32,13 @@ this file is the human-readable summary of it.
   the app icons. Buttons that are off keep their full colours.
 - **The accent colour is for the selected row**: lit buttons, the drive, the
   current folder and the active pane's edge take a light tint of it.
+- **Glass sidebar**: the desktop shows softly through the sidebar, and only
+  there. Solid with macOS's Reduce transparency or Increase contrast, and in
+  full screen.
+- **The sidebar and the preview slide** in and out in 180 ms, and turn round
+  mid-way. At once under Reduce motion.
+- **Narrow windows fold the sidebar** to a thin strip below 900 points wide. Click it
+  to open the sidebar; it comes back by itself when the window is wider.
 - **Find Duplicates**: right-click a folder (Tools) or empty space to find
   files with the same contents in a folder or disk. Choose which copy stays;
   the others go to the Trash, with 1 Undo for all of them. A file that changed

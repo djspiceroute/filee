@@ -175,7 +175,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var panes: [PaneController] = []
     private(set) var activePaneIndex = 0
     private(set) var dualPane = true
-    private(set) var sidebarVisible = true
+    /// The sidebar the person chose, shown or hidden (saved, and in workspaces). A narrow window folds a shown one to a strip
+    /// (`sidebarFold.shape`) without changing it.
+    var sidebarVisible: Bool { sidebarFold.visible }
+    private(set) var sidebarFold = SidebarFold(visible: true)
     private(set) var showHidden = false
     /// Compare Panes (SPEC 3.8), while it's on.
     var compare: CompareSession?
@@ -205,6 +208,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     var qaPreviewOff: Bool { previewVisible && previewPane?.qaOff == true }
     func qaClickShowPreview() { previewPane?.qaClickShow() }
     var qaPreviewPath: String? { previewVisible ? previewPane?.qaPreviewPath : nil }
+    /// QA: where the preview starts (the window's right edge while it's hidden).
+    var qaPreviewEdge: CGFloat { previewPane.map { $0.isHidden ? root.bounds.width : $0.frame.minX } ?? root.bounds.width }
     /// QA: the preview's text against its background (contrast ratio), 0 while it's hidden.
     var qaPreviewContrast: Double { previewVisible ? (previewPane?.qaContrast ?? 0) : 0 }
     /// QA: makes the preview again while AppKit draws in `appearance`, as on a Mac whose own theme isn't Filee's.
@@ -230,6 +235,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let transfers = TransferPanel()
     let toast = Toast()
     private let sidebarDivider = ColorView(Theme.line)
+    private(set) lazy var sidebarPanel = SidebarPanel(sidebar.scroll, outline: sidebar.outline)
+    /// The sidebar's stand-in in a narrow window.
+    let sidebarStrip = SidebarStrip()
+    /// Solid behind the panes while the sidebar is glass: the window itself is clear then.
+    private let backdrop = LayerColorView(Theme.bg)
+    private(set) lazy var slides = PanelSlides(view: root)
+    /// The sidebar's width when it isn't open: the strip's, or 0. Kept while it slides open.
+    private var sidebarClosedWidth: CGFloat = 0
     private let paneDivider = ColorView(Theme.line)
     private let sidebarHandle = ResizeHandle(says: "Sidebar width")
     private let paneHandle = ResizeHandle(says: "Divider between the panes")
@@ -288,7 +301,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             DispatchQueue.main.async { if self?.panes.count == 2 { self?.layoutAll() } }
         }
         dualPane = state.dualPane
-        sidebarVisible = state.sidebarVisible
+        sidebarFold = SidebarFold(visible: state.sidebarVisible)
         toolbarVisible = state.toolbarVisible
         window.toolbar = topBar.toolbar
         topBar.toolbar.isVisible = toolbarVisible
@@ -321,6 +334,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         statusBar.onClickSelection = { [weak self] in _ = self?.perform("info") }
         var t = Profile.now
         sidebar = SidebarController(window: self)
+        slides.onFrame = { [weak self] in self?.layoutAll() }
+        sidebarStrip.onOpen = { [weak self] in self?.openSidebar() }
+        sidebarStrip.onHide = { [weak self] in self?.setSidebar(shown: false) }
+        sidebarPanel.onChange = { [weak self] in self?.sidebarGlassChanged() }
+        sidebarGlassChanged()
         t = Profile.mark("launch: sidebar", t)
         for i in 0..<2 {
             let p = PaneController(window: self, index: i, state: i < state.panes.count ? state.panes[i] : nil)
@@ -364,7 +382,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [topStrip, topLine, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
+        for v in [topStrip, topLine, backdrop, sidebarPanel, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -379,7 +397,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func layoutAll() {
+    /// Places everything by hand. `animated`: a panel that opens or shuts slides there (PanelSlides then calls this for
+    /// each frame); without it, at once.
+    func layoutAll(animated: Bool = false) {
         let b = root.bounds
         let top = titleBarHeight
         topStrip.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
@@ -387,19 +407,41 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let statusH: CGFloat = 24
         let transferH = transfers.height
         let h = b.height - top - statusH - transferH
-        let sideW: CGFloat = sidebarVisible ? sidebarWidth : 0
-        sidebar.scroll.isHidden = !sidebarVisible
-        sidebarDivider.isHidden = !sidebarVisible
-        sidebarHandle.isHidden = !sidebarVisible
-        sidebar.scroll.frame = NSRect(x: 0, y: top, width: sideW, height: h)
-        sidebarDivider.frame = NSRect(x: sideW, y: top, width: sidebarVisible ? 1 : 0, height: h)
+
+        // A narrow window folds the sidebar to its strip, a wide one brings it back.
+        let before = sidebarFold.shape
+        if b.width > 0 { sidebarFold.windowWidth(Double(b.width)) }
+        let shape = sidebarFold.shape
+        if shape != before { sidebarFolded() }
+        switch shape {
+        case .strip: sidebarClosedWidth = CGFloat(SidebarFold.strip)
+        case .hidden: sidebarClosedWidth = 0
+        case .open: break
+        }
+        // Where the sidebar ends up, then the preview: it takes its width from the panes' right, never below 2 × 220 px of them.
+        let sideRest = shape == .open ? sidebarWidth : sidebarClosedWidth
+        let previewFull = min(PreviewPane.width, max(0, b.width - sideRest - 1 - 440))
+        slides.go(sidebar: shape == .open, preview: previewVisible && previewFull > 0, animated: animated || shape != before)
+        let sideOpen = slides.sidebar, sideMoving = slides.sidebarMoving
+        let sideW = (sidebarClosedWidth + (sidebarWidth - sidebarClosedWidth) * sideOpen).rounded()
+        let sideShown = shape == .open || sideMoving
+        sidebarPanel.isHidden = !sideShown
+        sidebarStrip.isHidden = shape != .strip
+        sidebarDivider.isHidden = sideW == 0
+        sidebarHandle.isHidden = shape != .open || sideMoving
+        // The whole sidebar moves in from the left edge: its rows never squeeze.
+        sidebarPanel.frame = NSRect(x: sideW - sidebarWidth, y: top, width: sidebarWidth, height: h)
+        sidebarStrip.frame = NSRect(x: 0, y: top, width: CGFloat(SidebarFold.strip), height: h)
+        sidebarDivider.frame = NSRect(x: sideW, y: top, width: sideW == 0 ? 0 : 1, height: h)
         sidebarHandle.frame = NSRect(x: sideW - 3, y: top, width: 7, height: h)
-        let x0 = sideW + (sidebarVisible ? 1 : 0)
-        // The preview takes its width from the panes' right, never below 2 × 220 px of panes.
-        let previewW: CGFloat = previewVisible ? min(PreviewPane.width, max(0, b.width - x0 - 440)) : 0
+        let x0 = sideW + (sideW == 0 ? 0 : 1)
+        backdrop.frame = NSRect(x: sideW, y: top, width: b.width - sideW, height: b.height - top)
+        let previewW = (previewFull * slides.preview).rounded()
         if previewVisible || previewPane != nil {
-            preview.setShown(previewVisible && previewW > 0)
-            preview.frame = NSRect(x: b.width - previewW, y: top, width: previewW, height: h)
+            let wasHidden = preview.isHidden
+            preview.setShown(previewFull > 0 && (previewVisible || slides.previewMoving))
+            if wasHidden && !preview.isHidden { preview.show(activePane.selectedItems) }
+            preview.frame = NSRect(x: b.width - previewW, y: top, width: previewFull, height: h)
         }
         let w = b.width - x0 - previewW
         panesX = x0
@@ -441,8 +483,52 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return max(0, (window.frame.height - window.contentLayoutRect.height).rounded())
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) { layoutAll() }
-    func windowDidExitFullScreen(_ notification: Notification) { layoutAll() }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        sidebarPanel.solid = true
+        layoutAll()
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        sidebarPanel.solid = false
+        layoutAll()
+    }
+
+    // MARK: Sidebar
+
+    /// Glass shows what's behind the window only through a window that is clear there. Every other part paints itself.
+    private func sidebarGlassChanged() {
+        window?.isOpaque = !sidebarPanel.isGlass
+        window?.backgroundColor = sidebarPanel.isGlass ? .clear : Theme.bg
+        backdrop.isHidden = !sidebarPanel.isGlass
+        window?.invalidateShadow()
+    }
+
+    /// The person's choice (Settings, a workspace, Hide Sidebar), in any width. A narrow window shows its strip.
+    func setSidebar(shown: Bool) {
+        guard shown != sidebarVisible else { return }
+        changeSidebar { $0.set(visible: shown) }
+    }
+
+    /// Whole, in a narrow window too: the strip's button, dragged files held over it, the keys that go to the sidebar.
+    func openSidebar() { changeSidebar { $0.open() } }
+
+    private func changeSidebar(_ change: (inout SidebarFold) -> Void) {
+        let before = sidebarFold.shape
+        change(&sidebarFold)
+        if sidebarFold.shape != before { sidebarFolded() }
+        layoutAll(animated: true)
+        stateChanged()
+    }
+
+    /// The sidebar opened, folded or went: the button that shows it follows, and the keyboard doesn't stay in a hidden list.
+    private func sidebarFolded() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panes.count == 2 else { return }
+            if self.sidebarFold.shape != .open, let v = self.window?.firstResponder as? NSView, v.isDescendant(of: self.sidebarPanel) {
+                self.activePane.focusContent()
+            }
+            self.refreshCommandBar()
+        }
+    }
 
     // MARK: Active pane
 
@@ -617,13 +703,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let f = FileTypeFilter(rawValue: args ?? "") else { return false }
             pane.setTypeFilter(f)
         case "toggleSidebar":
-            sidebarVisible.toggle()
-            layoutAll()
-            stateChanged()
+            changeSidebar { $0.toggle() }
         case "togglePreview":
             previewVisible.toggle()
-            layoutAll()
-            preview.show(activePane.selectedItems)
+            layoutAll(animated: true)
+            // Turned round while it slid shut, it never hid: the selection may have changed since.
+            if previewVisible { preview.show(activePane.selectedItems) }
             stateChanged()
         case "togglePreviewTechnical":
             // With the preview hidden: shows it, with the details open.
@@ -1006,7 +1091,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// A workspace's layout (SPEC 3.7): panes, divider, sidebar and preview, through the same paths as their commands.
     func applyWorkspaceLayout(_ ws: Workspace) {
         if dualPane != ws.dualPane { setDual(ws.dualPane) }
-        if sidebarVisible != ws.sidebarVisible { sidebarVisible = ws.sidebarVisible }
+        setSidebar(shown: ws.sidebarVisible)
         setSidebarWidth(CGFloat(ws.sidebarWidth))
         if previewVisible != ws.previewVisible { _ = perform("togglePreview") }
         paneSplit = PaneSplit.clamp(ws.paneSplit)
@@ -1158,11 +1243,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌥⌘S (Favourites) and ⇧⌥⌘S (Volumes): the keyboard moves to the sidebar. ↑↓ move, ←→ fold, ↩ opens, Esc comes back.
     func focusSidebar(section: Int) {
-        if !sidebarVisible {
-            sidebarVisible = true
-            layoutAll()
-            stateChanged()
-        }
+        if sidebarFold.shape != .open { openSidebar() }
         sidebar.focus(section: section, current: activePane.path)
     }
 
@@ -1434,7 +1515,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "viewSizes": return activePane.tab.view == .sizes
         case "toggleHidden": return showHidden
         case "toggleDualPane": return dualPane
-        case "toggleSidebar": return sidebarVisible
+        case "toggleSidebar": return sidebarFold.shape == .open
         case "toggleToolbar": return toolbarVisible
         case "toggleToolbarLabels": return Theme.settings.toolbarLabels
         case "togglePathBar": return pathBarVisible

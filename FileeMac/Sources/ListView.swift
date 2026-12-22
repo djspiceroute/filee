@@ -277,16 +277,17 @@ final class SortHeaderView: NSTableHeaderView {
 /// view with its own `draw(_:)` loses AppKit's header background.
 final class SortHeaderCell: NSTableHeaderCell {
     /// Nil draws the heading exactly as AppKit does.
-    var mark: SortHeaderView.Mark?
+    var mark: SortHeaderView.Mark? {
+        didSet {
+            // VoiceOver: macOS tells it the first sort's direction only, and nothing of the second sort.
+            setAccessibilityLabel(mark.map { m in
+                m.rank == 1 ? "\(stringValue), sorted first" : "\(stringValue), sorted second, \(m.ascending ? "ascending" : "descending")"
+            })
+        }
+    }
 
     /// True while AppKit draws the title in less room: its arrow would move with it.
     private var titleOnly = false
-
-    /// VoiceOver: macOS tells it the first sort's direction only, and nothing of the second sort.
-    override func accessibilityLabel() -> String? {
-        guard let mark else { return super.accessibilityLabel() }
-        return mark.rank == 1 ? "\(stringValue), sorted first" : "\(stringValue), sorted second, \(mark.ascending ? "ascending" : "descending")"
-    }
 
     override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
         guard let mark else { return super.drawInterior(withFrame: cellFrame, in: controlView) }

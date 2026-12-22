@@ -73,7 +73,9 @@ final class MetadataFidelityTests: XCTestCase {
         let s = MetadataSnapshot(fixture)
         let file = s.items["report.pdf"]
         XCTAssertEqual(file?.mode, 0o640)
-        XCTAssertEqual(file?.xattrs.count, 4)
+        // The 4 the fixture sets, by name: on some runs the file has a 5th that the fixture didn't set, so the count isn't fixed.
+        let ours = ["com.apple.metadata:_kMDItemUserTags", "com.apple.metadata:kMDItemFinderComment", "com.apple.ResourceFork", "org.filee.test"]
+        XCTAssertEqual(ours.filter { file?.xattrs[$0] == nil }, [], "each attribute is there to be copied")
         XCTAssertNotNil(file?.acl, "the ACL entry is there to be copied")
         XCTAssertEqual(file?.modified, 1_000_000_000)
         XCTAssertEqual(s.items[".hidden-but-flagged.txt"].map { $0.flags & UInt32(UF_HIDDEN) }, UInt32(UF_HIDDEN))

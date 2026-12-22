@@ -1974,7 +1974,12 @@ final class QAHarness {
             let shown = visibleTitles(menu)
             let has = (step["has"] as? [String] ?? []).allSatisfy(shown.contains)
             let lacks = !(step["lacks"] as? [String] ?? []).contains(where: shown.contains)
-            let ok = pick(menu, step["pick"] as? String) && has && lacks
+            // "once": titles that show exactly 1 time, submenus included. "separatorBefore": items right under a separator.
+            let once = (step["once"] as? [String] ?? []).allSatisfy { t in shown.filter { $0 == t }.count == 1 }
+            let apart = (step["separatorBefore"] as? [String] ?? []).allSatisfy { t in
+                menu.items.firstIndex { $0.title == t }.map { $0 > 0 && menu.items[$0 - 1].isSeparatorItem } ?? false
+            }
+            let ok = pick(menu, step["pick"] as? String) && has && lacks && once && apart
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 p.folderModel.load(sync: true)
                 self.record(step, ok: ok, ["items": titles, "path": p.path])
@@ -2790,6 +2795,8 @@ final class QAHarness {
             let tight = abs(total - room) <= 2 && (cols.last?.width ?? 0) < 260
             ok = ok && (fits || tight)
         }
+        if let s = step["messageStarts"] as? String { ok = ok && !p.messageLabel.isHidden && p.messageLabel.stringValue.hasPrefix(s) }
+        if step["messageFits"] as? Bool == true { ok = ok && p.qaMessageFits }
         if let s = step["statusContains"] as? String { ok = ok && wc.toast.text.contains(s) }
         if let s = step["statusBar"] as? String { ok = ok && wc.statusBar.left.stringValue.contains(s) }
         if let s = step["countLacks"] as? String { ok = ok && !p.countLabel.stringValue.contains(s) }

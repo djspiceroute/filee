@@ -500,7 +500,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         compareBar.onOnly = { [weak self] on in self?.window.setCompareDifferencesOnly(on) }
         compareBar.onEnd = { [weak self] in self?.window.endCompare() }
         messageLabel.alignment = .center
-        messageLabel.maximumNumberOfLines = 3
+        messageLabel.maximumNumberOfLines = 6
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
         for (i, b) in messageButtons.enumerated() {
@@ -587,6 +587,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// whether the empty folder's icon shows, and the history menus.
     var qaMessageAction: String { qaMessageActions.first ?? "" }
     var qaMessageActions: [String] { messageButtons.filter { !$0.isHidden }.map(\.title) }
+    /// The message's text whole in its label, the buttons below it.
+    var qaMessageFits: Bool {
+        guard !messageLabel.isHidden, let cell = messageLabel.cell else { return false }
+        let need = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: messageLabel.frame.width, height: 10_000)).height
+        return need <= messageLabel.frame.height + 0.5
+            && messageButtons.filter { !$0.isHidden }.allSatisfy { $0.frame.minY >= messageLabel.frame.maxY - 0.5 }
+    }
     var qaMessageIcon: Bool { !messageIcon.isHidden }
     /// QA: every shown message button lies inside the pane (a narrow pane stacks them).
     var qaMessageButtonsInside: Bool {
@@ -667,6 +674,24 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let a = NSMutableAttributedString(string: "Filee can't see this folder yet\n",
                                           attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
         a.append(NSAttributedString(string: "macOS keeps “\(name.singleLine)” private until you allow it. Nothing is broken.",
+                                    attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+        return a
+    }
+
+    /// A folder that isn't there (SPEC 3.7): what happened, the path on its own line (cut in the middle, the tooltip has
+    /// it whole), then what to do.
+    private static func missingText(_ why: MissingFolder) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.paragraphSpacing = 3
+        let pathPara = NSMutableParagraphStyle()
+        pathPara.setParagraphStyle(para)
+        pathPara.lineBreakMode = .byTruncatingMiddle
+        let a = NSMutableAttributedString(string: why.title + "\n",
+                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+        a.append(NSAttributedString(string: why.path + "\n",
+                                    attributes: [.font: Theme.ui(12), .foregroundColor: Theme.fg2, .paragraphStyle: pathPara]))
+        a.append(NSAttributedString(string: why.hint,
                                     attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
         return a
     }
@@ -774,7 +799,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         let top = tabTop + tabRowH + pathH
         headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
-        let compareH: CGFloat = compareBar.isHidden ? 0 : CompareBar.height
+        let compareH: CGFloat = compareBar.isHidden ? 0 : compareBar.height
         compareBar.frame = NSRect(x: 0, y: top, width: b.width, height: compareH)
         let filterH: CGFloat = (filterBar.isHidden ? 0 : 34) + compareH
         filterBar.frame = NSRect(x: 0, y: top + compareH, width: b.width, height: filterH - compareH)
@@ -783,7 +808,14 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         fileView?.root.frame = contentHost.bounds
         let iconShown = !messageIcon.isHidden
         messageIcon.frame = NSRect(x: ((b.width - 32) / 2).rounded(), y: top + filterH + 36, width: 32, height: 32)
-        messageLabel.frame = NSRect(x: 30, y: top + filterH + (iconShown ? 76 : 60), width: max(0, b.width - 60), height: iconShown ? 42 : 60)
+        let messageW = max(0, b.width - 60)
+        // As tall as its text in this width: a narrow pane wraps it, and the buttons go below it, never over it.
+        var messageH: CGFloat = iconShown ? 42 : 60
+        if !messageLabel.isHidden, messageW > 0, let cell = messageLabel.cell {
+            messageH = max(messageH, ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: messageW, height: 10_000)).height))
+        }
+        messageLabel.frame = NSRect(x: 30, y: top + filterH + (iconShown ? 76 : 60), width: messageW, height: messageH)
+        let buttonsY = max(top + filterH + 124, messageLabel.frame.maxY + 4)
         // The buttons side by side, centred as a group, 10 px apart. In a pane too narrow for that (240 pt at the least)
         // they stack, centred, each as wide as the pane allows: never past its edges, where clicks would miss them.
         let shown = messageButtons.filter { !$0.isHidden }
@@ -793,13 +825,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if row <= room {
             var bx = ((b.width - row) / 2).rounded()
             for (button, w) in zip(shown, widths) {
-                button.frame = NSRect(x: bx, y: top + filterH + 124, width: w, height: 28)
+                button.frame = NSRect(x: bx, y: buttonsY, width: w, height: 28)
                 bx += w + 10
             }
         } else {
             for (i, (button, w)) in zip(shown, widths).enumerated() {
                 let bw = min(w, room)
-                button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: top + filterH + 124 + CGFloat(i) * 36, width: bw, height: 28)
+                button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: buttonsY + CGFloat(i) * 36, width: bw, height: 28)
             }
         }
         // Over everything else, from the bar at the top to the bottom: nothing moves when it shows.
@@ -962,8 +994,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let m = folderModel
         // The selection is in the status bar: this line leaves the path its room.
         var parts: [String] = []
-        if m.types != .all { parts.append(m.types.title) }
-        if let s = m.diskSearch {
+        let unavailable = m.unavailable
+        if m.types != .all, !unavailable { parts.append(m.types.title) }
+        if unavailable {
+            // A folder that is gone or refused has no count: "0 items" would say it's empty.
+            parts.append("Unavailable")
+        } else if let s = m.diskSearch {
             if !m.query.isEmpty {
                 parts.append("\(m.visible.count.formatted()) of \(m.unfilteredCount.formatted())")
             } else if !s.finished, s.items.isEmpty {
@@ -983,7 +1019,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         let font = Theme.listFont()
         let text = NSMutableAttributedString(string: parts.joined(separator: " · "), attributes: [.font: font, .foregroundColor: Theme.fg2])
-        if !freeText.isEmpty {
+        if !freeText.isEmpty, !unavailable {
             text.append(NSAttributedString(string: "  ·  ", attributes: [.font: font, .foregroundColor: Theme.muted]))
             text.append(NSAttributedString(string: freeText, attributes: [.font: font, .foregroundColor: Theme.fg2]))
         }
@@ -1209,6 +1245,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         var actions: [(String, () -> Void)]?
         var images: [String?] = []
         var emptyHelp = false
+        messageLabel.toolTip = nil
         if let s = m.diskSearch {
             if let err = m.error {
                 messageLabel.stringValue = err
@@ -1255,7 +1292,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                     var isDir: ObjCBool = false
                     return FileManager.default.fileExists(atPath: p, isDirectory: &isDir) && isDir.boolValue
                 }
-                messageLabel.stringValue = why.text
+                messageLabel.attributedStringValue = Self.missingText(why)
+                messageLabel.toolTip = m.path
                 var list: [(String, () -> Void)] = [("Try Again", { [weak self] in self?.reload() })]
                 if why.disk != nil, tabs.count > 1 {
                     list.append(("Close Tab", { [weak self] in self?.closeTab() }))
@@ -1271,8 +1309,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 messageLabel.stringValue = "No match for “\(m.query)”"
                 action = ("Clear Filter", { [weak self] in self?.clearFilter() })
             } else if !m.compareHide.isEmpty {
-                // Compare Panes' Differences Only hid every item: all of them are in the other pane too.
-                messageLabel.stringValue = "Everything here is the same in the other pane"
+                // Compare Panes' Differences Only hid every item: matching details, or folders of the same name.
+                messageLabel.stringValue = "No differences here. Folder contents aren't compared."
                 action = ("Show All", { [weak self] in self?.window.setCompareDifferencesOnly(false) })
             } else if m.types != .all, !m.items.isEmpty {
                 messageLabel.stringValue = "No \(m.types.title) files here"

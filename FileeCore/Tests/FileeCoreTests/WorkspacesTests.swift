@@ -127,13 +127,20 @@ final class WorkspacesTests: XCTestCase {
         let gone = MissingFolder.explain("/Users/me/Work/Clients/2027", home: "/Users/me") { there.contains($0) }
         XCTAssertNil(gone.disk)
         XCTAssertEqual(gone.nearest, "/Users/me/Work")
-        XCTAssertTrue(gone.text.contains("“2027” isn't at ~/Work/Clients/2027 any more"), gone.text)
-        XCTAssertTrue(gone.text.contains("Try Again"))
+        XCTAssertEqual(gone.title, "Folder moved or unavailable")
+        XCTAssertEqual(gone.path, "~/Work/Clients/2027")
+        XCTAssertTrue(gone.hint.contains("Try Again"))
+        XCTAssertEqual(gone.text.components(separatedBy: "\n"), [gone.title, gone.path, gone.hint], "the path has a line of its own")
+        // A line break in a folder's name never adds a line to the message.
+        let odd = MissingFolder.explain("/Users/me/Work/a\nb", home: "/Users/me") { there.contains($0) }
+        XCTAssertEqual(odd.text.components(separatedBy: "\n").count, 3)
 
         let disk = MissingFolder.explain("/Volumes/Archive 2/Shoots", home: "/Users/me") { there.contains($0) }
         XCTAssertEqual(disk.disk, "Archive 2")
         XCTAssertEqual(disk.nearest, "/Users/me")
-        XCTAssertTrue(disk.text.hasPrefix("The disk “Archive 2” isn't connected, so “Shoots” can't be shown."), disk.text)
+        XCTAssertEqual(disk.title, "Disk not connected")
+        XCTAssertEqual(disk.path, "/Volumes/Archive 2/Shoots")
+        XCTAssertTrue(disk.hint.hasPrefix("Connect “Archive 2”, then click Try Again."), disk.hint)
 
         let onDisk = MissingFolder.explain("/Volumes/Here/gone", home: "/Users/me") { there.contains($0) }
         XCTAssertNil(onDisk.disk, "the disk is there: only the folder is gone")

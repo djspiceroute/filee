@@ -8,6 +8,17 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **A missing folder says what to do**: "Folder moved or unavailable" (or
+  "Disk not connected"), the path on its own line, then the way on, whole in
+  a narrow pane too. A folder that is gone or refused says "Unavailable"
+  instead of "0 items".
+- **Compare Panes counts make sense**: "Different items: 4 here, 4 there"
+  instead of "8 items differ"; "matching details" instead of "same"; folders
+  both panes have are marked ⓘ, contents not compared.
+- **Copy and Move name the folder**: the right-click and Edit menus say
+  "Copy to Lisbon Offsite" instead of "Copy to Other Pane".
+- **Tidier right-click menus**: Group By shows once, New is only in the empty
+  area's menu, and a separator sits before Delete Immediately.
 - **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
   in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
   "Old iCloud" with its date, and stays listed: it can hold files.

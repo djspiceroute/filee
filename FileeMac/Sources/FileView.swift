@@ -215,7 +215,7 @@ final class NameCellView: NSTableCellView {
         needsLayout = true
     }
 
-    /// The compare mark of the row's path; an item that is the same in both panes fades a little instead.
+    /// The compare mark of the row's path; a file with matching details in both panes fades a little instead.
     func showCompare(_ path: String, owner: AnyObject?) {
         let e = CompareMarks.entry(for: path, owner: owner)
         compare.show(e, size: Self.cloudSize, selected: backgroundStyle == .emphasized)

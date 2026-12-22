@@ -481,6 +481,67 @@ def design_suite(fx: dict) -> list:
     return steps
 
 
+def panels_suite(fx: dict) -> list:
+    """The sidebar and the preview slide (item 24), and a narrow window folds the sidebar to a strip (item 32)."""
+    A, B = fx["A"], fx["B"]
+    wide, narrow = [{"op": "window", "width": w, "height": 900} for w in (1000, 860)]
+    return [
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "reduceMotion", "value": False},
+
+        {"op": "slide", "command": "toggleSidebar", "label": "the sidebar slides shut"},
+        {"op": "expect", "label": "and is hidden after", "sidebarShape": "hidden", "sidebarSaved": False},
+        {"op": "slide", "command": "toggleSidebar", "label": "it slides open", "shot": "panels-01-sidebar-half-way"},
+        {"op": "expect", "label": "whole again", "sidebarShape": "open", "sidebarSaved": True},
+        {"op": "slide", "command": "toggleSidebar", "again": 60, "label": "a 2nd click half way turns it round"},
+        {"op": "expect", "label": "open, as it was", "sidebarShape": "open"},
+        {"op": "slide", "command": "togglePreview", "label": "the preview slides open", "shot": "panels-02-preview-half-way"},
+        {"op": "expect", "label": "the preview is there", "preview": True},
+        {"op": "slide", "command": "togglePreview", "again": 60, "label": "the preview turns round too"},
+        {"op": "slide", "command": "togglePreview", "label": "and slides shut"},
+        {"op": "expect", "label": "the preview is gone", "preview": False},
+        {"op": "reduceMotion", "value": True},
+        {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: shut at once"},
+        {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: open at once"},
+        {"op": "slide", "command": "togglePreview", "moves": False, "label": "Reduce motion: the preview at once"},
+        {"op": "slide", "command": "togglePreview", "moves": False, "label": "and gone at once"},
+        {"op": "reduceMotion"},
+
+        wide,
+        {"op": "expect", "label": "1,000 pt wide: the whole sidebar", "sidebarShape": "open"},
+        narrow,
+        {"op": "expect", "label": "860 pt wide: a strip, both panes keep 400 pt, the choice stays saved",
+         "sidebarShape": "strip", "sidebarSaved": True, "paneAtLeast": 400},
+        *[s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "a11y", "label": f"the strip's button has a name and reads, {theme}", "names": ["Show Sidebar"]})],
+        {"op": "shots", "name": "panels-03-narrow"},
+        {"op": "strip", "press": True, "label": "a click on the strip's button"},
+        {"op": "expect", "label": "opens the sidebar in the narrow window", "sidebarShape": "open"},
+        {"op": "shots", "name": "panels-04-narrow-open"},
+        {"op": "bar", "id": "toggleSidebar", "label": "the top bar's Sidebar button"},
+        {"op": "expect", "label": "folds it again: still the person's sidebar", "sidebarShape": "strip", "sidebarSaved": True},
+        {"op": "command", "id": "focusFavourites"},
+        {"op": "expect", "label": "Go to Favourites opens it", "sidebarShape": "open"},
+        {"op": "key", "keys": "cmd+b"},
+        wide,
+        {"op": "expect", "label": "a wider window brings it back", "sidebarShape": "open"},
+        narrow,
+        {"op": "strip", "has": ["Show Sidebar", "Hide Sidebar"], "pick": "Hide Sidebar", "label": "right-click the strip > Hide Sidebar"},
+        {"op": "expect", "label": "no strip, and that is saved", "sidebarShape": "hidden", "sidebarSaved": False},
+        wide,
+        {"op": "expect", "label": "a wider window leaves it hidden", "sidebarShape": "hidden", "sidebarSaved": False},
+        {"op": "command", "id": "toggleSidebar"},
+        {"op": "reduceMotion", "value": False},
+        {"op": "expect", "label": "shown again", "sidebarShape": "open", "sidebarSaved": True},
+        {"op": "reduceMotion"},
+        {"op": "window", "width": 1400, "height": 900},
+    ]
+
+
 def a11y_suite(fx: dict) -> list:
     """Accessibility (SPEC 3.11, issue #77): in each view, sheet and panel, light and dark, every control has a name, every
     row says name, kind, size and date, every button takes the keyboard and shows its focus ring, and all text reads at
@@ -3675,6 +3736,7 @@ def suites(fx: dict) -> dict:
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
         "design": design_suite(fx),
+        "panels": panels_suite(fx),
         "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),

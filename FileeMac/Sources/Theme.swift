@@ -50,6 +50,8 @@ extension NSColor {
 enum Theme {
     static let bg = NSColor.pair("#ffffff", "#1e1e1e")
     static let surface = NSColor.pair("#f5f5f7", "#252527")
+    /// Over the sidebar's glass (SidebarPanel), under its text: neutral, never a tint.
+    static let sidebarVeil = NSColor.pair("#f5f5f799", "#25252799")
     static let surface2 = NSColor.pair("#ececef", "#2c2c2e")
     static let line = NSColor.pair("#e5e5ea", "#38383a")
     static let line2 = NSColor.pair("#d1d1d6", "#48484a")

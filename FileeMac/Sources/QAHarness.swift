@@ -2546,6 +2546,62 @@ final class QAHarness {
             record(step, ok: true, ["motion": Theme.motion])
             done()
 
+        case "slide":
+            // A command that opens or shuts the sidebar or the preview, with its slide as a person sees it (other steps move
+            // the panels at once). "again": ms after which the command runs a 2nd time, which turns the slide round.
+            // "moves" false: Reduce motion, so there at once. "shot": a picture of the window on its way.
+            let id = step["command"] as? String ?? "toggleSidebar"
+            func edge() -> CGFloat { id == "togglePreview" ? wc.qaPreviewEdge : wc.panesX }
+            let start = edge(), began = PanelSlides.now
+            var seen: [(ms: Double, x: CGFloat)] = [], turnedAt: CGFloat?, shot = step["shot"] as? String
+            let onFrame = wc.slides.onFrame
+            wc.slides.onFrame = {
+                onFrame?()
+                seen.append(((PanelSlides.now - began) * 1000, edge()))
+                if let name = shot, seen.count >= 2, abs(edge() - start) > 60 {
+                    shot = nil
+                    self.screenshot(name)
+                }
+            }
+            PanelSlides.qaSlides = true
+            wc.perform(id)
+            let first = edge()
+            if let ms = step["again"] as? Double {
+                DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000) {
+                    turnedAt = edge()
+                    self.wc.perform(id)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                PanelSlides.qaSlides = false
+                self.wc.slides.onFrame = onFrame
+                let end = edge(), moves = step["moves"] as? Bool ?? true
+                let between = seen.filter { abs($0.x - start) > 1 && (step["again"] != nil || abs($0.x - end) > 1) }
+                let last = seen.last?.ms ?? 0
+                var ok = shot == nil || step["shot"] == nil
+                if !moves {
+                    ok = ok && seen.isEmpty && abs(first - end) < 1 && abs(end - start) > 30
+                } else if step["again"] != nil {
+                    // Back where it started, never having reached the other end.
+                    ok = ok && !between.isEmpty && abs(end - start) < 1 && turnedAt.map { abs($0 - start) > 1 } == true && last < 700
+                } else {
+                    ok = ok && between.count >= 2 && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
+                }
+                self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
+                                           "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
+                done()
+            }
+
+        case "strip":
+            // The folded sidebar's strip: a click on its button ("press"), or its right-click menu ("pick", "has").
+            var ok = !wc.sidebarStrip.isHidden
+            if step["press"] as? Bool == true { wc.sidebarStrip.button.performClick(nil) }
+            let menu = wc.sidebarStrip.makeMenu()
+            if let has = step["has"] as? [String] { ok = ok && menu.items.map(\.title) == has && menu.items.allSatisfy { $0.image != nil } }
+            if let title = step["pick"] as? String { ok = pick(menu, title) && ok }
+            record(step, ok: ok)
+            done()
+
         case "a11y":
             // The accessibility check (AccessibilityAudit) over every Filee window on screen, in the theme that shows.
             // "names": controls that must be there by name; "atLeast": counts ({"file rows": 5}); "wait" ms first.
@@ -3438,7 +3494,17 @@ final class QAHarness {
         if let n = step["selectedCount"] as? Int { ok = ok && p.selectedItems.count == n }
         if step["selectedLast"] as? Bool == true { ok = ok && names(p.selectedItems) == [p.folderModel.visible.last?.name ?? "?"] }
         if let v = step["visible"] as? Int { ok = ok && p.folderModel.visible.count == v }
-        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebar.scroll.isHidden == !s }
+        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebarPanel.isHidden == !s }
+        // "sidebarShape": open, strip (a narrow window) or hidden, as drawn; "sidebarSaved": the person's choice, in state.json.
+        if let v = step["sidebarShape"] as? String {
+            ok = ok && wc.sidebarFold.shape.rawValue == v && wc.sidebarPanel.isHidden == (v != "open") && wc.sidebarStrip.isHidden == (v != "strip")
+                && wc.isOn("toggleSidebar") == (v == "open")
+        }
+        if let v = step["sidebarSaved"] as? Bool {
+            AppDelegate.shared.saveState()
+            ok = ok && AppDelegate.shared.state.sidebarVisible == v
+        }
+        if let v = step["paneAtLeast"] as? Double { ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.width >= v } }
         if let z = step["zoom"] as? Int {
             p.container.layoutSubtreeIfNeeded()
             ok = ok && Theme.zoomSteps == z && p.tabStrip.frame.height == Theme.tabHeight

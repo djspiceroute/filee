@@ -222,7 +222,7 @@ def tabs_suite(fx: dict) -> list:
     for theme in ("light", "dark"):
         steps += [{"op": "theme", "theme": theme, "quiet": True},
                   {"op": "tabClose", "label": f"2 tabs, {theme}", "screenshot": f"tabs-{theme}"}]
-    for p in (A + "/sub/deeper", fx["big"], fx["pics"], fx["branded"]):
+    for p in (A + "/sub/deeper", fx["big"], fx["pics"], fx.get("branded", "")):
         steps += tab(p)
     steps += [{"op": "expect", "label": "6 tabs, their names cut", "tabs": 6}, *every_zoom("6 tabs")]
     for theme in ("light", "dark"):

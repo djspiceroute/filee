@@ -106,6 +106,8 @@ final class PreviewPane: FlippedView {
 
     /// Hidden: the Quick Look view goes, with its memory.
     func setShown(_ shown: Bool) {
+        // Sliding in: "Select a file…" only once it's known that none is (`show` says so a moment later).
+        if shown && isHidden { placeholder.isHidden = true }
         isHidden = !shown
         if !shown {
             details.finishComment()

@@ -76,6 +76,8 @@ final class QAHarness {
 
     /// The clash sheets' answers, for sheets a `clash` step put up itself.
     private var qaClashAnswers: [[String: Any]] = []
+    /// The plain window under Filee's while a step tests the glass sidebar.
+    private var qaBehind: NSWindow?
     /// The menu of a transfer row, opened by the "rowMenu" step.
     private var qaRowMenu: NSMenu?
 
@@ -2560,7 +2562,7 @@ final class QAHarness {
                 seen.append(((PanelSlides.now - began) * 1000, edge()))
                 if let name = shot, seen.count >= 2, abs(edge() - start) > 60 {
                     shot = nil
-                    self.screenshot(name)
+                    self.screenshot(name, frame: true)
                 }
             }
             PanelSlides.qaSlides = true
@@ -2589,6 +2591,32 @@ final class QAHarness {
                 }
                 self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
                                            "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
+                done()
+            }
+
+        case "glass":
+            // The sidebar's glass ("on"), which other steps leave solid: their pictures can't draw it. "reduceTransparency"
+            // stands in for macOS's own switch. "behind": a plain window under Filee's (white, black or stripes), so a
+            // windowShot shows the worst a desktop picture can do. "isGlass": what must be there after.
+            if let on = step["on"] as? Bool { SidebarPanel.qaGlass = on }
+            if step.keys.contains("reduceTransparency") { SidebarPanel.qaReduceTransparency = step["reduceTransparency"] as? Bool }
+            let heldBefore = Double(AppDelegate.memoryHeld()) / 1_048_576, footBefore = Double(AppDelegate.memoryFootprint()) / 1_048_576
+            wc.sidebarPanel.refresh()
+            wc.layoutAll()
+            qaBehind?.orderOut(nil)
+            qaBehind = nil
+            if let what = step["behind"] as? String, let w = wc.window {
+                let under = NSWindow(contentRect: w.frame.insetBy(dx: -20, dy: -20), styleMask: [.borderless], backing: .buffered, defer: false)
+                under.isReleasedWhenClosed = false
+                under.contentView = QABackdrop(what)
+                under.order(.below, relativeTo: w.windowNumber)
+                qaBehind = under
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let glass = self.wc.sidebarPanel.isGlass, clear = self.wc.window?.isOpaque == false
+                let ok = (step["isGlass"] as? Bool).map { $0 == glass && $0 == clear } ?? true
+                self.record(step, ok: ok, ["glass": glass, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
+                                           "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
                 done()
             }
 
@@ -4052,6 +4080,25 @@ final class QAHarness {
         }
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: out.appendingPathComponent("\(name).png"))
+        }
+    }
+}
+
+/// White, black or stripes of strong colours: what shows through the glass sidebar in QA.
+private final class QABackdrop: NSView {
+    private let what: String
+    init(_ what: String) {
+        self.what = what
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        (what == "black" ? NSColor.black : .white).setFill()
+        bounds.fill()
+        guard what == "stripes" else { return }
+        for (i, c) in [NSColor.systemRed, .systemBlue, .black, .systemYellow, .systemGreen].enumerated() {
+            c.setFill()
+            NSRect(x: 0, y: CGFloat(i) * bounds.height / 5, width: bounds.width, height: bounds.height / 10).fill()
         }
     }
 }

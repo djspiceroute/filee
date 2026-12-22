@@ -518,7 +518,9 @@ def panels_suite(fx: dict) -> list:
         *[s for theme in ("light", "dark") for s in (
             {"op": "theme", "theme": theme, "quiet": True},
             {"op": "a11y", "label": f"the strip's button has a name and reads, {theme}", "names": ["Show Sidebar"]})],
+        {"op": "barLayout", "label": "the top bar at 860 pt: nothing cut, the rest in »"},
         {"op": "shots", "name": "panels-03-narrow"},
+        {"op": "windowShot", "name": "panels-03-narrow-window"},
         {"op": "strip", "press": True, "label": "a click on the strip's button"},
         {"op": "expect", "label": "opens the sidebar in the narrow window", "sidebarShape": "open"},
         {"op": "shots", "name": "panels-04-narrow-open"},
@@ -539,6 +541,32 @@ def panels_suite(fx: dict) -> list:
         {"op": "expect", "label": "shown again", "sidebarShape": "open", "sidebarSaved": True},
         {"op": "reduceMotion"},
         {"op": "window", "width": 1400, "height": 900},
+    ]
+
+
+def glass_suite(fx: dict) -> list:
+    """The glass sidebar (item 73): only the sidebar, solid under Reduce transparency, its memory. The windowShot pictures are
+    macOS's own, over a white, a black and a striped window: they need an unlocked screen, so this suite runs on a Mac."""
+    A, B = fx["A"], fx["B"]
+    return [
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "glass", "on": True, "reduceTransparency": False, "isGlass": True, "label": "the sidebar takes the glass"},
+        {"op": "wait", "ms": 2500},
+        {"op": "expect", "label": "memory under 125 MB with the glass sidebar", "memoryBelowMB": 125},
+        {"op": "glass", "reduceTransparency": True, "isGlass": False, "label": "Reduce transparency: solid, at once"},
+        {"op": "windowShot", "name": "glass-00-solid"},
+        {"op": "glass", "reduceTransparency": False, "isGlass": True, "label": "and glass again"},
+        *[s for theme in ("light", "dark") for behind in ("white", "black", "stripes") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "glass", "behind": behind, "isGlass": True, "label": f"glass over {behind}, {theme}"},
+            {"op": "windowShot", "name": f"glass-{theme}-{behind}"})],
+        {"op": "command", "id": "toggleSidebar"},
+        {"op": "expect", "label": "hidden", "sidebarShape": "hidden"},
+        {"op": "windowShot", "name": "glass-hidden"},
+        {"op": "command", "id": "toggleSidebar"},
+        {"op": "glass", "on": False, "isGlass": False, "label": "solid again"},
     ]
 
 
@@ -3690,6 +3718,7 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "cmd+5 goes back to the list", "view": "list"},
         ],
         "budgets": [
+            {"op": "glass", "on": True, "isGlass": True, "label": "with the glass sidebar on, as a person has it"},
             {"op": "navigate", "pane": 0, "path": big},
             {"op": "measure", "pane": 0, "query": "fl9"},
             {"op": "expect", "label": "10,000 files listed", "visible": 10000},
@@ -3737,6 +3766,7 @@ def suites(fx: dict) -> dict:
         "undo": undo_suite(fx),
         "design": design_suite(fx),
         "panels": panels_suite(fx),
+        "glass": glass_suite(fx),
         "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),

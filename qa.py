@@ -3693,6 +3693,7 @@ def shortcuts_suite(fx: dict) -> list:
     back to default, Undo, Restore Defaults, comments kept, disk reload, and Light/Dark screenshots."""
     A, B = fx["A"], fx["B"]
     comment = "// keep this hand-written comment"
+    rows = {"insideRows": "Keyboard Shortcuts"}
     move_to_trash, copy_to_other = ["File", "Move to Trash"], ["Edit", "Copy to"]
     no_undo = '[\n  { "key": "cmd+z", "command": "-undo" }\n]\n'
     trash_on_free_key = '[\n  { "key": "alt+cmd+y", "command": "trash" }\n]\n'
@@ -3812,14 +3813,15 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsList", "label": "a key a custom action has isn't shown in the menu", "text": "rename",
          "menuPath": ["File", "Rename…"], "menuKey": "", "screenshot": "shortcuts-shadowed"},
         # Accessibility (SPEC 3.11): a changed key with its reset button, a command without one, a key being recorded.
+        # The keys are in table rows, read inside for this window only: the other views aren't checked inside rows yet.
         {"op": "shortcutsList", "text": ""},
-        *audited("Keyboard Shortcuts", names=["Search keyboard shortcuts", "Keyboard shortcuts", "Key for Open"], atLeast={"buttons": 20}),
+        *audited("Keyboard Shortcuts", **rows, names=["Search keyboard shortcuts", "Keyboard shortcuts", "Key for Open"], atLeast={"buttons": 20}),
         {"op": "shortcutsList", "text": "rename"},
-        *audited("a changed key", names=["Key for Rename…", "Rename…: back to ⌘R"]),
+        *audited("a changed key", **rows, names=["Key for Rename…", "Rename…: back to ⌘R"]),
         {"op": "shortcutsList", "text": "new word"},
-        *audited("a command without a key", names=["Key for New Word Document"]),
+        *audited("a command without a key", **rows, names=["Key for New Word Document"]),
         {"op": "shortcutsRecord", "id": "newWordDoc", "recording": True, "screenshot": "shortcuts-recording"},
-        *audited("a key being recorded", names=["Key for New Word Document"]),
+        *audited("a key being recorded", **rows, names=["Key for New Word Document"]),
         {"op": "shortcutsRecord", "keys": "escape", "recording": False},
         {"op": "shortcutsList", "label": "the new file commands are in Files", "text": "files", "id": "newWordDoc", "keys": [], "countAtLeast": 20},
         {"op": "shortcutsClose"},

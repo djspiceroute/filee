@@ -17,54 +17,75 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The required status check (branch protection: "test"). Correctness only —
-  # no wall-clock performance budgets, which are tuned against Nic's own Mac
-  # and flake on a shared/noisier CI runner (see perf.yml).
-  test:
-    runs-on: macos-latest
+  # Picks what this change needs (qa_scope.py, qa_map.json; CLAUDE.md, "GitHub checks"), on Linux: seconds, and no wait
+  # for a Mac runner. A PR gets the suites its files map to; shared code, an unmapped file, a push to main and a run
+  # started by hand get every suite.
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.pick.outputs.build }}
+      suites: ${{ steps.pick.outputs.suites }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # A PR that only changes docs (Markdown, docs/, the README screenshots, the licences) passes at once: the build and
-      # tests below can't be affected, and a Mac runner is scarce. The job still runs and reports, because "test" is a
-      # required check (paths-ignore would leave it waiting forever). Pushes to main always run everything.
-      - name: Docs-only change?
-        id: scope
+      - name: Test the picker and its map
+        run: python3 qa_scope_test.py
+
+      - name: Pick the suites
+        id: pick
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          docs=false
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")
-            echo "$changed"
-            other=$(echo "$changed" | grep -vE '\.md$|^docs/|^assets/screenshots/|^LICENSE|^LICENSES/' || true)
-            if [ -n "$changed" ] && [ -z "$other" ]; then docs=true; fi
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            python3 qa_scope.py --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            python3 qa_scope.py --all
           fi
-          echo "docs=$docs" >> "$GITHUB_OUTPUT"
-          if [ "$docs" = true ]; then echo "Only docs changed: skipping the build and tests."; fi
+
+  # The required status check (branch protection: "test"). Correctness only —
+  # no wall-clock performance budgets, which are tuned against Nic's own Mac
+  # and flake on a shared/noisier CI runner (see perf.yml).
+  # It always runs and reports: GitHub counts a skipped required check as passed, so a failed scope job must fail here.
+  # A docs-only PR does nothing, on Linux.
+  test:
+    needs: scope
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.scope.outputs.build == 'false' && 'ubuntu-latest' || 'macos-latest' }}
+    steps:
+      - name: The suites were picked
+        if: needs.scope.result != 'success'
+        run: |
+          echo "::error::The scope job failed, so nothing says which tests to run."
+          exit 1
+
+      - uses: actions/checkout@v4
+        if: needs.scope.outputs.build != 'false'
 
       - name: Install dependencies
-        if: steps.scope.outputs.docs != 'true'
+        if: needs.scope.outputs.build != 'false'
         run: brew install xcodegen librsvg
 
       - name: Build and run FileeCore unit tests
-        if: steps.scope.outputs.docs != 'true'
+        if: needs.scope.outputs.build != 'false'
         run: ./build.sh --test
 
       # The release script: its Developer ID path with fake Apple tools, then a real ad hoc DMG of this build
       # (checks codesign's output, the hardened runtime and hdiutil on a real Mac).
       - name: Release script
-        if: steps.scope.outputs.docs != 'true'
+        if: needs.scope.outputs.build != 'false'
         run: |
           python3 release_test.py
           ./release.sh --skip-build
 
       - name: Run QA correctness suites
-        if: steps.scope.outputs.docs != 'true'
+        if: needs.scope.outputs.build != 'false'
+        env:
+          SUITES: ${{ needs.scope.outputs.suites }}
         run: |
-          for suite in browse filter ops rename sizes ux settings search budgets recovery queue clash verify quick cli appicon cloud info compare workspaces sorts menuicons; do
-            python3 qa.py --only "$suite"
-          done
+          if [ -z "$SUITES" ]; then echo "::error::No suites picked"; exit 1; fi
+          .github/qa_parallel.sh $SUITES

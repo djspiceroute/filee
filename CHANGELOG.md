@@ -19,6 +19,10 @@ this file is the human-readable summary of it.
   "Copy to Lisbon Offsite" instead of "Copy to Other Pane".
 - **Tidier right-click menus**: Group By shows once, New is only in the empty
   area's menu, and a separator sits before Delete Immediately.
+- **Faster GitHub checks**: a pull request runs the build, the unit tests and
+  only the QA suites its files map to (`qa_map.json`); shared or unmapped files
+  still run everything, and so does `main`. The suites now run 3 at a time.
+  Docs-only PRs no longer wait for a Mac.
 - **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
   in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
   "Old iCloud" with its date, and stays listed: it can hold files.

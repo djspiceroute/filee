@@ -111,8 +111,13 @@ final class PathCrumbs: NSView {
         arrange()
     }
 
+    /// The current folder's label is never narrower than this.
+    private static let leastCurrent: CGFloat = 30
+
     private func width(_ c: Crumb, current: Bool) -> CGFloat {
-        textWidth(c.title, font: current ? currentFont : font) + 2 * pad + (c.symbol == nil ? 0 : iconWidth + Theme.Space.xs)
+        let w = textWidth(c.title, font: current ? currentFont : font) + 2 * pad + (c.symbol == nil ? 0 : iconWidth + Theme.Space.xs)
+        // The least width counts when the path folds, else a 1-letter folder ("A") ran past the row's end and was cut.
+        return current ? max(Self.leastCurrent, w) : w
     }
 
     /// The room the path needs at its shortest: the root's icon, "…" and the current folder's whole name.
@@ -153,7 +158,7 @@ final class PathCrumbs: NSView {
         var x: CGFloat = 0
         for i in shown.indices {
             let current = i == shown.count - 1
-            let w = current ? max(30, min(width(shown[i], current: true), bounds.width - x)) : width(shown[i], current: false)
+            let w = current ? max(Self.leastCurrent, min(width(shown[i], current: true), bounds.width - x)) : width(shown[i], current: false)
             shown[i].rect = NSRect(x: x, y: 0, width: w, height: bounds.height)
             x += w + separatorWidth
         }

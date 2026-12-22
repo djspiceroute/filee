@@ -305,7 +305,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         guard let hit = qaSegments(id), hit.0.isEnabled(forSegment: hit.1) else { return nil }
         let (seg, i) = hit
         if qaShown(id) {
-            if seg.trackingMode == .selectAny { seg.setSelected(!seg.isSelected(forSegment: i), forSegment: i) }
+            // The button isn't turned over first, as a real click does: done from code, it left icons undrawn in the shots.
             seg.selectedSegment = i
             run(seg.group.items[i].id, in: seg, segment: i)
             return "bar"
@@ -366,8 +366,8 @@ final class TopBarSegments: NSSegmentedControl {
         super.init(frame: .zero)
         segmentCount = group.items.count
         switch group.style {
-        // Not .selectAny: a click on the lit view turned it off and on again, and its icon could go blank.
-        case .selectOne: trackingMode = .selectOne
+        // Not AppKit's .selectOne: it marks the view in grey, and on is the accent everywhere. `update` keeps 1 lit.
+        case .selectOne: trackingMode = .selectAny
         // A menu button stays lit while its menu narrows the listing; toggles show their on state.
         case .menu: trackingMode = .selectAny
         case .momentary: trackingMode = group.items.contains(where: \.toggle) ? .selectAny : .momentary

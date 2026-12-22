@@ -2721,10 +2721,10 @@ final class QAHarness {
             ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? fill : (p.container.tint?.soft ?? Theme.selectionInactive))
         }
         if let ids = step["barAccent"] as? [String] {
-            // Buttons that are on, in a capsule whose on colour is the row's accent.
+            // Buttons that are on, in a capsule that marks them in the row's accent (.selectOne would mark them grey).
             for id in ids {
                 guard let (seg, i) = wc.topBar.qaSegments(id) else { ok = false; continue }
-                ok = ok && seg.isSelected(forSegment: i)
+                ok = ok && seg.isSelected(forSegment: i) && seg.trackingMode == .selectAny
                     && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentFill) && seg.image(forSegment: i)?.isTemplate == true
             }
         }

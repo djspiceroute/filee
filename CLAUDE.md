@@ -1,6 +1,6 @@
 # CLAUDE.md - Filee
 
-Filee is Nic's native macOS file manager: it replaces Path Finder. `SPEC.md` is the source of truth for what it does and why. Read it before you change behaviour.
+Filee is DJ's fork of Nicolas Deville's native macOS file manager ([ndeville/filee](https://github.com/ndeville/filee), MIT): fast like the original, with Windows Explorer's mouse-first workflows on top. `SPEC.md` is the source of truth for what it does and why. Read it before you change behaviour.
 
 The repo is public. Personal paths, scripts and notes live in `.private/` and `CLAUDE.local.md`, both git-ignored. Read `CLAUDE.local.md` when it exists.
 
@@ -39,6 +39,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   FileeCore's TransferQueue: TransferLanes, PauseGate, TransferHistory),
                   FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
+                  FileView (what every view offers its pane), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
+                  SettingsWindow (⌘,: the sidebar of sections with search, every pane),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
                   kept in history as SearchSpec.historyKey),
@@ -80,7 +82,7 @@ benchmark.py      Filee vs Finder, Path Finder and ForkLift (launch, open a 10,0
 screenshots.py    README screenshots (assets/screenshots/, light and dark) and the header icon. Builds made-up projects in
                   /Users/Shared/Studio, runs the app read-only with the QA ops demoVolumes, capture and renderView (the type filter close-up, drawn at 3x), captures with
                   screencapture, deletes the folder. Run it again after a visible change.
-.private/         Git-ignored, never pushed: signing.env, Nic's action
+.private/         Git-ignored, never pushed: signing.env, personal action
                   scripts, the old history bundle, HANDOVER.md (fsearch research), references/.
 ```
 
@@ -120,22 +122,22 @@ cd FileeCore && swift test
 - Push every change: `git add -A && git commit && git push`. This fork's remote (`origin`): `github.com/djspiceroute/filee`. Upstream (`ndeville/filee`) is a separate remote, fetched but never pushed to — see "Syncing with upstream" below.
 - Run `swift test` and `python3 qa.py` before a commit. Both must pass.
 - Never point a QA run that writes at real folders. `qa.py` builds fixtures. For timing runs on real folders, set `FILEE_READONLY=1`.
-- QA runs in the background: it never activates Filee, keeps its window at 1400x900 (not resizable, so Amethyst doesn't tile it), drops real key presses, and uses a private pasteboard. Keep it that way: Nic works while QA runs.
-- Never navigate QA to `~/Downloads`, `~/Desktop` or `~/Documents`: macOS asks Nic for permission (TCC).
+- QA runs in the background: it never activates Filee, keeps its window at 1400x900 (not resizable, so Amethyst doesn't tile it), drops real key presses, and uses a private pasteboard. Keep it that way: DJ works while QA runs.
+- Never navigate QA to `~/Downloads`, `~/Desktop` or `~/Documents`: macOS asks DJ for permission (TCC).
 - `build.sh` reads the signing identity from `$FILEE_SIGN_IDENTITY` or `.private/signing.env`, so a fork signs with its own certificate. The identity isn't secret (every signed app shows it, `codesign -dv`), but it stays out of the code for that reason. What is secret: the certificate's private key, the Apple ID password and the notarisation credentials. Those never go anywhere near the repo.
 - Nothing personal in tracked files: no client or employer names, no personal folders or scripts as defaults, no brand logos. Those go in `~/.filee/` or `.private/`.
-- Screenshots come from `screenshots.py` only, never from Nic's real Filee: his folders, volumes and favourites must not show. The demo shows fake volumes (`demoVolumes`) for the same reason.
-- Nic's builds sign with his Developer ID (from `.private/signing.env`), hardened runtime, bundle id `com.nicolasdeville.filee`. A stable signature keeps the Files and Folders and Full Disk Access grants across rebuilds. If `build.sh` warns "ad-hoc signature" on Nic's Mac, stop: `.private/signing.env` is missing.
+- Screenshots come from `screenshots.py` only, never from DJ's real Filee: real folders, volumes and favourites must not show. The demo shows fake volumes (`demoVolumes`) for the same reason.
+- Builds sign with the identity in `.private/signing.env` when it's there (hardened runtime), else ad hoc. DJ's Mac has no `.private/signing.env` yet (22nd December 2026), so its builds are ad hoc: fine for QA and screenshots, but macOS may ask for folder access again after a rebuild. A stable signature keeps the Files and Folders grants. The bundle id is still upstream's `com.nicolasdeville.filee` (`project.yml`): changing it resets folder grants and the toolbar layout, so leave it unless builds are published.
 - The app icon is the Path chevrons on indigo (DJ, 20th December 2026, final): no edelweiss, no name, no NicAI layout. Don't redraw it. The title bar shows the same chevrons as a template symbol, not the icon.
 - Every configuration window or panel is resizable, scrolls instead of clipping, has a minimum size, and remembers its size in `state.json` (`panelSizes`, via `AppDelegate.panelSize` and `rememberPanelSize`). Settings lists its panes in a sidebar of sections with a search field (DJ, 21st December 2026: no toolbar tabs, which hid behind »); a new pane joins a group in `sectionGroups`.
-- ⌘H goes to the home folder, not Hide Filee (Nic's choice, 13th October 2026): the Hide menu item has no key.
-- ⌘↓ selects the last item (Nic's choice, 14th October 2026), not Open: ↩ opens.
-- ⌘O opens the path bar, like ⌘L and ⌘G (Nic, 27th October 2026): a folder path opens the folder, a file path selects the file in its folder. ↩ alone opens the selection.
-- ⌘I is Get Info (Nic, 24th October 2026). ⌃⌘I, the old key, still works.
-- ⌥⌘↑ shows the enclosing folder in the other pane (Nic, 15th October 2026). ⌥⌘← and ⌥⌘→ stay Collapse All and Expand All.
+- ⌘H goes to the home folder, not Hide Filee (kept from upstream, 13th October 2026): the Hide menu item has no key.
+- ⌘↓ selects the last item (kept from upstream, 14th October 2026), not Open: ↩ opens.
+- ⌘O opens the path bar, like ⌘L and ⌘G (kept from upstream, 27th October 2026): a folder path opens the folder, a file path selects the file in its folder. ↩ alone opens the selection.
+- ⌘I is Get Info (kept from upstream, 24th October 2026). ⌃⌘I, the old key, still works.
+- ⌥⌘↑ shows the enclosing folder in the other pane (kept from upstream, 15th October 2026). ⌥⌘← and ⌥⌘→ stay Collapse All and Expand All.
 - ⌘0 resets the zoom to the default size (`fontSize`, 14 pt). ⌘B, not ⌘0, toggles the sidebar. Tab names use the file list font and zoom with it.
-- Nic's global App Shortcuts: ⇧⌘F is Find, ⌥⌘F is Bring All to Front. Filee has neither menu item, so the key map gets both.
-- ⌘D and ⌘F are Copy and Paste through Nic's global App Shortcuts on the **Edit > Copy** and **Edit > Paste** menu titles. Never bind ⌘D or ⌘F in the key map, never rename those menu items.
+- ⇧⌘F adds or removes the folder in Favourites and ⌥⌘F goes to Favourites in the sidebar (kept from upstream, whose global App Shortcuts used those keys for Find and Bring All to Front: Filee has neither menu item, so they reach the key map).
+- ⌘D and ⌘F are Copy and Paste through upstream's global App Shortcuts (macOS System Settings > Keyboard > App Shortcuts; without them the 2 keys do nothing in Filee) on the **Edit > Copy** and **Edit > Paste** menu titles. Never bind ⌘D or ⌘F in the key map, never rename those menu items.
 
 ## Syncing with upstream
 
@@ -147,7 +149,7 @@ cd FileeCore && swift test
 - A clean merge doesn't prove the build still works: run `swift test` and `python3 qa.py` after every merge, same as any other commit. Regenerate the Xcode project (`build.sh` does this) rather than trusting a stale one — a merge can add source files `project.yml`'s globs don't yet cover.
 - The installed app doesn't update itself (no Sparkle, no notarisation yet): after a sync lands on `main`, `git pull && ./build.sh --test --install`.
 
-Agents (Claude Code, NicAI CC tasks) drive Filee through the `filee` CLI (`filee.py`, linked at `~/.local/bin/filee` by `build.sh --install`). Every command takes `--json` and prints 1 JSON document; errors carry `ok: false`, `error` and `hint`, with exit codes 1 (error), 2 (usage), 3 (refused) and 4 (Filee isn't running). Writes go through `filee://` URLs opened in the background with the running copy (`open -g -a`) and a request id, and the CLI confirms each one through `~/.filee/run/live.json`, which the app rewrites on every navigation, selection and transfer. Nothing comes to the front unless the command has `--show`.
+Agents (Claude Code and other scripts) drive Filee through the `filee` CLI (`filee.py`, linked at `~/.local/bin/filee` by `build.sh --install`). Every command takes `--json` and prints 1 JSON document; errors carry `ok: false`, `error` and `hint`, with exit codes 1 (error), 2 (usage), 3 (refused) and 4 (Filee isn't running). Writes go through `filee://` URLs opened in the background with the running copy (`open -g -a`) and a request id, and the CLI confirms each one through `~/.filee/run/live.json`, which the app rewrites on every navigation, selection and transfer. Nothing comes to the front unless the command has `--show`.
 
 ```bash
 filee describe --json                 # every command, with its effect (read or write)

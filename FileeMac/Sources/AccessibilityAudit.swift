@@ -63,6 +63,11 @@ struct AccessibilityAudit {
         return c == "NSToolbarView" || c.hasPrefix("NSCollectionView") && c.hasSuffix("SectionAccessibility") || c.hasPrefix("QL")
     }
 
+    /// A list's rows are AppKit's own elements, which answer nothing when asked their role this way: known by their class.
+    private static func isRow(_ o: NSObject) -> Bool {
+        role(o) == "AXRow" || ["NSTableRow", "NSOutlineRow"].contains(NSStringFromClass(type(of: o)))
+    }
+
     private mutating func tree(_ window: NSWindow) {
         var seen = Set<ObjectIdentifier>()
         func walk(_ o: NSObject, _ path: String, _ depth: Int) {
@@ -89,7 +94,7 @@ struct AccessibilityAudit {
             // The first rows of a long list stand for the rest: 10,000 of them would leave no room for the other views.
             var listed = 0
             for c in Self.ask(o, "accessibilityChildren") as? [NSObject] ?? [] {
-                if Self.role(c) == "AXRow" {
+                if Self.isRow(c) {
                     listed += 1
                     if listed > 100 { continue }
                 }

@@ -500,7 +500,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         compareBar.onOnly = { [weak self] on in self?.window.setCompareDifferencesOnly(on) }
         compareBar.onEnd = { [weak self] in self?.window.endCompare() }
         messageLabel.alignment = .center
-        messageLabel.maximumNumberOfLines = 6
+        messageLabel.maximumNumberOfLines = 10
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
         for (i, b) in messageButtons.enumerated() {
@@ -688,6 +688,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         return clipboardCache.count
     }
 
+    /// The height a message needs at this width. Laid out with TextKit: the label's own `cellSize` came out too short for
+    /// wrapped text with paragraph spacing, and the last line ended in "…".
+    private static func messageHeight(_ text: NSAttributedString, width: CGFloat, maxLines: Int) -> CGFloat {
+        let storage = NSTextStorage(attributedString: text)
+        let layout = NSLayoutManager()
+        let box = NSTextContainer(size: NSSize(width: width, height: 10_000))
+        box.lineFragmentPadding = 2   // a label's own inset on each side
+        box.maximumNumberOfLines = maxLines
+        layout.addTextContainer(box)
+        storage.addLayoutManager(layout)
+        return withExtendedLifetime(storage) {
+            layout.ensureLayout(for: box)
+            return ceil(layout.usedRect(for: box).height) + 6   // room for a label's slightly taller lines
+        }
+    }
+
     /// The pane macOS privacy refused (SPEC 3.6): "Filee can't see this folder yet", then a greyer, calm line.
     private static func refusedText(name: String) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
@@ -833,8 +849,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let messageW = max(0, b.width - 60)
         // As tall as its text in this width: a narrow pane wraps it, and the buttons go below it, never over it.
         var messageH: CGFloat = iconShown ? 42 : 60
-        if !messageLabel.isHidden, messageW > 0, let cell = messageLabel.cell {
-            messageH = max(messageH, ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: messageW, height: 10_000)).height))
+        if !messageLabel.isHidden, messageW > 0 {
+            messageH = max(messageH, Self.messageHeight(messageLabel.attributedStringValue, width: messageW,
+                                                        maxLines: messageLabel.maximumNumberOfLines))
         }
         messageLabel.frame = NSRect(x: 30, y: top + filterH + (iconShown ? 76 : 60), width: messageW, height: messageH)
         let buttonsY = max(top + filterH + 124, messageLabel.frame.maxY + 4)

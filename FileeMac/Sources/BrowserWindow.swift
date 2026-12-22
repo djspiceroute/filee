@@ -1848,14 +1848,13 @@ enum CutState {
     }
 }
 
-/// The pasteboard Filee writes to. QA uses a private one, so a test run never replaces Nic's clipboard, and 1 per suite
-/// (the name of its output folder), because CI runs suites side by side.
+/// The pasteboard Filee writes to. QA uses a private one, so a test run never replaces Nic's clipboard, and 1 per run
+/// (the path of its output folder): CI runs suites side by side, and 2 clones on 1 Mac can run the same suite at once.
 enum Clipboard {
     static var board: NSPasteboard {
         let env = ProcessInfo.processInfo.environment
         guard env["FILEE_QA"] != nil else { return .general }
-        let suite = ((env["FILEE_QA_OUT"] ?? "") as NSString).lastPathComponent
-        return NSPasteboard(name: .init("com.nicolasdeville.filee.qa." + suite))
+        return NSPasteboard(name: .init("com.nicolasdeville.filee.qa." + (env["FILEE_QA_OUT"] ?? "")))
     }
 }
 

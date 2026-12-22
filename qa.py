@@ -3145,6 +3145,7 @@ def suites(fx: dict) -> dict:
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
+        "menubar": menubar_suite(fx),
         "quick": quick_suite(fx),
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
@@ -4289,6 +4290,83 @@ def queue_suite(fx: dict) -> list:
         {"op": "wait", "ms": 800},
         {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": True}, "label": "Settings > Actions: both on by default"},
         {"op": "settingsShots", "pane": "actions", "name": "queue-07-settings"},
+    ]
+
+
+def menubar_suite(fx: dict) -> list:
+    """The menu bar icon of copies and moves (SPEC 5.7, item 66): there after 1 s, gone with the last transfer; its menu
+    with 1 transfer and with several, Pause, Resume, Cancel, Pause All, Show in Filee, and the switch off. The menu is
+    read and clicked without opening on screen. The icon itself is a real one, for the seconds this suite takes."""
+    A, B, pics = fx["A"], fx["B"], fx["pics"]
+    if not A:
+        return []
+    C = str(Path(A).parent / "C")
+    Path(C).mkdir(exist_ok=True)
+    long = Path(A).parent / ("A very long name " * 8 + "end.txt")
+    long.write_text("long", encoding="utf-8")
+    ms = 6000
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "queue", "disks": {A: "SSD-A", B: "SSD-B", pics: "SSD-P", C: "SSD-C"}, "jobs": 0},
+        {"op": "menuBar", "allow": True, "label": "nothing runs: no icon", "shown": False},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        {"op": "menuBar", "label": "a quick copy doesn't flash the icon", "shown": False},
+        {"op": "waitTransfers"},
+        {"op": "wait", "ms": 1300},
+        {"op": "menuBar", "label": "nor after it ended", "shown": False},
+
+        # 1 transfer: its commands sit right under it.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md", A + "/IMG01.png"], "into": B, "pauseMs": ms},
+        {"op": "wait", "ms": 1700},
+        {"op": "menuBar", "open": True, "label": "a longer copy shows it, with its commands", "shown": True, "paused": False,
+         "words": "Filee: 1 transfer, 0% done", "titles": ["Copy 2 items to B", "Pause", "Cancel", "Show in Filee"],
+         "details": ["0%"], "icons": True, "shot": "menubar-01-one"},
+        {"op": "menuBar", "press": ["Pause"], "label": "Pause: the open menu follows", "paused": True,
+         "titles": ["Copy 2 items to B", "Resume", "Cancel", "Show in Filee"], "details": ["Paused at 0%"]},
+        {"op": "queue", "label": "its row is paused too", "states": ["paused"]},
+        {"op": "wait", "ms": 700},
+        {"op": "menuBar", "label": "the icon says so", "words": "Filee: 1 transfer paused at 0%", "shot": "menubar-02-paused"},
+        {"op": "menuBar", "press": ["Resume"], "label": "Resume", "paused": False},
+        {"op": "queue", "states": ["running"], "label": "it runs again"},
+
+        # Several: a submenu each, then Pause All.
+        {"op": "startTransfer", "mode": "copy", "paths": [str(long)], "into": B, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [pics + "/photo-0.png", pics + "/photo-1.png"], "into": C, "pauseMs": ms},
+        {"op": "menuBar", "label": "3 transfers: a line and a submenu each", "words": "Filee: 3 transfers",
+         "titles": ["Copy 2 items to B", "Copy “A very long name", "Copy 2 items to C", "Pause All"],
+         "sub": ["Pause", "Cancel", "Show in Filee"], "details": ["%", "Waiting for its turn", "0%"], "icons": True,
+         "shot": "menubar-03-several"},
+        {"op": "menuBar", "press": ["Pause All"], "label": "Pause All", "paused": True,
+         "titles": ["Copy 2 items to B", "Copy “A very long name", "Copy 2 items to C", "Resume All"]},
+        {"op": "menuBar", "press": ["Resume All"], "label": "Resume All", "paused": False},
+        {"op": "menuBar", "press": ["Copy “A very long name", "Cancel"], "label": "Cancel 1 of them, from its submenu",
+         "titles": ["Copy 2 items to B", "Copy 2 items to C", "Pause All"]},
+        {"op": "waitTransfers", "ms": 60000},
+        {"op": "menuBar", "close": True, "label": "all done: the icon goes", "shown": False},
+        {"op": "expect", "label": "the others landed, the cancelled one didn't",
+         "exists": [B + "/beta.md", B + "/IMG01.png", C + "/photo-0.png", C + "/photo-1.png"], "missing": [B + "/" + long.name]},
+
+        # The window a copy started from is closed: Show in Filee puts its row in the one that's open.
+        {"op": "wait", "ms": 5600},
+        {"op": "menuBar", "orphan": {"paths": [A + "/IMG02.png"], "into": C, "pauseMs": ms}, "label": "a copy without a window"},
+        {"op": "queue", "label": "no row for it", "rows": 0, "jobs": 1},
+        {"op": "wait", "ms": 1700},
+        {"op": "menuBar", "open": True, "press": ["Show in Filee"], "close": True, "shown": True,
+         "label": "Show in Filee: its row is in this window", "rowTitles": ["Copying 1 of 1 to C"]},
+        {"op": "shots", "name": "menubar-04-show-in-filee"},
+        {"op": "queue", "press": "Pause", "row": 0, "label": "and its button works", "states": ["paused"]},
+        {"op": "queue", "press": "Resume", "row": 0, "states": ["running"]},
+
+        # Settings > Actions: off, the icon goes at once; on, it's back.
+        {"op": "settings", "set": {"menuBarTransfers": False}},
+        {"op": "menuBar", "label": "switched off: no icon while a copy runs", "shown": False},
+        {"op": "actionSwitches", "on": {"menuBarTransfers": False}, "label": "the switch follows settings.json"},
+        {"op": "settings", "set": {"menuBarTransfers": True}},
+        {"op": "menuBar", "label": "switched on: it's back", "shown": True},
+        {"op": "settingsShots", "pane": "actions", "name": "menubar-05-settings"},
+        {"op": "waitTransfers"},
+        {"op": "menuBar", "allow": False, "label": "gone at the end", "shown": False},
+        {"op": "expect", "label": "the copy without a window landed", "exists": [C + "/IMG02.png"]},
     ]
 
 

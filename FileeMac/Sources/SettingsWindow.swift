@@ -55,6 +55,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var clashDetailsSwitch: NSSwitch?
     private var transferQueueSwitch: NSSwitch?
     private var transferHistorySwitch: NSSwitch?
+    private var menuBarTransfersSwitch: NSSwitch?
     // Appearance pane
     private var fontNameField: NSTextField?
     private var fontSizeSlider: NSSlider?
@@ -249,6 +250,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         clashDetailsSwitch?.state = Theme.settings.clashSheetDetails ? .on : .off
         transferQueueSwitch?.state = Theme.settings.transferQueue ? .on : .off
         transferHistorySwitch?.state = Theme.settings.transferHistory ? .on : .off
+        menuBarTransfersSwitch?.state = Theme.settings.menuBarTransfers ? .on : .off
         fontNameField?.stringValue = Theme.settings.fontName
         fontSizeSlider?.doubleValue = Theme.settings.fontSize
         fontSizeValueLabel?.stringValue = "\(Int(Theme.settings.fontSize.rounded()))"
@@ -646,6 +648,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.transferHistory,
                 store: { self.transferHistorySwitch = $0 },
                 action: #selector(toggleTransferHistory(_:))),
+            labeledSwitch(
+                title: "Show transfers in the menu bar",
+                caption: "While copies and moves run, an icon in the menu bar fills with their progress, even with Filee "
+                    + "hidden. Its menu has Pause, Cancel and Show in Filee. It goes when they're done.",
+                initial: Theme.settings.menuBarTransfers,
+                store: { self.menuBarTransfersSwitch = $0 },
+                action: #selector(toggleMenuBarTransfers(_:))),
         ])
         panes["search"] = paneView(title: "Search", rows: [
             labeledPicker(
@@ -1440,6 +1449,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.transferHistory = sender.state == .on }
     }
 
+    @objc private func toggleMenuBarTransfers(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.menuBarTransfers = sender.state == .on }
+    }
+
     @objc private func toggleConnectToServer(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.connectToServer = sender.state == .on }
     }
@@ -2133,6 +2146,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "clashSheetDetails": return flip(clashDetailsSwitch)
         case "transferQueue": return flip(transferQueueSwitch)
         case "transferHistory": return flip(transferHistorySwitch)
+        case "menuBarTransfers": return flip(menuBarTransfersSwitch)
         case "sidebarWidth":
             guard let s = sidebarWidthSlider, let a = s.action, let n = value as? NSNumber else { return false }
             s.doubleValue = n.doubleValue
@@ -2425,7 +2439,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         var out: [String: Bool] = [:]
         for (k, s) in [("deleteImmediately", deleteNowSwitch), ("shareMenu", shareMenuSwitch), ("quickActions", quickActionsSwitch), ("connectToServer", connectServerSwitch),
                        ("transferRecovery", transferRecoverySwitch), ("safeQuit", safeQuitSwitch),
-                       ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch)] {
+                       ("transferQueue", transferQueueSwitch), ("transferHistory", transferHistorySwitch),
+                       ("menuBarTransfers", menuBarTransfersSwitch)] {
             if let s { out[k] = s.state == .on }
         }
         return out

@@ -8,6 +8,9 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Copies and moves in the menu bar**: while any runs, an icon shows the
+  progress of them all, even with Filee hidden. Its menu lists each one with
+  Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

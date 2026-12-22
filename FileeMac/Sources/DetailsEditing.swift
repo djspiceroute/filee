@@ -21,7 +21,11 @@ final class DetailMenuField: NSTextField {
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // The field itself, not its cell: VoiceOver reads a label's cell as plain text, with nothing to press.
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityChildren() -> [Any]? { [] }
     override func accessibilityRole() -> NSAccessibility.Role? { .popUpButton }
+    override func accessibilityValue() -> Any? { stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     override func accessibilityPerformPress() -> Bool {
         openMenu()
         return true

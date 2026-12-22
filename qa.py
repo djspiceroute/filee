@@ -3192,7 +3192,7 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsRecord", "label": "a click on Rename's key, then a free key (alt+cmd+k)", "id": "rename", "index": 0, "click": True,
          "keys": "alt+cmd+k", "recording": False, "statusContains": "Rename… is now ⌥⌘K"},
         {"op": "shortcutsList", "label": "Rename row shows new key and File menu updated", "id": "rename", "keys": ["⌥⌘K"],
-         "menuPath": ["File", "Rename…"], "menuKey": "alt+cmd+k"},
+         "menuPath": ["File", "Rename…"], "menuKey": "alt+cmd+k", "screenshot": "shortcuts-changed"},
         {"op": "shortcutsRecord", "label": "Move to Trash on another key", "id": "trash", "index": 0, "click": True,
          "keys": "ctrl+cmd+y", "recording": False, "statusContains": "⌃⌘Y"},
         {"op": "expect", "label": "the Trash button's tooltip follows", "barTips": {"trash": "(⌃⌘Y)"}},

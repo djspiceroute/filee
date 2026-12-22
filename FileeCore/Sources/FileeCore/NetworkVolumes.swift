@@ -55,10 +55,12 @@ public enum NetworkVolumes {
             }
             let next = at + "/" + step
             if mount(of: next, in: mounts)?.isNetwork == true {
-                // A local disk can be mounted inside a share.
+                // A local disk can be mounted inside a share: the mount table says so. Its links aren't followed, as the way
+                // to them goes through the share.
                 let whole = ([Substring(next)] + left.reversed()).joined(separator: "/")
-                if mount(of: whole, in: mounts)?.isNetwork == true { return true }
-            } else if links < 32, let target = link(next) {
+                return mount(of: whole, in: mounts)?.isNetwork == true
+            }
+            if links < 32, let target = link(next) {
                 links += 1
                 if target.hasPrefix("/") { at = "" }
                 left += steps(target)

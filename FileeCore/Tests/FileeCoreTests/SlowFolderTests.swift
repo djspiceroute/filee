@@ -10,7 +10,7 @@ final class SlowFolderTests: XCTestCase {
 
     private func network(_ path: String, _ links: [String: String] = [:]) -> Bool {
         NetworkVolumes.contains(path, in: mounts) { p in
-            XCTAssertFalse(p.hasPrefix("/Volumes/NAS"), "the drive itself is never asked: \(p)")
+            XCTAssertFalse(p == "/Volumes/NAS" || p.hasPrefix("/Volumes/NAS/"), "the drive itself is never asked: \(p)")
             return links[p]
         }
     }

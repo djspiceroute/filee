@@ -143,53 +143,53 @@ final class ClashSheet: NSObject {
         v.autoresizingMask = [.width]
         scroll.documentView = v
         panel.contentView = scroll
-        let w = Self.minSize.width
+        let w = Self.minSize.width, edge = Theme.Space.l, inner = w - 2 * edge
 
-        let title = label(Self.title(clash), size: 15, weight: .bold, color: Theme.fg)
-        title.frame = NSRect(x: 20, y: 16, width: w - 40, height: 20)
+        let title = label(Self.title(clash), size: .title, weight: .bold, color: Theme.fg)
+        title.frame = NSRect(x: edge, y: edge, width: inner, height: 20)
         title.autoresizingMask = [.width]
         title.setAccessibilityRole(.staticText)
         labels["title"] = title
         let from = ((clash.source.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
         let sub = label("\(mode == .copy ? "Copying" : "Moving") from \(from.singleLine). \(Self.replaceNote(clash))",
-                        size: 12, color: Theme.muted)
-        sub.frame = NSRect(x: 20, y: 40, width: w - 40, height: 16)
+                        size: .body, color: Theme.muted)
+        sub.frame = NSRect(x: edge, y: 40, width: inner, height: 16)
         sub.autoresizingMask = [.width]
         labels["subtitle"] = sub
         v.addSubview(title)
         v.addSubview(sub)
 
-        let gap: CGFloat = 12
-        let cardW = (w - 40 - gap) / 2
+        let gap = Theme.Space.m, pad = Theme.Space.m
+        let cardW = (inner - gap) / 2, beside = pad + 64 + pad
         for (i, side) in [clash.source, clash.target].enumerated() {
             let isSource = i == 0
-            let card = ClashCard(frame: NSRect(x: 20 + CGFloat(i) * (cardW + gap), y: 68, width: cardW, height: 150))
+            let card = ClashCard(frame: NSRect(x: edge + CGFloat(i) * (cardW + gap), y: 68, width: cardW, height: 150))
             card.newer = isSource ? clash.sourceIsNewer == true : clash.sourceIsNewer == false
             card.autoresizingMask = i == 0 ? [.width, .maxXMargin] : [.width, .minXMargin]
             let key = isSource ? "source" : "target"
-            let thumb = NSImageView(frame: NSRect(x: 12, y: 12, width: 64, height: 64))
+            let thumb = NSImageView(frame: NSRect(x: pad, y: pad, width: 64, height: 64))
             thumb.imageScaling = .scaleProportionallyUpOrDown
             thumb.image = Icons.small(NSWorkspace.shared.icon(forFile: side.path))
             thumb.setAccessibilityLabel("Preview of the one \(isSource ? verb : "there")")
             thumbs.append(thumb)
-            let badgeLabel = label(badge(source: isSource), size: 10.5, weight: .semibold, color: card.newer ? Theme.accentText : Theme.muted)
-            badgeLabel.frame = NSRect(x: 88, y: 12, width: cardW - 100, height: 14)
+            let badgeLabel = label(badge(source: isSource), size: .caption, weight: .semibold, color: card.newer ? Theme.accentText : Theme.muted)
+            badgeLabel.frame = NSRect(x: beside, y: pad, width: cardW - beside - pad, height: 14)
             badgeLabel.autoresizingMask = [.width]
-            let name = label(clash.name.singleLine, size: 13, weight: .semibold, color: Theme.fg)
-            name.frame = NSRect(x: 88, y: 30, width: cardW - 100, height: 18)
+            let name = label(clash.name.singleLine, size: .control, weight: .semibold, color: Theme.fg)
+            name.frame = NSRect(x: beside, y: 30, width: cardW - beside - pad, height: 18)
             name.autoresizingMask = [.width]
             let d = Self.details(side)
-            let kind = label(d.kind, size: 12, color: Theme.fg2)
-            kind.frame = NSRect(x: 88, y: 52, width: cardW - 100, height: 16)
+            let kind = label(d.kind, size: .body, color: Theme.fg2)
+            kind.frame = NSRect(x: beside, y: 52, width: cardW - beside - pad, height: 16)
             kind.autoresizingMask = [.width]
-            let date = label("Modified \(d.date)", size: 12, color: Theme.fg2)
-            date.frame = NSRect(x: 12, y: 92, width: cardW - 24, height: 16)
+            let date = label("Modified \(d.date)", size: .body, color: Theme.fg2)
+            date.frame = NSRect(x: pad, y: 92, width: cardW - 2 * pad, height: 16)
             date.autoresizingMask = [.width]
-            let size = label(d.size, size: 12, color: Theme.fg2)
-            size.frame = NSRect(x: 12, y: 112, width: cardW - 24, height: 16)
+            let size = label(d.size, size: .body, color: Theme.fg2)
+            size.frame = NSRect(x: pad, y: 112, width: cardW - 2 * pad, height: 16)
             size.autoresizingMask = [.width]
-            let path = label((side.path as NSString).abbreviatingWithTildeInPath.singleLine, size: 10.5, color: Theme.muted)
-            path.frame = NSRect(x: 12, y: 130, width: cardW - 24, height: 14)
+            let path = label((side.path as NSString).abbreviatingWithTildeInPath.singleLine, size: .caption, color: Theme.muted)
+            path.frame = NSRect(x: pad, y: 130, width: cardW - 2 * pad, height: 14)
             path.autoresizingMask = [.width]
             for s in [thumb, badgeLabel, name, kind, date, size, path] as [NSView] { card.addSubview(s) }
             labels["\(key)Badge"] = badgeLabel
@@ -203,13 +203,13 @@ final class ClashSheet: NSObject {
         }
 
         applyBox.title = applyTitle
-        applyBox.frame = NSRect(x: 20, y: 236, width: w - 40, height: 20)
+        applyBox.frame = NSRect(x: edge, y: 236, width: inner, height: 20)
         applyBox.autoresizingMask = [.width]
         // Only when there is something else it would answer.
         applyBox.isHidden = !Self.showsApplyBox(clash)
         v.addSubview(applyBox)
         if let text = clash.folderNote {
-            let note = ClashNote(text, frame: NSRect(x: 20, y: applyBox.isHidden ? 230 : 264, width: w - 40, height: Self.noteHeight))
+            let note = ClashNote(text, frame: NSRect(x: edge, y: applyBox.isHidden ? 230 : 264, width: inner, height: Self.noteHeight))
             note.autoresizingMask = [.width]
             labels["note"] = note.text
             v.addSubview(note)
@@ -219,12 +219,12 @@ final class ClashSheet: NSObject {
 
         let stop = NSButton(title: "Stop", target: self, action: #selector(press(_:)))
         stop.keyEquivalent = "\u{1b}"
-        stop.frame = NSRect(x: 20, y: buttonY, width: 84, height: 30)
+        stop.frame = NSRect(x: edge, y: buttonY, width: 84, height: 30)
         stop.toolTip = tooltip(.stop)
         stop.autoresizingMask = [.maxXMargin]
         buttons.append((.stop, stop))
         v.addSubview(stop)
-        var x = w - 20
+        var x = w - edge
         for (c, t) in choices.reversed() {
             let b = NSButton(title: t, target: self, action: #selector(press(_:)))
             b.bezelStyle = .rounded
@@ -232,7 +232,7 @@ final class ClashSheet: NSObject {
             let bw = max(84, b.frame.width + 8)
             x -= bw
             b.frame = NSRect(x: x, y: buttonY, width: bw, height: 30)
-            x -= 8
+            x -= Theme.Space.s
             b.toolTip = tooltip(c)
             b.autoresizingMask = [.minXMargin]
             // ↩ is Keep Both: nothing is lost whatever was chosen without reading.
@@ -324,12 +324,12 @@ private final class ClashNote: FlippedView {
         super.init(frame: frame)
         wantsLayer = true
         text.isSelectable = false
-        text.font = Theme.ui(11.5)
+        text.font = Theme.ui(.caption)
         text.textColor = Theme.fg
         text.maximumNumberOfLines = 0
-        text.frame = NSRect(x: 32, y: 6, width: frame.width - 42, height: frame.height - 10)
+        text.frame = NSRect(x: Theme.Space.m + 15 + Theme.Space.xs, y: 6, width: frame.width - 2 * Theme.Space.m - 15 - Theme.Space.xs, height: frame.height - 10)
         text.autoresizingMask = [.width]
-        let icon = NSImageView(frame: NSRect(x: 10, y: 7, width: 15, height: 15))
+        let icon = NSImageView(frame: NSRect(x: Theme.Space.m, y: 7, width: 15, height: 15))
         icon.image = Icons.symbol("exclamationmark.triangle", size: 15)
         icon.contentTintColor = Theme.warning
         icon.setAccessibilityElement(false)
@@ -345,7 +345,7 @@ private final class ClashNote: FlippedView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = Theme.warning.withAlphaComponent(0.12).cgColor
         }
-        layer?.cornerRadius = Theme.radius(6)
+        layer?.cornerRadius = Theme.radius(.medium)
     }
 }
 
@@ -369,6 +369,6 @@ private final class ClashCard: FlippedView {
             layer?.borderColor = (newer ? Theme.accent : Theme.line).cgColor
         }
         layer?.borderWidth = newer ? 1.5 : 1
-        layer?.cornerRadius = Theme.radius(8)
+        layer?.cornerRadius = Theme.radius(.medium)
     }
 }

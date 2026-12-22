@@ -164,6 +164,37 @@ def preview_suite(fx: dict) -> list:
     return steps
 
 
+def design_suite(fx: dict) -> list:
+    """The design rules (SPEC 3): every label at a shared text size, motion by kind and none under Reduce motion, each main
+    view drawn in light and dark. design_test.py checks the code for numbers typed by hand."""
+    A, B = fx["A"], fx["B"]
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "reduceMotion", "value": False},
+        {"op": "design", "label": "the window's labels are at the shared sizes, motion takes its kind's time", "motion": True},
+        {"op": "reduceMotion", "value": True},
+        {"op": "design", "label": "no motion under Reduce motion", "motion": False},
+        {"op": "reduceMotion"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "command", "id": "info"},
+        {"op": "wait", "ms": 400},
+        {"op": "design", "label": "with Get Info open too"},
+    ]
+    for theme in ("light", "dark"):
+        steps += [
+            {"op": "theme", "theme": theme, "quiet": True},
+            *[s for view in ("List", "Columns", "Thumbnails") for s in (
+                {"op": "command", "id": f"view{view}"},
+                {"op": "wait", "ms": 400},
+                {"op": "design", "label": f"{view.lower()} view, {theme}"},
+                {"op": "screenshot", "name": f"design-{view.lower()}-{theme}"})],
+            {"op": "command", "id": "viewList"},
+            {"op": "palette", "screenshot": f"design-palette-{theme}", "shortcutsFit": True, "label": f"the command palette, {theme}"},
+        ]
+    return steps
+
+
 def undo_suite(fx: dict) -> list:
     """Undo belongs to its own message: a copy's is on its row, a message about something else never offers it, and it
     goes once it would undo another step. A row shows its Undo for 5 s: no slow step between a copy and its checks."""
@@ -2833,6 +2864,7 @@ def suites(fx: dict) -> dict:
         "cloud": cloud_suite(fx),
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
+        "design": design_suite(fx),
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
     }

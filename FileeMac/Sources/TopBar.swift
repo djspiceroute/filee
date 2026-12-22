@@ -420,8 +420,8 @@ final class TopBarSegments: NSSegmentedControl {
 /// (no glass); a drag on it moves the window. The copy button copies the full path.
 final class TopBarTitle: NSView {
     let logo = NSImageView()
-    let name = label("", size: 13, weight: .bold, color: Theme.fg)
-    let path = label("", size: 11, color: Theme.muted)
+    let name = label("", size: .control, weight: .bold, color: Theme.fg)
+    let path = label("", size: .caption, color: Theme.muted)
     let copyButton = TopBarTitleButton(symbol: "doc.on.doc", tip: "Copy the full path")
     static let width: CGFloat = 240
 
@@ -438,8 +438,8 @@ final class TopBarTitle: NSView {
             l.lineBreakMode = .byTruncatingMiddle
             l.cell?.truncatesLastVisibleLine = true
         }
-        name.font = Theme.ui(13, weight: .bold)
-        path.font = Theme.ui(11)
+        name.font = Theme.ui(.control, weight: .bold)
+        path.font = Theme.ui(.caption)
         copyButton.contentTintColor = .secondaryLabelColor
         for v in [logo, name, path, copyButton] as [NSView] { addSubview(v) }
         translatesAutoresizingMaskIntoConstraints = false
@@ -469,9 +469,9 @@ final class TopBarTitle: NSView {
         super.layout()
         let h = bounds.height
         logo.frame = NSRect(x: 0, y: ((h - 22) / 2).rounded(), width: 22, height: 22)
-        let x = logo.frame.maxX + 8
+        let x = logo.frame.maxX + Theme.Space.s
         copyButton.frame = NSRect(x: bounds.width - 20, y: ((h - 18) / 2).rounded(), width: 18, height: 18)
-        let tw = copyButton.frame.minX - 4 - x
+        let tw = copyButton.frame.minX - Theme.Space.xs - x
         // Flipped: false. Name on top, path under it.
         name.frame = NSRect(x: x, y: h / 2, width: tw, height: 17)
         path.frame = NSRect(x: x, y: h / 2 - 15, width: tw, height: 14)

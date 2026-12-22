@@ -6,7 +6,7 @@
     "The build, the unit tests, the release script and the `always` suites run for every code change."
   ],
   "full": ["browse", "filter", "ops", "rename", "sizes", "ux", "settings", "search", "budgets", "recovery", "queue", "clash",
-           "verify", "quick", "cli", "appicon", "cloud", "info", "compare", "workspaces", "sorts", "menuicons", "undo", "preview"],
+           "verify", "quick", "cli", "appicon", "cloud", "info", "compare", "workspaces", "sorts", "menuicons", "undo", "preview", "design"],
   "always": ["filter", "budgets"],
   "mac_only": ["colours", "panes", "zip", "icons", "topbar", "actions", "menus", "macos27", "macos27-fallback", "navigation",
                "select", "groups", "access", "worst"],
@@ -17,6 +17,7 @@
     "FileeCore/Tests/*": [],
     "release.sh": [],
     "release_test.py": [],
+    "design_test.py": [],
     "icons.py": [],
     "filee.py": ["cli"],
     "app_icon.py": ["appicon"],

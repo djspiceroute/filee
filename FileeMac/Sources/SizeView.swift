@@ -62,7 +62,7 @@ final class SizeBarCellView: NSTableCellView {
     override func draw(_ dirtyRect: NSRect) {
         let h = max(4, (bounds.height * 0.36).rounded())
         let track = NSRect(x: 4, y: (bounds.height - h) / 2, width: max(0, bounds.width - 8), height: h)
-        let r = min(h / 2, Theme.radius(3))
+        let r = min(h / 2, Theme.radius(.small))
         let emphasized = backgroundStyle == .emphasized
         (emphasized ? NSColor.white.withAlphaComponent(0.25) : Theme.line).setFill()
         NSBezierPath(roundedRect: track, xRadius: r, yRadius: r).fill()
@@ -106,7 +106,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     }
 
     let container = FlippedView()
-    let status = label("", size: 12, color: Theme.muted)
+    let status = label("", size: .body, color: Theme.muted)
     let scroll = NSScrollView()
     let table = SizeTableView()
     weak var delegate: FileViewDelegate?
@@ -200,8 +200,8 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
 
     private func layout() {
         let b = container.bounds
-        let h = ceil(status.intrinsicContentSize.height) + 8
-        status.frame = NSRect(x: 12, y: 4, width: max(0, b.width - 24), height: h - 8)
+        let h = ceil(status.intrinsicContentSize.height) + 2 * Theme.Space.xs
+        status.frame = NSRect(x: Theme.Space.m, y: Theme.Space.xs, width: max(0, b.width - 2 * Theme.Space.m), height: h - 2 * Theme.Space.xs)
         scroll.frame = NSRect(x: 0, y: h, width: b.width, height: max(0, b.height - h))
         table.sizeToFit()
     }

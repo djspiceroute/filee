@@ -13,9 +13,9 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     private let field2 = NSTextField()
     private let regexBox = NSButton(checkboxWithTitle: "Regex", target: nil, action: nil)
     private let caseBox = NSButton(checkboxWithTitle: "Case sensitive", target: nil, action: nil)
-    private let help = label("", size: 11.5, color: Theme.muted)
+    private let help = label("", size: .caption, color: Theme.muted)
     private let table = NSTableView()
-    private let summary = label("", size: 12, color: Theme.fg2)
+    private let summary = label("", size: .body, color: Theme.fg2)
     private let renameButton = NSButton(title: "Rename", target: nil, action: nil)
     private var plan = RenamePlan(entries: [])
     private var dates: [String: Date?] = [:]
@@ -58,25 +58,27 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
     private func build() {
         let v = FlippedView(frame: sheet.contentRect(forFrameRect: sheet.frame))
         sheet.contentView = v
-        let title = label("Rename \(Format.items(paths.count))", size: 15, weight: .bold, color: Theme.fg)
-        title.frame = NSRect(x: 20, y: 16, width: 500, height: 20)
+        let edge = Theme.Space.l, gap = Theme.Space.s, w = v.bounds.width
+        let fieldX = edge + 220 + gap, fieldW = (w - edge - gap - fieldX) / 2
+        let title = label("Rename \(Format.items(paths.count))", size: .title, weight: .bold, color: Theme.fg)
+        title.frame = NSRect(x: edge, y: edge, width: 500, height: 20)
         modePopup.addItems(withTitles: Self.modes)
         modePopup.target = self
         modePopup.action = #selector(modeChanged)
-        modePopup.frame = NSRect(x: 20, y: 48, width: 220, height: 26)
-        field1.frame = NSRect(x: 250, y: 49, width: 240, height: 24)
-        field2.frame = NSRect(x: 500, y: 49, width: 240, height: 24)
+        modePopup.frame = NSRect(x: edge, y: 48, width: 220, height: 26)
+        field1.frame = NSRect(x: fieldX, y: 49, width: fieldW, height: 24)
+        field2.frame = NSRect(x: fieldX + fieldW + gap, y: 49, width: fieldW, height: 24)
         for f in [field1, field2] {
             f.delegate = self
-            f.font = Theme.ui(13)
+            f.font = Theme.ui(.control)
         }
         regexBox.target = self
         regexBox.action = #selector(optionChanged)
         caseBox.target = self
         caseBox.action = #selector(optionChanged)
-        regexBox.frame = NSRect(x: 250, y: 80, width: 80, height: 20)
-        caseBox.frame = NSRect(x: 330, y: 80, width: 140, height: 20)
-        help.frame = NSRect(x: 20, y: 104, width: 720, height: 32)
+        regexBox.frame = NSRect(x: fieldX, y: 80, width: 80, height: 20)
+        caseBox.frame = NSRect(x: fieldX + 80 + gap, y: 80, width: 140, height: 20)
+        help.frame = NSRect(x: edge, y: 104, width: w - 2 * edge, height: 32)
         help.maximumNumberOfLines = 2
         help.lineBreakMode = .byWordWrapping
 
@@ -90,18 +92,18 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         table.delegate = self
         table.rowHeight = 22
         table.usesAlternatingRowBackgroundColors = true
-        let scroll = NSScrollView(frame: NSRect(x: 20, y: 142, width: 720, height: 310))
+        let scroll = NSScrollView(frame: NSRect(x: edge, y: 142, width: w - 2 * edge, height: 310))
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        summary.frame = NSRect(x: 20, y: 470, width: 440, height: 18)
+        summary.frame = NSRect(x: edge, y: 470, width: 440, height: 18)
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel))
         cancel.keyEquivalent = "\u{1b}"
-        cancel.frame = NSRect(x: 540, y: 464, width: 96, height: 30)
+        cancel.frame = NSRect(x: w - edge - 2 * 96 - gap, y: 464, width: 96, height: 30)
         renameButton.target = self
         renameButton.action = #selector(apply)
         renameButton.keyEquivalent = "\r"
-        renameButton.frame = NSRect(x: 644, y: 464, width: 96, height: 30)
+        renameButton.frame = NSRect(x: w - edge - 96, y: 464, width: 96, height: 30)
         // The content view is flipped: .maxYMargin keeps a view at the top, .minYMargin at the bottom.
         v.autoresizingMask = [.width, .height]
         for top in [title, modePopup, field1, field2, regexBox, caseBox] as [NSView] { top.autoresizingMask = [.maxYMargin] }
@@ -181,7 +183,7 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         let isNew = tableColumn?.identifier.rawValue == "new"
         var text = isNew ? e.newName : e.oldName
         if isNew, let p = e.problem { text += "   ⚠ \(p)" }
-        let l = label(text, size: 12.5, color: isNew ? (e.problem != nil ? Theme.dangerText : (e.newName != e.oldName ? Theme.fg : Theme.muted)) : Theme.fg2)
+        let l = label(text, size: .control, color: isNew ? (e.problem != nil ? Theme.dangerText : (e.newName != e.oldName ? Theme.fg : Theme.muted)) : Theme.fg2)
         l.lineBreakMode = .byTruncatingMiddle
         // The cell starts at the column's width and the label tracks it: widening the sheet shows more of each name.
         let width = tableColumn?.width ?? 300

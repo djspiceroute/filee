@@ -13,9 +13,9 @@ extension Theme {
         static let s: CGFloat = 8
         /// Inside a card, a bar or a pane's edge.
         static let m: CGFloat = 12
-        /// Between groups.
+        /// Between groups, and a sheet's margin.
         static let l: CGFloat = 16
-        /// A window's or a sheet's margin.
+        /// A Settings page's margin, and around a pane's message.
         static let xl: CGFloat = 24
     }
 
@@ -58,13 +58,16 @@ extension Theme {
     }
 
     /// The interface font at one of the sizes.
-    static func ui(_ size: TextSize, weight: NSFont.Weight = .regular) -> NSFont { ui(size.rawValue, weight: weight) }
+    static func ui(_ size: TextSize, weight: NSFont.Weight = .regular) -> NSFont { ui(points: size.rawValue, weight: weight) }
 
     /// The fixed-width font at one of the sizes.
-    static func mono(_ size: TextSize) -> NSFont { mono(size.rawValue) }
+    static func mono(_ size: TextSize) -> NSFont { .monospacedSystemFont(ofSize: size.rawValue, weight: .regular) }
+
+    /// The system font at one of the sizes: Settings and small standard controls, which use macOS's own look.
+    static func system(_ size: TextSize, weight: NSFont.Weight = .regular) -> NSFont { .systemFont(ofSize: size.rawValue, weight: weight) }
 
     /// A corner radius, scaled by settings.json "cornerRadius" (0 draws square corners).
-    static func radius(_ corner: Corner) -> CGFloat { radius(corner.rawValue) }
+    static func radius(_ corner: Corner) -> CGFloat { corner.rawValue * CGFloat(settings.cornerRadius) / 4 }
 
     /// How long this change takes now: 0 with calm motion off or under Reduce motion.
     static func duration(_ kind: Motion) -> TimeInterval { motion ? kind.rawValue : 0 }
@@ -81,6 +84,6 @@ extension Theme {
 }
 
 /// A label at one of the design rules' text sizes.
-func label(_ text: String, size: Theme.TextSize, weight: NSFont.Weight = .regular, color: NSColor = Theme.fg2) -> NSTextField {
-    label(text, size: size.rawValue, weight: weight, color: color)
+func label(_ text: String, size: Theme.TextSize = .body, weight: NSFont.Weight = .regular, color: NSColor = Theme.fg2) -> NSTextField {
+    label(text, points: size.rawValue, weight: weight, color: color)
 }

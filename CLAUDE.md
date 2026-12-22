@@ -23,6 +23,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
+                  Design (SPEC 3, Design rules: Theme.Space, TextSize, Corner, Motion; every fixed size in a view comes from here),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
                   TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
@@ -105,6 +106,7 @@ comes from `volumeIcons` in `settings.json`.
 ./release.sh --check      # what's set up for a notarised release (identity, notary profile); changes nothing
 python3 qa_scope.py       # the QA suites this branch needs, and why; --all for every CI suite (see "GitHub checks")
 python3 qa_scope_test.py  # tests of the picker and of qa_map.json (1 s)
+python3 design_test.py    # the design rules in the code (1 s, no Mac needed)
 python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
@@ -113,6 +115,7 @@ python3 qa.py --only quick  # Quick Actions: which show for which files, each ac
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
 python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
+python3 qa.py --only design # design rules: labels at the shared sizes, motion under Reduce motion, the main views in light and dark
 python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks

@@ -112,7 +112,7 @@ final class PathCrumbs: NSView {
     }
 
     private func width(_ c: Crumb, current: Bool) -> CGFloat {
-        textWidth(c.title, font: current ? currentFont : font) + 2 * pad + (c.symbol == nil ? 0 : iconWidth + 3)
+        textWidth(c.title, font: current ? currentFont : font) + 2 * pad + (c.symbol == nil ? 0 : iconWidth + Theme.Space.xs)
     }
 
     /// The room the path needs at its shortest: the root's icon, "…" and the current folder's whole name.
@@ -187,23 +187,23 @@ final class PathCrumbs: NSView {
                 // The current folder, as a selected row: the accent in the active pane, grey in the other.
                 let tint = paneTint
                 (active ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)).setFill()
-                NSBezierPath(roundedRect: box, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
+                NSBezierPath(roundedRect: box, xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
             } else if i == dropIndex {
                 Theme.accentSoft.setFill()
                 Theme.accent.setStroke()
-                let p = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.radius(), yRadius: Theme.radius())
+                let p = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small))
                 p.fill()
                 p.stroke()
             } else if i == hover, !current {
                 Theme.surface2.setFill()
-                NSBezierPath(roundedRect: box, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
+                NSBezierPath(roundedRect: box, xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
             }
             var x = c.rect.minX + pad
             if let s = c.symbol, let img = icon(s) {
                 let size = img.size
                 img.draw(in: NSRect(x: x + (iconWidth - size.width) / 2, y: ((bounds.height - size.height) / 2).rounded(),
                                     width: size.width, height: size.height))
-                x += iconWidth + 3
+                x += iconWidth + Theme.Space.xs
             }
             let color = current && i != dropIndex ? (active ? Theme.accentFillText : Theme.fg) : (i == hover || i == dropIndex ? Theme.fg : Theme.muted)
             let text = NSAttributedString(string: c.title, attributes: [.font: current ? currentFont : font, .foregroundColor: color, .paragraphStyle: para])
@@ -213,7 +213,7 @@ final class PathCrumbs: NSView {
                 let lit = menusOn && (i == hoverSeparator || i == openSeparator)
                 if lit {
                     Theme.surface2.setFill()
-                    NSBezierPath(roundedRect: separatorRect(i).insetBy(dx: 1, dy: 1), xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
+                    NSBezierPath(roundedRect: separatorRect(i).insetBy(dx: 1, dy: 1), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
                 }
                 // "▾" under the mouse or open: the arrow is a menu.
                 let sep = NSAttributedString(string: lit ? "▾" : "›", attributes: [.font: currentFont, .foregroundColor: lit ? Theme.fg : Theme.muted])

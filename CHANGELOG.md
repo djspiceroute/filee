@@ -8,6 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **One small set of design rules**: every view now takes its spacing (4, 8,
+  12, 16, 24), text (11, 12, 13, 14, 16), corners (4, 6, 10) and animation
+  times from `Design.swift`, so text sizes and margins line up across the
+  window, sheets and Settings. Messages follow Reduce motion too. Your font
+  size, corner and motion settings work as before. `design_test.py` fails a
+  size typed by hand.
 - **Name clashes: the sheet says what happens to folders**: what Merge does,
   and, when "Do this for the other clashes" would also answer folders, that
   Keep Newer merges them and Replace swaps them whole.

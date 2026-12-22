@@ -166,7 +166,7 @@ final class ConnectSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var views: [NSView] = [field]
         if !recents.isEmpty {
             let label = NSTextField(labelWithString: "Recent")
-            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+            label.font = Theme.system(.caption, weight: .semibold)
             label.textColor = .secondaryLabelColor
             let table = NSTableView()
             table.headerView = nil
@@ -192,7 +192,7 @@ final class ConnectSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         let stack = NSStackView(views: views)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = Theme.Space.s
         stack.translatesAutoresizingMaskIntoConstraints = false
         for v in views { v.widthAnchor.constraint(equalToConstant: 300).isActive = true }
         stack.setFrameSize(stack.fittingSize)
@@ -214,11 +214,11 @@ final class ConnectSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             c.imageView = icon
             c.textField = text
             NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 2),
+                icon.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: Theme.Space.xs),
                 icon.centerYAnchor.constraint(equalTo: c.centerYAnchor),
                 icon.widthAnchor.constraint(equalToConstant: 16),
-                text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-                text.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -2),
+                text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Theme.Space.s),
+                text.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -Theme.Space.xs),
                 text.centerYAnchor.constraint(equalTo: c.centerYAnchor),
             ])
             return c

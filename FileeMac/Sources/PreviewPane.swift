@@ -12,7 +12,7 @@ final class PreviewPane: FlippedView {
     static let width: CGFloat = 320
 
     private var preview: QLPreviewView?
-    private let placeholder = label("Select a file to preview it", size: 12, color: Theme.muted)
+    private let placeholder = label("Select a file to preview it", size: .body, color: Theme.muted)
     private let details = NSTextField(wrappingLabelWithString: "")
     private let line = ColorView(Theme.line)
     private var shownPath: String?
@@ -24,7 +24,7 @@ final class PreviewPane: FlippedView {
         wantsLayer = true
         paint()
         placeholder.alignment = .center
-        details.font = Theme.ui(11.5)
+        details.font = Theme.ui(.body)
         details.textColor = Theme.fg2
         details.isSelectable = true
         for v in [placeholder, details, line] as [NSView] { addSubview(v) }
@@ -160,11 +160,12 @@ final class PreviewPane: FlippedView {
 
     override func layout() {
         super.layout()
-        let w = bounds.width, h = bounds.height
+        let w = bounds.width, h = bounds.height, edge = Theme.Space.m, gap = Theme.Space.s
+        let textW = w - 2 * edge
         line.frame = NSRect(x: 0, y: 0, width: 1, height: h)
-        let detailH = min(h * 0.45, max(120, details.sizeThatFits(NSSize(width: w - 24, height: 1000)).height + 8))
-        preview?.frame = NSRect(x: 1, y: 0, width: w - 1, height: max(0, h - detailH - 8))
-        placeholder.frame = NSRect(x: 12, y: max(0, (h - detailH) / 2 - 10), width: w - 24, height: 20)
-        details.frame = NSRect(x: 12, y: h - detailH, width: w - 24, height: detailH - 6)
+        let detailH = min(h * 0.45, max(120, details.sizeThatFits(NSSize(width: textW, height: 1000)).height + gap))
+        preview?.frame = NSRect(x: 1, y: 0, width: w - 1, height: max(0, h - detailH - gap))
+        placeholder.frame = NSRect(x: edge, y: max(0, (h - detailH) / 2 - 10), width: textW, height: 20)
+        details.frame = NSRect(x: edge, y: h - detailH, width: textW, height: detailH - Theme.Space.xs)
     }
 }

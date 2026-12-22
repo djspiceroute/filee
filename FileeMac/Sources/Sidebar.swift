@@ -407,18 +407,18 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             let count = stack && !s.rows.isEmpty ? "  ·  \(s.rows.count)" : ""
             let empty = s.rows.isEmpty ? (stack ? "  ·  Drop files here" : (s === workspacesSection ? "  ·  + saves this layout" : "")) : ""
             let title = s.title.uppercased() + count + empty
-            let l = label(title, size: (f * 0.78).rounded(), weight: .bold, color: Theme.muted)
+            let l = label(title, points: (f * 0.78).rounded(), weight: .bold, color: Theme.muted)
             let v = NSTableCellView()
             v.addSubview(l)
-            l.frame = NSRect(x: 10, y: 5, width: 400, height: (f * 1.1).rounded())
+            l.frame = NSRect(x: Theme.Space.m, y: 5, width: 400, height: (f * 1.1).rounded())
             if stack, let img = Icons.feature("tray.and.arrow.down", size: (f * 0.9).rounded(), line: Theme.muted) {
                 // The drop stack is Filee's own: its symbol before the title (duotone with the accent while that's on).
                 let side = (f * 0.9).rounded()
                 let icon = NSImageView(image: img)
                 icon.contentTintColor = Theme.muted
-                icon.frame = NSRect(x: 10, y: l.frame.midY - side / 2, width: side, height: side)
+                icon.frame = NSRect(x: Theme.Space.m, y: l.frame.midY - side / 2, width: side, height: side)
                 v.addSubview(icon)
-                l.frame.origin.x = 10 + side + 5
+                l.frame.origin.x = Theme.Space.m + side + Theme.Space.xs
             }
             // Buttons on the right of the title: what the section can do with the mouse.
             var buttons: [ClosureButton] = []
@@ -440,16 +440,16 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 buttons.append(ClosureButton(symbol: "xmark", size: hs, tip: "Clear the stack (the files stay where they are)") { [weak self] in _ = self?.window.perform("stackClear") })
             }
             let bs = (f * 1.3).rounded()
-            var x = outline.bounds.width - 8
+            var x = outline.bounds.width - Theme.Space.s
             for b in buttons.reversed() {
                 b.contentTintColor = Theme.muted
                 x -= bs
                 b.frame = NSRect(x: x, y: ((SidebarMetrics.headerHeight - bs) / 2).rounded(), width: bs, height: bs)
                 b.autoresizingMask = [.minXMargin]
                 v.addSubview(b)
-                x -= 4
+                x -= Theme.Space.xs
             }
-            if !buttons.isEmpty { l.frame.size.width = max(40, x - 14) }
+            if !buttons.isEmpty { l.frame.size.width = max(40, x - l.frame.minX) }
             return v
         }
         guard let row = item as? Row else { return nil }
@@ -518,7 +518,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             }
         }
         if !row.detail.isEmpty {
-            let d = label(row.detail, size: (f * 0.78).rounded(), color: Theme.muted)
+            let d = label(row.detail, points: (f * 0.78).rounded(), color: Theme.muted)
             d.alignment = .right
             // A cloud's account (an email) can be long: it gives up room before the provider's name does.
             d.lineBreakMode = .byTruncatingMiddle
@@ -811,7 +811,7 @@ final class SidebarRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
         (isEmphasized ? Theme.accentFill : Theme.selectionInactive).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: Theme.Space.xs, dy: 1), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
     }
 
     override var interiorBackgroundStyle: NSView.BackgroundStyle {
@@ -821,7 +821,7 @@ final class SidebarRowView: NSTableRowView {
 
 final class SidebarCell: NSTableCellView {
     let icon = NSImageView()
-    let name = label("", size: SidebarMetrics.font, color: Theme.fg)
+    let name = label("", points: SidebarMetrics.font, color: Theme.fg)
     var level = 0
     /// Favourites reserve room for a chevron on every row.
     var chevronColumn = false
@@ -869,25 +869,25 @@ final class SidebarCell: NSTableCellView {
         super.layout()
         let w = bounds.width, h = bounds.height
         let s = SidebarMetrics.icon
-        var right = w - 8
+        var right = w - Theme.Space.s
         if let eject {
             eject.frame = NSRect(x: right - 20, y: ((h - 20) / 2).rounded(), width: 20, height: 20)
-            right -= 24
+            right -= 20 + Theme.Space.xs
         }
         if let detail {
             // At most 45% of the row: a long account name (Locations) leaves the name its room.
             let dw = min(textWidth(detail.stringValue, font: detail.font!) + 4, (w * 0.45).rounded())
             let dh = ceil(detail.font!.boundingRectForFont.height)
             detail.frame = NSRect(x: right - dw, y: ((h - dh) / 2).rounded(), width: dw, height: dh)
-            right -= dw + 6
+            right -= dw + Theme.Space.s
         }
-        var x = 10 + CGFloat(level) * SidebarMetrics.indent
+        var x = Theme.Space.m + CGFloat(level) * SidebarMetrics.indent
         if chevronColumn {
             chevron?.frame = NSRect(x: x - 2, y: ((h - 16) / 2).rounded(), width: 16, height: 16)
             x += 16
         }
         icon.frame = NSRect(x: x, y: ((h - s) / 2).rounded(), width: s, height: s)
-        x += s + 8
+        x += s + Theme.Space.s
         let nh = ceil(name.font!.ascender - name.font!.descender) + 2
         name.frame = NSRect(x: x, y: ((h - nh) / 2).rounded(), width: max(20, right - x), height: nh)
     }

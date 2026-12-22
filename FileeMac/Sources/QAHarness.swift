@@ -2169,6 +2169,28 @@ final class QAHarness {
             record(step, ok: true, ["motion": Theme.motion])
             done()
 
+        case "design":
+            // The design rules (SPEC 3): every label in Filee's windows is at one of the shared text sizes, or at a size that
+            // follows a setting (the file list, the sidebar); motion takes its kind's time, and none under Reduce motion.
+            let list = Theme.listSize, side = SidebarMetrics.font
+            let allowed = Theme.TextSize.allCases.map(\.rawValue) + [list, max(9, list - 1), max(10, list - 1), side, (side * 0.78).rounded()]
+            var odd: [String] = [], seen = 0
+            func walk(_ v: NSView) {
+                if v.isHidden { return }
+                if let l = v as? NSTextField, !l.stringValue.isEmpty, let size = l.font?.pointSize {
+                    seen += 1
+                    if !allowed.contains(where: { abs($0 - size) < 0.01 }) { odd.append("\(l.stringValue.prefix(30)): \(size)") }
+                }
+                v.subviews.forEach(walk)
+            }
+            for w in NSApp.windows where w is FileeWindow || w is FileePanel { w.contentView.map(walk) }
+            let times = Theme.Motion.allCases.map { Theme.duration($0) }
+            let want: [TimeInterval] = Theme.motion ? [0, 0.1, 0.15, 0.18, 0.22] : [0, 0, 0, 0, 0]
+            var ok = odd.isEmpty && seen > 0 && times == want
+            if let m = step["motion"] as? Bool { ok = ok && Theme.motion == m }
+            record(step, ok: ok, ["labels": seen, "odd": odd, "times": times])
+            done()
+
         case "cloudStatus":
             // QA's stand-in for macOS's cloud keys (fixtures can't be real cloud files): "folder" counts as a cloud
             // folder, "states" sets each name's state there (cloudOnly, synced, downloading, uploading, conflict, error,
@@ -2757,7 +2779,7 @@ final class QAHarness {
             // and rounded with none. Elsewhere the window has no override at all, whatever the setting.
             ok = ok && Theme.settings.windowCorners == c && cornersAsExpected(w, square: c == "square")
         }
-        if let r = step["radius"] as? Double { ok = ok && Theme.radius() == CGFloat(r) && Theme.radius(12) == CGFloat(r * 3) }
+        if let r = step["radius"] as? Double { ok = ok && Theme.radius(.small) == CGFloat(r) && Theme.radius(.large) == CGFloat(r * 2.5) }
         if let s = step["sidebarSelected"] as? String { ok = ok && wc.sidebar.selectedRow?.path == canonicalFolder(s.expandingHome) }
         if let t = step["types"] as? String { ok = ok && p.folderModel.types.rawValue == t && p.typeBar.selected.rawValue == t }
         if let r = step["renaming"] as? Bool { ok = ok && ((p.fileView as? ListView)?.isRenaming ?? false) == r }

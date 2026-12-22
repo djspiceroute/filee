@@ -2219,7 +2219,7 @@ final class QAHarness {
             // The accessibility check (AccessibilityAudit) over every Filee window on screen, in the theme that shows.
             // "names": controls that must be there by name; "atLeast": counts ({"file rows": 5}); "wait" ms first.
             DispatchQueue.main.asyncAfter(deadline: .now() + (step["wait"] as? Double ?? 300) / 1000) {
-                let windows = NSApp.windows.filter { $0.isVisible && ($0 is FileeWindow || $0 is FilePanel || $0 === self.wc.palette?.qaPanel) }
+                let windows = NSApp.windows.filter { $0.isVisible && ($0 is FileeWindow || $0 is FileePanel || $0 === self.wc.palette?.qaPanel) }
                 let audit = AccessibilityAudit(windows: windows, items: self.wc.panes.flatMap(\.folderModel.visible))
                 var problems = audit.problems
                 for n in step["names"] as? [String] ?? [] where !audit.names.contains(n) { problems.append("no control named “\(n)”") }

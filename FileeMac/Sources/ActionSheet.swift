@@ -1,9 +1,46 @@
 import AppKit
 import FileeCore
 
+/// actions.json as the editor reads and writes it: never over a file that can't be read, and checked after each write.
+enum ActionsFile {
+    enum Problem: Error, LocalizedError {
+        case readOnly, unreadable, notSaved
+
+        var errorDescription: String? {
+            switch self {
+            case .readOnly: return "Read-only mode (FILEE_READONLY=1): nothing was changed"
+            case .unreadable: return "actions.json can't be read: nothing was changed"
+            case .notSaved: return "actions.json couldn't be saved"
+            }
+        }
+    }
+
+    /// A link (dotfiles) stays a link: its target is read and written.
+    private static var url: URL { AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath() }
+
+    static func read() throws -> String {
+        let url = Self.url
+        guard FileManager.default.fileExists(atPath: url.path) else { return DefaultActions.fileText }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { throw Problem.unreadable }
+        return text
+    }
+
+    /// Writes the text, reads it back, and loads the actions again.
+    static func write(_ text: String) throws {
+        guard !OperationCenter.shared.readOnly else { throw Problem.readOnly }
+        let url = Self.url
+        AppDelegate.shared.config.write(text, to: url)
+        guard (try? String(contentsOf: url, encoding: .utf8)) == text else { throw Problem.notSaved }
+        AppDelegate.shared.reloadActions()
+    }
+}
+
 /// Sheet attached to Settings for creating or editing 1 custom action in `~/.filee/actions.json`.
 /// Uses Auto Layout inside a scrolling form so every field stays reachable at the minimum size.
 final class ActionSheet: NSObject, NSTextFieldDelegate {
+    /// The saved action's name, what happened, and the file's text before and after, for Undo.
+    typealias Saved = (_ name: String, _ message: String, _ previousText: String, _ writtenText: String) -> Void
+
     private(set) static var current: ActionSheet?
 
     static let minSize = NSSize(width: 520, height: 420)
@@ -24,7 +61,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
     private let editingIndex: Int?
     private let originalAction: CustomAction?
     private let otherActions: [CustomAction]
-    private let onSaved: (_ message: String, _ previousText: String, _ writtenText: String) -> Void
+    private let onSaved: Saved
 
     // Controls
     private let titleLabel = label("", size: .title, weight: .bold, color: Theme.fg)
@@ -43,7 +80,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
     private let keyHolder = NSStackView()
     private var keyCapButton: KeyCapButton?
     private let clearKeyButton = NSButton()
-    private let previewLabel = label("", size: .caption, color: Theme.fg2)
+    private let previewLabel = NSTextField(wrappingLabelWithString: "")
     private let saveErrorRow = NSStackView()
     private let saveErrorIcon = NSImageView()
     private let saveErrorLabel = NSTextField(wrappingLabelWithString: "")
@@ -60,10 +97,14 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
     // State
     private var currentKey: String?
     private(set) var isRecording = false
+    private var tookKeyboard = false
     private var checkPending: DispatchWorkItem?
     private var checkGeneration = 0
     private var latestResult = ActionCheck.Result(findings: [], action: nil)
     private var lastErrorTexts = Set<String>()
+    /// Fields the person has typed in: a new action doesn't open with errors about what isn't filled in yet.
+    private var typedIn = Set<ActionCheck.Field>()
+    private var saving = false
 
     var qaWindow: NSWindow { sheet }
     var qaContentView: NSView? { sheet.contentView }
@@ -79,7 +120,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         index: Int?,
         original: CustomAction?,
         allActions: [CustomAction],
-        onSaved: @escaping (_ message: String, _ previousText: String, _ writtenText: String) -> Void
+        onSaved: @escaping Saved
     ) {
         guard current == nil, parent.attachedSheet == nil else { return }
         let others: [CustomAction]
@@ -112,7 +153,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         index: Int?,
         original: CustomAction?,
         otherActions: [CustomAction],
-        onSaved: @escaping (_ message: String, _ previousText: String, _ writtenText: String) -> Void
+        onSaved: @escaping Saved
     ) {
         self.parentWindow = parent
         self.editingIndex = index
@@ -139,7 +180,8 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
             sheet.setContentSize(saved)
         }
         populate(from: original)
-        runCheckNow()
+        saveButton.isEnabled = false
+        scheduleCheck(now: true)
     }
 
     // MARK: UI
@@ -409,6 +451,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         // Preview
         let previewTitle = label("Runs:", size: .caption, weight: .semibold, color: Theme.muted)
         previewLabel.font = Theme.mono(.caption)
+        previewLabel.textColor = Theme.fg2
         previewLabel.lineBreakMode = .byCharWrapping
         previewLabel.maximumNumberOfLines = 4
         previewLabel.isSelectable = true
@@ -561,6 +604,8 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         let btn = KeyCapButton(descriptor: desc)
         keyCapButton = btn
         keyHolder.addArrangedSubview(btn)
+        // The button is a new one: give it back the keyboard that recording took.
+        if !isRecording, tookKeyboard { tookKeyboard = false; sheet.makeFirstResponder(btn) }
         clearKeyButton.isHidden = (currentKey?.isEmpty != false) && !isRecording
     }
 
@@ -568,6 +613,8 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         clearSaveError()
+        if obj.object as? NSTextField === nameField { typedIn.insert(.name) }
+        if obj.object as? NSTextField === commandField { typedIn.insert(.command) }
         scheduleCheck(now: false)
     }
 
@@ -620,6 +667,8 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
                 ? existing + token
                 : existing + " " + token
             sheet.makeFirstResponder(commandField)
+            // After the text, not over it: the field would select everything, and the next letter would replace it.
+            commandField.currentEditor()?.selectedRange = NSRange(location: (commandField.stringValue as NSString).length, length: 0)
         }
         scheduleCheck(now: true)
     }
@@ -633,6 +682,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
     }
 
     private func startRecording() {
+        tookKeyboard = sheet.firstResponder === keyCapButton
         sheet.makeFirstResponder(nil)
         isRecording = true
         rebuildKeyCap()
@@ -694,7 +744,9 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
 
     // MARK: Live check
 
-    private func scheduleCheck(now: Bool) {
+    /// Checks the sheet as it is, away from the main thread: a program on a drive that doesn't answer must not freeze it.
+    /// `now` skips the pause after typing. An answer to an older text is dropped, unless `then` asked for it.
+    private func scheduleCheck(now: Bool, then: ((ActionCheck.Result) -> Void)? = nil) {
         checkPending?.cancel()
         checkGeneration += 1
         let gen = checkGeneration
@@ -703,35 +755,19 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         let others = otherActions
         let bindings = Keymap.shared.bindings
         let defaults = CommandCatalog.defaultBindings
-
-        if now {
-            let result = Self.evaluate(draft: draft, original: original, others: others, bindings: bindings, defaults: defaults)
-            applyResult(result)
-            return
-        }
+        // Typing while Save checks: that Save is off, the person presses it again.
+        saving = then != nil
 
         let work = DispatchWorkItem { [weak self] in
             let result = Self.evaluate(draft: draft, original: original, others: others, bindings: bindings, defaults: defaults)
             DispatchQueue.main.async {
                 guard let self, self.checkGeneration == gen else { return }
                 self.applyResult(result)
+                then?(result)
             }
         }
         checkPending = work
-        Self.checkQueue.asyncAfter(deadline: .now() + 0.15, execute: work)
-    }
-
-    private func runCheckNow() {
-        checkPending?.cancel()
-        checkGeneration += 1
-        let result = Self.evaluate(
-            draft: currentDraft(),
-            original: originalAction,
-            others: otherActions,
-            bindings: Keymap.shared.bindings,
-            defaults: CommandCatalog.defaultBindings
-        )
-        applyResult(result)
+        Self.checkQueue.asyncAfter(deadline: .now() + (now ? 0 : 0.15), execute: work)
     }
 
     private static func evaluate(
@@ -755,6 +791,11 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
 
     private func applyResult(_ result: ActionCheck.Result) {
         latestResult = result
+        let draft = currentDraft()
+        let shown = result.findings.filter { f in
+            guard originalAction == nil, !typedIn.contains(f.field) else { return true }
+            return !(f.field == .name && draft.name.isEmpty) && !(f.field == .command && draft.commandText.isEmpty)
+        }
 
         let byField: [(ActionCheck.Field, NSStackView)] = [
             (.name, nameFindings),
@@ -764,13 +805,13 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
             (.key, keyFindings),
         ]
         for (field, stack) in byField {
-            fillFindings(result.findings.filter { $0.field == field }, in: stack)
+            fillFindings(shown.filter { $0.field == field }, in: stack)
         }
 
-        let errors = Set(result.findings.filter { $0.level == .error }.map(\.text))
+        let errors = Set(shown.filter { $0.level == .error }.map(\.text))
         let newErrors = errors.subtracting(lastErrorTexts)
         lastErrorTexts = errors
-        if let firstNew = result.findings.first(where: { $0.level == .error && newErrors.contains($0.text) }) {
+        if let firstNew = shown.first(where: { $0.level == .error && newErrors.contains($0.text) }) {
             announce("Error: \(firstNew.text)")
         }
 
@@ -871,53 +912,39 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func saveClicked() {
+        guard !saving else { return }
         stopRecording()
         sheet.makeFirstResponder(nil)
-        runCheckNow()
-        guard let action = latestResult.action else {
-            NSSound.beep()
-            return
-        }
-        if OperationCenter.shared.readOnly {
-            showSaveError("Read-only mode (FILEE_READONLY=1): nothing was changed")
-            return
-        }
-        let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
-        let previousText: String
-        if FileManager.default.fileExists(atPath: url.path) {
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
-                showSaveError("actions.json can't be read: nothing was changed")
+        typedIn.formUnion([.name, .command])
+        // The file system once more: the live check may be a while old.
+        scheduleCheck(now: true) { [weak self] result in
+            guard let self else { return }
+            self.saving = false
+            guard let action = result.action else {
+                NSSound.beep()
                 return
             }
-            previousText = text
-        } else {
-            previousText = DefaultActions.fileText
+            self.save(action)
         }
+    }
 
-        let newText: String
-        let statusMessage: String
+    private func save(_ action: CustomAction) {
         do {
+            guard !OperationCenter.shared.readOnly else { throw ActionsFile.Problem.readOnly }
+            let previous = try ActionsFile.read()
+            let new: String
             if let editingIndex, let originalAction {
-                newText = try ActionsEditor.update(at: editingIndex, original: originalAction, to: action, in: previousText)
-                statusMessage = "Saved “\(action.name)”"
+                new = try ActionsEditor.update(at: editingIndex, original: originalAction, to: action, in: previous)
             } else {
-                newText = try ActionsEditor.add(action, to: previousText)
-                statusMessage = "Added “\(action.name)”"
+                new = try ActionsEditor.add(action, to: previous)
             }
+            try ActionsFile.write(new)
+            checkPending?.cancel()
+            parentWindow.endSheet(sheet)
+            onSaved(action.name, (originalAction == nil ? "Added" : "Saved") + " “\(action.name)”", previous, new)
         } catch {
             showSaveError(error.localizedDescription)
-            return
         }
-
-        AppDelegate.shared.config.write(newText, to: url)
-        guard (try? String(contentsOf: url, encoding: .utf8)) == newText else {
-            showSaveError("actions.json couldn't be saved: nothing was changed")
-            return
-        }
-        _ = AppDelegate.shared.reloadActions()
-        checkPending?.cancel()
-        parentWindow.endSheet(sheet)
-        onSaved(statusMessage, previousText, newText)
     }
 
     // MARK: QA helpers
@@ -953,24 +980,21 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         case "insert":
             guard let token = value as? String else { return false }
             insertPlaceholder(token)
-            runCheckNow()
             return true
         case "chooseApp":
             guard let path = value as? String else { return false }
             applyChosenURL(URL(fileURLWithPath: path.expandingHome))
-            runCheckNow()
             return true
         default:
             return false
         }
-        runCheckNow()
+        scheduleCheck(now: true)
         return true
     }
 
     func qaStartRecording() { startRecording() }
 
     func qaPressFix(titleContains: String) -> Bool {
-        runCheckNow()
         guard let fix = latestResult.findings.compactMap(\.fix).first(where: { $0.title.contains(titleContains) }) else {
             return false
         }
@@ -978,10 +1002,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         return true
     }
 
-    func qaSave() -> Bool {
-        saveClicked()
-        return Self.current == nil
-    }
+    func qaSave() { saveClicked() }
 
     func qaCancel() { cancelClicked() }
 }

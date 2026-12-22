@@ -3989,6 +3989,14 @@ def customactions_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},
         {"op": "expect", "label": "⌘⌫ in sheet keeps alpha.txt", "exists": A + "/alpha.txt"},
+        # Edit Action… in Keyboard Shortcuts, and the command: both lead here.
+        {"op": "actionCancel"},
+        {"op": "actionOpen", "name": "Mark finished", "via": "shortcuts", "label": "Edit Action… from Keyboard Shortcuts"},
+        {"op": "actionRead", "open": True, "saveEnabled": True},
+        {"op": "actionCancel"},
+        {"op": "command", "id": "customActions"},
+        {"op": "actionRead", "open": False, "addEnabled": True},
+        {"op": "actionOpen"},
         # 4. File changed on disk while the sheet is open.
         {"op": "actionCancel"},
         {"op": "actionOpen", "name": "Back up"},
@@ -4009,6 +4017,9 @@ def customactions_suite(fx: dict) -> list:
         # 6. File with a mistake stays byte for byte the same; + and Edit… disabled.
         {"op": "actionRead", "write": bad_json, "count": 0, "addEnabled": False, "editEnabled": False,
          "statusContains": "has no command", "textEquals": bad_json},
+        # ⌘W closes Settings, not a tab of the window behind it.
+        {"op": "actionKey", "keys": "cmd+w", "handled": True, "settingsOpen": False},
+        {"op": "actionRead", "write": seeded, "count": 2},
     ]
 
 

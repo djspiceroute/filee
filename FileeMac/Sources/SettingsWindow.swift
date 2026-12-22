@@ -95,7 +95,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var reloading = false
 
     private init() {
-        let window = FileeWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
+        let window = SettingsPanel(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Settings"
         window.isReleasedWhenClosed = false
@@ -150,12 +150,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     static var hasKeyboard: Bool {
         guard created, let window = shared.window, window.isVisible else { return false }
         if QAHarness.isRunning { return qaHasKeyboard }
-        return NSApp.keyWindow === window || NSApp.keyWindow?.sheetParent === window
+        // The Choose… panel is a sheet on the action's sheet, which is one on this window.
+        var key = NSApp.keyWindow
+        while let w = key {
+            if w === window { return true }
+            key = w.sheetParent
+        }
+        return false
     }
 
     static func blocks(_ command: String) -> Bool {
         guard hasKeyboard else { return false }
-        return shared.window?.attachedSheet != nil || !AppDelegate.commandsWhileEditing.contains(command)
+        // Next Pane's key is ⇥, which moves between the controls here.
+        return shared.window?.attachedSheet != nil || command == "switchPane" || !AppDelegate.commandsWhileEditing.contains(command)
     }
 
     static func qaWithKeyboard<T>(_ body: () -> T) -> T {
@@ -816,7 +823,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func actionsEditor() -> NSView {
         let t = SettingsListTable(
             title: "Your own actions",
-            columns: [("Name", 160), ("Shows for", 120), ("Key", 100)],
+            columns: [("Name", 160), ("Shows for", 150), ("Key", 80)],
             reorderable: false,
             editable: false,
             addToolTip: "Add an action…"
@@ -883,20 +890,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     func actionsChanged() {
         reloadingActions = true
         defer { reloadingActions = false }
-        let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
-        let text: String
-        if FileManager.default.fileExists(atPath: url.path) {
-            guard let read = try? String(contentsOf: url, encoding: .utf8) else {
-                actionEntries = []
-                actionRowFindings = [:]
-                actionsFileError = "actions.json can't be read."
-                actionsTable?.rows = []
-                updateActionsStatus()
-                return
-            }
-            text = read
-        } else {
-            text = DefaultActions.fileText
+        guard let text = try? ActionsFile.read() else {
+            actionEntries = []
+            actionRowFindings = [:]
+            actionsFileError = "actions.json can't be read."
+            actionsTable?.rows = []
+            updateActionsStatus()
+            return
         }
 
         let previousSelectedName = actionsTable?.selectedRow.flatMap {
@@ -919,7 +919,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let a = entry.action
             let showsFor: String
             if a.extensions.isEmpty {
-                showsFor = "All files"
+                showsFor = "All files and folders"
             } else if a.extensions == ["/"] {
                 showsFor = "Folders"
             } else {
@@ -968,7 +968,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     private func actionToolTip(for row: Int) -> String? {
-        guard let findings = actionRowFindings[row], let first = findings.first else { return nil }
+        guard let findings = actionRowFindings[row], !findings.isEmpty else { return nil }
         return findings.map { ($0.level == .error ? "Error: " : "Warning: ") + $0.text }.joined(separator: "\n")
     }
 
@@ -1014,32 +1014,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     @objc private func editSelectedActionClicked(_ sender: Any?) { editSelectedAction() }
 
     private func addActionClicked() {
-        guard actionsFileError == nil, let window else { return }
         actionsChanged()
-        guard actionsFileError == nil else { return }
-        ActionSheet.show(
-            on: window,
-            index: nil,
-            original: nil,
-            allActions: actionEntries.map(\.action)
-        ) { [weak self] message, prev, written in
-            self?.lastActionUndo = (previousText: prev, writtenText: written)
-            self?.setActionStatus(message)
-        }
+        openActionSheet(nil)
     }
 
     private func editSelectedAction() {
-        guard actionsFileError == nil, let row = actionsTable?.selectedRow,
-              actionEntries.indices.contains(row), let window else { return }
-        let entry = actionEntries[row]
-        ActionSheet.show(
-            on: window,
-            index: entry.index,
-            original: entry.action,
-            allActions: actionEntries.map(\.action)
-        ) { [weak self] message, prev, written in
-            self?.lastActionUndo = (previousText: prev, writtenText: written)
-            self?.setActionStatus(message)
+        guard let row = actionsTable?.selectedRow, actionEntries.indices.contains(row) else { return }
+        openActionSheet(actionEntries[row])
+    }
+
+    /// The sheet for 1 action, or for a new one. Its Save selects the action here and arms Undo.
+    private func openActionSheet(_ entry: ActionsEditor.Entry?) {
+        guard actionsFileError == nil, let window else { return }
+        ActionSheet.show(on: window, index: entry?.index, original: entry?.action,
+                         allActions: actionEntries.map(\.action)) { [weak self] name, message, previous, written in
+            guard let self else { return }
+            self.lastActionUndo = (previousText: previous, writtenText: written)
+            if let row = self.actionEntries.firstIndex(where: { $0.action.name == name }) { self.actionsTable?.select(row) }
+            self.setActionStatus(message)
         }
     }
 
@@ -1055,69 +1047,40 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func removeAction(at row: Int) {
         guard actionsFileError == nil, actionEntries.indices.contains(row) else { return }
-        if OperationCenter.shared.readOnly {
-            setActionStatus("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
-            NSSound.beep()
-            return
-        }
         let entry = actionEntries[row]
-        let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
-        let previousText: String
-        if FileManager.default.fileExists(atPath: url.path) {
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
-                setActionStatus("actions.json can't be read: nothing was changed", error: true)
-                NSSound.beep()
-                return
-            }
-            previousText = text
-        } else {
-            previousText = DefaultActions.fileText
-        }
-        let newText: String
         do {
-            newText = try ActionsEditor.remove(at: entry.index, original: entry.action, in: previousText)
+            guard !OperationCenter.shared.readOnly else { throw ActionsFile.Problem.readOnly }
+            let previous = try ActionsFile.read()
+            let new = try ActionsEditor.remove(at: entry.index, original: entry.action, in: previous)
+            try ActionsFile.write(new)
+            lastActionUndo = (previousText: previous, writtenText: new)
+            setActionStatus("Removed “\(entry.action.name)”")
         } catch {
             setActionStatus(error.localizedDescription, error: true)
             NSSound.beep()
-            return
         }
-        AppDelegate.shared.config.write(newText, to: url)
-        guard (try? String(contentsOf: url, encoding: .utf8)) == newText else {
-            setActionStatus("actions.json couldn't be saved: nothing was changed", error: true)
-            NSSound.beep()
-            return
-        }
-        lastActionUndo = (previousText: previousText, writtenText: newText)
-        _ = AppDelegate.shared.reloadActions()
-        setActionStatus("Removed “\(entry.action.name)”")
     }
 
     @objc private func undoActionClicked(_ sender: Any?) {
-        _ = performActionUndo()
+        performActionUndo()
     }
 
     @discardableResult
     private func performActionUndo() -> Bool {
-        if OperationCenter.shared.readOnly {
-            setActionStatus("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
-            NSSound.beep()
-            return false
-        }
         guard let u = lastActionUndo else { return false }
-        let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
-        guard (try? String(contentsOf: url, encoding: .utf8)) == u.writtenText else {
-            lastActionUndo = nil
-            setActionStatus("Can't undo: actions.json changed outside this window.", error: true)
-            return false
-        }
-        AppDelegate.shared.config.write(u.previousText, to: url)
-        guard (try? String(contentsOf: url, encoding: .utf8)) == u.previousText else {
-            setActionStatus("actions.json couldn't be saved: nothing was undone", error: true)
+        do {
+            guard try ActionsFile.read() == u.writtenText else {
+                lastActionUndo = nil
+                setActionStatus("Can't undo: actions.json changed outside this window.", error: true)
+                return false
+            }
+            try ActionsFile.write(u.previousText)
+        } catch {
+            setActionStatus(error.localizedDescription, error: true)
             NSSound.beep()
             return false
         }
         lastActionUndo = nil
-        _ = AppDelegate.shared.reloadActions()
         setActionStatus("Undid the last action change.")
         return true
     }
@@ -1129,23 +1092,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     var qaActionEditEnabled: Bool { editActionButton.isEnabled }
     var qaActionCanUndo: Bool { lastActionUndo != nil }
 
-    func qaOpenActionSheet(named name: String?) -> Bool {
-        _ = qaShow(pane: "files/actionsFile")
-        actionsChanged()
-        guard actionsFileError == nil, let window else { return false }
-        if let name {
+    /// As +, or as Edit… on the action's row; `viaShortcuts` as Edit Action… in Keyboard Shortcuts.
+    func qaOpenActionSheet(named name: String?, viaShortcuts: Bool = false) -> Bool {
+        guard qaShow(pane: "files/actionsFile") != nil else { return false }
+        if viaShortcuts, let name {
+            editAction(named: name)
+        } else if let name {
+            actionsChanged()
             guard let row = actionEntries.firstIndex(where: { $0.action.name == name }) else { return false }
             actionsTable?.select(row)
-            let entry = actionEntries[row]
-            ActionSheet.show(on: window, index: entry.index, original: entry.action, allActions: actionEntries.map(\.action)) { [weak self] msg, prev, written in
-                self?.lastActionUndo = (previousText: prev, writtenText: written)
-                self?.setActionStatus(msg)
-            }
+            editSelectedAction()
         } else {
-            ActionSheet.show(on: window, index: nil, original: nil, allActions: actionEntries.map(\.action)) { [weak self] msg, prev, written in
-                self?.lastActionUndo = (previousText: prev, writtenText: written)
-                self?.setActionStatus(msg)
-            }
+            actionsTable?.onAdd?()
         }
         return ActionSheet.current != nil
     }
@@ -2027,6 +1985,19 @@ private final class SettingsListTableView: NSTableView {
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if mods.isEmpty, [36, 76].contains(event.keyCode), onReturn?() == true { return }
         super.keyDown(with: event)
+    }
+}
+
+/// ⌘W closes Settings: in the menu it is Close Tab, which acts on the browser window behind.
+private final class SettingsPanel: FileeWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if attachedSheet == nil, event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "w" {
+            performClose(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
 

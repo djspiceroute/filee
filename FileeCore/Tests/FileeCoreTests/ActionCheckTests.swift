@@ -153,6 +153,19 @@ final class ActionCheckTests: XCTestCase {
         XCTAssertEqual(updated.action?.command, ["echo {name}"])
     }
 
+    func testUntouchedKeyAndTypesOfAHandWrittenActionStay() {
+        let orig = CustomAction(name: "K", command: ["/bin/echo", "{path}"], extensions: ["/", "txt"], key: "k")
+        var draft = ActionCheck.draft(from: orig)
+        draft.name = "K2"
+        let kept = run(draft, original: orig)
+        XCTAssertEqual(kept.action?.extensions, ["/", "txt"])
+        XCTAssertEqual(kept.action?.key, "k")
+        XCTAssertTrue(kept.findings.contains { $0.field == .key && $0.level == .warning })
+
+        draft.key = "j"
+        XCTAssertNil(run(draft, original: orig).action)
+    }
+
     func testPreviewUsesRealInvocations() {
         let action = CustomAction(name: "Touch", command: ["/usr/bin/touch", "{path}.done"])
         XCTAssertEqual(

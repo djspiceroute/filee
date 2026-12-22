@@ -3133,7 +3133,7 @@ final class QAHarness {
             }
 
         case "actionOpen":
-            let ok = SettingsWindowController.shared.qaOpenActionSheet(named: step["name"] as? String)
+            let ok = SettingsWindowController.shared.qaOpenActionSheet(named: step["name"] as? String, viaShortcuts: step["via"] as? String == "shortcuts")
             if let sz = step["size"] as? [Double], sz.count == 2, let sheet = ActionSheet.current?.qaWindow {
                 sheet.setContentSize(NSSize(width: sz[0], height: sz[1]))
             }
@@ -3204,6 +3204,7 @@ final class QAHarness {
             if let rec = step["recording"] as? Bool {
                 ok = ok && (ActionSheet.current?.isRecording ?? false) == rec
             }
+            if let open = step["settingsOpen"] as? Bool { ok = ok && win.isVisible == open }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 self.record(step, ok: ok, [
                     "route": route,
@@ -3221,12 +3222,12 @@ final class QAHarness {
                 done()
                 return
             }
-            _ = sheet.qaSave()
-            let stillOpen = ActionSheet.current != nil
-            let saveErr = sheet.qaSaveError
-            var ok = stillOpen == (step["expectOpen"] as? Bool ?? false)
-            if let want = step["errorContains"] as? String { ok = ok && saveErr.contains(want) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            sheet.qaSave()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                let stillOpen = ActionSheet.current != nil
+                let saveErr = sheet.qaSaveError
+                var ok = stillOpen == (step["expectOpen"] as? Bool ?? false)
+                if let want = step["errorContains"] as? String { ok = ok && saveErr.contains(want) }
                 self.record(step, ok: ok, [
                     "open": stillOpen,
                     "saveError": saveErr,

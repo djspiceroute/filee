@@ -345,6 +345,8 @@ public enum ActionCheck {
             }
             extensions = includeFolders ? parsed + ["/"] : parsed
         }
+        // Not touched here: they stay in the order the file has them.
+        let kept = original.flatMap { Self.draft(from: $0).appliesTo == draft.appliesTo ? $0.extensions : nil }
 
         // 4. Key
         let trimmedKey = draft.key?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -416,13 +418,18 @@ public enum ActionCheck {
             }
         }
 
+        // A key written by hand and not touched here never blocks saving the rest: its error is a warning then.
+        if resolvedKey != nil, draft.key == original?.key {
+            findings = findings.map { $0.field == .key ? Finding(field: .key, level: .warning, text: $0.text, fix: $0.fix) : $0 }
+        }
+
         // Errors first, warnings after, preserving relative order inside each group.
         let ordered = findings.filter { $0.level == .error } + findings.filter { $0.level == .warning }
         let hasErrors = ordered.contains { $0.level == .error }
         let action: CustomAction? = hasErrors ? nil : CustomAction(
             name: trimmedName,
             command: resolvedCommand,
-            extensions: extensions,
+            extensions: kept ?? extensions,
             mode: draft.mode,
             each: draft.each,
             key: resolvedKey,

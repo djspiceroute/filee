@@ -204,8 +204,8 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     var qaSpringPulses: Int { springCue.qaPulses }
 }
 
-/// The list's column header: handles Shift-click for the second sort and draws "1" / "2" beside the arrows while
-/// 2 columns sort. (AppKit ignores setIndicatorImage on columns with a sortDescriptorPrototype.)
+/// The list's column header: handles Shift-click for the second sort and gives the headings (`SortHeaderCell`) their
+/// "1" / "2" beside the arrows while 2 columns sort. (AppKit ignores setIndicatorImage on columns with a sortDescriptorPrototype.)
 final class SortHeaderView: NSTableHeaderView {
     struct Mark: Equatable {
         /// 1 or 2.
@@ -216,6 +216,8 @@ final class SortHeaderView: NSTableHeaderView {
     /// Column identifier raw value -> its sort mark. Empty when only 1 column sorts (AppKit draws its own arrow alone).
     var marks: [String: Mark] = [:] {
         didSet {
+            // Always: the columns may be new ones, with the same marks.
+            for col in tableView?.tableColumns ?? [] { (col.headerCell as? SortHeaderCell)?.mark = marks[col.identifier.rawValue] }
             if marks != oldValue { needsDisplay = true }
         }
     }
@@ -226,8 +228,8 @@ final class SortHeaderView: NSTableHeaderView {
     /// Remembered on Shift+mouseDown, cleared on mouseUp.
     private var shiftColumn: Int?
 
-    /// Extra room `autosize()` reserves for the rank digit beside the arrow.
-    static let markExtraWidth: CGFloat = 12
+    /// Extra room `autosize()` reserves for the number beside the arrow, and for the first heading's bolder title.
+    static let markExtraWidth: CGFloat = 6
 
     override func mouseDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -268,47 +270,42 @@ final class SortHeaderView: NSTableHeaderView {
         }
         super.mouseUp(with: event)
     }
+}
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard !marks.isEmpty, let table = tableView else { return }
-        for (i, col) in table.tableColumns.enumerated() {
-            guard let mark = marks[col.identifier.rawValue] else { continue }
-            let cellRect = headerRect(ofColumn: i)
-            guard cellRect.intersects(dirtyRect) else { continue }
-            let indicator = col.headerCell.sortIndicatorRect(forBounds: cellRect)
-            let arrowRect = indicator.isEmpty ? NSRect(x: cellRect.maxX - 13, y: (cellRect.midY - 4.5).rounded(), width: 9, height: 9) : indicator
-            // The first column keeps AppKit's own arrow; AppKit draws none on the second.
-            if mark.rank == 2 { drawArrow(up: mark.ascending, in: arrowRect) }
-            let size = max(9, floor((col.headerCell.font?.pointSize ?? Theme.TextSize.caption.rawValue) - 1))
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-            let digit = "\(mark.rank)" as NSString
-            let ts = digit.size(withAttributes: attrs)
-            let dx = (arrowRect.minX - ts.width - 2).rounded()
-            let dy = (arrowRect.midY - ts.height / 2).rounded()
-            if dx >= cellRect.minX + 2 {
-                digit.draw(at: NSPoint(x: dx, y: dy), withAttributes: attrs)
-            }
-        }
+/// A heading that makes room for its sort mark: the title is cut before the "1" or "2", and the arrow stays where
+/// AppKit puts it, in left- and right-aligned headings alike. The cell draws the mark, not the header view: a header
+/// view with its own `draw(_:)` loses AppKit's header background.
+final class SortHeaderCell: NSTableHeaderCell {
+    /// Nil draws the heading exactly as AppKit does.
+    var mark: SortHeaderView.Mark?
+
+    /// True while AppKit draws the title in less room: its arrow would move with it.
+    private var titleOnly = false
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let mark else { return super.drawInterior(withFrame: cellFrame, in: controlView) }
+        // AppKit ends the first column's title before its arrow, but only in a heading of 46 pt or more. All other
+        // titles run to the edge. Either way the title now ends 30 pt from it, just before the number.
+        var title = cellFrame
+        title.size.width = max(0, title.width - (mark.rank == 1 && title.width >= 50 ? 4 : 24))
+        titleOnly = true
+        super.drawInterior(withFrame: title, in: controlView)
+        titleOnly = false
+        // Priority 0: AppKit draws no arrow for the others.
+        super.drawSortIndicator(withFrame: cellFrame, in: controlView, ascending: mark.ascending, priority: 0)
+        let arrow = sortIndicatorRect(forBounds: cellFrame)
+        let size = max(9, (font?.pointSize ?? Theme.TextSize.caption.rawValue) - 1)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        let digit = "\(mark.rank)" as NSString
+        let ts = digit.size(withAttributes: attrs)
+        digit.draw(at: NSPoint(x: (arrow.minX - ts.width - 2).rounded(), y: (arrow.midY - ts.height / 2).rounded()), withAttributes: attrs)
     }
 
-    /// A chevron like AppKit's, as a path: tinting an image here would paint over the heading under it.
-    private func drawArrow(up: Bool, in rect: NSRect) {
-        let half: CGFloat = 3.5, rise: CGFloat = 1.75
-        // The header is flipped: up is the smaller y.
-        let tip = up == isFlipped ? -rise : rise
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: rect.midX - half, y: rect.midY - tip))
-        path.line(to: NSPoint(x: rect.midX, y: rect.midY + tip))
-        path.line(to: NSPoint(x: rect.midX + half, y: rect.midY - tip))
-        path.lineWidth = 1.5
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
-        NSColor.secondaryLabelColor.setStroke()
-        path.stroke()
+    override func drawSortIndicator(withFrame cellFrame: NSRect, in controlView: NSView, ascending: Bool, priority: Int) {
+        if !titleOnly { super.drawSortIndicator(withFrame: cellFrame, in: controlView, ascending: ascending, priority: priority) }
     }
 }
 
@@ -409,6 +406,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         columns = ids
         for c in ids {
             let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(c.rawValue))
+            col.headerCell = SortHeaderCell()
             col.title = c.title
             col.minWidth = 40
             col.maxWidth = 4000

@@ -130,6 +130,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
         scroll.documentView = strip
         scroll.hasHorizontalScroller = true
         scroll.hasVerticalScroller = false
@@ -332,6 +333,16 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         tableView.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.setLifted(false) }
     }
 
+    /// The Git status is in: the rows on screen show their tags, without a reload.
+    @objc private func gitChanged() {
+        for c in columns {
+            c.table.enumerateAvailableRowViews { rv, row in
+                guard c.items.indices.contains(row), rv.numberOfColumns > 0 else { return }
+                (rv.view(atColumn: 0) as? NameCellView)?.showGit(GitCenter.shared.mark(for: c.items[row]))
+            }
+        }
+    }
+
     /// The copy fill moved on: the rows on screen redraw it.
     @objc private func rowProgressChanged() {
         for c in columns { c.table.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.updateFill(animated: true) } }
@@ -353,6 +364,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+        cell.showGit(GitCenter.shared.mark(for: it))
         return cell
     }
 

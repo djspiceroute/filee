@@ -38,6 +38,8 @@ targets:
       - path: FileeMac/Resources/TypeIcons
         type: folder
         buildPhase: resources
+      - path: LICENSES/Strata-MIT.txt
+        buildPhase: resources
     dependencies:
       - package: FileeCore
     entitlements:

@@ -5,7 +5,7 @@
 <h1>Filee</h1>
 
 <p><strong>A fast, native file manager for macOS, built for the mouse as much as the keyboard.</strong><br>
-2 panes, a clickable path, a full right-click menu, a transfer queue that survives a crash, and no third-party code.</p>
+2 panes, a clickable path, a full right-click menu, a transfer queue that survives a crash, and no third-party packages.</p>
 
 <p>
 <img src="https://img.shields.io/badge/macOS-26%2B-111111?logo=apple&logoColor=white" alt="macOS 26 or later">
@@ -47,7 +47,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 `benchmark.py` measured these numbers on an Apple M2 Pro running macOS 27.2.1, opening each app on folders of 10,000 files and reading the screen with OCR to find the moment the first files show. It never touches the apps it measures. To measure on your Mac, run `python3 benchmark.py`.
 
 - Filee reads folders with `getattrlistbulk`, copies with `copyfile` (an instant clone on APFS) and draws with AppKit.
-- No third-party code, no telemetry. It only uses the network when you connect to a server.
+- No third-party packages, no telemetry. It only uses the network when you connect to a server.
 - It never deletes a file for good unless you ask it to: files go to the Trash, and a move removes its original only once the copy is whole.
 
 ## Features
@@ -56,7 +56,8 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 - **2 panes, each with its own tabs, history and view.** Drag the divider to resize them (a double-click makes them equal), Swap Panes exchanges them, and a 1-pane layout is a click away.
 - **4 views, remembered per folder:** a tree list that expands folders in place, Miller columns, thumbnails from 64 to 384 px, and the **Size Browser**, which shows where the space in a folder went, largest first, computed in the background.
-- **A path you can click and drop on.** Each folder in the path is a button, its ▾ lists the folders beside it, a right-click gives its menu, and a file dropped on it moves or copies there. A click on the path turns it into a text field for a paste, with Tab completion.
+- **A path you can click and drop on.** Each folder in the path is a button, its ▾ lists the folders beside it, a right-click gives its menu, and a file dropped on it moves or copies there. A click on the path turns it into a text field for a paste, which suggests folders as you type, recent ones first.
+- **Git at a glance:** inside a repository the path bar shows the branch, and changed files carry a small tag (M, A, U). Read only, worked out in the background, with a switch in Settings.
 - **The drive bar** above each pane lists every mounted drive: a click goes back to the last folder you used on it, a drop copies onto it, ⏏ ejects it.
 - **Sort per folder:** each folder keeps its own sort, Downloads opens newest first, and Sort By says where a folder's sort comes from.
 - **Group By** in the list: by kind, date modified, size or Finder tag, under headers you can fold.
@@ -253,6 +254,7 @@ python3 qa.py --only queue    # 1 suite (see CLAUDE.md for the list)
 - **Original project:** [Filee](https://github.com/ndeville/filee) by Nicolas Deville, who wrote the core this fork builds on. [The story behind Filee](https://notes.nicolasdeville.com/nicai/filee/) is his.
 - **Icons:** [Phosphor](https://phosphoricons.com) 2.1.1, MIT licence, in [LICENSES/Phosphor-MIT.txt](LICENSES/Phosphor-MIT.txt).
 - **Blank PowerPoint file:** from [python-pptx](https://github.com/scanny/python-pptx), MIT licence, in [LICENSES/python-pptx-MIT.txt](LICENSES/python-pptx-MIT.txt).
+- **Git status and path suggestions:** adapted from [Strata Files](https://github.com/cristipufu/strata-files) by Cristian Pufu, MIT licence, in [LICENSES/Strata-MIT.txt](LICENSES/Strata-MIT.txt).
 - **Licence:** MIT. Copyright © 2026 Nicolas Deville, and the contributors to this fork. See [LICENSE](LICENSE).
 
 Filee is not affiliated with Apple, Google, Dropbox, Microsoft or Proton. Their names appear only to say which cloud folders Filee can show.

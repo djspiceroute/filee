@@ -270,6 +270,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
         // Pane resized: the columns fit again.
         scroll.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak self] _ in
@@ -660,6 +661,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
             cell.showCloud(CloudStatusCache.shared.badge(for: it))
             cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+            cell.showGit(GitCenter.shared.mark(for: it))
             return cell
         }
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? TextCellView) ?? {
@@ -769,7 +771,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 // Measure the longest names only: the 150 longest by character count.
                 let candidates = rows.map { ($0, $0.0.name.utf16.count + $0.1 * 3) }.sorted { $0.1 > $1.1 }.prefix(150)
                 for ((it, level), _) in candidates {
-                    w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16)
+                    // A Git tag (SPEC 3.9) needs its own room after the name.
+                    let tag = GitCenter.shared.mark(for: it) == nil ? 0 : NameCellView.cloudSize + Theme.Space.s
+                    w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16 + tag)
                 }
             case .kind:
                 var kinds = Set<String>()
@@ -943,6 +947,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         // The whole column for the new name: the cloud badge comes back when the row draws again.
         cell.showCloud(nil)
         cell.compare.show(nil, size: NameCellView.cloudSize)
+        cell.showGit(nil)
         cell.layoutSubtreeIfNeeded()
         outline.window?.makeFirstResponder(cell.name)
         if let editor = cell.name.currentEditor() {
@@ -1051,6 +1056,21 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if let node = outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
         }
         if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: col)) }
+    }
+
+    /// The Git status is in: the rows on screen show their tags, without a reload.
+    @objc private func gitChanged() {
+        let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+        guard editingNode == nil, col >= 0 else { return }
+        var cut = false
+        outline.enumerateAvailableRowViews { rv, row in
+            guard let node = self.outline.item(atRow: row) as? ListNode, col < rv.numberOfColumns,
+                  let cell = rv.view(atColumn: col) as? NameCellView else { return }
+            cell.showGit(GitCenter.shared.mark(for: node.item))
+            cut = cut || cell.gitCutsName
+        }
+        // The columns move only when a tag would cut a name.
+        if cut { autosize() }
     }
 
     /// The copy fill moved on: the rows on screen redraw it.

@@ -40,6 +40,8 @@ final class ThumbItem: NSCollectionViewItem {
     let cloud = CloudBadgeView()
     /// Compare Panes' mark, in the top left corner (the new-today dot moves right of it).
     let compare = CompareBadgeView()
+    /// The Git tag of a changed file (SPEC 3.9), in the picture's bottom right corner.
+    private(set) var git: GitTagView?
     var path = ""
     var activePane = true
 
@@ -74,6 +76,7 @@ final class ThumbItem: NSCollectionViewItem {
         compare.frame = NSRect(x: pad, y: pad, width: 16, height: 16)
         dot.frame = NSRect(x: compare.isHidden ? 2 * pad : pad + 16 + pad, y: 2 * pad, width: 8, height: 8)
         cloud.frame = NSRect(x: b.width - pad - 16, y: pad, width: 16, height: 16)
+        git?.frame = NSRect(x: b.width - pad - 16, y: thumb.frame.maxY - 16, width: 16, height: 16)
     }
 
     /// Cloud status in the tile's top right corner (SPEC 3, Cloud status).
@@ -86,6 +89,17 @@ final class ThumbItem: NSCollectionViewItem {
         compare.show(e, size: 16, selected: isSelected && activePane)
         if e?.mark == .same { view.alphaValue = min(view.alphaValue, 0.55) }
         view.toolTip = e?.mark == .same ? e?.detail : nil
+        view.needsLayout = true
+    }
+
+    func showGit(_ mark: GitMark?) {
+        guard mark != git?.mark else { return }
+        if git == nil {
+            let g = GitTagView()
+            view.addSubview(g)
+            git = g
+        }
+        git?.show(mark, selected: isSelected && activePane)
         view.needsLayout = true
     }
 
@@ -104,6 +118,7 @@ final class ThumbItem: NSCollectionViewItem {
         name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
         cloud.setSelected(isSelected && activePane)
         compare.setSelected(isSelected && activePane)
+        git?.setSelected(isSelected && activePane)
     }
 }
 
@@ -243,6 +258,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         updateSize()
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
     }
 
     var root: NSView { scroll }
@@ -299,6 +315,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
         cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+        cell.showGit(GitCenter.shared.mark(for: it))
         cell.activePane = activePane
         cell.updateSelection()
         let size = thumbSize
@@ -389,6 +406,14 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
             cell.showCloud(CloudStatusCache.shared.badge(for: items[ip.item]))
             cell.view.alphaValue = CutState.contains(cell.path) ? 0.45 : 1
             cell.showCompare(cell.path, owner: CompareMarks.owner(of: delegate))
+        }
+    }
+
+    /// The Git status is in: the tiles on screen show their tags.
+    @objc private func gitChanged() {
+        for case let cell as ThumbItem in grid.visibleItems() {
+            guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
+            cell.showGit(GitCenter.shared.mark(for: items[ip.item]))
         }
     }
 

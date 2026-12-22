@@ -192,6 +192,8 @@ final class NameCellView: NSTableCellView {
     let cloud = CloudBadgeView()
     /// Compare Panes (SPEC 3.8): only here, newer, older or different, after the name (and the cloud badge).
     let compare = CompareBadgeView()
+    /// The Git tag of a changed file (SPEC 3.9), last. Made for the first row that needs one.
+    private(set) var git: GitTagView?
     var indent: CGFloat = 0
     /// Where the icon starts (the new-today dot sits before it), and the gap to the name: the columns' widths count them too.
     static let iconX = Theme.Space.m, iconGap = Theme.Space.xs
@@ -235,6 +237,17 @@ final class NameCellView: NSTableCellView {
         needsLayout = true
     }
 
+    func showGit(_ mark: GitMark?) {
+        guard mark != git?.mark else { return }
+        if git == nil {
+            let g = GitTagView()
+            addSubview(g)
+            git = g
+        }
+        git?.show(mark, selected: backgroundStyle == .emphasized)
+        needsLayout = true
+    }
+
     required init?(coder: NSCoder) { fatalError() }
 
     override func layout() {
@@ -247,10 +260,10 @@ final class NameCellView: NSTableCellView {
         let fh = name.intrinsicContentSize.height
         // The badge sits right after the name (a short name) or at the column's end (a long one, truncated before it).
         let s = Self.cloudSize
-        let badges = [cloud, compare].filter { !$0.isHidden }
+        let badges = ([cloud, compare, git] as [NSView?]).compactMap { $0 }.filter { !$0.isHidden }
         let b = badges.isEmpty ? 0 : CGFloat(badges.count) * (s + Theme.Space.xs) + 1
         let room = max(0, bounds.width - x - 2 - b)
-        let nameWidth = b > 0 ? min(room, ceil(name.intrinsicContentSize.width) + 2) : room
+        let nameWidth = b > 0 ? min(room, name.wholeWidth) : room
         name.frame = NSRect(x: x, y: (h - fh) / 2, width: nameWidth, height: fh)
         var bx = name.frame.maxX + Theme.Space.xs
         for v in badges {
@@ -259,11 +272,19 @@ final class NameCellView: NSTableCellView {
         }
     }
 
+    /// The name is cut to make room for the Git tag after it.
+    var gitCutsName: Bool {
+        guard git?.isHidden == false else { return false }
+        layoutSubtreeIfNeeded()
+        return name.frame.width < ceil(name.cell?.cellSize.width ?? 0)
+    }
+
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
             name.textColor = backgroundStyle == .emphasized ? Theme.accentFillText : Theme.fg
             cloud.setSelected(backgroundStyle == .emphasized)
             compare.setSelected(backgroundStyle == .emphasized)
+            git?.setSelected(backgroundStyle == .emphasized)
         }
     }
 }
@@ -407,6 +428,12 @@ enum ListColumn: String, CaseIterable {
 /// Text width with the list font, cached per string length bucket is not worth it: NSString sizing is ~1 µs.
 func textWidth(_ s: String, font: NSFont) -> CGFloat {
     ceil((s as NSString).size(withAttributes: [.font: font]).width)
+}
+
+extension NSTextField {
+    /// The width a 1-line label needs to show its text uncut. intrinsicContentSize leaves out the cell's own 4 points of
+    /// padding, so a label that wide cuts a short name to "A…a".
+    var wholeWidth: CGFloat { ceil(cell?.cellSize.width ?? intrinsicContentSize.width) + 1 }
 }
 
 /// The spring-loading cue: a red ring on the folder a drag hovers, filled for a moment just before it opens.

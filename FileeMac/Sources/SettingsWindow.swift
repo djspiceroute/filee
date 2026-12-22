@@ -80,6 +80,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var calmMotionSwitch: NSSwitch?
     private var emptyFolderHelpSwitch: NSSwitch?
     private var dividerGripSwitch: NSSwitch?
+    private var gitStatusSwitch: NSSwitch?
     // Navigation pane
     private var driveBarSwitch: NSSwitch?
     private var pathMenusSwitch: NSSwitch?
@@ -272,6 +273,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         calmMotionSwitch?.state = Theme.settings.calmMotion ? .on : .off
         emptyFolderHelpSwitch?.state = Theme.settings.emptyFolderHelp ? .on : .off
         dividerGripSwitch?.state = Theme.settings.dividerGrip ? .on : .off
+        gitStatusSwitch?.state = Theme.settings.gitStatus ? .on : .off
         driveBarSwitch?.state = Theme.settings.driveBar ? .on : .off
         pathMenusSwitch?.state = Theme.settings.pathFolderMenus ? .on : .off
         locationsSwitch?.state = Theme.settings.sidebarLocations ? .on : .off
@@ -729,6 +731,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.dividerGrip,
                 store: { self.dividerGripSwitch = $0 },
                 action: #selector(toggleDividerGrip(_:))),
+            labeledSwitch(
+                title: "Show Git status",
+                caption: "Inside a Git repository: the branch at the end of the path bar, and a small tag on changed files "
+                    + "(M changed, A added, U new). Filee only reads; it never changes the repository.",
+                initial: Theme.settings.gitStatus,
+                store: { self.gitStatusSwitch = $0 },
+                action: #selector(toggleGitStatus(_:))),
         ])
         panes["navigation"] = paneView(title: "Navigation", rows: [
             labeledSwitch(
@@ -1788,6 +1797,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.dividerGrip = sender.state == .on }
     }
 
+    @objc private func toggleGitStatus(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.gitStatus = sender.state == .on }
+    }
+
     @objc private func toggleHideSingleTabBar(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.hideSingleTabBar = sender.state == .on }
     }
@@ -2109,6 +2122,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "calmMotion": return flip(calmMotionSwitch)
         case "emptyFolderHelp": return flip(emptyFolderHelpSwitch)
         case "dividerGrip": return flip(dividerGripSwitch)
+        case "gitStatus": return flip(gitStatusSwitch)
         case "menuIcons": return flip(menuIconsSwitch)
         case "driveBar": return flip(driveBarSwitch)
         case "pathFolderMenus": return flip(pathMenusSwitch)

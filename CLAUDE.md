@@ -23,11 +23,18 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none).
+                  GitStatus (SPEC 3.9: GitRepository finds .git and reads HEAD; GitRunner runs `git status` with the
+                  repository's own commands switched off; GitStatus parses it into tags),
+                  PathSuggest (SPEC 4.4: the path field's suggestions; PathRowFit: what gives way to the folder's name).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Design (SPEC 3, Design rules: Theme.Space, TextSize, Corner, Motion; every fixed size in a view comes from here),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
-                  Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
+                  Sidebar, Palette, PathCrumbs (the clickable path above each pane's files),
+                  PathSuggestions (SPEC 4.4: the folder list under the path field, in the window's content view; the field keeps the keys),
+                  GitBadges (SPEC 3.9: GitCenter reads each pane's repository in the background; GitBranchView in the path
+                  row, GitTagView after a name; views draw their tags again on GitCenter.changed),
+                  RenameSheet, InfoPanel,
                   TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
                   TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
                   PreviewPane (the side preview: QLPreviewView and PreviewDetailsView, the label and value rows with Technical details folded),
@@ -128,6 +135,7 @@ python3 qa.py --only details # the preview's changeable rows: tags, comment, def
 python3 qa.py --only newfiles # the New menu: PowerPoint, own templates, Other… with any extension
 python3 qa.py --only hide   # Hide File and Show File, Copy Name
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
+python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = the accent
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk

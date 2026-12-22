@@ -27,6 +27,9 @@
  "arrow.right.square": {
   "icon": "arrow-square-right"
  },
+ "arrow.triangle.branch": {
+  "icon": "git-branch"
+ },
  "arrow.up.arrow.down": {
   "icon": "arrows-down-up"
  },

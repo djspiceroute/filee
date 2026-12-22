@@ -289,7 +289,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let aboutCredits: NSAttributedString = {
         let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
             + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt.\n"
-            + "Blank PowerPoint file: from python-pptx, MIT licence, © 2013 Steve Canny (Contents/Resources/Templates/LICENSE.txt)."
+            + "Blank PowerPoint file: from python-pptx, MIT licence, © 2013 Steve Canny (Contents/Resources/Templates/LICENSE.txt).\n"
+            + "The Git status and the path suggestions adapt code from Strata Files, MIT licence, © 2026 Cristian Pufu "
+            + "(Contents/Resources/Strata-MIT.txt)."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),

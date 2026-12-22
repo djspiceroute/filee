@@ -155,6 +155,15 @@ final class PathCrumbs: NSView {
         if total(fold) > bounds.width, shown.count > 1, shown[0].symbol != nil {
             shown[0] = Crumb(title: "", path: shown[0].path, symbol: shown[0].symbol)
         }
+        func need() -> CGFloat {
+            shown.indices.reduce(separatorWidth * CGFloat(shown.count - 1)) { $0 + width(shown[$1], current: $1 == shown.count - 1) }
+        }
+        // Still: the root goes behind "…" too, then "…" goes. The current folder's name is the last to be cut.
+        if need() > bounds.width, shown.count > 1, let last = all.last {
+            folded = Array(all.dropLast())
+            shown = [ellipsis, last]
+            if need() > bounds.width { shown = [last] }
+        }
         var x: CGFloat = 0
         for i in shown.indices {
             let current = i == shown.count - 1

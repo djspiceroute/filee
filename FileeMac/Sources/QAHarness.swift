@@ -1083,8 +1083,9 @@ final class QAHarness {
             }
 
         case "comment":
-            // The preview's comment, typed: "end" is return, escape, or stay (still typing).
+            // The preview's comment, typed: "end" is return, escape, or stay (still typing). "undoNow": ⌘Z straight after it.
             let ok = wc.qaDetails?.qaComment(step["text"] as? String ?? "", end: step["end"] as? String ?? "return") == true
+            if step["undoNow"] as? Bool == true { _ = OperationCenter.shared.undo() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
                 let typing = (wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true
                 record(step, ok: ok && typing == (step["end"] as? String == "stay"), ["typing": typing, "preview": wc.qaPreviewText])

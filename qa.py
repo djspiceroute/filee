@@ -292,6 +292,9 @@ def details_suite(fx: dict) -> list:
          "previewLacks": ["A longer comment", "Red"]},
         *pick("report.txt"),
         *undo("the comment", comment="Sent to the client on Monday"),
+        {"op": "comment", "text": "Undone at once", "end": "return", "undoNow": True, "label": "a comment saved, ⌘Z before Finder is done"},
+        {"op": "fileIs", "path": report, "comment": "Sent to the client on Monday", "tags": ["Red"],
+         "label": "takes the comment back, not the step before it"},
 
         # The default app: another one of the apps this Mac has for .txt.
         {"op": "detailMenu", "row": "Opens with", "has": ["Open all .txt files with", "Other…"], "pickOtherApp": True,

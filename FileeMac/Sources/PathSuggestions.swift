@@ -18,6 +18,8 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
     private var editing = false
     /// The folders read during this edit: typing on in a big folder doesn't read it again for each key.
     private var listings: [String: [String]] = [:]
+    /// The folders being read now, each once however much is typed meanwhile: a slow one would be read again for each key.
+    private var reading = Set<String>()
     /// The newest question asked: a slower answer to an older one is dropped.
     private var ask = 0
     /// The question answered last (QA waits for it).
@@ -60,6 +62,7 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func close() {
         ask += 1
         answered = ask
+        waiting = nil
         items = []
         view.isHidden = true
         view.removeFromSuperview()
@@ -76,10 +79,36 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
         let current = current
         let recents = PathSuggest.recents(q, recent: AppDelegate.shared.state.recent.map(\.expandingHome), current: current)
         let key = q.folder + (q.wantsHidden ? "|." : "")
-        let known = listings[key]
-        let hidden = q.wantsHidden
+        // Answers with the folder's names, or once they're read.
+        waiting = (key, { [weak self] names in self?.rank(q, recents: recents, names: names, asked: asked) })
+        if let names = listings[key] {
+            answer(key, names)
+        } else if reading.insert(key).inserted {
+            let hidden = q.wantsHidden
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let names = ((try? DirectoryLister.list(q.folder)) ?? []).filter { $0.isFolder && (hidden || !$0.isHidden) }.map(\.name)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.reading.remove(key)
+                    guard self.editing else { return }
+                    self.listings[key] = names
+                    self.answer(key, names)
+                }
+            }
+        }
+    }
+
+    /// The newest question, until the folder it needs has been read.
+    private var waiting: (key: String, answer: ([String]) -> Void)?
+
+    private func answer(_ key: String, _ names: [String]) {
+        guard let w = waiting, w.key == key else { return }
+        waiting = nil
+        w.answer(names)
+    }
+
+    private func rank(_ q: PathSuggest.Query, recents: [String], names: [String], asked: Int) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let names = known ?? ((try? DirectoryLister.list(q.folder)) ?? []).filter { $0.isFolder && (hidden || !$0.isHidden) }.map(\.name)
             // Recent folders that are still there, no more than the list shows.
             let there = Array(recents.lazy.filter { p in
                 var dir: ObjCBool = false
@@ -87,9 +116,7 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
             }.prefix(5))
             let list = PathSuggest.rank(q, recents: there, names: names)
             DispatchQueue.main.async {
-                guard let self, self.editing else { return }
-                self.listings[key] = names
-                guard asked == self.ask else { return }
+                guard let self, self.editing, asked == self.ask else { return }
                 self.answered = asked
                 self.show(list)
             }

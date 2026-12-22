@@ -101,7 +101,7 @@ extension OperationCenter {
             let old = FinderComment.read(path)
             guard old != text else { return }
             let result = Result { try FinderComment.set(path, text) }
-            DispatchQueue.main.async {
+            Self.commentsSaved.add {
                 guard let self else { return }
                 switch result {
                 case .success:
@@ -113,6 +113,7 @@ extension OperationCenter {
                 }
                 self.detailsChanged()
             }
+            DispatchQueue.main.async { Self.commentsSaved.run() }
         }
     }
 
@@ -128,8 +129,34 @@ extension OperationCenter {
     }
 
     /// Undo and Redo go step by step: a comment Finder is still writing is finished before the next step can rename or
-    /// move its file. Nothing to wait for (the usual case) costs nothing.
-    func waitForComment() { Self.commentQueue.sync {} }
+    /// move its file, and its own Undo is on the stack. Nothing to wait for (the usual case) costs nothing.
+    func waitForComment() {
+        Self.commentQueue.sync {}
+        Self.commentsSaved.run()
+    }
+
+    /// What's left to do on the main thread for each comment written, in order: its Undo and its message. Run by whoever
+    /// comes first, the main queue's next turn or an Undo that waited for the write.
+    private final class Saved: @unchecked Sendable {
+        private let lock = NSLock()
+        private var steps: [() -> Void] = []
+
+        func add(_ step: @escaping () -> Void) {
+            lock.lock()
+            defer { lock.unlock() }
+            steps.append(step)
+        }
+
+        func run() {
+            lock.lock()
+            let now = steps
+            steps = []
+            lock.unlock()
+            now.forEach { $0() }
+        }
+    }
+
+    private static let commentsSaved = Saved()
 
     private static let commentQueue = DispatchQueue(label: "filee.comments", qos: .userInitiated)
 

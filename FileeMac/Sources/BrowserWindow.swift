@@ -1351,7 +1351,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func archiveRefusal(for id: String, args: String? = nil) -> String? {
         let cache = ArchiveCache.shared
         if ["copyToOther", "moveToOther"].contains(id), dualPane,
-           cache.isInsideResolved(otherPane.targetFolder) { return otherPane.targetFolder }
+           cache.isInside(otherPane.targetFolder) { return otherPane.targetFolder }
         guard !ArchiveRules.allows(id) else { return nil }
         // A sidebar or tab menu names its own folder.
         if id == "toggleFavouritePath", let args { return cache.isInside(args) ? args : nil }

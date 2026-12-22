@@ -127,6 +127,10 @@ extension OperationCenter {
         }
     }
 
+    /// Undo and Redo go step by step: a comment Finder is still writing is finished before the next step can rename or
+    /// move its file. Nothing to wait for (the usual case) costs nothing.
+    func waitForComment() { Self.commentQueue.sync {} }
+
     private static let commentQueue = DispatchQueue(label: "filee.comments", qos: .userInitiated)
 
     /// Every file of this type opens with `app` from now on, as Finder's Change All does.

@@ -493,6 +493,7 @@ final class OperationCenter {
     // MARK: Undo
 
     func undo() -> [String]? {
+        waitForComment()
         guard let r = undoStack.popUndo() else {
             window?.showMessage("Nothing to undo")
             return nil
@@ -512,6 +513,7 @@ final class OperationCenter {
     }
 
     func redo() -> [String]? {
+        waitForComment()
         guard let r = undoStack.popRedo() else {
             window?.showMessage("Nothing to redo")
             return nil

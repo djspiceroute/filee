@@ -52,6 +52,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Drag a file over a folder, hover: the folder opens. Follows the system's own Accessibility
     /// spring-loading delay — Filee has no delay of its own to set.
     public var springLoadedFolders: Bool
+    /// Thumbnails and the side preview for files on network drives. Off: a large image can hold a slow drive for minutes, so
+    /// they show their type's icon, and the preview has a button for 1 file at a time.
+    public var networkPreviews: Bool
     /// What to do on a name conflict without asking. `nil` = always ask (today's only behavior).
     public var defaultConflictChoice: ConflictChoice?
     /// File sizes in base-1000 units ("1 GB" = 1000 MB) instead of base-2 ("1 GB" = 1024 MB).
@@ -212,6 +215,7 @@ public struct Settings: Codable, Equatable, Sendable {
         quitFinderOnLaunch = false
         revealInNewTab = false
         springLoadedFolders = false
+        networkPreviews = false
         defaultConflictChoice = nil
         sizeUnitBase1000 = false
         hideSingleTabBar = false
@@ -293,6 +297,7 @@ public struct Settings: Codable, Equatable, Sendable {
         quitFinderOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .quitFinderOnLaunch) ?? d.quitFinderOnLaunch
         revealInNewTab = try c.decodeIfPresent(Bool.self, forKey: .revealInNewTab) ?? d.revealInNewTab
         springLoadedFolders = try c.decodeIfPresent(Bool.self, forKey: .springLoadedFolders) ?? d.springLoadedFolders
+        networkPreviews = try c.decodeIfPresent(Bool.self, forKey: .networkPreviews) ?? d.networkPreviews
         // A misspelled value here (hand-edited settings.json) falls back to "always ask" rather than
         // failing the whole file's decode — every other field still needs to come through.
         defaultConflictChoice = (try? c.decodeIfPresent(ConflictChoice.self, forKey: .defaultConflictChoice))?.flatMap { $0 } ?? d.defaultConflictChoice
@@ -373,6 +378,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // sortBy: the sort of folders without their own, a key (name, kind, ext, size, modified, added, created, items) and
         // ascending or descending. folderSorts: folder path -> sort, e.g. "~/Downloads": "added descending". A header click
         // or View > Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browser).
+        // networkPreviews: thumbnails and the side preview for files on network drives (Settings > Browser).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.

@@ -8,6 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Slow folders open at once**: a folder on a slow drive no longer freezes the
+  window. Files show as they arrive, with soft grey rows for the rest. Folders
+  on this Mac open as before, never with grey rows.
+- **Previews are off on network drives**: thumbnails and the side preview read
+  whole files, which is slow there. **Show Preview** in the preview shows 1
+  file; Settings > Browser > "Previews on network drives" turns them all on.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

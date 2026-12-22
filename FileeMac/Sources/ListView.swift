@@ -214,6 +214,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     /// The outline's top level: `roots`, or with Group By the headers, each followed by its rows unless folded.
     private var top: [AnyObject] = []
     private var headers: [GroupHeader] = []
+    /// The grey rows after the files that have arrived, while a slow folder lists (item 22).
+    private var placeholders: [PlaceholderRow] = []
+
+    /// A group's header or a grey row: a row that is never a file.
+    private static func isNoFile(_ item: Any?) -> Bool { item is GroupHeader || item is PlaceholderRow }
+
+    /// QA: the grey rows shown.
+    var qaPlaceholders: Int { placeholders.count }
     private var collapsedGroups = Set<String>()
     private var groupedBy: GroupBy = .none
     private var columns: [ListColumn] = []
@@ -245,13 +253,15 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.target = self
         outline.doubleAction = #selector(doubleClicked)
         outline.onSlowClick = { [weak self] in _ = self?.beginInlineRename() }
-        outline.isHeaderRow = { [weak self] r in self?.outline.item(atRow: r) is GroupHeader }
+        outline.isHeaderRow = { [weak self] r in Self.isNoFile(self?.outline.item(atRow: r)) }
         outline.onHeaderClick = { [weak self] r, all in
             guard let self, let h = self.outline.item(atRow: r) as? GroupHeader else { return }
             if all { self.setAllGroups(collapsed: !self.collapsedGroups.contains(h.id)) } else { self.toggleGroup(h) }
         }
         outline.headerMenu = { [weak self] r in
-            guard let self, let h = self.outline.item(atRow: r) as? GroupHeader else { return nil }
+            guard let self else { return nil }
+            // A grey row is empty space.
+            guard let h = self.outline.item(atRow: r) as? GroupHeader else { return self.delegate?.fileViewMenu(for: []) }
             return self.headerMenu(for: h)
         }
         outline.registerForDraggedTypes([.fileURL])
@@ -391,7 +401,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         }
         if reloaded {
             // Expanded rows keep their children, refreshed from disk. Items gone from disk leave the cache.
-            for node in roots where node.children != nil { node.children = loadChildren(of: node) }
+            // Not while a slow folder still lists: each update would list them again, on this thread.
+            for node in roots where node.children != nil && model.loading == .no { node.children = loadChildren(of: node) }
             if model.query.isEmpty {
                 let present = Set(model.visible.map(\.path))
                 for (path, node) in nodeCache where !present.contains(path) {
@@ -461,10 +472,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             groupedBy = model.groupBy
             collapsedGroups = []
         }
+        let fitting = Int((scroll.contentSize.height / max(1, outline.rowHeight)).rounded(.up))
+        placeholders = model.loading == .slow ? (0..<SlowFolder.placeholders(rows: roots.count, fitting: fitting)).map { PlaceholderRow($0) } : []
         guard model.groupBy != .none, !roots.isEmpty else {
             headers = []
-            top = roots
-            outline.hasHeaders = false
+            top = (roots as [AnyObject]) + (placeholders as [AnyObject])
+            outline.hasHeaders = !placeholders.isEmpty
             return
         }
         let t = Profile.now
@@ -489,6 +502,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             t.append(h)
             if !collapsedGroups.contains(h.id) { t.append(contentsOf: h.nodes) }
         }
+        t.append(contentsOf: placeholders)
         top = t
     }
 
@@ -578,7 +592,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     // MARK: Data source
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        if item is GroupHeader { return 0 }
+        if Self.isNoFile(item) { return 0 }
         guard let node = item as? ListNode else { return top.count }
         if node.children == nil { node.children = loadChildren(of: node) }
         return node.children?.count ?? 0
@@ -597,8 +611,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     /// A header is never selected: an arrow key onto one goes on to the next row past it, the way the key went.
     func outlineView(_ outlineView: NSOutlineView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
-        guard !headers.isEmpty else { return proposed }
-        let isHeader = { (r: Int) in outlineView.item(atRow: r) is GroupHeader }
+        guard outline.hasHeaders else { return proposed }
+        let isHeader = { (r: Int) in Self.isNoFile(outlineView.item(atRow: r)) }
         guard proposed.contains(where: isHeader) else { return proposed }
         let current = outlineView.selectedRowIndexes
         var files = proposed.filteredIndexSet { !isHeader($0) }
@@ -621,6 +635,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         if item is GroupHeader { return GroupRowView() }
+        if item is PlaceholderRow { return PlaceholderRowView() }
         let rv = FileRowView()
         rv.activePane = outline.activePane
         rv.path = (item as? ListNode)?.item.path
@@ -639,6 +654,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             }()
             cell.show(title: h.title, count: h.nodes.count, collapsed: collapsedGroups.contains(h.id))
             return cell
+        }
+        if let p = item as? PlaceholderRow, let id = tableColumn?.identifier, let col = ListColumn(rawValue: id.rawValue) {
+            return PlaceholderCell.make(in: outlineView, index: p.index, name: col == .name, alignRight: col.alignRight)
         }
         guard let node = item as? ListNode, let id = tableColumn?.identifier, let col = ListColumn(rawValue: id.rawValue) else { return nil }
         let it = node.item
@@ -786,6 +804,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                     if seen.insert(t).inserted { w = max(w, textWidth(t, font: small) + 14) }
                 }
             }
+            // Grey rows: room for names and dates still to come, so the columns don't jump as they arrive.
+            if !placeholders.isEmpty { w = max(w, textWidth(c == .name ? "A file with a name of ordinary length.pdf" : "3 days ago", font: regular)) }
             widths[c] = ceil(w)
         }
         let gaps = CGFloat(max(0, columns.count - 1)) * outline.intercellSpacing.width
@@ -864,7 +884,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     func selectLast() {
         var row = outline.numberOfRows - 1
         // The last group folded: its header isn't an item, the last row above it is.
-        while row >= 0, outline.item(atRow: row) is GroupHeader { row -= 1 }
+        while row >= 0, Self.isNoFile(outline.item(atRow: row)) { row -= 1 }
         guard row >= 0 else { return }
         outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         outline.scrollRowToVisible(row)

@@ -3147,6 +3147,7 @@ def suites(fx: dict) -> dict:
         "queue": queue_suite(fx),
         "quick": quick_suite(fx),
         "access": access_suite(fx),
+        "slow": slow_suite(fx),
         "cloud": cloud_suite(fx),
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
@@ -3511,6 +3512,117 @@ def clash_suite(fx: dict) -> list:
         {"op": "expect", "label": "default Keep Newer: no sheet, the folder merged again (no Shoot 2)", "missing": D + "/Shoot 2"},
         {"op": "settings", "set": {"defaultConflictChoice": None}},
         {"op": "expect", "label": "memory under 125 MB after the sheets", "memoryBelowMB": 125},
+    ]
+
+
+def slow_suite(fx: dict) -> list:
+    """Slow folders and network drives (SPEC 3.9; roadmap items 21 and 22). A fixture lists slowly and counts as on a network
+    drive (the op slowFolder): the window isn't held, grey rows follow the files that have arrived in every view, and there
+    are none in an ordinary folder. Thumbnails and the side preview stay off there until Show Preview or the setting."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    root = Path(A).parent / "NAS"
+    photos, small = root / "Photos", root / "Notes"
+    photos.mkdir(parents=True, exist_ok=True)
+    small.mkdir(exist_ok=True)
+    names = [f"photo-{i:02d}.png" for i in range(24)]
+    for i, n in enumerate(names):
+        (photos / n).write_bytes(png_bytes(120, 80, (10 * i, 100, 220 - 8 * i)))
+    (small / "plan.txt").write_text("plan", encoding="utf-8")
+    P, S = str(photos), str(small)
+
+    def slowly(view: str, name: str) -> list:
+        """Opens Photos slowly in a view: grey rows with the files so far, then the whole folder."""
+        return [
+            {"op": "slowFolder", "open": P, "heldMs": budget(250), "label": f"{view}: the window isn't held for a slow drive"},
+            {"op": "expect", "label": f"{view}: the last folder's files are gone at once, and it doesn't say Empty folder", "visible": 0,
+             "messageActions": [], "countContains": ["Loading…"], "countLacks": "0 items"},
+            {"op": "wait", "ms": 1600},
+            {"op": "expect", "label": f"{view}: files that have arrived, then grey ones", "view": view, "loading": "slow", "hasPlaceholders": True,
+             "countContains": ["Loading…", "so far"], "messageActions": []},
+            {"op": "command", "id": "selectAll"},
+            {"op": "shots", "name": name},
+            {"op": "waitLoaded", "sawPlaceholders": True, "label": f"{view}: the grey ones go when it's done"},
+            {"op": "expect", "label": f"{view}: the whole folder", "visible": 24, "loading": "no", "hasPlaceholders": False,
+             "countContains": ["24 files"], "countLacks": "Loading"},
+        ]
+
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        # An ordinary folder, 10,000 files too: no grey rows.
+        {"op": "slowFolder", "open": fx["big"], "label": "an ordinary folder of 10,000 files"},
+        {"op": "waitLoaded", "sawPlaceholders": False, "label": "never shows grey rows"},
+        {"op": "expect", "label": "and lists whole", "visible": 10000, "selected": ["file-00000.txt"]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "slowFolder", "network": str(root), "slow": P, "batch": 4, "delayMs": 700},
+        *slowly("list", "slow-01-list"),
+        # Left while it lists: nothing of it lands in the next folder.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "slowFolder", "open": P},
+        {"op": "wait", "ms": 900},
+        {"op": "slowFolder", "open": S},
+        {"op": "waitLoaded", "label": "another folder, opened while a slow one lists"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "shows its own files only", "path": S, "visible": 1, "selected": ["plan.txt"], "hasPlaceholders": False},
+        # A choice made while it lists stays.
+        {"op": "slowFolder", "open": P},
+        {"op": "wait", "ms": 1700},
+        {"op": "select", "pane": 0, "names": [names[1]]},
+        {"op": "waitLoaded"},
+        {"op": "expect", "label": "a file selected while the folder lists stays selected", "selected": [names[1]]},
+        # Thumbnails (item 21): off, and an image folder doesn't switch to them on its own.
+        {"op": "expect", "label": "an image folder on a network drive opens as a list", "view": "list"},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "thumbnails there: the type's icon, no file is read, and it says why", "view": "thumbnails",
+         "asksThumbnails": False, "statusContains": "Thumbnails are off on network drives"},
+        {"op": "shots", "name": "slow-02-thumbnails-off"},
+        {"op": "navigate", "pane": 0, "path": A},
+        *slowly("thumbnails", "slow-03-thumbnails"),
+        {"op": "command", "id": "viewColumns"},
+        {"op": "navigate", "pane": 0, "path": A},
+        *slowly("columns", "slow-04-columns"),
+        {"op": "command", "id": "viewList"},
+        # The side preview.
+        {"op": "select", "pane": 0, "names": [names[2]]},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the preview is off, with a button; the details don't open the image", "previewOff": True, "previewShows": "",
+         "previewContains": [names[2], "Kind: ", "Size: "], "previewLacks": ["Dimensions"]},
+        {"op": "shots", "name": "slow-05-preview-off"},
+        {"op": "showPreview", "label": "a click on Show Preview"},
+        {"op": "wait", "ms": 900},
+        {"op": "expect", "label": "shows this file, with its dimensions", "previewOff": False, "previewShows": names[2],
+         "previewContains": ["Dimensions: 120 × 80 px"]},
+        {"op": "select", "pane": 0, "names": [names[3]]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the next file is off again", "previewOff": True, "previewShows": ""},
+        {"op": "select", "pane": 0, "names": [names[2]]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "the one asked for still shows", "previewOff": False, "previewShows": names[2]},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "a file on this Mac previews as always", "previewOff": False, "previewShows": "IMG01.png"},
+        # The switch.
+        {"op": "settingsShots", "pane": "browser", "name": "slow-06-settings"},
+        {"op": "settingsSet", "key": "networkPreviews", "value": True},
+        {"op": "settings", "expect": {"networkPreviews": True}},
+        {"op": "navigate", "pane": 0, "path": P},
+        {"op": "select", "pane": 0, "names": [names[3]]},
+        {"op": "wait", "ms": 900},
+        {"op": "expect", "label": "Settings > Browser on: network files preview", "previewOff": False, "previewShows": names[3]},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 900},
+        {"op": "expect", "label": "and have thumbnails", "view": "thumbnails", "asksThumbnails": True},
+        {"op": "shots", "name": "slow-07-previews-on"},
+        {"op": "settingsSet", "key": "networkPreviews", "value": False},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "and off again", "previewOff": True},
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "slowFolder", "clear": True},
     ]
 
 

@@ -13,6 +13,12 @@ final class PreviewPane: FlippedView {
 
     private var preview: QLPreviewView?
     private let placeholder = label("Select a file to preview it", size: .body, color: Theme.muted)
+    /// A file on a network drive (item 21): its type's icon, why there's no preview, and a button for this 1 file.
+    private let typeIcon = NSImageView()
+    private let showButton = NSButton(title: "Show Preview", target: nil, action: nil)
+    private var offItem: FileItem?
+    /// The files whose preview was asked for, until the preview hides.
+    private var asked = Set<String>()
     private let details = PreviewDetailsView()
     private let detailsScroll = NSScrollView()
     private let line = ColorView(Theme.line)
@@ -30,7 +36,15 @@ final class PreviewPane: FlippedView {
         detailsScroll.autohidesScrollers = true
         detailsScroll.documentView = details
         details.onFold = { [weak self] in self?.folded() }
-        for v in [placeholder, detailsScroll, line] as [NSView] { addSubview(v) }
+        showButton.bezelStyle = .rounded
+        showButton.font = Theme.ui(.control)
+        showButton.toolTip = "Reads this file from the network drive. Settings > Browser turns previews on for every file there."
+        showButton.target = self
+        showButton.action = #selector(showAsked)
+        typeIcon.imageScaling = .scaleProportionallyUpOrDown
+        typeIcon.isHidden = true
+        showButton.isHidden = true
+        for v in [placeholder, typeIcon, showButton, detailsScroll, line] as [NSView] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -46,6 +60,9 @@ final class PreviewPane: FlippedView {
     }
     /// QA: the file the Quick Look view is showing, nil when none.
     var qaPreviewPath: String? { preview?.isHidden == false ? (preview?.previewItem as? NSURL)?.path : nil }
+
+    var qaOff: Bool { offItem != nil && !showButton.isHidden && !placeholder.isHidden && bounds.contains(showButton.frame) }
+    func qaClickShow() { showButton.performClick(nil) }
 
     /// QA: the contrast ratio between the details' text and the pane, as shown.
     var qaContrast: Double {
@@ -87,6 +104,7 @@ final class PreviewPane: FlippedView {
             preview?.removeFromSuperview()
             preview = nil
             shownPath = nil
+            asked = []
         }
     }
 
@@ -102,15 +120,61 @@ final class PreviewPane: FlippedView {
     private func render(_ items: [FileItem]) {
         guard !isHidden else { return }
         guard let item = items.first else {
-            shownPath = nil
-            preview?.previewItem = nil
-            preview?.isHidden = true
-            placeholder.isHidden = false
+            noPreview("Select a file to preview it", for: nil)
             details.show(nil)
             needsLayout = true
             return
         }
+        if !asked.contains(item.path), NetworkFolders.previewsOff(for: item) {
+            noPreview("Previews are off on network drives", for: item)
+        } else {
+            showPreview(of: item)
+        }
+        let content = offItem == nil
+        let count = items.count
+        // The name at once; the rows come from the disk.
+        details.show(PreviewDetails(name: item.name.singleLine), selected: count)
+        ask += 1
+        let n = ask
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let read = PreviewDetails.read(item, content: content)
+            DispatchQueue.main.async {
+                guard let self, n == self.ask else { return }
+                self.details.show(read, selected: count)
+                self.needsLayout = true
+            }
+        }
+        shownItems = items
+    }
+
+    /// The last selection drawn, for the button.
+    private var shownItems: [FileItem] = []
+
+    @objc private func showAsked() {
+        guard let item = offItem else { return }
+        asked.insert(item.path)
+        render(shownItems)
+    }
+
+    /// Words instead of a preview. `item`: a file whose preview is off, with its icon and the button.
+    private func noPreview(_ text: String, for item: FileItem?) {
+        shownPath = nil
+        offItem = item
+        preview?.previewItem = nil
+        preview?.isHidden = true
+        placeholder.stringValue = text
+        placeholder.isHidden = false
+        typeIcon.image = item.map { Icons.icon(for: $0) }
+        typeIcon.isHidden = item == nil
+        showButton.isHidden = item == nil
+        needsLayout = true
+    }
+
+    private func showPreview(of item: FileItem) {
+        offItem = nil
         placeholder.isHidden = true
+        typeIcon.isHidden = true
+        showButton.isHidden = true
         if preview == nil, let p = QLPreviewView(frame: .zero, style: .compact) {
             p.autostarts = true
             p.shouldCloseWithWindow = true
@@ -122,19 +186,6 @@ final class PreviewPane: FlippedView {
         if item.path != shownPath {
             shownPath = item.path
             preview?.previewItem = item.url as NSURL
-        }
-        let count = items.count
-        // The name at once; the rows come from the disk.
-        details.show(PreviewDetails(name: item.name.singleLine), selected: count)
-        ask += 1
-        let n = ask
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let read = PreviewDetails.read(item)
-            DispatchQueue.main.async {
-                guard let self, n == self.ask else { return }
-                self.details.show(read, selected: count)
-                self.needsLayout = true
-            }
         }
     }
 
@@ -156,6 +207,10 @@ final class PreviewPane: FlippedView {
         let detailH = min(h * 0.45, max(120, content))
         preview?.frame = NSRect(x: 1, y: 0, width: w - 1, height: max(0, h - detailH - gap))
         placeholder.frame = NSRect(x: edge, y: max(0, (h - detailH) / 2 - 10), width: w - 2 * edge, height: 20)
+        let side = 2 * Theme.Space.xl
+        typeIcon.frame = NSRect(x: ((w - side) / 2).rounded(), y: placeholder.frame.minY - gap - side, width: side, height: side)
+        let button = showButton.intrinsicContentSize
+        showButton.frame = NSRect(x: ((w - button.width) / 2).rounded(), y: placeholder.frame.maxY + gap, width: button.width, height: button.height)
         detailsScroll.frame = NSRect(x: 1, y: h - detailH, width: w - 1, height: detailH)
         // A scroller that takes room (a mouse, "always show") leaves the rows a little less.
         let inner = detailsScroll.contentSize.width
@@ -172,14 +227,14 @@ struct PreviewDetails {
     init(name: String) { self.name = name }
 
     /// Off the main thread. The words and rounding are the list's and Get Info's (`Format`). No content is read but an
-    /// image's header.
-    static func read(_ item: FileItem) -> PreviewDetails {
+    /// image's header, and not even that with `content` false (a network drive, item 21).
+    static func read(_ item: FileItem, content: Bool = true) -> PreviewDetails {
         var d = PreviewDetails(name: item.name.singleLine)
         let url = item.url
         let v = try? url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey])
         d.rows.append(("Kind", Format.kind(item)))
         if !item.isFolder, let size = v?.fileSize { d.rows.append(("Size", Format.size(Int64(size)))) }
-        if let type = v?.contentType, type.conforms(to: .image), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+        if content, let type = v?.contentType, type.conforms(to: .image), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
            let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
            let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int {
             d.rows.append(("Dimensions", "\(w) × \(h) px"))

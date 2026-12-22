@@ -173,6 +173,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     var qaPreviewTechnical: Bool { previewVisible && previewPane?.qaTechnical == true }
     func qaClickPreviewFold() { previewPane?.qaClickFold() }
     var qaPreviewAligned: Bool { previewVisible && previewPane?.qaAligned == true }
+    /// QA: "Previews are off…" shows with its button; a click on that button.
+    var qaPreviewOff: Bool { previewVisible && previewPane?.qaOff == true }
+    func qaClickShowPreview() { previewPane?.qaClickShow() }
     var qaPreviewPath: String? { previewVisible ? previewPane?.qaPreviewPath : nil }
     /// QA: the preview's text against its background (contrast ratio), 0 while it's hidden.
     var qaPreviewContrast: Double { previewVisible ? (previewPane?.qaContrast ?? 0) : 0 }
@@ -459,7 +462,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard panes.count == 2, pane === activePane else { return }
         let sel = pane.selectedItems
         if sel.isEmpty {
-            statusBar.left.stringValue = pane.folderModel.unavailable ? "Unavailable" : Format.items(pane.folderModel.unfilteredCount)
+            statusBar.left.stringValue = pane.folderModel.unavailable ? "Unavailable" : pane.folderModel.loading != .no ? "Loading…" : Format.items(pane.folderModel.unfilteredCount)
         } else {
             let bytes = sel.reduce(Int64(0)) { $0 + max(0, pane.folderModel.size(of: $1)) }
             let folders = sel.filter(\.isFolder).count

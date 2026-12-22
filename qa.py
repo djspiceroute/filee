@@ -3797,6 +3797,8 @@ def queue_suite(fx: dict) -> list:
         {"op": "waitTransfers"},
         {"op": "safety", "label": "it finished, then the quit went through", "wouldQuit": True, "running": 0},
 
+        # The finished copy's row goes first (2 s, or 5 s with an Undo on it): the next step reads every row.
+        {"op": "wait", "ms": 5600},
         # A disk ejected outside Filee: the running copy and the waiting one both say so, and look failed.
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png", A + "/IMG02.png"], "into": pics, "pauseMs": ms},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": pics, "pauseMs": ms},

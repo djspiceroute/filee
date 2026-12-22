@@ -619,6 +619,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             popMenu(menu, at: charIndex)
         case "show":
             let folder = parts?.queryItems?.first { $0.name == "path" }?.value ?? "/"
+            if let message = single.flatMap({ ArchiveUI.linkMessage($0.path) }) { w.showMessage(message, error: true); return true }
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), !isDir.boolValue {
                 w.activePane.navigate(to: (folder as NSString).deletingLastPathComponent, select: [folder])

@@ -182,6 +182,7 @@ public final class ArchiveCache: @unchecked Sendable {
         condition.lock()
         let known = (mounts + openCopies).sorted { $0.root.count > $1.root.count }
         condition.unlock()
+        guard !known.isEmpty else { return text }
         var result = text
         for found in known {
             result = result.replacingOccurrences(of: found.root, with: found.displayRoot)
@@ -189,8 +190,9 @@ public final class ArchiveCache: @unchecked Sendable {
             if alias != found.root { result = result.replacingOccurrences(of: alias, with: found.displayRoot) }
             else if alias.hasPrefix("/var/") { result = result.replacingOccurrences(of: "/private" + alias, with: found.displayRoot) }
         }
-        result = result.replacingOccurrences(of: sessionPath, with: "archive cache")
-        return result.replacingOccurrences(of: Self.pathKey(sessionPath), with: "archive cache")
+        let session = Self.pathKey(sessionPath)
+        return result.replacingOccurrences(of: "/private" + session, with: "archive cache")
+            .replacingOccurrences(of: session, with: "archive cache")
     }
 
     public func realPath(forDisplay path: String) -> String {
@@ -222,7 +224,7 @@ public final class ArchiveCache: @unchecked Sendable {
 
     public func leavesArchive(_ path: String) -> Bool {
         guard let found = mount(for: path) else { return false }
-        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        guard let resolved = ArchiveFiles.followed(path) else { return true }
         return !Self.contains(Self.pathKey(found.root), Self.pathKey(resolved))
     }
 
@@ -392,6 +394,43 @@ enum ArchiveFiles {
             guard lchflags(path, info.st_flags) == 0 else { throw fileError(path) }
         }
         return size
+    }
+
+    /// Where a path ends once its links are followed, also when that place doesn't exist: Foundation leaves such a link
+    /// as it is, which made it look as if it stayed in the archive. Nil for links that go round in circles.
+    static func followed(_ path: String) -> String? {
+        var left = Array(path.split(separator: "/").map(String.init).reversed())
+        var at: [String] = []
+        var links = 0
+        while let part = left.popLast() {
+            if part == "." { continue }
+            if part == ".." { _ = at.popLast(); continue }
+            let here = "/" + (at + [part]).joined(separator: "/")
+            var info = stat()
+            guard lstat(here, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { at.append(part); continue }
+            links += 1
+            guard links <= 40, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: here) else { return nil }
+            if target.hasPrefix("/") { at = [] }
+            left += target.split(separator: "/").map(String.init).reversed()
+        }
+        return "/" + at.joined(separator: "/")
+    }
+
+    /// Unlocks a folder for its owner, so it can be moved or emptied. Returns what it was, for `restore`.
+    static func unlock(_ path: String) throws -> (mode: mode_t, locks: UInt32) {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { throw fileError(path) }
+        let mode = info.st_mode & 0o7777, locks = info.st_flags & UInt32(UF_IMMUTABLE | UF_APPEND)
+        if locks != 0, lchflags(path, info.st_flags & ~locks) != 0 { throw fileError(path) }
+        if mode & 0o700 != 0o700, chmod(path, mode | 0o700) != 0 { throw fileError(path) }
+        return (mode, locks)
+    }
+
+    static func restore(_ path: String, _ was: (mode: mode_t, locks: UInt32)) throws {
+        if was.mode & 0o700 != 0o700, chmod(path, was.mode) != 0 { throw fileError(path) }
+        guard was.locks != 0 else { return }
+        var info = stat()
+        guard lstat(path, &info) == 0, lchflags(path, info.st_flags | was.locks) == 0 else { throw fileError(path) }
     }
 
     static func remove(_ path: String) throws {

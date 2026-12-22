@@ -1513,7 +1513,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 images = ["lock.open", nil]
             } else if m.refusal == .missing {
                 // Gone, or on a disk that isn't connected (a workspace's tab, SPEC 3.7): the tab stays, with why and a way on.
-                let why = MissingFolder.explain(m.path) { p in
+                let why = MissingFolder.explain(ArchiveCache.shared.displayPath(m.path)) { p in
                     var isDir: ObjCBool = false
                     return FileManager.default.fileExists(atPath: p, isDirectory: &isDir) && isDir.boolValue
                 }
@@ -1941,11 +1941,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                         select = [destination]
                         destination = (destination as NSString).deletingLastPathComponent
                     }
-                    self.window.showMessage("Opened \((zip as NSString).lastPathComponent) · Read-only")
                     if self.tab === owner {
+                        self.window.showMessage("Opened \((zip as NSString).lastPathComponent) · Read-only")
                         self.navigate(to: destination, select: select, record: record)
                     } else {
-                        _ = owner.go(to: destination, record: record)
+                        // The tab in front may show another "Opening…" with its Cancel: only this one's goes.
+                        self.window.toast.dismiss(for: request)
+                        let safe = ArchiveUI.linkMessage(destination) == nil
+                            && FileManager.default.fileExists(atPath: destination, isDirectory: &isDir) && isDir.boolValue
+                        _ = owner.go(to: safe ? destination : mount.root, record: record)
                         self.tabStrip.paths = self.tabs.map(\.path)
                         self.tabStrip.titles = self.tabs.map { $0.folder.name }
                         self.window.stateChanged()
@@ -2350,7 +2354,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let full = text.expandingHome
         let folder = full.hasSuffix("/") ? full : (full as NSString).deletingLastPathComponent
         let prefix = full.hasSuffix("/") ? "" : (full as NSString).lastPathComponent
-        guard let items = try? DirectoryLister.list(folder) else {
+        guard let items = try? DirectoryLister.list(ArchiveCache.shared.realPath(forDisplay: folder)) else {
             NSSound.beep()
             return
         }

@@ -1354,9 +1354,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
            cache.isInsideResolved(otherPane.targetFolder) { return otherPane.targetFolder }
         guard !ArchiveRules.allows(id) else { return nil }
         // A sidebar or tab menu names its own folder.
-        if id == "toggleFavouritePath", let args { return cache.isInsideResolved(args) ? args : nil }
-        // The selection is in one of these 2 folders: going through its items for each button cost a pass apiece.
-        return [activePane.path, activePane.targetFolder].first { cache.isInsideResolved($0) }
+        if id == "toggleFavouritePath", let args { return cache.isInside(args) ? args : nil }
+        // The selection is in one of these 2 folders. Asked for every button at each change of the selection, so the paths
+        // alone are compared: following links here would wait for a slow drive.
+        return [activePane.path, activePane.targetFolder].first { cache.isInside($0) }
     }
 
     /// Whether a command can run now: the command bar greys out the ones that can't (and the menus, later).
@@ -1578,7 +1579,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// The menu of a folder outside the file list: a path crumb, a tab. Explorer-style: open it anywhere, copy its path.
     /// The search box's text for 1 folder: `in:"~/Projects" `, the caret after it, ready for the words.
-    static func searchPrefill(_ folder: String) -> String { "in:\"" + folder.abbreviatingHome + "\" " }
+    static func searchPrefill(_ folder: String) -> String { "in:\"" + ArchiveCache.shared.displayPath(folder).abbreviatingHome + "\" " }
 
     func folderMenu(_ folder: String, in pane: PaneController) -> NSMenu {
         let menu = NSMenu()
@@ -1593,8 +1594,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         add("Search in This Folder…") { [weak pane] in pane?.editSearch(prefill: Self.searchPrefill(folder)) }
         menu.addItem(.separator())
-        add("Copy Path") { [weak self] in self?.copyText(folder, what: "path") }
-        add("Copy Path with ~") { [weak self] in self?.copyText(folder.abbreviatingHome, what: "path") }
+        add("Copy Path") { [weak self] in self?.copyText(ArchiveCache.shared.displayPath(folder), what: "path") }
+        add("Copy Path with ~") { [weak self] in self?.copyText(ArchiveCache.shared.displayPath(folder).abbreviatingHome, what: "path") }
         let paste = ClosureMenuItem(title: "Paste Into Folder") { [weak self] in self?.pasteInto(folder) }
         paste.isEnabled = canRun("pasteIntoFolder")
         menu.autoenablesItems = false
@@ -1613,7 +1614,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// The whole path, for 2 folders of the same name. Nil with 1 pane: the palette asks for the folder.
-    var otherPaneTip: String? { dualPane && panes.count == 2 ? otherPane.targetFolder.abbreviatingHome : nil }
+    var otherPaneTip: String? { dualPane && panes.count == 2 ? ArchiveCache.shared.displayPath(otherPane.targetFolder).abbreviatingHome : nil }
 
     // MARK: Context menu
 

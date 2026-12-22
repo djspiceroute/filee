@@ -111,7 +111,8 @@ def build_zip_fixtures(z: Path):
         locked.external_attr = 0o100444 << 16
         f.writestr(locked, "downloaded file")
     if sys.platform == "darwin":
-        os.setxattr(z / "quarantine.zip", "com.apple.quarantine", b"0083;abcdef01;Filee QA;ARCHIVE-QA")
+        # Python has no os.setxattr on macOS.
+        subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", "0083;abcdef01;Filee QA;ARCHIVE-QA", str(z / "quarantine.zip")], check=True)
     for name, entry, text in (("changed.zip", "old.txt", "old"), ("changed-new.zip", "new.txt", "new contents")):
         with zipfile.ZipFile(z / name, "w") as f:
             f.writestr(entry, text)

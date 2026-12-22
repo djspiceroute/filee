@@ -134,6 +134,39 @@ final class ArchiveBrowserTests: XCTestCase {
         XCTAssertEqual(info.st_mode & 0o777, 0o444)
     }
 
+    func testAReadOnlyTopFolderIsLiftedAndKeepsItsMode() throws {
+        let source = path("shut")
+        try fm.createDirectory(atPath: source, withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: URL(fileURLWithPath: source + "/a.txt"))
+        XCTAssertEqual(chmod(source, 0o555), 0)
+        defer { _ = chmod(source, 0o755) }
+        let z = try Archive.compress([source])
+        let extracted = try Archive.extract(z)
+        var info = stat()
+        XCTAssertEqual(lstat(extracted, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o777, 0o555)
+        XCTAssertEqual(try String(contentsOfFile: extracted + "/a.txt", encoding: .utf8), "a")
+        XCTAssertEqual(chmod(extracted, 0o755), 0)
+    }
+
+    func testTheUnzipFallbackResultGetsTheQuarantineMarkToo() throws {
+        let made = path("fallback")
+        let z = try zip("fallback.zip", [.file("sub/a.txt", "a")])
+        try fm.createDirectory(atPath: made, withIntermediateDirectories: true)
+        try Archive.unzip(z, into: made)
+        let mark = Data("0083;abcdef01;Agent;FALLBACK".utf8)
+        _ = try ArchiveFiles.prepare(made, quarantine: mark, browsing: false, cancel: ArchiveCancellation())
+        XCTAssertEqual(try quarantine(made + "/sub"), mark)
+        XCTAssertEqual(try quarantine(made + "/sub/a.txt"), mark)
+    }
+
+    func testLinksInCirclesAreRefused() throws {
+        let z = try zip("circle.zip", [.link("a", "b"), .link("b", "a"), .link("missing", "nowhere")])
+        let mount = try cache.open(z)
+        XCTAssertTrue(cache.leavesArchive(mount.root + "/a"))
+        XCTAssertFalse(cache.leavesArchive(mount.root + "/missing"), "a broken link that stays inside")
+    }
+
     func testNestedZipDisplayPathsAndSource() throws {
         let inner = TestZip.build([.file("a.txt", "nested")])
         let z = try zip("outer.zip", [.init(name: Array("inner.zip".utf8), data: inner)])

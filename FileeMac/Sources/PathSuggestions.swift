@@ -86,7 +86,7 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
         } else if reading.insert(key).inserted {
             let hidden = q.wantsHidden
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let names = ((try? DirectoryLister.list(q.folder)) ?? []).filter { $0.isFolder && (hidden || !$0.isHidden) }.map(\.name)
+                let names = ((try? DirectoryLister.list(ArchiveCache.shared.realPath(forDisplay: q.folder))) ?? []).filter { $0.isFolder && (hidden || !$0.isHidden) }.map(\.name)
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.reading.remove(key)

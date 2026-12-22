@@ -17,6 +17,9 @@ enum ArchiveUI {
         return url
     }
 
+    /// The file in the list that a panel's copy stands for.
+    static func browsedPath(_ copy: String) -> String { previewCopies.first { $0.value.path == copy }?.key ?? copy }
+
     static func savedFolder(_ path: String) -> String {
         guard let zip = ArchiveCache.shared.sourceZip(path) else { return path }
         return (zip as NSString).deletingLastPathComponent

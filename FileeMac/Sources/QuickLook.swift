@@ -60,6 +60,6 @@ extension BrowserWindowController: QLPreviewPanelDataSource, QLPreviewPanelDeleg
 
     func previewPanel(_ panel: QLPreviewPanel!, sourceFrameOnScreenFor item: QLPreviewItem!) -> NSRect {
         guard let url = item.previewItemURL else { return .zero }
-        return activePane.fileView.screenFrame(of: url.path) ?? .zero
+        return activePane.fileView.screenFrame(of: ArchiveUI.browsedPath(url.path)) ?? .zero
     }
 }

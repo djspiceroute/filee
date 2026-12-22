@@ -57,9 +57,12 @@ public enum Archive {
                 if lstat(inner, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
                     let tmp = (folder as NSString).appendingPathComponent(FileOps.uniqueName(name + ".filee-tmp", in: folder))
                     temporary = tmp
+                    // macOS refuses to move a folder without write permission to another place.
+                    let was = try ArchiveFiles.unlock(inner)
                     try FileManager.default.moveItem(atPath: inner, toPath: tmp)
                     try ArchiveFiles.remove(target)
                     try FileManager.default.moveItem(atPath: tmp, toPath: target)
+                    try ArchiveFiles.restore(target, was)
                 }
             }
             return target
@@ -84,13 +87,14 @@ public enum Archive {
         let allowed = limits.allowed(declared)
         // The mark is on the zip itself, not on a link to it.
         let quarantine = try ArchiveFiles.quarantine(URL(fileURLWithPath: zip).resolvingSymlinksInPath().path)
+        // The cache is the person's alone; an extracted folder gets the permissions of any new folder.
+        let attributes: [FileAttributeKey: Any]? = browsing ? [.posixPermissions: 0o700] : nil
         let watch: () -> Bool = {
             guard let start = freeAtStart, let now = freeSpace(folder), now < start else { return true }
             return start - now <= allowed
         }
         try cancel.check()
-        try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
+        try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: false, attributes: attributes)
         do {
             do {
                 try run(["-x", "-k", zip, target], watch: watch, cancel: cancel)
@@ -100,13 +104,14 @@ public enum Archive {
                 throw CancellationError()
             } catch {
                 try ArchiveFiles.remove(target)
-                try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: false,
-                                                        attributes: [.posixPermissions: 0o700])
+                try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: false, attributes: attributes)
                 try unzip(zip, into: target, watch: watch, cancel: cancel)
             }
             try cancel.check()
             let actual = try ArchiveFiles.prepare(target, quarantine: quarantine, browsing: browsing, cancel: cancel)
             if actual > allowed { throw ZipProblem.expandedPastDeclared(declared) }
+            // The new folder is ours, whatever the zip says about its top: a read-only one couldn't be tidied.
+            _ = try ArchiveFiles.unlock(target)
             try ArchiveFiles.remove((target as NSString).appendingPathComponent("__MACOSX"))
             try cancel.check()
         } catch ZipProblem.expandedPastDeclared {

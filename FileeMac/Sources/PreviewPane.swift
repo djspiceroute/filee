@@ -143,6 +143,7 @@ final class PreviewPane: FlippedView {
         }
         if let message = ArchiveUI.linkMessage(item.path) {
             noPreview(message, for: item)
+            showButton.isHidden = true
             details.show(PreviewDetails(name: item.name.singleLine), selected: items.count)
             shownItems = items
             needsLayout = true

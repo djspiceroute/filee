@@ -241,9 +241,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let (actions, aerr) = config.loadActions()
         ActionRunner.shared.load(actions)
         guard !initial else { return }
+        keysChanged()
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
         if changed { applySettingsRefresh() }
+    }
+
+    /// Reloads `keybindings.json`, updates menu key equivalents, and refreshes an open Keyboard Shortcuts window.
+    func reloadKeybindings() {
+        Keymap.shared.load(config.keybindingsURL)
+        keysChanged()
+    }
+
+    private func keysChanged() {
+        refreshMenuKeys()
+        KeyTips.refresh()
+        for w in windows {
+            w.topBar.keysChanged()
+            w.refreshCommandBar()
+        }
+        if KeyboardShortcutsWindowController.created { KeyboardShortcutsWindowController.shared.refreshIfVisible() }
     }
 
     /// Refreshes every open window after a settings change — from the file watcher (above) or from a
@@ -253,6 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applySettingsRefresh() {
         WindowCorners.refresh()
         Icons.symbolSettingsChanged()
+        DuplicatesWindow.current?.styleChanged()
         applyFeatureMenus()
         // The transfer queue on or off, History on or off (SPEC 5.7).
         OperationCenter.shared.pumpQueue()
@@ -290,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
             + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt.\n"
             + "Blank PowerPoint file: from python-pptx, MIT licence, © 2013 Steve Canny (Contents/Resources/Templates/LICENSE.txt).\n"
-            + "The Git status and the path suggestions adapt code from Strata Files, MIT licence, © 2026 Cristian Pufu "
+            + "The Git status, the path suggestions and Find Duplicates adapt code from Strata Files, MIT licence, © 2026 Cristian Pufu "
             + "(Contents/Resources/Strata-MIT.txt)."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
@@ -490,10 +508,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
-    func rememberSort(for path: String, key: SortKey, ascending: Bool) {
+    func rememberSort(for path: String, _ order: FileSortOrder) {
         var f = state.folders[path.abbreviatingHome] ?? FolderView()
-        f.sort = key
-        f.ascending = ascending
+        f.sort = order.key
+        f.ascending = order.ascending
+        f.then = order.then?.text
         state.folders[path.abbreviatingHome] = f
         scheduleSave()
     }
@@ -507,9 +526,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Sort By > Reset to Default Sort: the folder forgets its own sort and follows its rule or the default again.
     func forgetSort(for path: String) {
-        guard var f = state.folders[path.abbreviatingHome], f.sort != nil || f.ascending != nil else { return }
+        guard var f = state.folders[path.abbreviatingHome], f.sort != nil || f.ascending != nil || f.then != nil else { return }
         f.sort = nil
         f.ascending = nil
+        f.then = nil
         state.folders[path.abbreviatingHome] = f == FolderView() ? nil : f
         scheduleSave()
     }
@@ -545,6 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let next = step == 0 ? 0 : min(max(Theme.zoomSteps + step, Theme.zoomRange.lowerBound), Theme.zoomRange.upperBound)
         guard next != Theme.zoomSteps else { return }
         Theme.zoomSteps = next
+        DuplicatesWindow.current?.styleChanged()
         for w in windows {
             for p in w.panes { p.styleChanged() }
             w.showMessage("Zoom \(Int((Theme.zoom * 100).rounded()))%")
@@ -694,7 +715,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sep(),
             cmd("Settings…", "openSettings"),
             cmd("Edit settings.json…", "editSettingsFile"),
-            cmd("Keyboard Shortcuts…", "openKeybindings"),
+            cmd("Keyboard Shortcuts…", "keyboardShortcuts"),
             cmd("Custom Actions…", "openActions"),
             sep(),
             // ⌘H goes to the home folder (key map).
@@ -748,6 +769,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   cmd("Use as Default for All Folders", "sortUseAsDefault")] {
             sortBy.submenu?.addItem(i)
         }
+        // Then Sort By: the optional second sort, built at launch so macOS's menu search finds it.
+        let thenSortBy = NSMenuItem(title: "Then Sort By", action: nil, keyEquivalent: "")
+        let thenSub = NSMenu(title: "Then Sort By")
+        thenSub.addItem(cmd("None", "thenSort", args: "none"))
+        thenSub.addItem(sep())
+        for (key, title) in BrowserWindowController.sortTitles { thenSub.addItem(cmd(title, "thenSort", args: key.rawValue)) }
+        thenSub.addItem(sep())
+        thenSub.addItem(cmd("Ascending", "thenSort", args: "ascending"))
+        thenSub.addItem(cmd("Descending", "thenSort", args: "descending"))
+        thenSortBy.submenu = thenSub
         // Group By (roadmap item 15): the list view's collapsible groups, checked and greyed when the menu opens.
         let groupBy = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
         groupBy.submenu = NSMenu(title: "Group By")
@@ -762,12 +793,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Compare Panes", "comparePanes"), cmd("Select Differences", "compareSelectDifferences"),
             cmd("Show Differences Only", "compareDifferencesOnly"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
-            sortBy, groupBy, sep(),
+            sortBy, thenSortBy, groupBy, sep(),
             cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"),
             cmd("Toolbar Labels", "toggleToolbarLabels"), cmd("Customize Toolbar…", "customizeToolbar"), cmd("Show or Hide Path Bar", "togglePathBar"),
             cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
-            cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
+            cmd("Calculate Folder Sizes", "folderSizes"), cmd("Find Duplicates…", "findDuplicates"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
             cmd("Expand All", "expandAll"), cmd("Collapse All", "collapseAll"), sep(),
             cmd("Show All Files", "typeFilter", args: "all"), cmd("Show Only PDF Files", "typeFilter", args: "pdf"),
             cmd("Show Only PowerPoint Files", "typeFilter", args: "powerpoint"), cmd("Show Only Word Files", "typeFilter", args: "word"),
@@ -810,7 +841,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let wTop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
         wTop.submenu = windowMenu
         main.addItem(wTop)
+        let helpMenu = NSMenu(title: "Help")
+        helpMenu.addItem(cmd("Keyboard Shortcuts…", "keyboardShortcuts"))
+        let hTop = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        hTop.submenu = helpMenu
+        main.addItem(hTop)
         NSApp.windowsMenu = windowMenu
+        NSApp.helpMenu = helpMenu
         NSApp.mainMenu = main
         WorkspacesMenu.shared.refresh()
         // Text only in the menu bar (macOS 27 rule, roadmap item 6); submenus added later follow MenuImages' observer.
@@ -872,9 +909,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
+    /// Updates every command item's key equivalent across the menu bar and all submenus.
+    func refreshMenuKeys() {
+        guard let main = NSApp.mainMenu else { return }
+        func update(_ menu: NSMenu) {
+            for it in menu.items {
+                if let sub = it.submenu { update(sub) }
+                guard it.action == #selector(menuCommand(_:)),
+                      let info = it.representedObject as? [String], let id = info.first else { continue }
+                let args = info.count > 1 ? info[1] : nil
+                if let b = Keymap.shared.binding(for: id, args: args) {
+                    Self.showKey(b, on: it)
+                } else {
+                    it.keyEquivalent = ""
+                    it.keyEquivalentModifierMask = []
+                }
+            }
+        }
+        update(main)
+    }
+
     /// Shows a binding's key on a menu item (1-chord bindings only).
     static func showKey(_ b: KeyBinding, on it: NSMenuItem) {
-        guard b.chords.count == 1, let key = keyEquivalent(b.chords[0].key) else { return }
+        guard b.chords.count == 1, let key = keyEquivalent(b.chords[0].key) else {
+            it.keyEquivalent = ""
+            it.keyEquivalentModifierMask = []
+            return
+        }
         let c = b.chords[0]
         it.keyEquivalent = key
         var mods: NSEvent.ModifierFlags = []
@@ -889,18 +950,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch key {
         case "enter": return "\r"
         case "backspace": return "\u{8}"
+        case "delete": return String(Character(UnicodeScalar(NSDeleteFunctionKey)!))
         case "up": return String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
         case "down": return String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        case "left": return String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        case "right": return String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+        case "home": return String(Character(UnicodeScalar(NSHomeFunctionKey)!))
+        case "end": return String(Character(UnicodeScalar(NSEndFunctionKey)!))
+        case "pageup": return String(Character(UnicodeScalar(NSPageUpFunctionKey)!))
+        case "pagedown": return String(Character(UnicodeScalar(NSPageDownFunctionKey)!))
         case "tab", "space", "escape": return nil
-        case "f1": return String(Character(UnicodeScalar(NSF1FunctionKey)!))
-        case "f5": return String(Character(UnicodeScalar(NSF5FunctionKey)!))
-        case "f6": return String(Character(UnicodeScalar(NSF6FunctionKey)!))
+        case let f where f.count > 1 && f.hasPrefix("f"):
+            guard let n = Int(f.dropFirst()), (1...15).contains(n) else { return nil }
+            return String(Character(UnicodeScalar(NSF1FunctionKey + n - 1)!))
         default: return key.count == 1 ? key : nil
         }
     }
 
     /// While text is edited (path field, rename), menu keys must not act on files: ⌘⌫ deletes text there.
-    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "openKeybindings", "openActions", "newWindow", "switchPane"]
+    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "newWindow", "switchPane"]
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(menuUndo(_:)) || item.action == #selector(menuRedo(_:)) {
@@ -909,6 +977,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let m = text.undoManager
                 item.title = (isUndo ? m?.undoMenuItemTitle : m?.redoMenuItemTitle) ?? (isUndo ? "Undo" : "Redo")
                 return (isUndo ? m?.canUndo : m?.canRedo) ?? false
+            }
+            // In Keyboard Shortcuts, Undo is that window's: never the last file operation behind it.
+            if KeyboardShortcutsWindowController.hasKeyboard {
+                item.title = isUndo ? "Undo Shortcut Change" : "Redo"
+                return isUndo && KeyboardShortcutsWindowController.shared.canUndo
             }
             // "Undo Create 3 Items": the step it reverts, as Finder says "Undo Copy". Redo stays plain: its record holds
             // the undo's inverse ("Move to Trash" for an undone copy), not the step it brings back.
@@ -925,6 +998,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let m = w.activePane.folderModel
                 let arg = info.count > 1 ? info[1] : ""
                 item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
+            case "thenSort":
+                let order = w.activePane.folderModel.sort
+                let arg = info.count > 1 ? info[1] : ""
+                let editing = NSApp.keyWindow?.firstResponder is NSTextView && NSApp.keyWindow?.windowController is BrowserWindowController
+                if arg == "none" {
+                    item.state = order.then == nil ? .on : .off
+                } else if arg == "ascending" || arg == "descending" {
+                    item.state = order.then?.ascending == (arg == "ascending") ? .on : .off
+                } else if let key = SortKey(rawValue: arg) {
+                    item.state = order.then?.key == key ? .on : .off
+                } else {
+                    item.state = .off
+                }
+                let blocked = KeyboardShortcutsWindowController.blocks("thenSort") || DuplicatesWindow.blocks("thenSort")
+                return !editing && !blocked && w.canRun("thenSort", args: arg)
             case "groupBy":
                 item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
             case "openWorkspace":
@@ -948,13 +1036,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
         }
+        if KeyboardShortcutsWindowController.blocks(info[0]) || DuplicatesWindow.blocks(info[0]) { return false }
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
         // Cloud commands: only for a selection in a cloud folder.
         if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
             "groupBy", "collapseGroups", "expandGroups", "updateWorkspace", "comparePanes", "compareSelectDifferences", "compareDifferencesOnly",
-            "sortReset", "sortUseAsDefault"].contains(info[0]) {
+            "sortReset", "sortUseAsDefault", "findDuplicates"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
         return activeWindow != nil
@@ -970,6 +1059,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !text.tryToPerform(Selector(("undo:")), with: sender) { text.undoManager?.undo() }
             return
         }
+        if KeyboardShortcutsWindowController.hasKeyboard {
+            KeyboardShortcutsWindowController.shared.undoFromMenu()
+            return
+        }
         activeWindow?.perform("undo")
     }
 
@@ -979,11 +1072,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !text.tryToPerform(Selector(("redo:")), with: sender) { text.undoManager?.redo() }
             return
         }
+        if KeyboardShortcutsWindowController.hasKeyboard { return }
         activeWindow?.perform("redo")
     }
 
     @objc func menuCommand(_ sender: NSMenuItem) {
-        guard let info = sender.representedObject as? [String], let w = activeWindow else { return }
+        guard let info = sender.representedObject as? [String], let w = activeWindow,
+              !KeyboardShortcutsWindowController.blocks(info[0]), !DuplicatesWindow.blocks(info[0]) else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
     }
 }

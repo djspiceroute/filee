@@ -62,6 +62,7 @@ final class TabStrip: FlippedView {
         clip.clipsToBounds = true
         addSubview(clip)
         plus.target = self
+        KeyTips.set(plus, "New Tab (⌘T)", "newTab")
         addSubview(plus)
         overflow.target = self
         // Respond on press, as a pop-up button does: the menu opens on mouse down.
@@ -313,7 +314,7 @@ final class TabButton: NSButton {
             b.isBordered = false
             b.bezelStyle = .regularSquare
             b.contentTintColor = Theme.muted
-            b.toolTip = "Close Tab (⌘W)"
+            KeyTips.set(b, "Close Tab (⌘W)", "closeTab")
             b.setAccessibilityLabel("Close the tab “\(title)”")
             b.target = self
             b.action = #selector(closeClicked)
@@ -569,7 +570,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             m.identifier = NSUserInterfaceItemIdentifier(back ? "back" : "forward")
             m.delegate = self
             b.menu = m
-            b.toolTip = (back ? "Back (⌘[)" : "Forward (⌘])") + "\nRight-click: the history"
+            KeyTips.set(b, (back ? "Back (⌘[)" : "Forward (⌘])") + "\nRight-click: the history", back ? "back" : "forward")
         }
         forwardButton.target = self
         forwardButton.action = #selector(clickForward)
@@ -1366,9 +1367,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     var workspaceState: PaneState {
         PaneState(tabs: tabs.map { t in
             // A tab not shown since a workspace opened hasn't put its saved sort on its folder yet: keep that one.
-            let o = t.sortOverride.flatMap { $0.path == t.path ? $0 : nil }
-            return TabState(path: t.path.abbreviatingHome, view: t.view, sort: o?.key ?? t.folder.sortKey,
-                            ascending: o?.ascending ?? t.folder.ascending)
+            let order = t.sortOverride.flatMap { $0.path == t.path ? $0.order : nil } ?? t.folder.sort
+            return TabState(path: t.path.abbreviatingHome, view: t.view, sort: order.key,
+                            ascending: order.ascending, then: order.then?.text)
         }, activeTab: activeTab)
     }
 
@@ -1384,7 +1385,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabs = saved.tabs.map { t in
             let p = canonicalFolder(t.path.expandingHome)
             let model = TabModel(path: p, view: t.view ?? AppDelegate.shared.view(for: p))
-            if let key = t.sort { model.sortOverride = (path: p, key: key, ascending: t.ascending ?? true) }
+            if let key = t.sort {
+                let then = t.then.flatMap { FileSortOrder.Then(parsing: $0) }
+                model.sortOverride = (path: p, order: FileSortOrder(key, ascending: t.ascending ?? true, then: then))
+            }
             // The saved view stays: image folders don't switch to thumbnails on their own (autoThumbnails).
             if t.view != nil { model.viewPinnedPath = p }
             return model
@@ -1399,13 +1403,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func attach(_ model: FolderModel) {
         // Roadmap item 39: the folder's own sort, else its settings.json rule, else the default for all folders.
         let sort = AppDelegate.shared.sort(for: model.isSearch ? nil : model.path).order
-        model.sortKey = sort.key
-        model.ascending = sort.ascending
+        model.sort = sort
         // A workspace's tab shows its folder sorted as it was saved, until the tab sorts it again or goes elsewhere.
         if let o = tab.sortOverride, !model.isSearch {
             if o.path == model.path {
-                model.sortKey = o.key
-                model.ascending = o.ascending
+                model.sort = o.order
             } else {
                 tab.sortOverride = nil
             }
@@ -1861,14 +1863,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         layout()
     }
 
-    /// Sort from the command bar or the palette: the same as a click on a list header, in every view.
-    func setSort(_ key: SortKey, ascending: Bool) {
+    /// Sort from the command bar, the menus, a list header or the palette, in every view.
+    func setSort(_ order: FileSortOrder) {
         let m = folderModel
-        m.sortKey = key
-        m.ascending = ascending
+        m.sort = order
         tab.sortOverride = nil
-        if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending) }
+        if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, order) }
         m.resort()
+        if !m.isSearch { sortOthers(showing: m.path) }
+    }
+
+    /// The other panes showing this folder, in every window, follow its sort too: a folder has 1.
+    private func sortOthers(showing path: String) {
+        for w in AppDelegate.shared.windows {
+            for p in w.panes where p !== self && !p.folderModel.isSearch && p.folderModel.path == path { p.applySavedSort() }
+            w.refreshCommandBar()
+        }
     }
 
     /// Where this folder's sort comes from: its own, a `folderSorts` rule or the default (Sort By's grey line).
@@ -1878,13 +1888,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// The sort this folder should show now, after settings.json changed or the folder forgot its own.
     /// A search keeps the sort given to it: it isn't kept anywhere, so a settings change must not replace it.
+    /// So does a workspace's tab, until it is sorted again or goes elsewhere (SPEC 3.7).
     func applySavedSort() {
         let m = folderModel
-        guard !m.isSearch else { return }
+        guard !m.isSearch, tab.sortOverride?.path != m.path else { return }
         let sort = AppDelegate.shared.sort(for: m.path).order
-        guard sort.key != m.sortKey || sort.ascending != m.ascending else { return }
-        m.sortKey = sort.key
-        m.ascending = sort.ascending
+        guard sort != m.sort else { return }
+        m.sort = sort
         m.resort()
     }
 
@@ -1894,10 +1904,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let path = folderModel.path
         AppDelegate.shared.forgetSort(for: path)
         // Every pane showing this folder, in every window, follows its rule or the default again.
-        for w in AppDelegate.shared.windows {
-            for p in w.panes where !p.folderModel.isSearch && p.folderModel.path == path { p.applySavedSort() }
-            w.refreshCommandBar()
-        }
+        tab.sortOverride = nil
+        applySavedSort()
+        sortOthers(showing: path)
     }
 
     /// View > Group By (roadmap item 15): this folder's groups, remembered like its sort. A search's aren't kept.
@@ -2241,6 +2250,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     func fileView(rename item: FileItem, to name: String) {
         window.rename(item, to: name, in: self)
+    }
+
+    func fileView(sort order: FileSortOrder) {
+        setSort(order)
     }
 
     func fileViewGoUp() { goUp() }

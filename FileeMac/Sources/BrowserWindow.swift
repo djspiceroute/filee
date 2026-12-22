@@ -706,6 +706,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "togglePreview":
             previewVisible.toggle()
             layoutAll(animated: true)
+            // Turned round while it slid shut, it never hid: the selection may have changed since.
+            if previewVisible { preview.show(activePane.selectedItems) }
             stateChanged()
         case "togglePreviewTechnical":
             // With the preview hidden: shows it, with the details open.

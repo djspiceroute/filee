@@ -539,6 +539,12 @@ def panels_suite(fx: dict) -> list:
         {"op": "command", "id": "toggleSidebar"},
         {"op": "reduceMotion", "value": False},
         {"op": "expect", "label": "shown again", "sidebarShape": "open", "sidebarSaved": True},
+        narrow,
+        {"op": "settingsShow", "pane": "window"},
+        {"op": "settingsSet", "key": "sidebar", "value": False},
+        {"op": "expect", "label": "Settings > Show sidebar, off in a narrow window: hidden, not folded", "sidebarShape": "hidden", "sidebarSaved": False},
+        {"op": "settingsSet", "key": "sidebar", "value": True},
+        {"op": "expect", "label": "and on: its strip", "sidebarShape": "strip", "sidebarSaved": True},
         {"op": "reduceMotion"},
         {"op": "window", "width": 1400, "height": 900},
     ]

@@ -1870,7 +1870,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     @objc private func toggleSidebar(_ sender: NSSwitch) {
-        layoutCommand("toggleSidebar", wanted: sender.state == .on) { $0.sidebarVisible }
+        // Not the command: in a narrow window that folds the sidebar to its strip, or opens it, and leaves this choice alone.
+        AppDelegate.shared.activeWindow?.setSidebar(shown: sender.state == .on)
+        refreshLayout()
     }
 
     @objc private func togglePreview(_ sender: NSSwitch) {

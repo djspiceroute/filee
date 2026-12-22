@@ -150,6 +150,7 @@ final class SidebarStrip: FlippedView, NSSpringLoadingDestination {
         clipsToBounds = true
         addSubview(fill)
         addSubview(button)
+        KeyTips.set(button, "Show Sidebar (⌘B)", "toggleSidebar")
         registerForDraggedTypes([.fileURL])
         toolTip = "The window is narrow: the sidebar is folded. Click to open it."
     }

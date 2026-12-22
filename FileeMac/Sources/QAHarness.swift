@@ -2338,6 +2338,71 @@ final class QAHarness {
                 done()
             }
 
+        case "duplicates":
+            // Starts on "path", waits for completion, then uses the same selection and Trash buttons as a click.
+            if let path = step["path"] as? String { DuplicatesWindow.show(path.expandingHome, in: wc) }
+            if step["stop"] as? Bool == true { DuplicatesWindow.current?.stopSearch() }
+            let limit = Date().addingTimeInterval(30)
+            func pollDuplicates() {
+                if let d = DuplicatesWindow.current, d.isRunning || d.applying, Date() < limit {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: pollDuplicates)
+                    return
+                }
+                guard let d = DuplicatesWindow.current else {
+                    self.record(step, ok: step["closed"] as? Bool == true, ["closed": true])
+                    done()
+                    return
+                }
+                if let tick = step["tick"] as? Int { d.qaTick(tick, step["value"] as? Bool ?? true) }
+                if let index = step["keepSet"] as? Int, let path = step["keep"] as? String { d.qaKeep(index, path.expandingHome) }
+                var ok = !d.isRunning && !d.applying
+                let sets = d.selection.sets
+                if let n = step["sets"] as? Int { ok = ok && sets.count == n }
+                if let paths = step["kept"] as? [String] { ok = ok && sets.map(\.kept) == paths.map(\.expandingHome) }
+                if let n = step["ticked"] as? Int { ok = ok && d.selection.totals.files == n }
+                if let title = step["button"] as? String { ok = ok && d.buttonTitle == title }
+                if let text = step["statusContains"] as? String { ok = ok && d.statusText.contains(text) }
+                // A key pressed in the window: "stays" is whether the window keeps it from the menu bar.
+                if let keys = step["keys"] as? String, let window = d.window, let ev = self.keyEvent(keys, window: window) {
+                    ok = ok && window.performKeyEquivalent(with: ev) == (step["stays"] as? Bool ?? true)
+                }
+                // Menu items while this window has the keyboard: these are off, those stay on.
+                for (key, want) in [("menuBlocked", false), ("menuAllowed", true)] {
+                    for path in step[key] as? [[String]] ?? [] {
+                        var items = NSApp.mainMenu?.items ?? []
+                        for title in path.dropLast() { items = items.first { $0.title == title }?.submenu?.items ?? [] }
+                        let item = items.first { $0.title.hasPrefix(path.last ?? "") }
+                        ok = ok && DuplicatesWindow.qaWithKeyboard { item.map { AppDelegate.shared.validateMenuItem($0) } } == want
+                    }
+                }
+                if let name = step["shot"] as? String, let view = d.window?.contentView {
+                    let appearance = d.window?.appearance
+                    for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                        d.window?.appearance = NSAppearance(named: look)
+                        view.layoutSubtreeIfNeeded()
+                        self.screenshot(name + "-" + suffix, of: view, background: Theme.bg)
+                    }
+                    d.window?.appearance = appearance
+                }
+                let info: [String: Any] = ["sets": sets.count, "kept": sets.map(\.kept), "ticked": d.selection.totals.files,
+                                           "status": d.statusText, "button": d.buttonTitle]
+                func finishDuplicates() {
+                    if step["close"] as? Bool == true { d.close() }
+                    self.record(step, ok: ok, info)
+                    done()
+                }
+                if step["apply"] as? Bool == true {
+                    d.apply()
+                    func waitForTrash() {
+                        if d.applying, Date() < limit {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: waitForTrash)
+                        } else { ok = ok && !d.applying; finishDuplicates() }
+                    }
+                    waitForTrash()
+                } else { finishDuplicates() }
+            }
+            pollDuplicates()
+
         case "selectPattern":
             // Edit > Select by Pattern…: opened if it isn't ("open": "menu" clicks the menu item, else the command),
             // filled as typed ("text", "regex", "add", "caseSensitive"), counted, drawn ("shot", light and dark), then
@@ -2944,6 +3009,42 @@ final class QAHarness {
             let ok = SettingsWindowController.shared.qaPickSortBy(key: step["key"] as? Int, order: step["order"] as? Int)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["sortBy": Theme.settings.sortBy]); done() }
 
+        case "headerClick":
+            // A mouse click on a list column header ("column": "modified", "shift": true/false).
+            let p = pane(step)
+            guard let list = p.fileView as? ListView,
+                  let colId = step["column"] as? String,
+                  let colIndex = list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == colId }),
+                  let w = list.outline.window else {
+                record(step, ok: false, ["error": "no such column"]); done(); return
+            }
+            list.outline.scrollColumnToVisible(colIndex)
+            let header = list.sortHeader
+            w.contentView?.layoutSubtreeIfNeeded()
+            header.layoutSubtreeIfNeeded()
+            let rect = header.headerRect(ofColumn: colIndex)
+            let at = header.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let shift = step["shift"] as? Bool == true
+            let flags: NSEvent.ModifierFlags = shift ? [.shift] : []
+            func mouse(_ type: NSEvent.EventType) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: at, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            if shift {
+                if let down = mouse(.leftMouseDown) { header.mouseDown(with: down) }
+                if let up = mouse(.leftMouseUp) { header.mouseUp(with: up) }
+            } else {
+                if let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
+                if let down = mouse(.leftMouseDown) {
+                    // Straight to the header: the window of an inactive app drops the click.
+                    header.mouseDown(with: down)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self.record(step, ok: true, ["sort": p.folderModel.sort.text, "marks": list.qaSortMarks])
+                done()
+            }
+
         case "groupHeader":
             // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
             // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
@@ -2990,6 +3091,171 @@ final class QAHarness {
             SettingsWindowController.shared.addLocationColour(path: (step["path"] as? String ?? "").expandingHome)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 self.record(step, ok: Theme.settings.locationColours[canonicalFolder((step["path"] as? String ?? "").expandingHome).abbreviatingHome] != nil)
+                done()
+            }
+
+        case "shortcutsOpen":
+            KeyboardShortcutsWindowController.shared.show()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: KeyboardShortcutsWindowController.shared.qaIsVisible)
+                done()
+            }
+
+        case "shortcutsClose":
+            KeyboardShortcutsWindowController.shared.close()
+            record(step, ok: !KeyboardShortcutsWindowController.shared.qaIsVisible)
+            done()
+
+        case "shortcutsList":
+            let ks = KeyboardShortcutsWindowController.shared
+            if let text = step["text"] as? String { ks.qaSearch(text) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                var ok = true
+                if let vis = step["visible"] as? Bool { ok = ok && ks.qaIsVisible == vis }
+                let count = ks.qaRowCount
+                if let n = step["count"] as? Int { ok = ok && count == n }
+                if let n = step["countAtLeast"] as? Int { ok = ok && count >= n }
+                let first = ks.qaFirstRowTitle ?? ""
+                if let f = step["first"] as? String { ok = ok && first == f }
+                var keys: [String] = []
+                if let id = step["id"] as? String {
+                    keys = ks.qaKeys(id: id, args: step["args"] as? String)
+                    if let want = step["keys"] as? [String] { ok = ok && keys == want }
+                }
+                if let s = step["statusContains"] as? String { ok = ok && ks.qaStatus.contains(s) }
+                if let u = step["canUndo"] as? Bool { ok = ok && ks.qaCanUndo == u }
+                var menuKeyGot = ""
+                if let path = step["menuPath"] as? [String], let wantKey = step["menuKey"] as? String {
+                    var parent = NSApp.mainMenu
+                    var found: NSMenuItem?
+                    for (i, title) in path.enumerated() {
+                        guard let m = parent else { found = nil; break }
+                        m.update()
+                        let last = i == path.count - 1
+                        found = m.items.first { last ? $0.title.hasPrefix(title) : $0.title == title }
+                        if !last { parent = found?.submenu }
+                    }
+                    menuKeyGot = found.map(self.shortcut) ?? ""
+                    ok = ok && menuKeyGot == wantKey
+                }
+                if let name = step["screenshot"] as? String {
+                    self.screenshot(name, of: ks.qaWindow?.contentView, background: .windowBackgroundColor)
+                }
+                self.record(step, ok: ok, ["visible": ks.qaIsVisible, "count": count, "first": first,
+                                           "keys": keys, "status": ks.qaStatus, "canUndo": ks.qaCanUndo,
+                                           "menuKey": menuKeyGot])
+                done()
+            }
+
+        case "shortcutsRecord":
+            let ks = KeyboardShortcutsWindowController.shared
+            var started = true
+            var route = ""
+            if let id = step["id"] as? String {
+                started = step["click"] as? Bool == true
+                    ? ks.qaClickKey(id: id, args: step["args"] as? String, index: step["index"] as? Int ?? 0)
+                    : ks.qaStartRecording(id: id, args: step["args"] as? String, index: step["index"] as? Int)
+            }
+            if let spec = step["keys"] as? String, let win = ks.qaWindow, let ev = keyEvent(spec, window: win) {
+                if let row = step["row"] as? String { started = started && ks.qaSelect(id: row) }
+                route = ks.qaSendKey(ev)
+                // True when neither the key map nor the menus saw the key.
+                if let want = step["handled"] as? Bool { started = started && (route == "window") == want }
+            }
+            // The menus' own answer while this window has the keyboard: each of these items must be off.
+            var menuOn: [String] = []
+            for path in step["menuBlocked"] as? [[String]] ?? [] {
+                var items = NSApp.mainMenu?.items ?? []
+                for title in path.dropLast() { items = items.first { $0.title == title }?.submenu?.items ?? [] }
+                let item = items.first { $0.title.hasPrefix(path.last ?? "") }
+                let isOn = KeyboardShortcutsWindowController.qaWithKeyboard { item.map { AppDelegate.shared.validateMenuItem($0) } }
+                if isOn != false { menuOn.append(item?.title ?? "no item \(path)") }
+            }
+            started = started && menuOn.isEmpty
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                var ok = started
+                if let rec = step["recording"] as? Bool { ok = ok && ks.isRecording == rec }
+                if let s = step["statusContains"] as? String { ok = ok && ks.qaStatus.contains(s) }
+                if let c = step["clash"] as? Bool { ok = ok && (ks.qaClashMessage != nil) == c }
+                if let cs = step["clashContains"] as? String { ok = ok && (ks.qaClashMessage ?? "").contains(cs) }
+                var keys: [String] = []
+                if let id = step["id"] as? String {
+                    keys = ks.qaKeys(id: id, args: step["args"] as? String)
+                }
+                if let name = step["screenshot"] as? String {
+                    self.screenshot(name, of: ks.qaWindow?.contentView, background: .windowBackgroundColor)
+                }
+                self.record(step, ok: ok, ["recording": ks.isRecording, "status": ks.qaStatus, "route": route, "menuOn": menuOn,
+                                           "clash": ks.qaClashMessage ?? "", "keys": keys])
+                done()
+            }
+
+        case "shortcutsClash":
+            let ks = KeyboardShortcutsWindowController.shared
+            var ok = ks.qaAnswerClash(useHere: step["useHere"] as? Bool ?? false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if let want = step["clashContains"] as? String { ok = ok && (ks.qaClashMessage ?? "").contains(want) }
+                if let want = step["clash"] as? Bool { ok = ok && (ks.qaClashMessage != nil) == want }
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo, "clash": ks.qaClashMessage ?? ""])
+                done()
+            }
+
+        case "shortcutsRemove":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaRemove(id: step["id"] as? String ?? "", args: step["args"] as? String, index: step["index"] as? Int ?? 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsReset":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaReset(id: step["id"] as? String ?? "", args: step["args"] as? String)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsUndo":
+            let ks = KeyboardShortcutsWindowController.shared
+            // "locked": the config folder can't be written meanwhile, so the undo must fail and stay available.
+            let folder = AppDelegate.shared.config.keybindingsURL.resolvingSymlinksInPath().deletingLastPathComponent().path
+            let locked = step["locked"] as? Bool ?? false
+            if locked { chmod(folder, 0o500) }
+            let undone = ks.qaUndo()
+            if locked { chmod(folder, 0o700) }
+            let ok = undone != locked && ks.qaCanUndo == locked
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsRestore":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaRestoreDefaults(confirm: step["confirm"] as? Bool ?? true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsFile":
+            let url = AppDelegate.shared.config.keybindingsURL.resolvingSymlinksInPath()
+            if let write = step["write"] as? String {
+                AppDelegate.shared.config.write(write, to: url)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                    var ok = true
+                    if let want = step["contains"] as? [String] { ok = ok && want.allSatisfy { text.contains($0) } }
+                    if let avoid = step["lacks"] as? [String] { ok = ok && !avoid.contains { text.contains($0) } }
+                    self.record(step, ok: ok, ["text": text])
+                    done()
+                }
+            } else {
+                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                var ok = true
+                if let want = step["contains"] as? [String] { ok = ok && want.allSatisfy { text.contains($0) } }
+                if let avoid = step["lacks"] as? [String] { ok = ok && !avoid.contains { text.contains($0) } }
+                record(step, ok: ok, ["text": text])
                 done()
             }
 
@@ -3493,6 +3759,8 @@ final class QAHarness {
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
                 "groups": (p.fileView as? ListView)?.qaGroups ?? [], "groupBy": p.folderModel.groupBy.rawValue,
+                "thenSort": p.folderModel.sort.then?.text ?? "none",
+                "sortMarks": (p.fileView as? ListView)?.qaSortMarks ?? [:],
                 "rows": (p.fileView as? ListView)?.outline.numberOfRows ?? -1,
                 "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10,
                 "memoryHeldMB": (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10]
@@ -3611,7 +3879,8 @@ final class QAHarness {
             // takes all the room and the last column got no slack.
             let cols = list.outline.tableColumns
             let name = cols.first { $0.identifier.rawValue == "name" }?.width ?? 0
-            let gaps = CGFloat(max(0, cols.count - 1)) * list.outline.intercellSpacing.width
+            // The table adds the spacing after every column, the last one too.
+            let gaps = CGFloat(cols.count) * list.outline.intercellSpacing.width
             let total = cols.reduce(CGFloat(0)) { $0 + $1.width } + gaps
             let room = list.scroll.contentSize.width
             let longest = p.folderModel.visible.map { textWidth($0.name, font: Theme.listFont(bold: $0.isFolder)) }.max() ?? 0
@@ -3807,8 +4076,13 @@ final class QAHarness {
         if let src = step["sortSource"] as? String { ok = ok && p.sortSource.rawValue == src }
         if let saved = step["savedSort"] as? String {
             let f = AppDelegate.shared.folderView(for: p.path)
-            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { FileSortOrder($0, ascending: f?.ascending ?? true).text } == saved)
+            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { FileSortOrder($0, ascending: f?.ascending ?? true, then: f?.then.flatMap(FileSortOrder.Then.init(parsing:))).text } == saved)
         }
+        if let ts = step["thenSort"] as? String { ok = ok && (p.folderModel.sort.then?.text ?? "none") == ts }
+        if let want = step["sortMarks"] as? [String: String] { ok = ok && ((p.fileView as? ListView)?.qaSortMarks ?? [:]) == want }
+        if let want = step["sortSpoken"] as? [String: String] { ok = ok && ((p.fileView as? ListView)?.qaSortSpoken ?? [:]) == want }
+        // The list's rows as shown, from the top: inside groups and folders opened in place too.
+        if let want = step["rowNames"] as? [String] { ok = ok && (p.fileView as? ListView)?.qaRowNames == want }
         // The visible names in order, from the top (a prefix).
         if let want = step["visibleNames"] as? [String] {
             ok = ok && Array(p.folderModel.visible.prefix(want.count).map(\.name)) == want

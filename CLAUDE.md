@@ -10,11 +10,12 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
                   undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), CopyVerify (SPEC 5.9: CopyVerifier checks a copy against its original before a move deletes it or a Replace trashes the old item; MetadataSnapshot for the fidelity tests), FileMode (Get Info's permission edits), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
+                  DuplicateFinder (SPEC 5.11: Find Duplicates, staged hashes, stamped results, keeper/selection and Trash safety),
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
                   ColumnFit (the list's Name and Kind widths in a narrow pane),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
                   NetworkVolumes (SPEC 3.10: which paths are on a network drive, from the mount table; SlowFolder: the times and counts of placeholder rows),
-                  FolderSort (sort per folder: its own from state.json, else a folderSorts rule, else sortBy),
+                  FolderSort (sort per folder with optional second sort: `FileSortOrder.then` and pure click/menu rules; its own from state.json, else a folderSorts rule, else sortBy),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
                   Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
                   RecentFolders; FinderTags), FolderAccess (SPEC 3.6: refusal kinds, Grant Access…'s folder, the Files & Folders link),
@@ -24,7 +25,8 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   PanelSlide (SPEC 3: PanelSlide, a reversible 0 to 1 slide by the clock; SidebarFold, open, strip or hidden by window width),
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
-                  MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none).
+                  MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
+                  KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),
                   GitStatus (SPEC 3.9: GitRepository finds .git and reads HEAD; GitRunner runs `git status` with the
                   repository's own commands switched off; GitStatus parses it into tags),
                   PathSuggest (SPEC 4.4: the path field's suggestions; PathRowFit: what gives way to the folder's name).
@@ -59,6 +61,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
                   FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: the sidebar of sections with search, every pane),
+                  DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
                   kept in history as SearchSpec.historyKey),
@@ -80,7 +83,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Accessibility (SPEC 3.11: RowWords, what VoiceOver says for a row, words in FileeCore's RowText; DrawnControls, the
                   elements of views that draw their own buttons; QuietSegments), AccessibilityAudit (QA's check: names, rows,
                   keyboard, contrast on the drawn window),
-                  TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
+                  TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms),
+                  KeyboardShortcuts (⌘/, SPEC 4.1: the window with every command's keys, click to record, clash sheet, Undo; keeps menu keys away from the files behind it).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
                   chevrons, now only the README header icon (screenshots.py, benchmark.py).
@@ -131,6 +135,7 @@ python3 design_test.py    # the design rules in the code (1 s, no Mac needed)
 python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
+python3 qa.py --only duplicates # Find Duplicates: selection, Trash safety, Undo, no-Trash volumes, light and dark
 python3 qa.py --only menubar # the menu bar icon of copies and moves: when it shows, its menu, Show in Filee, the switch
 python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
 python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
@@ -152,6 +157,7 @@ python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, th
 python3 qa.py --only slow   # slow folders and network drives: placeholder rows, previews off, Show Preview
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
+python3 qa.py --only shortcuts # Keyboard Shortcuts window: search, record, clash sheet, undo, restore, live reload
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)

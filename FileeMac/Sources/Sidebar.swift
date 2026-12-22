@@ -448,6 +448,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                     guard let self else { return }
                     self.window.toggleFavourite(self.window.activePane.path)
                 })
+                KeyTips.set(buttons[buttons.count - 1], "Add the active pane's folder to Favourites (⇧⌘F)", "toggleFavourite")
             } else if s === workspacesSection {
                 buttons.append(ClosureButton(symbol: "plus", size: hs, tip: "Save the window's tabs and layout as a workspace…") { [weak self] in
                     _ = self?.window.perform("saveWorkspace")
@@ -548,6 +549,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         if Self.isEjectable(row) {
             let b = ClosureButton(symbol: "eject.fill", size: (f * 0.95).rounded(), tip: "Eject \(row.name) (⌘E)") { [weak self] in self?.window.eject(row.path) }
             b.setAccessibilityIdentifier("eject:" + row.path)
+            KeyTips.set(b, "Eject \(row.name) (⌘E)", "eject")
             v.eject = b
         }
         switch row.kind {

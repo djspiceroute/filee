@@ -46,6 +46,14 @@ struct AccessibilityAudit {
         return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil
     }
 
+    /// What is inside an element. A table's rows and their cells are AppKit's own, which answer only the older call.
+    private static func children(_ o: NSObject) -> [NSObject] {
+        if let c = ask(o, "accessibilityChildren") as? [NSObject], !c.isEmpty { return c }
+        let old = NSSelectorFromString("accessibilityAttributeValue:")
+        guard o.responds(to: old) else { return [] }
+        return o.perform(old, with: NSAccessibility.Attribute.children.rawValue)?.takeUnretainedValue() as? [NSObject] ?? []
+    }
+
     private static func role(_ o: NSObject) -> String { ask(o, "accessibilityRole") as? String ?? "" }
     private static func text(_ o: NSObject, _ name: String) -> String {
         (ask(o, name) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -93,7 +101,7 @@ struct AccessibilityAudit {
             if role == "AXRow" { count("rows") }
             // The first rows of a long list stand for the rest: 10,000 of them would leave no room for the other views.
             var listed = 0
-            for c in Self.ask(o, "accessibilityChildren") as? [NSObject] ?? [] {
+            for c in Self.children(o) {
                 if Self.isRow(c) {
                     listed += 1
                     if listed > 100 { continue }
@@ -245,6 +253,9 @@ struct AccessibilityAudit {
         // The top bar's search field: macOS picks its text colour and the glass behind it, and the drawn window leaves glass out
         // (on macOS 26 its white text was measured on nothing). Its name and keyboard are still checked.
         if NSStringFromClass(type(of: v)) == "NSSearchToolbarItemView" { return }
+        // The window's own red, yellow and green buttons carry the title "Button", which macOS never draws. In an active window
+        // it was measured on their colour (2.18:1). The window's title beside them is still checked.
+        if [.closeButton, .miniaturizeButton, .zoomButton].contains(where: { v.window?.standardWindowButton($0) === v }) { return }
         var inks: [(NSColor, String)] = []
         if let f = v as? NSTextField, f.isEnabled, !f.stringValue.isEmpty {
             inks = Self.inks(f.attributedStringValue, plain: f.textColor)
@@ -267,10 +278,17 @@ struct AccessibilityAudit {
                 }
                 guard let (rgb, own) = c else { continue }
                 let drawn = shot.base.mixed(with: behind.mixed(with: rgb, own), group)
-                measured(drawn.contrast(with: behind), "“\(words.prefix(40))” in \(type(of: v.superview ?? v))")
+                measured(drawn.contrast(with: behind), "“\(words.prefix(40))” in \(type(of: v.superview ?? v))" + Self.titleBarWords(v))
             }
         }
         for s in v.subviews { contrast(s, shot) }
+    }
+
+    /// For text in a window's title bar, which macOS fills itself: what it is and in which window, to tell whose it is.
+    private static func titleBarWords(_ v: NSView) -> String {
+        guard let bar = v.superview, NSStringFromClass(type(of: bar)) == "NSTitlebarView" else { return "" }
+        let act = (v as? NSControl)?.action.map(NSStringFromSelector) ?? "none", id = v.identifier?.rawValue ?? "none"
+        return ", \(type(of: v)) at \(NSStringFromRect(v.frame)), action \(act), id \(id), window “\(v.window?.title ?? "")”"
     }
 
     private mutating func measured(_ ratio: Double, _ what: String) {

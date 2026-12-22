@@ -15,6 +15,32 @@ this file is the human-readable summary of it.
   a separate locked copy. Filee clears its browsing copies at quit. A double-click no longer extracts:
   use Extract All or Extract Here.
 
+- **Find Duplicates**: right-click a folder (Tools) or empty space to find
+  files with the same contents in a folder or disk. Choose which copy stays;
+  the others go to the Trash, with 1 Undo for all of them. A file that changed
+  since the search is left alone, cloud-only files are never downloaded, and a
+  disk with no Trash keeps its files.
+- **Undo of a big Move to Trash puts back all it can**: 1 item that can't
+  return no longer leaves the rest in the Trash, and the message says how many
+  stayed.
+- **Keyboard Shortcuts window** (⌘/, or the new **Help** menu): every command
+  and its key in 1 searchable list. Click a key and press another one. Filee
+  asks before it takes a key from another command, and **Undo** and **Restore
+  Defaults…** bring the old keys back. It writes `keybindings.json` and keeps
+  your comments there. ⌘D and ⌘F stay free for macOS App Shortcuts. The menus
+  show a changed key at once, without a restart.
+- **The ▸ of a folder in the list has a name for VoiceOver**, and the
+  accessibility check now reads inside table rows in every window.
+- **Sort by 2 columns**: Shift-click a second column heading to sort within
+  the first, for example by kind, then newest. A small 1 and 2 show the order.
+  View > Then Sort By, the Sort button and the empty area's right-click do the
+  same. Each folder and workspace remembers both, and `sortBy` and
+  `folderSorts` in `settings.json` take them ("kind ascending, modified
+  descending"). A first click on the Kind or Extension heading now sorts A to
+  Z, as Sort By does.
+- **Sorting reaches every row**: files inside a folder opened in place, and the
+  other pane showing the same folder, follow a new sort at once. A workspace's
+  sort no longer changes when a setting does.
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with
   Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.

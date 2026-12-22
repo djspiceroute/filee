@@ -518,6 +518,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.terminalApp,
                 store: { self.terminalAppField = $0 },
                 action: #selector(changeTerminalApp(_:)), choose: .app),
+            // On its own row: all 3 side by side are wider than the pane at the window's minimum.
+            buttonRow(titles: ["Keyboard Shortcuts…"], actions: [#selector(openKeyboardShortcuts(_:))]),
             buttonRow(titles: ["Edit keybindings.json…", "Edit actions.json…"],
                       actions: [#selector(editKeybindings(_:)), #selector(editActions(_:))]),
             labeledPicker(
@@ -1492,6 +1494,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.terminalApp = sender.stringValue }
     }
 
+    @objc private func openKeyboardShortcuts(_ sender: NSButton) {
+        KeyboardShortcutsWindowController.shared.show()
+    }
+
     @objc private func editKeybindings(_ sender: NSButton) {
         AppDelegate.shared.openConfig(AppDelegate.shared.config.keybindingsURL)
     }
@@ -1669,17 +1675,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return row
     }
 
-    /// A new key starts in its own direction: names A to Z, dates newest first.
+    /// A new key starts in its own direction (dropping the second sort): names A to Z, dates newest first.
     @objc private func changeSortKey(_ sender: NSPopUpButton) {
         let key = BrowserWindowController.sortTitles[max(0, sender.indexOfSelectedItem)].0
-        let order = FileSortOrder(key)
+        let order = Theme.settings.defaultSort.picking(key)
         sortOrderPopup?.selectItem(at: order.ascending ? 0 : 1)
         AppDelegate.shared.updateSettings { $0.sortBy = order.text }
     }
 
     @objc private func changeSortOrder(_ sender: NSPopUpButton) {
-        let key = Theme.settings.defaultSort.key
-        let order = FileSortOrder(key, ascending: sender.indexOfSelectedItem == 0)
+        let order = Theme.settings.defaultSort.directed(ascending: sender.indexOfSelectedItem == 0)
         AppDelegate.shared.updateSettings { $0.sortBy = order.text }
     }
 

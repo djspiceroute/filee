@@ -6,6 +6,7 @@ final class OperationCenter {
     static let shared = OperationCenter()
 
     let undoStack = UndoStack()
+    private let duplicatesQueue = DispatchQueue(label: "filee.duplicates.trash", qos: .utility)
     let queue = DispatchQueue(label: "filee.ops", qos: .userInitiated, attributes: .concurrent)
     /// Every copy and move not ended yet, in queue order: running, paused and waiting (SPEC 5.7).
     var jobs: [TransferJob] = []
@@ -223,6 +224,46 @@ final class OperationCenter {
         }
         touched(paths.map { ($0 as NSString).deletingLastPathComponent })
         return !pairs.isEmpty || deleted > 0
+    }
+
+    /// Duplicates never offer permanent deletion, even on a volume without a Trash.
+    func trashDuplicates(_ sets: [DuplicateSet], in browser: BrowserWindowController,
+                         done: @escaping (Set<String>) -> Void) {
+        guard !refuseIfReadOnly(sets.flatMap { $0.files.map(\.path) }) else { done([]); return }
+        let noTrashFolders = qaNoTrashFolders
+        duplicatesQueue.async { [weak self, weak browser] in
+            var pairs: [UndoRecord.Pair] = []
+            var changed = 0, noTrash = 0
+            var errors: [String] = []
+            for set in sets where set.ticked {
+                let safe = Set(set.safeCopies().map(\.path))
+                let keeper = set.files.first { $0.path == set.kept }
+                for file in set.copies {
+                    // Recheck immediately before each move too: an earlier Trash operation may take time.
+                    guard safe.contains(file.path), file.isUnchanged,
+                          keeper?.isUnchanged == true else { changed += 1; continue }
+                    do {
+                        if noTrashFolders.contains(canonicalFolder((file.path as NSString).deletingLastPathComponent)) {
+                            throw OperationError.noTrash(file.path)
+                        }
+                        pairs.append(.init(file.path, try FileOps.trash(file.path)))
+                    } catch OperationError.noTrash { noTrash += 1 }
+                    catch { errors.append(error.localizedDescription) }
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { done(Set(pairs.map(\.from))); return }
+                let step = pairs.isEmpty ? nil : self.undoStack.push(.trashed(pairs))
+                var text = pairs.isEmpty ? "Nothing moved to the Trash"
+                    : "🗑 Moved \(Count.of(pairs.count, "copy", "copies")) to the Trash · ⌘Z puts back"
+                if changed > 0 { text += " · \(changed) skipped because they changed or are gone" }
+                if noTrash > 0 { text += " · \(noTrash) left in place: this volume has no Trash" }
+                if !errors.isEmpty { text += " · " + errors.prefix(2).joined(separator: " · ") }
+                browser?.showMessage(text, error: !errors.isEmpty || noTrash > 0, undo: step)
+                self.touched(pairs.map { ($0.from as NSString).deletingLastPathComponent })
+                done(Set(pairs.map(\.from)))
+            }
+        }
     }
 
     /// File > Delete Immediately (⌥⌘⌫): deletes for good, after a question whose default button is Cancel.

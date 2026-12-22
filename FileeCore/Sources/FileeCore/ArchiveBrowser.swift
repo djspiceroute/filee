@@ -321,14 +321,14 @@ public enum ArchiveRules {
         "singlePane", "dualPane", "toggleDualPane", "equalPanes", "viewThumbnails", "viewColumns", "viewList", "viewSizes",
         "toggleSidebar", "toggleToolbar", "toggleToolbarLabels", "customizeToolbar", "togglePreview", "togglePreviewTechnical", "togglePathBar",
         "toggleTransfers", "transferHistory", "manageWorkspaces", "openWorkspace", "pauseAllTransfers", "resumeAllTransfers",
-        "sort", "sortReset", "sortUseAsDefault", "groupBy", "collapseGroups", "expandGroups", "typeFilter", "toggleTheme", "systemTheme",
+        "sort", "thenSort", "sortReset", "sortUseAsDefault", "groupBy", "collapseGroups", "expandGroups", "typeFilter", "toggleTheme", "systemTheme",
         "newTab", "closeTab", "nextTab", "previousTab", "toggleHidden", "reload", "focusFilter", "toggleFilter", "zoomIn", "zoomOut", "zoomReset",
         "quickLook", "info", "folderSizes", "expand", "collapse", "expandAll", "collapseAll", "copy", "copyToOther", "moveToOther",
         "share", "connectServer", "extract", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "selectAll", "selectPattern", "invertSelection",
         "comparePanes", "compareSelectDifferences", "compareDifferencesOnly", "stackAdd", "stackClear", "cancelCut", "cancelOperation",
         // These act on other things than the archive, or check their own paths (Undo, a favourite).
         "undo", "redo", "saveWorkspace", "updateWorkspace", "templatesFolder", "emptyTrash",
-        "openSettings", "editSettingsFile", "openKeybindings", "openActions", "showMemory", "newWindow"
+        "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow"
     ]
 
     public static func allows(_ command: String) -> Bool { allowed.contains(command) }

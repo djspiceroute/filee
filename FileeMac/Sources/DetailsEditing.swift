@@ -350,7 +350,7 @@ extension BrowserWindowController {
         guard let made else { return }
         let file = (made as NSString).lastPathComponent
         if file.hasPrefix("."), !showHidden {
-            showMessage("Created “\(file.singleLine)”", detail: "Its name starts with a dot, so it shows with invisible files (⇧⌘I)")
+            showMessage("Created “\(file.singleLine)”", detail: Keymap.shared.tip("Its name starts with a dot, so it shows with invisible files (⇧⌘I)", "toggleHidden"))
         }
         pane.folderModel.load(sync: true)
         pane.fileView.select(paths: [made], scroll: true)
@@ -422,7 +422,7 @@ extension BrowserWindowController {
         let items = pane.selectedItems.filter { !$0.name.hasPrefix(".") }
         guard !items.isEmpty else { return false }
         let next = hide && !showHidden ? nextSelection(after: items, in: pane) : nil
-        let note = hide && !showHidden ? "Show or Hide Invisible Files (⇧⌘I) brings it into view" : nil
+        let note = hide && !showHidden ? Keymap.shared.tip("Show or Hide Invisible Files (⇧⌘I) brings it into view", "toggleHidden") : nil
         guard OperationCenter.shared.setHidden(items.map(\.path), hide, note: note) else { return true }
         if let next { pane.fileView.select(paths: [next], scroll: true) }
         return true

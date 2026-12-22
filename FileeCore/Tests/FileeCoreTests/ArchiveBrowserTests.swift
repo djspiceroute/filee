@@ -385,10 +385,10 @@ final class ArchiveBrowserTests: XCTestCase {
     }
 
     func testUnknownCommandsAreRefusedByDefault() {
-        for command in ["open", "openArchive", "copy", "copyPath", "extract", "copyToOther", "quickLook", "info", "undo", "redo"] {
+        for command in ["open", "openArchive", "copy", "copyPath", "extract", "copyToOther", "quickLook", "info", "undo", "redo", "thenSort", "keyboardShortcuts"] {
             XCTAssertTrue(ArchiveRules.allows(command), command)
         }
-        for command in ["rename", "trash", "newFolder", "paste", "cut", "compress", "terminal", "futureWriteCommand"] {
+        for command in ["rename", "trash", "newFolder", "paste", "cut", "compress", "terminal", "findDuplicates", "futureWriteCommand"] {
             XCTAssertFalse(ArchiveRules.allows(command), command)
         }
     }

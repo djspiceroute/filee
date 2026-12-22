@@ -59,7 +59,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 - **A path you can click and drop on.** Each folder in the path is a button, its ▾ lists the folders beside it, a right-click gives its menu, and a file dropped on it moves or copies there. A click on the path turns it into a text field for a paste, which suggests folders as you type, recent ones first.
 - **Git at a glance:** inside a repository the path bar shows the branch, and changed files carry a small tag (M, A, U). Read only, worked out in the background, with a switch in Settings.
 - **The drive bar** above each pane lists every mounted drive: a click goes back to the last folder you used on it, a drop copies onto it, ⏏ ejects it.
-- **Sort per folder:** each folder keeps its own sort, Downloads opens newest first, and Sort By says where a folder's sort comes from.
+- **Sort per folder:** each folder keeps its own sort (up to 2 columns: Shift-click a second heading or use View > Then Sort By), Downloads opens newest first, and Sort By says where a folder's sort comes from.
 - **Group By** in the list: by kind, date modified, size or Finder tag, under headers you can fold.
 - **Compare Panes:** marks what's only in one pane, newer, older or different, with counts, Select Differences and Differences Only. Metadata only, never a sync.
 - **Workspaces:** save both panes' tabs, views and layout under a name and open them again from the sidebar or the Window menu. Folders that moved or disks that aren't connected keep their tabs and say why.
@@ -101,6 +101,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 - **The top bar** is the window's own toolbar: Back and Forward, the folder, then capsules for views, sort, file actions, the drop stack and panes. Every button greys out when it can't run, names its command in its tooltip, and can show a label. Customize Toolbar rearranges it.
 - **Light and dark** follow macOS, and the theme follows your macOS accent colour. Or pin a theme with ⌃⌘L.
+- **Find Duplicates** in a folder or disk: choose the copy to keep, then move the others to the Trash with 1 Undo. Changed files stay safe; cloud-only files are left out.
 - **Icons** from Phosphor, with Filee's own features in duotone accent. Optional **location colours** tint each pane by the place it shows.
 - **Zoom** the file list and tabs with ⌘+ and ⌘-, your own fonts, square or rounded corners, and a global hotkey (⌃⌥⌘F).
 - **Every key is yours:** `keybindings.json` uses the VS Code format.
@@ -214,7 +215,7 @@ Every one of these is also a button, a menu item or a right-click.
 | ⌘B              | Show or hide the sidebar             | ⌘+ / ⌘- / ⌘0  | Bigger / smaller / default    |
 | ⌃⌘L             | Switch light or dark theme           | ⌘E            | Eject the volume              |
 
-The full list is in **Filee > Keyboard Shortcuts…**, in the palette and in `SPEC.md` section 4.2.
+The full list is in **Help > Keyboard Shortcuts…** (`⌘/`), in the palette and in `SPEC.md` section 4.2.
 
 ## Configuration
 
@@ -255,7 +256,7 @@ python3 qa.py --only queue    # 1 suite (see CLAUDE.md for the list)
 - **Original project:** [Filee](https://github.com/ndeville/filee) by Nicolas Deville, who wrote the core this fork builds on. [The story behind Filee](https://notes.nicolasdeville.com/nicai/filee/) is his.
 - **Icons:** [Phosphor](https://phosphoricons.com) 2.1.1, MIT licence, in [LICENSES/Phosphor-MIT.txt](LICENSES/Phosphor-MIT.txt).
 - **Blank PowerPoint file:** from [python-pptx](https://github.com/scanny/python-pptx), MIT licence, in [LICENSES/python-pptx-MIT.txt](LICENSES/python-pptx-MIT.txt).
-- **Git status and path suggestions:** adapted from [Strata Files](https://github.com/cristipufu/strata-files) by Cristian Pufu, MIT licence, in [LICENSES/Strata-MIT.txt](LICENSES/Strata-MIT.txt).
+- **Git status, path suggestions and Find Duplicates:** adapted from [Strata Files](https://github.com/cristipufu/strata-files) by Cristian Pufu, MIT licence, in [LICENSES/Strata-MIT.txt](LICENSES/Strata-MIT.txt).
 - **Licence:** MIT. Copyright © 2026 Nicolas Deville, and the contributors to this fork. See [LICENSE](LICENSE).
 
 Filee is not affiliated with Apple, Google, Dropbox, Microsoft or Proton. Their names appear only to say which cloud folders Filee can show.

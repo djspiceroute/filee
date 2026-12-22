@@ -26,8 +26,9 @@ final class FolderModel {
     /// Index in `visible` of the best filter match.
     private(set) var bestMatch: Int?
 
-    var sortKey: SortKey = .name
-    var ascending = true
+    var sort: FileSortOrder = .name
+    var sortKey: SortKey { sort.key }
+    var ascending: Bool { sort.ascending }
     var showHidden = false
     /// The tab's file-type filter. Folders always pass.
     var types: FileTypeFilter = .all {
@@ -166,7 +167,7 @@ final class FolderModel {
                 refusal = FolderAccess.refusal(errno: e.code.rawValue)
                 switch refusal ?? .other {
                 case .privacy: error = "Filee can't see this folder yet"
-                case .permissions: error = "You don't have permission to open this folder. Its permissions block your user: Get Info (⌘I) shows them."
+                case .permissions: error = "You don't have permission to open this folder. Its permissions block your user: Get Info shows them."
                 case .missing: error = "This folder no longer exists."
                 default: error = e.localizedDescription
                 }
@@ -317,7 +318,7 @@ final class FolderModel {
         let hide = compareHide
         let shown = showHidden && types == .all && hide.isEmpty ? items
             : items.filter { (showHidden || !$0.isHidden) && types.matches($0) && (hide.isEmpty || !hide.contains($0.name)) }
-        let r = Self.sortItemsWithKeys(shown, key: sortKey, ascending: ascending, sizes: folderSizes)
+        let r = Self.sortItemsWithKeys(shown, order: sort, sizes: folderSizes)
         let list = r.items
         sorted = list
         sortedKeys = r.keys
@@ -347,34 +348,44 @@ final class FolderModel {
     }
 
     /// Sorts with folders first. Name keys are built once (NaturalOrder), never per comparison.
-    static func sortItems(_ items: [FileItem], key: SortKey, ascending: Bool, sizes: [String: Int64]) -> [FileItem] {
-        sortItemsWithKeys(items, key: key, ascending: ascending, sizes: sizes).items
+    static func sortItems(_ items: [FileItem], order: FileSortOrder, sizes: [String: Int64]) -> [FileItem] {
+        sortItemsWithKeys(items, order: order, sizes: sizes).items
     }
 
     /// The sorted items and their name keys (reused by the filter).
-    static func sortItemsWithKeys(_ items: [FileItem], key: SortKey, ascending: Bool, sizes: [String: Int64]) -> (items: [FileItem], keys: [[UInt8]]) {
+    static func sortItemsWithKeys(_ items: [FileItem], order: FileSortOrder, sizes: [String: Int64]) -> (items: [FileItem], keys: [[UInt8]]) {
         let keys = items.map { NaturalOrder.key($0.name) }
         // By the words the Kind column shows, so equal ones stay together.
-        let kinds: [String] = key == .kind ? items.map { Format.shortKind($0) } : []
+        let needKind = order.key == .kind || order.then?.key == .kind
+        let kinds: [String] = needKind ? items.map { Format.shortKind($0) } : []
+        let firstKey = order.key, firstAsc = order.ascending
+        let thenKey = order.then?.key, thenAsc = order.then?.ascending ?? true
+        func compare(_ key: SortKey, _ x: Int, _ y: Int) -> Int {
+            let a = items[x], b = items[y]
+            switch key {
+            case .name: return NaturalOrder.compare(keys[x], keys[y])
+            case .size:
+                let sa = a.isFolder ? (sizes[a.path] ?? -1) : a.size, sb = b.isFolder ? (sizes[b.path] ?? -1) : b.size
+                return sa == sb ? 0 : (sa < sb ? -1 : 1)
+            case .modified: return a.modified == b.modified ? 0 : (a.modified < b.modified ? -1 : 1)
+            case .created: return a.created == b.created ? 0 : (a.created < b.created ? -1 : 1)
+            case .added: return a.addedOrCreated == b.addedOrCreated ? 0 : (a.addedOrCreated < b.addedOrCreated ? -1 : 1)
+            case .kind: return kinds[x] == kinds[y] ? 0 : (kinds[x] < kinds[y] ? -1 : 1)
+            case .ext: return a.ext == b.ext ? 0 : (a.ext < b.ext ? -1 : 1)
+            case .items: return a.entryCount == b.entryCount ? 0 : (a.entryCount < b.entryCount ? -1 : 1)
+            }
+        }
         var idx = Array(items.indices)
         idx.sort { x, y in
             let a = items[x], b = items[y]
             if a.isFolder != b.isFolder { return a.isFolder }
-            var r = 0
-            switch key {
-            case .name: r = NaturalOrder.compare(keys[x], keys[y])
-            case .size:
-                let sa = a.isFolder ? (sizes[a.path] ?? -1) : a.size, sb = b.isFolder ? (sizes[b.path] ?? -1) : b.size
-                r = sa == sb ? 0 : (sa < sb ? -1 : 1)
-            case .modified: r = a.modified == b.modified ? 0 : (a.modified < b.modified ? -1 : 1)
-            case .created: r = a.created == b.created ? 0 : (a.created < b.created ? -1 : 1)
-            case .added: r = a.addedOrCreated == b.addedOrCreated ? 0 : (a.addedOrCreated < b.addedOrCreated ? -1 : 1)
-            case .kind: r = kinds[x] == kinds[y] ? 0 : (kinds[x] < kinds[y] ? -1 : 1)
-            case .ext: r = a.ext == b.ext ? 0 : (a.ext < b.ext ? -1 : 1)
-            case .items: r = a.entryCount == b.entryCount ? 0 : (a.entryCount < b.entryCount ? -1 : 1)
+            let r = compare(firstKey, x, y)
+            if r != 0 { return firstAsc ? r < 0 : r > 0 }
+            if let thenKey {
+                let r2 = compare(thenKey, x, y)
+                if r2 != 0 { return thenAsc ? r2 < 0 : r2 > 0 }
             }
-            if r == 0 { return NaturalOrder.compare(keys[x], keys[y]) < 0 }
-            return ascending ? r < 0 : r > 0
+            return NaturalOrder.compare(keys[x], keys[y]) < 0
         }
         return (idx.map { items[$0] }, idx.map { keys[$0] })
     }
@@ -396,7 +407,7 @@ final class TabModel {
     /// What was selected in each folder of the history, so Back and Forward return to the same place.
     var placeSelection: [String: [String]] = [:]
     /// A workspace's saved sort for its folder (SPEC 3.7): wins over the folder's memory until the tab sorts or moves on.
-    var sortOverride: (path: String, key: SortKey, ascending: Bool)?
+    var sortOverride: (path: String, order: FileSortOrder)?
     /// The folder whose view a workspace set: the automatic thumbnails view leaves it alone.
     var viewPinnedPath: String?
 

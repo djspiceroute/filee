@@ -74,19 +74,21 @@ enum Theme {
     /// Text and icons on `accentFill`.
     static let accentFillText = NSColor.white
     /// The bar over the active pane, and its edge: half the accent, so the selected row stands out (roadmap item 34).
-    static let activeBar = lighter(0.5)
+    /// Less in dark, where macOS darkens the selected row: at half, a blue or purple bar was nearly as strong as the row.
+    static let activeBar = lighter(0.5, dark: 0.35)
     /// What is on, and where the active pane is: a lit button, the pane's drive, the current folder. A light tint of the
     /// accent; the accent itself is the selected row's. Text on it: `fg`. Opaque, because AppKit picks a lit button's
     /// black or white by the colour alone: over a see-through accent it drew white on pale.
-    static let accentOn = lighter(onShare)
+    static let accentOn = lighter(onShare, dark: onShare)
     static let onShare: CGFloat = 0.3
-    private static func lighter(_ share: CGFloat) -> NSColor {
+    private static func lighter(_ light: CGFloat, dark: CGFloat) -> NSColor {
         NSColor(name: nil) { appearance in
             var c = NSColor.controlAccentColor, under = NSColor.white
             appearance.performAsCurrentDrawingAppearance {
                 c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c
                 under = bg.usingColorSpace(.sRGB) ?? under
             }
+            let share = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
             return tint(c, share, over: under)
         }
     }

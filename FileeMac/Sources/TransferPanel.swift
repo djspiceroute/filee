@@ -397,6 +397,8 @@ final class TransferPanel: FlippedView {
     private var slideTimer: Timer?
     private var slideHeight: CGFloat = 0
     private var slideTo: CGFloat = 0
+    /// The slide's first step: a new row's first layout can take longer than a frame, and the slide would skip its start.
+    private var slideStart: TimeInterval?
     /// What still shows while the panel closes: the finished row goes down with it.
     private var leaving: [NSView] = []
 
@@ -415,11 +417,15 @@ final class TransferPanel: FlippedView {
         slideTimer?.invalidate()
         slideTimer = nil
         guard time > 0, onHeightChange != nil, to != slideHeight else { return endSlide(at: to) }
-        let from = slideHeight, start = ProcessInfo.processInfo.systemUptime
+        let from = slideHeight
+        slideStart = nil
         slideTo = to
         let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] t in
             guard let self else { return t.invalidate() }
-            let k = min(1, (ProcessInfo.processInfo.systemUptime - start) / time)
+            let now = ProcessInfo.processInfo.systemUptime
+            let start = self.slideStart ?? now
+            self.slideStart = start
+            let k = min(1, (now - start) / time)
             if k >= 1 { return self.endSlide(at: to) }
             // Eases out, as every other panel does.
             self.slideHeight = from + (to - from) * CGFloat(1 - pow(1 - k, 3))

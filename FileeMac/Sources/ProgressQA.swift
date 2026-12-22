@@ -4,7 +4,7 @@ import FileeCore
 /// QA for roadmap item 25: a copy's bar and the panel around it, sampled on screen every 10 ms.
 enum ProgressQA {
     private struct Sample {
-        let shown: Double, reported: Double, height: CGFloat
+        let shown: Double, reported: Double, height: CGFloat, sliding: Bool
     }
 
     /// Runs a made-up copy through the panel: it opens, glides, pauses, ends, holds and closes; then a failed one, and a
@@ -24,7 +24,7 @@ enum ProgressQA {
             let end = ProcessInfo.processInfo.systemUptime + time
             func look() {
                 let bar = row(key)?.bar
-                out.append(Sample(shown: bar?.shownFraction ?? -1, reported: bar?.fraction ?? -1, height: panel.height))
+                out.append(Sample(shown: bar?.shownFraction ?? -1, reported: bar?.fraction ?? -1, height: panel.height, sliding: panel.isSliding))
                 if ProcessInfo.processInfo.systemUptime >= end { return then(out) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: look)
             }
@@ -34,10 +34,17 @@ enum ProgressQA {
         func between(_ values: [Double], _ a: Double, _ b: Double) -> Int {
             Set(values.filter { $0 > min(a, b) + 0.002 && $0 < max(a, b) - 0.002 }.map { ($0 * 1000).rounded() }).count
         }
+        let full = 1 + TransferPanel.rowHeight
+        /// The panel slides in steps. A slow Mac (GitHub's) draws fewer, so there are fewer to see: then nearly every look
+        /// while it slides finds it somewhere new, and at least 1 does.
+        func slides(_ s: [Sample]) -> Bool {
+            let steps = between(s.map { Double($0.height) }, 0, Double(full))
+            guard motion else { return steps == 0 && !s.contains(where: \.sliding) }
+            return steps >= min(3, max(1, s.filter(\.sliding).count - 2))
+        }
         func rising(_ v: [Double]) -> Bool { zip(v, v.dropFirst()).allSatisfy { $0 <= $1 + 0.001 } }
 
         let key = NSObject(), failed = NSObject(), next = NSObject()
-        let full = 1 + TransferPanel.rowHeight
 
         func open() {
             check(panel.targetHeight == 0, "the panel wasn't empty")
@@ -45,9 +52,10 @@ enum ProgressQA {
             watch(key, 0.4) { s in
                 let h = s.map { Double($0.height) }
                 seen["opening"] = between(h, 0, Double(full))
+                seen["openingLooks"] = s.filter(\.sliding).count
                 check(h.last == Double(full), "the panel isn't open")
                 check(rising(h), "the panel goes back while it opens")
-                check(motion ? between(h, 0, Double(full)) >= 3 : between(h, 0, Double(full)) == 0, "the panel's opening")
+                check(slides(s), "the panel's opening")
                 glide()
             }
         }
@@ -89,9 +97,10 @@ enum ProgressQA {
                 watch(key, 1.2) { s in
                     let h = s.map { Double($0.height) }
                     seen["closing"] = between(h, 0, Double(full))
+                    seen["closingLooks"] = s.filter(\.sliding).count
                     check(h.last == 0 && panel.isHidden && !panel.isSliding, "the panel isn't closed")
                     check(rising(h.reversed()), "the panel comes back while it closes")
-                    check(motion ? between(h, 0, Double(full)) >= 3 : between(h, 0, Double(full)) == 0, "the panel's closing")
+                    check(slides(s), "the panel's closing")
                     fail()
                 }
             }

@@ -2679,18 +2679,19 @@ final class QAHarness {
             for (n, k) in want { ok = ok && (cell(n, "kind")?.toolTip ?? "").localizedCaseInsensitiveContains(k) }
         }
         if step["sizesWhole"] as? Bool == true, let list = p.fileView as? ListView {
+            // The cell's own size: intrinsicContentSize is about 4 pt less than what the text needs to be drawn whole.
+            func whole(_ f: NSTextField) -> Bool { f.frame.width >= (f.cell?.cellSize.width ?? 0) }
             // The rows on screen first, as they are: no layout asked for, so one that was missed shows.
             let col = list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier("size"))
             list.outline.enumerateAvailableRowViews { rv, _ in
                 guard col >= 0, let c = rv.view(atColumn: col) as? TextCellView, !c.text.stringValue.isEmpty else { return }
-                ok = ok && c.text.frame.width >= c.text.intrinsicContentSize.width
+                ok = ok && whole(c.text) && (c.unit.isHidden || whole(c.unit))
             }
             // Every size and unit has the room its label asks for.
             for r in 0..<list.outline.numberOfRows {
                 guard let n = (list.outline.item(atRow: r) as? ListNode)?.item.name else { continue }
                 guard let c = cell(n, "size") else { ok = false; continue }
-                ok = ok && !c.text.stringValue.isEmpty && c.text.frame.width >= c.text.intrinsicContentSize.width
-                    && (c.unit.isHidden || c.unit.frame.width >= c.unit.intrinsicContentSize.width)
+                ok = ok && !c.text.stringValue.isEmpty && whole(c.text) && (c.unit.isHidden || whole(c.unit))
             }
         }
         if let want = step["kindSqueezed"] as? Bool, let list = p.fileView as? ListView {

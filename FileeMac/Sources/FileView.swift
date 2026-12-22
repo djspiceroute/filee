@@ -318,26 +318,19 @@ final class TextCellView: NSTableCellView {
     }
     private static var unitWidths: [CGFloat: CGFloat] = [:]
 
-    /// What a label keeps free around its text, left and right together: a frame as wide as the text cuts its last letter.
-    private static let labelInset: CGFloat = 4
+    /// What a label keeps free around its text, left and right together (just over 4 pt), and 2 pt to spare: a frame as
+    /// wide as the text cuts its last letter.
+    private static let labelInset: CGFloat = 6
 
-    /// The Size column's width: the widest number and unit that `Format` writes, so no size is ever cut.
+    /// The Size column's width: the widest number and unit that `Format` writes, so no size is ever cut. The same with
+    /// `sizeThreeDigits` on or off: the column doesn't move when the setting changes.
     static func sizeColumnWidth(_ font: NSFont) -> CGFloat {
         let pad = Theme.Space.xs
-        if Theme.settings.sizeThreeDigits {
-            let digits = Theme.tabular(font)
-            let number = ["0.00", "00.0", "000"].map { textWidth($0, font: digits) }.max() ?? 0
-            return number + labelInset + unitWidth(font) + 3 * pad
-        }
+        let digits = Theme.tabular(font)
+        let number = ["0.00", "00.0", "000"].map { textWidth($0, font: digits) }.max() ?? 0
+        let apart = number + labelInset + unitWidth(font) + 3 * pad
         let text = ["0000", "00.0", "0.00"].flatMap { n in ["B", "KB", "MB", "GB", "TB", "PB"].map { n + " " + $0 } }
-        return (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad
-    }
-
-    /// The labels follow the column's width at once.
-    override func setFrameSize(_ newSize: NSSize) {
-        let changed = newSize != frame.size
-        super.setFrameSize(newSize)
-        if changed { needsLayout = true }
+        return ceil(max(apart, (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad))
     }
 
     override func layout() {

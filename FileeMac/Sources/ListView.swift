@@ -333,8 +333,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.rowHeight = Theme.rowHeight
         outline.backgroundColor = Theme.bg
         buildColumns()
-        outline.reloadData()
+        // The widths first: a cell made before its column grew kept its old width, and cut a size.
         autosize()
+        outline.reloadData()
     }
 
     func activeChanged(_ active: Bool) {

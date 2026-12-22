@@ -486,10 +486,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
-    func rememberSort(for path: String, key: SortKey, ascending: Bool) {
+    func rememberSort(for path: String, _ order: FileSortOrder) {
         var f = state.folders[path.abbreviatingHome] ?? FolderView()
-        f.sort = key
-        f.ascending = ascending
+        f.sort = order.key
+        f.ascending = order.ascending
+        f.then = order.then?.text
         state.folders[path.abbreviatingHome] = f
         scheduleSave()
     }
@@ -503,9 +504,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Sort By > Reset to Default Sort: the folder forgets its own sort and follows its rule or the default again.
     func forgetSort(for path: String) {
-        guard var f = state.folders[path.abbreviatingHome], f.sort != nil || f.ascending != nil else { return }
+        guard var f = state.folders[path.abbreviatingHome], f.sort != nil || f.ascending != nil || f.then != nil else { return }
         f.sort = nil
         f.ascending = nil
+        f.then = nil
         state.folders[path.abbreviatingHome] = f == FolderView() ? nil : f
         scheduleSave()
     }
@@ -740,6 +742,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   cmd("Use as Default for All Folders", "sortUseAsDefault")] {
             sortBy.submenu?.addItem(i)
         }
+        // Then Sort By: the optional second sort, built at launch so macOS's menu search finds it.
+        let thenSortBy = NSMenuItem(title: "Then Sort By", action: nil, keyEquivalent: "")
+        let thenSub = NSMenu(title: "Then Sort By")
+        thenSub.addItem(cmd("None", "thenSort", args: "none"))
+        thenSub.addItem(sep())
+        for (key, title) in BrowserWindowController.sortTitles { thenSub.addItem(cmd(title, "thenSort", args: key.rawValue)) }
+        thenSub.addItem(sep())
+        thenSub.addItem(cmd("Ascending", "thenSort", args: "ascending"))
+        thenSub.addItem(cmd("Descending", "thenSort", args: "descending"))
+        thenSortBy.submenu = thenSub
         // Group By (roadmap item 15): the list view's collapsible groups, checked and greyed when the menu opens.
         let groupBy = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
         groupBy.submenu = NSMenu(title: "Group By")
@@ -754,7 +766,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Compare Panes", "comparePanes"), cmd("Select Differences", "compareSelectDifferences"),
             cmd("Show Differences Only", "compareDifferencesOnly"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
-            sortBy, groupBy, sep(),
+            sortBy, thenSortBy, groupBy, sep(),
             cmd("Show or Hide Sidebar", "toggleSidebar"), cmd("Show or Hide Toolbar", "toggleToolbar"),
             cmd("Toolbar Labels", "toggleToolbarLabels"), cmd("Customize Toolbar…", "customizeToolbar"), cmd("Show or Hide Path Bar", "togglePathBar"),
             cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
@@ -917,6 +929,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let m = w.activePane.folderModel
                 let arg = info.count > 1 ? info[1] : ""
                 item.state = (arg == m.sortKey.rawValue || (arg == "ascending" && m.ascending) || (arg == "descending" && !m.ascending)) ? .on : .off
+            case "thenSort":
+                let order = w.activePane.folderModel.sort
+                let arg = info.count > 1 ? info[1] : ""
+                let editing = NSApp.keyWindow?.firstResponder is NSTextView && NSApp.keyWindow?.windowController is BrowserWindowController
+                if arg == "none" {
+                    item.state = order.then == nil ? .on : .off
+                } else if arg == "ascending" || arg == "descending" {
+                    item.state = order.then?.ascending == (arg == "ascending") ? .on : .off
+                } else if let key = SortKey(rawValue: arg) {
+                    item.state = order.then?.key == key ? .on : .off
+                } else {
+                    item.state = .off
+                }
+                return !editing && w.canRun("thenSort", args: arg)
             case "groupBy":
                 item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
             case "openWorkspace":

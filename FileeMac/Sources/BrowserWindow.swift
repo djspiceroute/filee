@@ -629,9 +629,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // args: a SortKey, or "ascending" / "descending".
             guard let a = args else { return false }
             if let key = SortKey(rawValue: a) {
-                pane.setSort(key, ascending: key == pane.folderModel.sortKey ? pane.folderModel.ascending : FileSortOrder.defaultAscending(key))
+                pane.setSort(pane.folderModel.sort.picking(key))
             } else if a == "ascending" || a == "descending" {
-                pane.setSort(pane.folderModel.sortKey, ascending: a == "ascending")
+                pane.setSort(pane.folderModel.sort.directed(ascending: a == "ascending"))
+            } else {
+                return false
+            }
+        case "thenSort":
+            // args: "none", a SortKey, or "ascending" / "descending".
+            guard let a = args else { return false }
+            guard canRun("thenSort", args: a) else { return beep() }
+            if a == "none" {
+                pane.setSort(pane.folderModel.sort.thenPicking(nil))
+            } else if let key = SortKey(rawValue: a) {
+                pane.setSort(pane.folderModel.sort.thenPicking(key))
+            } else if a == "ascending" || a == "descending" {
+                pane.setSort(pane.folderModel.sort.thenDirected(ascending: a == "ascending"))
             } else {
                 return false
             }
@@ -643,7 +656,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "sortUseAsDefault":
             // This folder's sort becomes settings.json's sortBy: every folder without its own follows it.
             guard canRun(id) else { return beep() }
-            let order = FileSortOrder(pane.folderModel.sortKey, ascending: pane.folderModel.ascending)
+            let order = pane.folderModel.sort
             AppDelegate.shared.updateSettings { $0.sortBy = order.text }
             toast.show("Default sort for all folders: " + Self.sortWords(pane.folderModel))
         case "groupBy":
@@ -1321,12 +1334,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "groupBy": return activePane.tab.view == .list
         case "sortReset": return !activePane.folderModel.isSearch && activePane.sortSource == .own
         case "sortUseAsDefault":
-            let m = activePane.folderModel
-            return Theme.settings.defaultSort != FileSortOrder(m.sortKey, ascending: m.ascending)
+            return Theme.settings.defaultSort != activePane.folderModel.sort
         case "collapseGroups": return (activePane.fileView as? ListView)?.canCollapseAll ?? false
         case "expandGroups": return (activePane.fileView as? ListView)?.hasFoldedGroups ?? false
         default: return true
         }
+    }
+
+    func canRun(_ id: String, args: String?) -> Bool {
+        guard panes.count == 2 else { return false }
+        guard id == "thenSort", let a = args else { return canRun(id) }
+        let order = activePane.folderModel.sort
+        if a == "none" { return true }
+        if a == "ascending" || a == "descending" { return order.then != nil }
+        if let key = SortKey(rawValue: a) { return key != order.key }
+        return false
     }
 
     /// Files on the clipboard, or a path as text (Paste then goes there).
@@ -1375,9 +1397,39 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
-    /// "Date Added, Descending": a toast's words for a pane's sort.
+    /// "Kind, Ascending, then Date Modified, Descending": a toast's words for a pane's sort.
     static func sortWords(_ m: FolderModel) -> String {
-        (sortTitles.first { $0.0 == m.sortKey }?.1 ?? m.sortKey.rawValue) + (m.ascending ? ", Ascending" : ", Descending")
+        func part(_ key: SortKey, _ asc: Bool) -> String {
+            (sortTitles.first { $0.0 == key }?.1 ?? key.rawValue) + (asc ? ", Ascending" : ", Descending")
+        }
+        let first = part(m.sort.key, m.sort.ascending)
+        guard let then = m.sort.then else { return first }
+        return first + ", then " + part(then.key, then.ascending)
+    }
+
+    /// Then Sort By's menu: the Sort ▾ button's submenu and the empty area's right-click menu.
+    func thenSortMenu() -> NSMenu {
+        let menu = NSMenu(title: "Then Sort By")
+        menu.autoenablesItems = false
+        let order = activePane.folderModel.sort
+        func add(_ title: String, _ arg: String, checked: Bool) {
+            let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = ["thenSort", arg]
+            it.state = checked ? .on : .off
+            it.isEnabled = canRun("thenSort", args: arg)
+            menu.addItem(it)
+        }
+        add("None", "none", checked: order.then == nil)
+        menu.addItem(.separator())
+        for (key, title) in Self.sortTitles {
+            add(title, key.rawValue, checked: order.then?.key == key)
+        }
+        menu.addItem(.separator())
+        for (dir, title) in [("ascending", "Ascending"), ("descending", "Descending")] {
+            add(title, dir, checked: order.then?.ascending == (dir == "ascending"))
+        }
+        return menu
     }
 
     /// Group By's menu (roadmap item 15): View > Group By, the Sort ▾ button, the right-click menus. Only the list
@@ -1468,6 +1520,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             it.representedObject = ["sort", dir]
             it.state = m.ascending == (dir == "ascending") ? .on : .off
             menu.addItem(it)
+        }
+        if withGroupBy {
+            menu.addItem(.separator())
+            let then = NSMenuItem(title: "Then Sort By", action: nil, keyEquivalent: "")
+            then.submenu = thenSortMenu()
+            menu.addItem(then)
         }
         // Roadmap item 39: where this folder's sort comes from, and the 2 ways to change that.
         menu.addItem(.separator())
@@ -1565,8 +1623,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 view.items.last?.state = isOn(id) ? .on : .off
             }
             submenu("View", view)
-            // Group By is its own item just below, so not inside Sort By too.
+            // Group By and Then Sort By are their own items just below, so not inside Sort By too.
             submenu("Sort By", sortMenu(withGroupBy: false))
+            submenu("Then Sort By", thenSortMenu())
             submenu("Group By", groupByMenu())
             add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
             add("Reload", "reload")

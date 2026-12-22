@@ -48,6 +48,7 @@ protocol FileViewDelegate: AnyObject {
     func fileViewMenu(for items: [FileItem]) -> NSMenu?
     func fileView(drop urls: [URL], into folder: String, copy: Bool) -> Bool
     func fileView(rename item: FileItem, to name: String)
+    func fileView(sort order: FileSortOrder)
     func fileViewBecameFocused()
     /// ← in the Size Browser: the enclosing folder, as ⌘↑.
     func fileViewGoUp()

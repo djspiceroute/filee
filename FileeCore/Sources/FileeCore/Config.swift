@@ -371,8 +371,9 @@ public struct Settings: Codable, Equatable, Sendable {
         // comparePanes, compareSizes, compareDates, compareIgnoreCase, compareDifferencesOnly: View > Compare Panes (Settings > Compare).
         // groupBy: the list's groups for folders without their own: none, kind, date, size or tags (Settings > Browser).
         // sortBy: the sort of folders without their own, a key (name, kind, ext, size, modified, added, created, items) and
-        // ascending or descending. folderSorts: folder path -> sort, e.g. "~/Downloads": "added descending". A header click
-        // or View > Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browser).
+        // ascending or descending, with an optional second sort after a comma (e.g. "kind ascending, modified descending").
+        // folderSorts: folder path -> sort, e.g. "~/Downloads": "added descending". A header click, Shift-click,
+        // or View > Sort By / Then Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browser).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
@@ -399,11 +400,14 @@ public struct TabState: Codable, Equatable, Sendable {
     public var view: ViewMode?
     public var sort: SortKey?
     public var ascending: Bool?
-    public init(path: String, view: ViewMode? = nil, sort: SortKey? = nil, ascending: Bool? = nil) {
+    /// The second sort as text ("modified descending"). A string, so a value this build doesn't know is ignored.
+    public var then: String?
+    public init(path: String, view: ViewMode? = nil, sort: SortKey? = nil, ascending: Bool? = nil, then: String? = nil) {
         self.path = path
         self.view = view
         self.sort = sort
         self.ascending = ascending
+        self.then = then
     }
 
     /// A view or sort this build doesn't know is dropped, never the tab.
@@ -413,6 +417,7 @@ public struct TabState: Codable, Equatable, Sendable {
         view = try? c.decodeIfPresent(ViewMode.self, forKey: .view)
         sort = try? c.decodeIfPresent(SortKey.self, forKey: .sort)
         ascending = try? c.decodeIfPresent(Bool.self, forKey: .ascending)
+        then = try? c.decodeIfPresent(String.self, forKey: .then)
     }
 }
 
@@ -430,6 +435,9 @@ public struct FolderView: Codable, Equatable, Sendable {
     public var view: ViewMode?
     public var sort: SortKey?
     public var ascending: Bool?
+    /// View > Then Sort By for this folder: the second sort as text ("modified descending"). A string, so a value this
+    /// build doesn't know can't make state.json unreadable.
+    public var then: String?
     /// View > Group By for this folder (the list view): a GroupBy raw value. A string, so a value this build doesn't
     /// know can't make state.json unreadable.
     public var group: String?

@@ -58,7 +58,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 - **4 views, remembered per folder:** a tree list that expands folders in place, Miller columns, thumbnails from 64 to 384 px, and the **Size Browser**, which shows where the space in a folder went, largest first, computed in the background.
 - **A path you can click and drop on.** Each folder in the path is a button, its ▾ lists the folders beside it, a right-click gives its menu, and a file dropped on it moves or copies there. A click on the path turns it into a text field for a paste, with Tab completion.
 - **The drive bar** above each pane lists every mounted drive: a click goes back to the last folder you used on it, a drop copies onto it, ⏏ ejects it.
-- **Sort per folder:** each folder keeps its own sort, Downloads opens newest first, and Sort By says where a folder's sort comes from.
+- **Sort per folder:** each folder keeps its own sort (up to 2 columns: Shift-click a second heading or use View > Then Sort By), Downloads opens newest first, and Sort By says where a folder's sort comes from.
 - **Group By** in the list: by kind, date modified, size or Finder tag, under headers you can fold.
 - **Compare Panes:** marks what's only in one pane, newer, older or different, with counts, Select Differences and Differences Only. Metadata only, never a sync.
 - **Workspaces:** save both panes' tabs, views and layout under a name and open them again from the sidebar or the Window menu. Folders that moved or disks that aren't connected keep their tabs and say why.

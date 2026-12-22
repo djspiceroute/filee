@@ -1297,9 +1297,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     var workspaceState: PaneState {
         PaneState(tabs: tabs.map { t in
             // A tab not shown since a workspace opened hasn't put its saved sort on its folder yet: keep that one.
-            let o = t.sortOverride.flatMap { $0.path == t.path ? $0 : nil }
-            return TabState(path: t.path.abbreviatingHome, view: t.view, sort: o?.key ?? t.folder.sortKey,
-                            ascending: o?.ascending ?? t.folder.ascending)
+            let order = t.sortOverride.flatMap { $0.path == t.path ? $0.order : nil } ?? t.folder.sort
+            return TabState(path: t.path.abbreviatingHome, view: t.view, sort: order.key,
+                            ascending: order.ascending, then: order.then?.text)
         }, activeTab: activeTab)
     }
 
@@ -1315,7 +1315,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabs = saved.tabs.map { t in
             let p = canonicalFolder(t.path.expandingHome)
             let model = TabModel(path: p, view: t.view ?? AppDelegate.shared.view(for: p))
-            if let key = t.sort { model.sortOverride = (path: p, key: key, ascending: t.ascending ?? true) }
+            if let key = t.sort {
+                let then = t.then.flatMap { FileSortOrder.Then(parsing: $0) }
+                model.sortOverride = (path: p, order: FileSortOrder(key, ascending: t.ascending ?? FileSortOrder.defaultAscending(key), then: then))
+            }
             // The saved view stays: image folders don't switch to thumbnails on their own (autoThumbnails).
             if t.view != nil { model.viewPinnedPath = p }
             return model
@@ -1330,13 +1333,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func attach(_ model: FolderModel) {
         // Roadmap item 39: the folder's own sort, else its settings.json rule, else the default for all folders.
         let sort = AppDelegate.shared.sort(for: model.isSearch ? nil : model.path).order
-        model.sortKey = sort.key
-        model.ascending = sort.ascending
+        model.sort = sort
         // A workspace's tab shows its folder sorted as it was saved, until the tab sorts it again or goes elsewhere.
         if let o = tab.sortOverride, !model.isSearch {
             if o.path == model.path {
-                model.sortKey = o.key
-                model.ascending = o.ascending
+                model.sort = o.order
             } else {
                 tab.sortOverride = nil
             }
@@ -1778,13 +1779,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         layout()
     }
 
-    /// Sort from the command bar or the palette: the same as a click on a list header, in every view.
-    func setSort(_ key: SortKey, ascending: Bool) {
+    /// Sort from the command bar, the menus, a list header or the palette, in every view.
+    func setSort(_ order: FileSortOrder) {
         let m = folderModel
-        m.sortKey = key
-        m.ascending = ascending
+        m.sort = order
         tab.sortOverride = nil
-        if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, key: key, ascending: ascending) }
+        if !m.isSearch { AppDelegate.shared.rememberSort(for: m.path, order) }
         m.resort()
     }
 
@@ -1799,9 +1799,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let m = folderModel
         guard !m.isSearch else { return }
         let sort = AppDelegate.shared.sort(for: m.path).order
-        guard sort.key != m.sortKey || sort.ascending != m.ascending else { return }
-        m.sortKey = sort.key
-        m.ascending = sort.ascending
+        guard sort != m.sort else { return }
+        m.sort = sort
         m.resort()
     }
 
@@ -2116,6 +2115,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     func fileView(rename item: FileItem, to name: String) {
         window.rename(item, to: name, in: self)
+    }
+
+    func fileView(sort order: FileSortOrder) {
+        setSort(order)
     }
 
     func fileViewGoUp() { goUp() }

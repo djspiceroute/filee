@@ -204,10 +204,116 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     var qaSpringPulses: Int { springCue.qaPulses }
 }
 
+/// The list's column header: handles Shift-click for the second sort and draws "1" / "2" beside the arrows while
+/// 2 columns sort. (AppKit ignores setIndicatorImage on columns with a sortDescriptorPrototype.)
+final class SortHeaderView: NSTableHeaderView {
+    struct Mark: Equatable {
+        /// 1 or 2.
+        let rank: Int
+        let ascending: Bool
+    }
+
+    /// Column identifier raw value -> its sort mark. Empty when only 1 column sorts (AppKit draws its own arrow alone).
+    var marks: [String: Mark] = [:] {
+        didSet {
+            if marks != oldValue { needsDisplay = true }
+        }
+    }
+
+    /// Shift-click on a sortable column's heading.
+    var onShiftClick: ((SortKey) -> Void)?
+
+    /// Remembered on Shift+mouseDown, cleared on mouseUp.
+    private var shiftColumn: Int?
+
+    /// Extra room `autosize()` reserves for the rank digit beside the arrow.
+    static let markExtraWidth: CGFloat = 12
+
+    override func mouseDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.shift), flags.isDisjoint(with: [.command, .option, .control]), let table = tableView {
+            let p = convert(event.locationInWindow, from: nil)
+            let colIndex = column(at: p)
+            if colIndex >= 0, colIndex < table.tableColumns.count {
+                let rect = headerRect(ofColumn: colIndex)
+                // Stay out of the 4 px resize zone at either edge of the column.
+                if p.x > rect.minX + 4, p.x < rect.maxX - 4 {
+                    let col = table.tableColumns[colIndex]
+                    if col.sortDescriptorPrototype != nil, let id = ListColumn(rawValue: col.identifier.rawValue), id != .folder {
+                        shiftColumn = colIndex
+                    } else {
+                        shiftColumn = nil
+                    }
+                    return
+                }
+            }
+        }
+        shiftColumn = nil
+        super.mouseDown(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let start = shiftColumn {
+            shiftColumn = nil
+            guard let table = tableView else { return }
+            let p = convert(event.locationInWindow, from: nil)
+            let colIndex = column(at: p)
+            if colIndex == start, colIndex >= 0, colIndex < table.tableColumns.count {
+                let col = table.tableColumns[colIndex]
+                if col.sortDescriptorPrototype != nil, let id = ListColumn(rawValue: col.identifier.rawValue), id != .folder {
+                    onShiftClick?(id.sortKey)
+                }
+            }
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard !marks.isEmpty, let table = tableView else { return }
+        for (i, col) in table.tableColumns.enumerated() {
+            guard let mark = marks[col.identifier.rawValue] else { continue }
+            let cellRect = headerRect(ofColumn: i)
+            guard cellRect.intersects(dirtyRect) else { continue }
+            let indicatorRect = col.headerCell.sortIndicatorRect(forBounds: cellRect)
+            let arrowRect: NSRect
+            if indicatorRect.width > 0 && indicatorRect.height > 0 {
+                arrowRect = indicatorRect
+            } else {
+                arrowRect = NSRect(x: cellRect.maxX - 13, y: (cellRect.midY - 4.5).rounded(), width: 9, height: 9)
+            }
+            // On the first column AppKit's own arrow stays; on the second, draw a small chevron in that rect.
+            if mark.rank == 2, let img = Icons.symbol(mark.ascending ? "chevron.up" : "chevron.down", size: 9) {
+                let tinted = NSImage(size: arrowRect.size, flipped: false) { r in
+                    img.draw(in: r)
+                    NSColor.secondaryLabelColor.set()
+                    r.fill(using: .sourceIn)
+                    return true
+                }
+                tinted.draw(in: arrowRect)
+            }
+            let size = max(9, floor((col.headerCell.font?.pointSize ?? Theme.TextSize.caption.rawValue) - 1))
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+            let digit = "\(mark.rank)" as NSString
+            let ts = digit.size(withAttributes: attrs)
+            let dx = (arrowRect.minX - ts.width - 2).rounded()
+            let dy = (arrowRect.midY - ts.height / 2).rounded()
+            if dx >= cellRect.minX + 2 {
+                digit.draw(at: NSPoint(x: dx, y: dy), withAttributes: attrs)
+            }
+        }
+    }
+}
+
 /// The tree list (⌘5): columns size themselves to their content on every load.
 final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTextFieldDelegate {
     let scroll = NSScrollView()
     let outline = FileOutlineView()
+    let sortHeader = SortHeaderView()
     weak var delegate: FileViewDelegate?
     /// Every row of the folder (in collapsed groups too), in the model's order.
     private var roots: [ListNode] = []
@@ -230,7 +336,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.fileDelegate = delegate
         outline.dataSource = self
         outline.delegate = self
-        outline.headerView = NSTableHeaderView()
+        outline.headerView = sortHeader
+        sortHeader.onShiftClick = { [weak self] key in
+            guard let self, let model = self.model else { return }
+            self.delegate?.fileView(sort: model.sort.shiftClicking(key))
+        }
         outline.allowsMultipleSelection = true
         outline.allowsTypeSelect = false
         outline.usesAlternatingRowBackgroundColors = false
@@ -306,7 +416,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if c == .name { outline.outlineTableColumn = col }
         }
         for c in old { outline.removeTableColumn(c) }
-        outline.headerView?.menu = headerMenu()
+        sortHeader.menu = headerMenu()
+        if let model { syncSortIndicator(model) }
     }
 
     private func headerMenu() -> NSMenu {
@@ -434,7 +545,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         var items = delegate.listing(of: node.item.path)
         if !model.showHidden { items.removeAll { $0.isHidden } }
         if model.types != .all { items.removeAll { !model.types.matches($0) } }
-        items = FolderModel.sortItems(items, key: model.sortKey, ascending: model.ascending, sizes: model.folderSizes)
+        items = FolderModel.sortItems(items, order: model.sort, sizes: model.folderSizes)
         let old = Dictionary((node.children ?? []).map { ($0.item.path, $0) }, uniquingKeysWith: { a, _ in a })
         return items.map { item in
             if let o = old[item.path] {
@@ -717,23 +828,55 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         delegate?.fileViewSelectionChanged()
     }
 
-    /// The header's sort arrow follows the model, when the sort came from the command bar or the palette.
+    /// QA: the sort rank marks drawn on the column headers (e.g. {"kind": "1", "modified": "2"}, {} with 1 sort).
+    var qaSortMarks: [String: String] { sortHeader.marks.mapValues { "\($0.rank)" } }
+
+    private static func sortTitle(_ key: SortKey) -> String {
+        BrowserWindowController.sortTitles.first { $0.0 == key }?.1 ?? key.rawValue
+    }
+
+    /// The header's sort arrow, "1" / "2" marks and tooltips follow the model.
     private var syncingSort = false
     private func syncSortIndicator(_ model: FolderModel) {
-        let want = NSSortDescriptor(key: model.sortKey.rawValue, ascending: model.ascending)
-        if let cur = outline.sortDescriptors.first, cur.key == want.key, cur.ascending == want.ascending { return }
-        guard outline.tableColumns.contains(where: { $0.sortDescriptorPrototype?.key == want.key }) else { return }
-        syncingSort = true
-        outline.sortDescriptors = [want]
-        syncingSort = false
+        let order = model.sort
+        let firstTitle = Self.sortTitle(order.key)
+        var newMarks: [String: SortHeaderView.Mark] = [:]
+        var hasFirstColumn = false
+        for col in outline.tableColumns {
+            guard col.sortDescriptorPrototype != nil, let listCol = ListColumn(rawValue: col.identifier.rawValue), listCol != .folder else {
+                col.headerToolTip = nil
+                continue
+            }
+            let key = listCol.sortKey
+            if key == order.key {
+                hasFirstColumn = true
+                col.headerToolTip = "Sorted first. Shift-click another heading to sort within it."
+                if order.then != nil { newMarks[col.identifier.rawValue] = .init(rank: 1, ascending: order.ascending) }
+            } else if let then = order.then, key == then.key {
+                col.headerToolTip = "Sorted second, within \(firstTitle). Shift-click to reverse."
+                newMarks[col.identifier.rawValue] = .init(rank: 2, ascending: then.ascending)
+            } else {
+                col.headerToolTip = "Click to sort. Shift-click to sort within \(firstTitle)."
+            }
+        }
+        let want: [NSSortDescriptor] = hasFirstColumn ? [NSSortDescriptor(key: order.key.rawValue, ascending: order.ascending)] : []
+        let cur = outline.sortDescriptors
+        let sameDescs = cur.count == want.count && zip(cur, want).allSatisfy { $0.key == $1.key && $0.ascending == $1.ascending }
+        if !sameDescs {
+            syncingSort = true
+            outline.sortDescriptors = want
+            syncingSort = false
+        }
+        let marksChanged = sortHeader.marks != newMarks
+        sortHeader.marks = newMarks
+        if marksChanged, !columns.isEmpty { autosize() }
     }
 
     func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        guard !syncingSort, let sd = outlineView.sortDescriptors.first, let key = sd.key, let model else { return }
-        model.sortKey = SortKey(rawValue: key) ?? .name
-        model.ascending = sd.ascending
-        if !model.isSearch { AppDelegate.shared.rememberSort(for: model.path, key: model.sortKey, ascending: model.ascending) }
-        model.resort()
+        guard !syncingSort, let sd = outlineView.sortDescriptors.first, let rawKey = sd.key,
+              let key = SortKey(rawValue: rawKey), let model else { return }
+        delegate?.fileView(sort: model.sort.clicking(key))
+        syncSortIndicator(model)
     }
 
     // MARK: Auto-size (SPEC 3.3)
@@ -762,7 +905,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         var widths: [ListColumn: CGFloat] = [:]
         let headerFont = Theme.system(.caption)
         for c in columns {
-            var w = textWidth(c.title, font: headerFont) + 24
+            let markSpace = sortHeader.marks[c.rawValue] != nil ? SortHeaderView.markExtraWidth : 0
+            var w = textWidth(c.title, font: headerFont) + 24 + markSpace
             switch c {
             case .name:
                 let iconSpace = NameCellView.iconX + min(18, (Theme.listSize * 1.3).rounded()) + NameCellView.iconGap + 10

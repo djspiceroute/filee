@@ -79,7 +79,7 @@ public enum MenuIcons {
         "Expand All Groups": "arrow.up.left.and.arrow.down.right",
         "Hide Invisible Files": "eye.slash", "Show Invisible Files": "eye",
         // Submenus.
-        "New": "plus.circle", "View": "square.grid.2x2", "Sort By": "arrow.up.arrow.down", "Group By": "square.stack",
+        "New": "plus.circle", "View": "square.grid.2x2", "Sort By": "arrow.up.arrow.down", "Then Sort By": "arrow.up.arrow.down", "Group By": "square.stack",
         "Copy As": "link", "Naming": "textformat", "Tools": "wrench.and.screwdriver", "Share": "square.and.arrow.up",
         "Quick Actions": "bolt", "Resize Images": "photo.fill", "Make Video Smaller": "film", "Compare": "notequal.circle",
         // A workspace's sidebar row (SPEC 3.7).
@@ -88,7 +88,7 @@ public enum MenuIcons {
     ]
 
     /// Commands whose items are 1 choice of a list: no icon, the check mark says which is on.
-    public static let choiceCommands: Set<String> = ["sort", "groupBy", "typeFilter"]
+    public static let choiceCommands: Set<String> = ["sort", "thenSort", "groupBy", "typeFilter"]
 
     /// `title` as `titles` keys it: no trailing "…", nothing from a quoted name on, an "Open <app> Here" as "Open Terminal Here".
     public static func key(_ title: String) -> String {

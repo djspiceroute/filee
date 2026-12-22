@@ -316,7 +316,7 @@ public final class Transfer: @unchecked Sendable {
                     skipped()
                     continue
                 } else {
-                    let clash = Clash.read(source: source, target: target, remaining: item.child ? 0 : max(0, clashesLeft - 1),
+                    var clash = Clash.read(source: source, target: target, remaining: item.child ? 0 : max(0, clashesLeft - 1),
                                            insideMerge: item.child)
                     if !item.child { clashesLeft -= 1 }
                     var choice: ConflictChoice
@@ -326,6 +326,12 @@ public final class Transfer: @unchecked Sendable {
                     } else if let all = clash.bothFolders ? policies[policies.count - 1].folders : policies[policies.count - 1].items {
                         choice = all
                     } else {
+                        // The folders a ticked "Do this for the others" would answer too: the sheet says what happens to them.
+                        clash.remainingFolders = work.filter { w in
+                            guard w.endsMerge == nil, w.child == item.child, w.folder == folder else { return false }
+                            let there = (folder as NSString).appendingPathComponent((w.source as NSString).lastPathComponent)
+                            return there != w.source && Clash.Side.isRealFolder(there) && Clash.Side.isRealFolder(w.source)
+                        }.count
                         let (c, all) = resolveClash?(clash) ?? resolveConflict?(name) ?? (.keepBoth, false)
                         choice = c
                         if all {

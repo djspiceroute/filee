@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Name clashes: the sheet says what happens to folders**: what Merge does,
+  and, when "Do this for the other clashes" would also answer folders, that
+  Keep Newer merges them and Replace swaps them whole.
+- **A failed copy looks failed**: its row names what failed and where it was
+  going, over an empty track, with a warning, the reason and Retry. Before,
+  the bar stayed full and red. Every running copy now names its destination,
+  and a copy waiting for a disk that gets ejected says so.
 - **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
   in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
   "Old iCloud" with its date, and stays listed: it can hold files.

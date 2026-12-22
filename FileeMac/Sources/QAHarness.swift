@@ -515,6 +515,14 @@ final class QAHarness {
             record(step, ok: !ops.running.isEmpty)
             done()
 
+        case "volumeGone":
+            // As if the disk at "path" was ejected outside Filee (SPEC 5.6): macOS's own notification, nothing unmounted.
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [
+                NSWorkspace.volumeURLUserInfoKey: URL(fileURLWithPath: (step["path"] as? String ?? "").expandingHome),
+            ])
+            record(step)
+            done()
+
         case "waitTransfers":
             // Until no copy or move runs (at most "ms", default 10 s).
             let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 10000) / 1000)
@@ -610,6 +618,8 @@ final class QAHarness {
             }
             if let h = step["header"] as? String { ok = ok && panel.qaPressHeader(h) }
             if let n = step["retry"] as? Int { ok = ok && panel.qaPressHistoryRetry(n) }
+            // "cancel": the ✕ of job n.
+            if let n = step["cancel"] as? Int { if n < ops.jobs.count { ops.cancelJob(ops.jobs[n].id) } else { ok = false } }
             if let m = step["move"] as? [Int], m.count == 2, m[0] < ops.jobs.count { ops.moveJob(ops.jobs[m[0]].id, to: m[1]) }
             let rows = panel.qaRows
             let hist = panel.qaHistoryRows
@@ -626,6 +636,9 @@ final class QAHarness {
             ok = ok && prefixes(step["titles"] as? [String], rows.map { $0.title })
             ok = ok && prefixes(step["details"] as? [String], rows.map { $0.detail })
             if let want = step["actions"] as? [String] { ok = ok && want == rows.map { $0.action ?? "" } }
+            // "looks": "failed", "empty" or "filled" per row (TransferPanel.qaLooks).
+            let looks = panel.qaLooks
+            if let want = step["looks"] as? [String] { ok = ok && want == looks }
             if let n = step["history"] as? Int { ok = ok && ops.history.entries.count == n }
             if let t = step["historyTitle"] as? String { ok = ok && (hist.first?.title.contains(t) ?? false) }
             if let b = step["historyRetry"] as? Bool { ok = ok && (hist.first?.retry ?? false) == b }
@@ -635,7 +648,7 @@ final class QAHarness {
             }
             if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
             if let want = step["menu"] as? [String] { ok = ok && menu == want }
-            record(step, ok: ok, ["pressed": pressed, "states": states, "menu": menu, "header": header,
+            record(step, ok: ok, ["pressed": pressed, "states": states, "looks": looks, "menu": menu, "header": header,
                                   "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
             done()
@@ -671,12 +684,13 @@ final class QAHarness {
             done()
         case "clash":
             // The name-clash sheet (SPEC 5.8). "source" and "target": shows a sheet for those 2 items (nothing is
-            // copied; "mode" copy or move, "remaining" the count). Without them: waits up to "ms" for the sheet a
+            // copied; "mode" copy or move, "remaining" and "remainingFolders" the counts). Without them: waits up to "ms" for the sheet a
             // running transfer put up. "expect": values its words must contain ({"sourceBadge": "NEWER"}, "buttons"
             // a list to equal). "shot": Light and Dark pictures. "press": a button's title, "all" the tick.
             let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 5000) / 1000)
             if let src = step["source"] as? String, let dst = step["target"] as? String {
                 let c = Clash.read(source: src.expandingHome, target: dst.expandingHome, remaining: step["remaining"] as? Int ?? 0,
+                                   remainingFolders: step["remainingFolders"] as? Int ?? 0,
                                    insideMerge: step["insideMerge"] as? Bool ?? false)
                 ClashSheet.ask(c, mode: step["mode"] as? String == "move" ? .move : .copy, in: wc.window) { [weak self] choice, all in
                     self?.qaClashAnswers.append(["choice": choice.rawValue, "all": all])
@@ -1181,7 +1195,7 @@ final class QAHarness {
             // "keep": the row stays, for a capture.
             let key = NSObject()
             wc.transfers.update(key, OperationProgress(title: "Copying", currentName: step["file"] as? String ?? "260320-world-summit-keynote.mov", itemsDone: 1,
-                                                       itemsTotal: 3, bytesDone: 1_288_490_188, bytesTotal: 4_294_967_296)) {}
+                                                       itemsTotal: 3, bytesDone: 1_288_490_188, bytesTotal: 4_294_967_296), place: "Videos") {}
             if step["keep"] as? Bool == true {
                 record(step)
                 done()
@@ -1189,7 +1203,7 @@ final class QAHarness {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 self.screenshot(step["name"] as? String ?? "transfer")
-                self.wc.transfers.finish(key, text: "✅ Copied 3 items to ~/Videos", error: false)
+                self.wc.transfers.finish(key, .done, text: "✅ Copied 3 items to ~/Videos")
                 self.record(step, ok: self.wc.transfers.rows.count >= 1)
                 done()
             }

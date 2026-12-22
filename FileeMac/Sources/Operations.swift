@@ -145,7 +145,7 @@ final class OperationCenter {
     static func askConflict(_ clash: Clash, mode: Transfer.Mode) -> (ConflictChoice, Bool) {
         let alert = NSAlert()
         alert.messageText = ClashSheet.title(clash)
-        alert.informativeText = "Replace moves the existing item to the Trash."
+        alert.informativeText = [ClashSheet.replaceNote(clash), clash.folderNote].compactMap { $0 }.joined(separator: "\n\n")
         let choices: [ConflictChoice] = [.keepBoth, .replace, .skip, clash.bothFolders ? .merge : .keepNewer, .stop]
         for c in choices {
             switch c {

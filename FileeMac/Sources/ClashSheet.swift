@@ -25,9 +25,19 @@ final class ClashSheet: NSObject {
     /// Without the "Do this for the other N clashes" box (nothing else to answer) the buttons move up into its row.
     static let compactSize = NSSize(width: 600, height: 290)
     static func showsApplyBox(_ clash: Clash) -> Bool { clash.insideMerge || clash.remaining > 0 }
-    private var size: NSSize { Self.showsApplyBox(clash) ? Self.minSize : Self.compactSize }
+    /// What happens to folders (`Clash.folderNote`), on the sheet itself: 2 lines at the narrowest width.
+    static let noteHeight: CGFloat = 44
+    static func size(_ clash: Clash) -> NSSize {
+        var s = showsApplyBox(clash) ? minSize : compactSize
+        // The tick's row already leaves some room above the buttons.
+        if clash.folderNote != nil { s.height += showsApplyBox(clash) ? 36 : 48 }
+        return s
+    }
+    private var size: NSSize { Self.size(clash) }
     /// Each height remembers its own size: a taller sheet's size would leave the short one an empty strip.
-    private var sizeKey: String { Self.showsApplyBox(clash) ? "clashSheet" : "clashSheetCompact" }
+    private var sizeKey: String {
+        (Self.showsApplyBox(clash) ? "clashSheet" : "clashSheetCompact") + (clash.folderNote == nil ? "" : "Note")
+    }
 
     /// Shows the sheet on `window` (or as a panel of its own without one) and calls `done` once, on main.
     @discardableResult
@@ -47,7 +57,7 @@ final class ClashSheet: NSObject {
         self.clash = clash
         self.mode = mode
         answer = done
-        panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.showsApplyBox(clash) ? Self.minSize : Self.compactSize), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.size(clash)), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         super.init()
         panel.title = "Name clash"
         panel.contentMinSize = size
@@ -63,6 +73,10 @@ final class ClashSheet: NSObject {
     static func title(_ clash: Clash) -> String {
         let folder = ((clash.target.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
         return "“\(clash.name.singleLine)” is already in \(folder.singleLine)"
+    }
+
+    static func replaceNote(_ clash: Clash) -> String {
+        "Replace moves the \(clash.bothFolders ? "whole folder" : "one") already there to the Trash."
     }
 
     /// "NEWER · copying", "OLDER · there", or the side alone when the times are the same.
@@ -137,7 +151,7 @@ final class ClashSheet: NSObject {
         title.setAccessibilityRole(.staticText)
         labels["title"] = title
         let from = ((clash.source.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
-        let sub = label("\(mode == .copy ? "Copying" : "Moving") from \(from.singleLine). Replace moves the one already there to the Trash.",
+        let sub = label("\(mode == .copy ? "Copying" : "Moving") from \(from.singleLine). \(Self.replaceNote(clash))",
                         size: 12, color: Theme.muted)
         sub.frame = NSRect(x: 20, y: 40, width: w - 40, height: 16)
         sub.autoresizingMask = [.width]
@@ -193,8 +207,15 @@ final class ClashSheet: NSObject {
         applyBox.autoresizingMask = [.width]
         // Only when there is something else it would answer.
         applyBox.isHidden = !Self.showsApplyBox(clash)
-        let buttonY: CGFloat = applyBox.isHidden ? 238 : 284
         v.addSubview(applyBox)
+        if let text = clash.folderNote {
+            let note = ClashNote(text, frame: NSRect(x: 20, y: applyBox.isHidden ? 230 : 264, width: w - 40, height: Self.noteHeight))
+            note.autoresizingMask = [.width]
+            labels["note"] = note.text
+            v.addSubview(note)
+        }
+        // Every height leaves the same 52 pt from the buttons' top to the sheet's bottom edge.
+        let buttonY = size.height - 52
 
         let stop = NSButton(title: "Stop", target: self, action: #selector(press(_:)))
         stop.keyEquivalent = "\u{1b}"
@@ -274,7 +295,12 @@ final class ClashSheet: NSObject {
         out["applyOn"] = applyBox.state == .on
         out["bothFolders"] = clash.bothFolders
         // Without the box, the sheet is the short height: no empty strip above or below the buttons.
-        out["compact"] = abs(panel.contentRect(forFrameRect: panel.frame).height - Self.compactSize.height) < 1
+        out["compact"] = applyBox.isHidden && abs(panel.contentRect(forFrameRect: panel.frame).height - size.height) < 1
+        // The note's words all fit in its box at this width.
+        if let note = labels["note"], let cell = note.cell {
+            let need = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: note.bounds.width, height: 1000)).height
+            out["noteFits"] = need <= note.bounds.height + 0.5
+        }
         out["attached"] = panel.sheetParent != nil
         out["tooltips"] = Dictionary(buttons.map { ($0.1.title, $0.1.toolTip ?? "") }, uniquingKeysWith: { a, _ in a })
         return out
@@ -286,6 +312,40 @@ final class ClashSheet: NSObject {
         applyBox.state = all ? .on : .off
         finish(c)
         return true
+    }
+}
+
+/// What happens to folders: an icon and up to 2 lines on a light tint.
+private final class ClashNote: FlippedView {
+    let text: NSTextField
+
+    init(_ words: String, frame: NSRect) {
+        text = NSTextField(wrappingLabelWithString: words)
+        super.init(frame: frame)
+        wantsLayer = true
+        text.isSelectable = false
+        text.font = Theme.ui(11.5)
+        text.textColor = Theme.fg
+        text.maximumNumberOfLines = 0
+        text.frame = NSRect(x: 32, y: 6, width: frame.width - 42, height: frame.height - 10)
+        text.autoresizingMask = [.width]
+        let icon = NSImageView(frame: NSRect(x: 10, y: 7, width: 15, height: 15))
+        icon.image = Icons.symbol("exclamationmark.triangle", size: 15)
+        icon.contentTintColor = Theme.warning
+        icon.setAccessibilityElement(false)
+        addSubview(icon)
+        addSubview(text)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Theme.warning.withAlphaComponent(0.12).cgColor
+        }
+        layer?.cornerRadius = Theme.radius(6)
     }
 }
 

@@ -65,6 +65,12 @@ public struct Clash: Sendable, Equatable {
             self.itemCount = itemCount
         }
 
+        /// Whether `path` is a real folder: not a package and not a link. Cheaper than `read`: nothing is counted.
+        static func isRealFolder(_ path: String) -> Bool {
+            let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
+            return v?.isDirectory == true && v?.isSymbolicLink != true && v?.isPackage != true
+        }
+
         /// Reads the item at `path` without following a final symbolic link.
         public static func read(_ path: String) -> Side {
             let url = URL(fileURLWithPath: path)
@@ -84,23 +90,50 @@ public struct Clash: Sendable, Equatable {
     public var target: Side
     /// Clashes still to come among the transfer's own items (not counting those inside a merged folder).
     public var remaining: Int
+    /// How many of the clashes still to come (inside a merge: beside this one) are 2 folders.
+    public var remainingFolders: Int
     /// The clash is inside a folder being merged.
     public var insideMerge: Bool
 
-    public init(source: Side, target: Side, remaining: Int = 0, insideMerge: Bool = false) {
+    public init(source: Side, target: Side, remaining: Int = 0, remainingFolders: Int = 0, insideMerge: Bool = false) {
         self.source = source
         self.target = target
         self.remaining = remaining
+        self.remainingFolders = remainingFolders
         self.insideMerge = insideMerge
     }
 
-    public static func read(source: String, target: String, remaining: Int = 0, insideMerge: Bool = false) -> Clash {
-        Clash(source: .read(source), target: .read(target), remaining: remaining, insideMerge: insideMerge)
+    public static func read(source: String, target: String, remaining: Int = 0, remainingFolders: Int = 0,
+                            insideMerge: Bool = false) -> Clash {
+        Clash(source: .read(source), target: .read(target), remaining: remaining, remainingFolders: remainingFolders,
+              insideMerge: insideMerge)
     }
 
     public var name: String { (target.path as NSString).lastPathComponent }
     /// Both are real folders: Merge is offered.
     public var bothFolders: Bool { source.isFolder && target.isFolder }
+
+    /// What the answers do to folders, in words on the sheet: Merge for 2 folders, and the folders that a ticked
+    /// "Do this for the other clashes" also answers. Nil when no folder is involved.
+    public var folderNote: String? {
+        if bothFolders {
+            var note = "Merge adds this folder's items to the one there, which keeps its own, and asks about each clash inside."
+            if !insideMerge, remaining > remainingFolders {
+                note += " With the box ticked, it covers the other folders; files still ask."
+            }
+            return note
+        }
+        let n = remainingFolders
+        guard n > 0 else { return nil }
+        let which: String
+        if !insideMerge, n >= remaining {
+            which = n == 1 ? "The other clash is a folder" : "The other clashes are folders"
+        } else {
+            which = "\(n.formatted()) of the other clashes \(n == 1 ? "is a folder" : "are folders")"
+        }
+        return which + ". With the box ticked, Keep Newer merges \(n == 1 ? "it" : "them") (newer files win inside), and Replace swaps "
+            + (n == 1 ? "the whole folder." : "each whole folder.")
+    }
 
     /// Dates closer than this count as the same (FAT and SMB keep 2-second times).
     public static let sameTime: TimeInterval = 2

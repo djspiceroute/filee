@@ -18,7 +18,7 @@ public enum NetworkVolumes {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count > 0 else { return [] }
         // A few spare: a volume can mount between the 2 calls.
-        var table = [statfs](repeating: statfs(), count: Int(count) + 4)
+        var table = Array(repeating: statfs(), count: Int(count) + 4)
         let got = getfsstat(&table, Int32(table.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
         guard got > 0 else { return [] }
         return table.prefix(Int(got)).map { fs in

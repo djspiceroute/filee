@@ -104,6 +104,7 @@ final class PreviewPane: FlippedView {
             preview?.removeFromSuperview()
             preview = nil
             shownPath = nil
+            shownItems = []
             asked = []
         }
     }
@@ -122,6 +123,7 @@ final class PreviewPane: FlippedView {
         guard let item = items.first else {
             noPreview("Select a file to preview it", for: nil)
             details.show(nil)
+            shownItems = []
             needsLayout = true
             return
         }
@@ -132,8 +134,9 @@ final class PreviewPane: FlippedView {
         }
         let content = offItem == nil
         let count = items.count
-        // The name at once; the rows come from the disk.
-        details.show(PreviewDetails(name: item.name.singleLine), selected: count)
+        // Another file: its name at once, the rows come from the disk. The same one again (a theme switch, Show Preview)
+        // keeps its rows until they're read.
+        if shownItems.map(\.path) != items.map(\.path) { details.show(PreviewDetails(name: item.name.singleLine), selected: count) }
         ask += 1
         let n = ask
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -206,7 +209,9 @@ final class PreviewPane: FlippedView {
         let content = details.height(width: w - 1)
         let detailH = min(h * 0.45, max(120, content))
         preview?.frame = NSRect(x: 1, y: 0, width: w - 1, height: max(0, h - detailH - gap))
-        placeholder.frame = NSRect(x: edge, y: max(0, (h - detailH) / 2 - 10), width: w - 2 * edge, height: 20)
+        // With a button under it the words stay put while the details' height changes from file to file.
+        let middle = offItem == nil ? (h - detailH) / 2 : h * 0.55 / 2
+        placeholder.frame = NSRect(x: edge, y: max(0, middle - 10), width: w - 2 * edge, height: 20)
         let side = 2 * Theme.Space.xl
         typeIcon.frame = NSRect(x: ((w - side) / 2).rounded(), y: placeholder.frame.minY - gap - side, width: side, height: side)
         let button = showButton.intrinsicContentSize

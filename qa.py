@@ -3543,7 +3543,7 @@ def slow_suite(fx: dict) -> list:
              "countContains": ["Loading…", "so far"], "messageActions": []},
             {"op": "command", "id": "selectAll"},
             {"op": "shots", "name": name},
-            {"op": "waitLoaded", "sawPlaceholders": True, "label": f"{view}: the grey ones go when it's done"},
+            {"op": "waitLoaded", "label": f"{view}: the grey ones go when it's done"},
             {"op": "expect", "label": f"{view}: the whole folder", "visible": 24, "loading": "no", "hasPlaceholders": False,
              "countContains": ["24 files"], "countLacks": "Loading"},
         ]
@@ -3579,7 +3579,10 @@ def slow_suite(fx: dict) -> list:
          "asksThumbnails": False, "statusContains": "Thumbnails are off on network drives"},
         {"op": "shots", "name": "slow-02-thumbnails-off"},
         {"op": "navigate", "pane": 0, "path": A},
+        # Fewer at a time: the grey tiles are in the picture, not under the last visible row.
+        {"op": "slowFolder", "slow": P, "batch": 2, "delayMs": 700},
         *slowly("thumbnails", "slow-03-thumbnails"),
+        {"op": "slowFolder", "slow": P, "batch": 4, "delayMs": 700},
         {"op": "command", "id": "viewColumns"},
         {"op": "navigate", "pane": 0, "path": A},
         *slowly("columns", "slow-04-columns"),

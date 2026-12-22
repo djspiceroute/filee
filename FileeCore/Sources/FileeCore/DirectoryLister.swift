@@ -34,12 +34,14 @@ public enum DirectoryLister {
         "aplibrary", "theater", "dsym", "xcarchive", "lrlibrary", "lrdata", "workflow", "action",
     ]
 
-    public static func list(_ path: String) throws -> [FileItem] {
+    /// `onBatch` gets the items as the file system hands them over (each once, on the calling thread), so a slow folder can
+    /// show what has arrived. It returns false to stop: the listing then throws ECANCELED.
+    public static func list(_ path: String, onBatch: (([FileItem]) -> Bool)? = nil) throws -> [FileItem] {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(fd) }
         do {
-            return try bulk(fd: fd, parent: normalised(path))
+            return try bulk(fd: fd, parent: normalised(path), onBatch: onBatch)
         } catch let e as POSIXError where e.code == .ENOTSUP || e.code == .EINVAL {
             return try fallback(path)
         }
@@ -61,7 +63,7 @@ public enum DirectoryLister {
         return "/" + parts.joined(separator: "/")
     }
 
-    private static func bulk(fd: Int32, parent: String) throws -> [FileItem] {
+    private static func bulk(fd: Int32, parent: String, onBatch: (([FileItem]) -> Bool)?) throws -> [FileItem] {
         var request = attrlist()
         request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         request.commonattr = cmnReturnedAttrs | cmnName | cmnError | cmnObjType | cmnCrTime | cmnModTime | cmnFlags | cmnAddedTime
@@ -77,21 +79,23 @@ public enum DirectoryLister {
             let count = getattrlistbulk(fd, &request, buffer, bufferSize, packInvalAttrs)
             if count < 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             if count == 0 { break }
+            let first = items.count
             var entry = buffer
             for _ in 0..<count {
                 let length = Int(entry.loadUnaligned(as: UInt32.self))
                 if let item = parse(entry + 4, parent: parent) { items.append(item) }
                 entry += length
             }
-        }
-        // Symlinks: 1 stat each to know if the target is a folder. Folders with a package extension: 1 check each.
-        for i in items.indices {
-            if items[i].kind == .symlink {
-                var st = stat()
-                if stat(items[i].path, &st) == 0 { items[i].targetIsDirectory = (st.st_mode & S_IFMT) == S_IFDIR }
-            } else if items[i].kind == .directory, !items[i].ext.isEmpty {
-                items[i].isPackage = isPackage(items[i])
+            // Symlinks: 1 stat each to know if the target is a folder. Folders with a package extension: 1 check each.
+            for i in first..<items.count {
+                if items[i].kind == .symlink {
+                    var st = stat()
+                    if stat(items[i].path, &st) == 0 { items[i].targetIsDirectory = (st.st_mode & S_IFMT) == S_IFDIR }
+                } else if items[i].kind == .directory, !items[i].ext.isEmpty {
+                    items[i].isPackage = isPackage(items[i])
+                }
             }
+            if let onBatch, !onBatch(Array(items[first...])) { throw POSIXError(.ECANCELED) }
         }
         return items
     }

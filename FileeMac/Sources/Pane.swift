@@ -1190,6 +1190,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if unavailable {
             // A folder that is gone or refused has no count: "0 items" would say it's empty.
             parts.append("Unavailable")
+        } else if m.loading != .no {
+            parts.append(m.visible.isEmpty ? "Loading…" : "Loading… \(m.visible.count.formatted()) so far")
         } else if let s = m.diskSearch {
             if !m.query.isEmpty {
                 parts.append("\(m.visible.count.formatted()) of \(m.unfilteredCount.formatted())")
@@ -1408,7 +1410,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func loadCurrent(select: [String] = []) {
         let model = folderModel
         pendingSelection = select
-        model.load(sync: !model.loaded)
+        // The first listing holds the window for a moment only: a slow folder goes on in the background (item 22).
+        model.load(hold: true)
         model.startWatching()
         updatePathLabel()
         tabStrip.paths = tabs.map(\.path)
@@ -1419,20 +1422,27 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     private var pendingSelection: [String] = []
+    /// The last change came while a slow folder was still listing.
+    private var wasArriving = false
 
     private func modelChanged(reloaded: Bool) {
         let m = folderModel
         var t = Profile.now
         fileView.modelChanged(reloaded: reloaded)
         t = Profile.mark("view.modelChanged", t)
-        if !pendingSelection.isEmpty {
+        // A slow folder still listing (item 22): what to select may not have arrived yet.
+        let arriving = m.loading != .no
+        if !pendingSelection.isEmpty, !arriving {
             fileView.select(paths: pendingSelection, scroll: true)
             pendingSelection = []
         }
-        if !fileView.hasSelection, reloaded, !m.visible.isEmpty, m.query.isEmpty {
+        // Rows were on screen before the listing ended, and the user has scrolled them: no jump back to the first.
+        let scrolled = wasArriving && !arriving && ((fileView.root as? NSScrollView)?.contentView.bounds.minY ?? 0) > 1
+        wasArriving = arriving
+        if !fileView.hasSelection, reloaded, !arriving, !scrolled, !m.visible.isEmpty, m.query.isEmpty {
             fileView.selectVisible(0)
         }
-        if reloaded { autoThumbnails(m) }
+        if reloaded, !arriving { autoThumbnails(m) }
         var action: (String, () -> Void)?
         var actions: [(String, () -> Void)]?
         var images: [String?] = []
@@ -1468,6 +1478,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 }
             }
             messageLabel.isHidden = !(m.visible.isEmpty || m.error != nil)
+        } else if arriving {
+            // Not "Empty folder": the grey rows and the count say it's loading.
+            messageLabel.isHidden = true
         } else if let err = m.error {
             messageLabel.stringValue = err
             messageLabel.isHidden = false
@@ -1534,7 +1547,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         updateCount()
         if reloaded {
             updateFreeSpace()
-            updateGit(again: true)
+            // Not at each update of a slow folder: the drive has enough to do. The end of its listing asks once.
+            if !arriving { updateGit(again: true) }
         }
         window.paneContentChanged(self)
         Profile.mark("pane rest", t)
@@ -1542,9 +1556,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     private var autoChecked = Set<String>()
 
-    /// Image folders open as thumbnails on the first visit when no view was saved (SPEC 3.1).
+    /// Image folders open as thumbnails on the first visit when no view was saved (SPEC 3.1), except where thumbnails are off.
     private func autoThumbnails(_ m: FolderModel) {
-        guard !m.isSearch, tab.viewPinnedPath != m.path, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
+        guard !m.isSearch, !NetworkFolders.previewsOff(in: m.path), tab.viewPinnedPath != m.path, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
               m.visible.count >= 4 else { return }
         let images: Set<String> = ["jpg", "jpeg", "png", "heic", "gif", "webp", "tif", "tiff", "bmp", "svg", "avif"]
         let count = m.visible.filter { images.contains($0.ext) }.count
@@ -1827,7 +1841,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             v.root.frame = contentHost.bounds
             v.root.autoresizingMask = [.width, .height]
             v.activeChanged(isActivePane)
-            if folderModel.loaded {
+            if folderModel.loaded || folderModel.loading != .no {
                 v.modelChanged(reloaded: true)
                 v.select(paths: selection, scroll: true)
             }
@@ -1894,6 +1908,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         setView(mode)
         AppDelegate.shared.rememberView(for: path, mode)
+        if mode == .thumbnails, NetworkFolders.previewsOff(in: path) {
+            window.showMessage("Thumbnails are off on network drives", detail: "Settings > Browser turns them on")
+        }
         window.stateChanged()
     }
 

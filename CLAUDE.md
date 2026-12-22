@@ -13,6 +13,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
                   ColumnFit (the list's Name and Kind widths in a narrow pane),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
+                  NetworkVolumes (SPEC 3.10: which paths are on a network drive, from the mount table; SlowFolder: the times and counts of placeholder rows),
                   FolderSort (sort per folder: its own from state.json, else a folderSorts rule, else sortBy),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
                   Navigation (CloudLocation: Locations' cloud folders and names; VolumeMemory: the drive bar's last folder per drive;
@@ -52,6 +53,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   after the op menuBar's "allow"; rules in FileeCore's MenuBarProgress),
                   FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
+                  NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
                   FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: the sidebar of sections with search, every pane),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
@@ -138,6 +140,7 @@ python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, 
 python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = the accent
+python3 qa.py --only slow   # slow folders and network drives: placeholder rows, previews off, Show Preview
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on

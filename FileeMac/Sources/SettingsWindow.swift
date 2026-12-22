@@ -32,6 +32,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var newTabPathField: NSTextField?
     private var revealInNewTabPopup: NSPopUpButton?
     private var springLoadedSwitch: NSSwitch?
+    private var networkPreviewsSwitch: NSSwitch?
     // Features pane
     private var vimKeysSwitch: NSSwitch?
     private var terminalAppField: NSTextField?
@@ -224,6 +225,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         newTabPathField?.stringValue = Theme.settings.newTabPath
         revealInNewTabPopup?.selectItem(at: Theme.settings.revealInNewTab ? 1 : 0)
         springLoadedSwitch?.state = Theme.settings.springLoadedFolders ? .on : .off
+        networkPreviewsSwitch?.state = Theme.settings.networkPreviews ? .on : .off
         vimKeysSwitch?.state = Theme.settings.vimKeys ? .on : .off
         terminalAppField?.stringValue = Theme.settings.terminalApp
         if let idx = defaultConflictOptions.firstIndex(of: Theme.settings.defaultConflictChoice) { defaultConflictPopup?.selectItem(at: idx) }
@@ -468,6 +470,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.springLoadedFolders,
                 store: { self.springLoadedSwitch = $0 },
                 action: #selector(toggleSpringLoadedFolders(_:))),
+            labeledSwitch(
+                title: "Previews on network drives",
+                caption: "Thumbnails and the side preview for files on a server or NAS. Off: a large image can't hold up a slow "
+                    + "drive, and the preview has a button to show 1 file.",
+                initial: Theme.settings.networkPreviews,
+                store: { self.networkPreviewsSwitch = $0 },
+                action: #selector(toggleNetworkPreviews(_:))),
             labeledPicker(
                 title: "Select by Pattern starts with:",
                 options: [("wildcard", "Wildcards (*.pdf)"), ("regex", "Regular expression")],
@@ -1412,6 +1421,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.updateSettings { $0.springLoadedFolders = sender.state == .on }
     }
 
+    @objc private func toggleNetworkPreviews(_ sender: NSSwitch) {
+        AppDelegate.shared.updateSettings { $0.networkPreviews = sender.state == .on }
+    }
+
     @objc private func toggleOpenZipsInFilee(_ sender: NSSwitch) {
         AppDelegate.shared.updateSettings { $0.openZipsInFilee = sender.state == .on }
     }
@@ -2132,6 +2145,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case "sidebarTags": return flip(tagsSwitch)
         case "sidebarWorkspaces": return flip(sidebarWorkspacesSwitch)
         case "cloudBadges": return flip(cloudBadgesSwitch)
+        case "networkPreviews": return flip(networkPreviewsSwitch)
         case "comparePanes": return flip(comparePanesSwitch)
         case "compareSizes": return flip(compareSizesSwitch)
         case "compareDates": return flip(compareDatesSwitch)

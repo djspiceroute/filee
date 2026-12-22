@@ -150,12 +150,14 @@ final class ThumbCollectionView: NSCollectionView, NSSpringLoadingDestination {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let p = convert(event.locationInWindow, from: nil)
-        if let ip = indexPathForItem(at: p), !selectionIndexPaths.contains(ip) {
+        // A grey tile (item 22) is empty space.
+        let tile = indexPathForItem(at: p).flatMap { owner?.item(at: $0.item) == nil ? nil : $0 }
+        if let ip = tile, !selectionIndexPaths.contains(ip) {
             selectionIndexPaths = [ip]
             owner?.selectionChanged()
         }
         window?.makeFirstResponder(self)
-        return fileDelegate?.fileViewMenu(for: indexPathForItem(at: p) == nil ? [] : owner?.selectedItems ?? [])
+        return fileDelegate?.fileViewMenu(for: tile == nil ? [] : owner?.selectedItems ?? [])
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -231,6 +233,12 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     private var dayStart = startOfDay()
     private var activePane = true
     private let itemID = NSUserInterfaceItemIdentifier("thumb")
+    private static let placeholderID = NSUserInterfaceItemIdentifier("placeholder")
+    /// The grey tiles after the files that have arrived, while a slow folder lists (item 22).
+    private var placeholders = 0
+    var qaPlaceholders: Int { placeholders }
+    /// QA: tiles that asked for a thumbnail of their file, since the view was made.
+    private(set) var qaThumbnailAsks = 0
 
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
@@ -244,6 +252,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         grid.allowsMultipleSelection = true
         grid.backgroundColors = [Theme.bg]
         grid.register(ThumbItem.self, forItemWithIdentifier: itemID)
+        grid.register(PlaceholderTile.self, forItemWithIdentifier: Self.placeholderID)
         grid.register(NoGapIndicator.self, forSupplementaryViewOfKind: NSCollectionView.elementKindInterItemGapIndicator,
                       withIdentifier: Self.gapID)
         grid.registerForDraggedTypes([.fileURL])
@@ -289,6 +298,9 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let keep = selectedItems.map(\.path)
         items = model.visible
         updateSize()
+        let across = (scroll.contentSize.width / (layout.itemSize.width + layout.minimumInteritemSpacing)).rounded(.up)
+        let down = (scroll.contentSize.height / (layout.itemSize.height + layout.minimumLineSpacing)).rounded(.up)
+        placeholders = model.loading == .slow ? SlowFolder.placeholders(rows: items.count, fitting: Int(across * down)) : 0
         grid.reloadData()
         if !model.query.isEmpty, let best = model.bestMatch {
             selectVisible(best)
@@ -297,7 +309,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         }
     }
 
-    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count + placeholders }
 
     static let gapID = NSUserInterfaceItemIdentifier("noGap")
 
@@ -306,6 +318,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     }
 
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
+        guard indexPath.item < items.count else { return collectionView.makeItem(withIdentifier: Self.placeholderID, for: indexPath) }
         let cell = collectionView.makeItem(withIdentifier: itemID, for: indexPath) as! ThumbItem
         let it = items[indexPath.item]
         cell.path = it.path
@@ -321,9 +334,11 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let size = thumbSize
         // A 0-byte file has nothing to preview: Quick Look drew a blank tile, the type icon says what it is.
         // A cloud-only file: its type icon. A Quick Look thumbnail would download it.
-        if it.isFolder || it.kind == .other || (it.kind == .file && it.size == 0) || it.isDataless {
+        // A file on a network drive: the same, a large image can hold a slow drive (item 21, Settings > Browser).
+        if it.isFolder || it.kind == .other || (it.kind == .file && it.size == 0) || it.isDataless || NetworkFolders.previewsOff(for: it) {
             cell.thumb.image = Icons.icon(for: it, large: true)
         } else {
+            qaThumbnailAsks += 1
             let scale = collectionView.window?.backingScaleFactor ?? 2
             if let img = ThumbnailCache.shared.image(for: it, size: size, scale: scale, done: { [weak cell] img in
                 if cell?.path == it.path { cell?.thumb.image = img }
@@ -334,6 +349,10 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
             }
         }
         return cell
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, shouldSelectItemsAt indexPaths: Set<IndexPath>) -> Set<IndexPath> {
+        indexPaths.filter { $0.item < items.count }
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) { selectionChanged() }

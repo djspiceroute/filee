@@ -920,6 +920,7 @@ final class QAHarness {
                     case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
                     case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
                     case "cloudBadges": return s.cloudBadges == v as? Bool
+                    case "networkPreviews": return s.networkPreviews == v as? Bool
                     case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     case "groupBy": return s.groupBy == v as? String
                     case "comparePanes": return s.comparePanes == v as? Bool
@@ -1206,6 +1207,55 @@ final class QAHarness {
                 self.record(step, ok: ok, info)
                 done()
             }
+
+        case "slowFolder":
+            // Fixtures can't be on a slow network drive (items 21, 22). "network" makes a folder count as on one, "slow" lists it
+            // "batch" items every "delayMs"; "open" goes there as a click does, without waiting for the listing, and records
+            // how long the window was held ("heldMs": the most it may be). "clear": both off again.
+            if step["clear"] as? Bool == true {
+                NetworkFolders.qaFolders = []
+                FolderModel.qaSlow = [:]
+            }
+            if let n = step["network"] as? String { NetworkFolders.qaFolders.insert(canonicalFolder(n.expandingHome)) }
+            if let s = step["slow"] as? String {
+                FolderModel.qaSlow[canonicalFolder(s.expandingHome)] = (step["batch"] as? Int ?? 10, (step["delayMs"] as? Double ?? 200) / 1000)
+            }
+            var held = 0.0
+            if let o = step["open"] as? String {
+                let p = pane(step)
+                wc.activate(pane: p.index)
+                let t = ProcessInfo.processInfo.systemUptime
+                p.navigate(to: o.expandingHome)
+                held = (ProcessInfo.processInfo.systemUptime - t) * 1000
+                p.focusContent()
+            }
+            record(step, ok: held <= step["heldMs"] as? Double ?? .infinity, ["held_ms": held.rounded()])
+            done()
+
+        case "waitLoaded":
+            // Until the pane's folder is listed. "sawPlaceholders": grey rows showed on the way, or never did.
+            let p = pane(step)
+            let start = Date()
+            var most = 0
+            func poll() {
+                most = max(most, Self.placeholders(p))
+                if p.folderModel.loaded || Date().timeIntervalSince(start) > 20 {
+                    var ok = p.folderModel.loaded && Self.placeholders(p) == 0
+                    if let saw = step["sawPlaceholders"] as? Bool { ok = ok && saw == (most > 0) }
+                    record(step, ok: ok, ["placeholders": most, "ms": Int(Date().timeIntervalSince(start) * 1000)])
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+                }
+            }
+            poll()
+
+        case "showPreview":
+            // A click on Show Preview, where previews are off (a network drive).
+            let off = wc.qaPreviewOff
+            wc.qaClickShowPreview()
+            record(step, ok: off)
+            done()
 
         case "folderAccess":
             // Per-folder access (SPEC 3.6). QA can't answer macOS's prompt, so "deny" lists a folder as macOS privacy
@@ -2867,6 +2917,11 @@ final class QAHarness {
     }
 
     /// Every list row's badge (name -> badge), for the report.
+    /// The grey rows or tiles in a pane.
+    static func placeholders(_ p: PaneController) -> Int {
+        (p.fileView as? ListView)?.qaPlaceholders ?? (p.fileView as? ColumnsView)?.qaPlaceholders ?? (p.fileView as? ThumbnailsView)?.qaPlaceholders ?? 0
+    }
+
     private func cloudBadgesShown(_ p: PaneController) -> [String: String] {
         guard let list = p.fileView as? ListView else { return [:] }
         let col = list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
@@ -3277,6 +3332,8 @@ final class QAHarness {
                 "cloudReads": CloudStatusCache.shared.readCount,
                 "cloudCalls": (CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? [],
                 "cloudBadges": cloudBadgesShown(p),
+                "placeholders": Self.placeholders(p), "loading": "\(p.folderModel.loading)", "previewOff": wc.qaPreviewOff,
+                "previewPath": wc.qaPreviewPath ?? "", "thumbnailAsks": (p.fileView as? ThumbnailsView)?.qaThumbnailAsks ?? 0,
                 "sidebarRows": Dictionary(uniqueKeysWithValues: wc.sidebar.qaSections.map { ($0, wc.sidebar.qaRows($0)) }),
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
@@ -3603,6 +3660,12 @@ final class QAHarness {
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
         if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
         if let m = step["previewContrast"] as? Double { ok = ok && wc.qaPreviewContrast >= m }
+        // Slow folders and network drives (items 21, 22).
+        if let v = step["hasPlaceholders"] as? Bool { ok = ok && (Self.placeholders(p) > 0) == v }
+        if let v = step["loading"] as? String { ok = ok && "\(p.folderModel.loading)" == v }
+        if let v = step["previewOff"] as? Bool { ok = ok && wc.qaPreviewOff == v }
+        if let v = step["previewShows"] as? String { ok = ok && ((wc.qaPreviewPath ?? "") as NSString).lastPathComponent == v }
+        if let v = step["asksThumbnails"] as? Bool { ok = ok && (((p.fileView as? ThumbnailsView)?.qaThumbnailAsks ?? 0) > 0) == v }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
         if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
         if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }

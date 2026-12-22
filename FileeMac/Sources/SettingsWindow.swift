@@ -506,8 +506,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.terminalApp,
                 store: { self.terminalAppField = $0 },
                 action: #selector(changeTerminalApp(_:)), choose: .app),
-            buttonRow(titles: ["Keyboard Shortcuts…", "Edit keybindings.json…", "Edit actions.json…"],
-                      actions: [#selector(openKeyboardShortcuts(_:)), #selector(editKeybindings(_:)), #selector(editActions(_:))]),
+            // On its own row: all 3 side by side are wider than the pane at the window's minimum.
+            buttonRow(titles: ["Keyboard Shortcuts…"], actions: [#selector(openKeyboardShortcuts(_:))]),
+            buttonRow(titles: ["Edit keybindings.json…", "Edit actions.json…"],
+                      actions: [#selector(editKeybindings(_:)), #selector(editActions(_:))]),
             labeledPicker(
                 title: "Default conflict policy:",
                 options: [(nil, "Always Ask"), (.keepBoth, "Keep Both"), (.replace, "Replace"), (.skip, "Skip"),

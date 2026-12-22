@@ -3942,7 +3942,7 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionRead", "label": "sheet minimum size light", "size": [520, 420],
          "screenshot": "customactions-sheet-min-light", "target": "sheet"},
         {"op": "actionSave", "label": "save new action"},
-        {"op": "actionRead", "names": ["Mark done", "Back up", "Stamp"], "statusContains": "Added “Stamp”",
+        {"op": "actionRead", "names": ["Mark done", "Back up", "Stamp"], "label": "a new action is in the list, comments and unknown fields kept", "statusContains": "Added “Stamp”",
          "textContains": [comment, '"extraMeta": "keep me"', '"ctrl+cmd+y"']},
         # Types decide where it shows; Custom Actions… appears when at least 1 fits.
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
@@ -3963,28 +3963,28 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionSet", "field": "command", "value": "/usr/bin/touch {path}.fin"},
         {"op": "actionSave"},
         {"op": "actionRead", "textContains": [comment, '"extraMeta": "keep me"', '"Mark finished"', '{path}.fin'],
-         "textLacks": ['"Mark done"']},
+         "label": "an edit changes only its own fields", "textLacks": ['"Mark done"']},
         # 3. Live checks and fixes: double name, open quote, missing program, bare program fix, pipe fix, reserved key, command clash.
         {"op": "actionOpen"},
         {"op": "actionSet", "field": "name", "value": "Back up"},
-        {"op": "actionRead", "saveEnabled": False, "findingError": "Another action has this name"},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "Another action has this name", "label": "a name already taken blocks Save"},
         {"op": "actionSet", "field": "name", "value": "Check test"},
         {"op": "actionSet", "field": "command", "value": '/bin/echo "oops'},
-        {"op": "actionRead", "saveEnabled": False, "findingError": "quote"},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "quote", "label": "an open quote blocks Save"},
         {"op": "actionSet", "field": "command", "value": "/no/such/program {path}"},
-        {"op": "actionRead", "saveEnabled": True, "findingWarning": "not found"},
+        {"op": "actionRead", "saveEnabled": True, "findingWarning": "not found", "label": "a missing program is a warning"},
         {"op": "actionSet", "field": "command", "value": "echo {path}"},
-        {"op": "actionRead", "saveEnabled": False, "findingFix": "Use /bin/echo"},
+        {"op": "actionRead", "saveEnabled": False, "findingFix": "Use /bin/echo", "label": "a bare program offers its full path"},
         {"op": "actionFix", "title": "Use /bin/echo", "label": "fix bare program"},
         {"op": "actionRead", "saveEnabled": True},
         {"op": "actionSet", "field": "command", "value": "/bin/echo {path} | /usr/bin/wc"},
-        {"op": "actionRead", "findingWarning": "only works through the shell", "findingFix": "Turn Shell on"},
+        {"op": "actionRead", "findingWarning": "only works through the shell", "findingFix": "Turn Shell on", "label": "a pipe offers the shell"},
         {"op": "actionFix", "title": "Turn Shell on", "label": "fix shell warning"},
         {"op": "actionSet", "field": "shell", "value": True},
         {"op": "actionKey", "start": True, "keys": "cmd+d"},
-        {"op": "actionRead", "saveEnabled": False, "findingError": "Edit > Copy"},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "Edit > Copy", "label": "⌘D is refused"},
         {"op": "actionKey", "start": True, "keys": "cmd+r"},
-        {"op": "actionRead", "saveEnabled": True, "findingWarning": "runs instead"},
+        {"op": "actionRead", "saveEnabled": True, "findingWarning": "runs instead", "label": "a command's key is a warning"},
         # ⌘⌫ inside the sheet leaves the selected file behind alone.
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},
@@ -4002,7 +4002,7 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionOpen", "name": "Back up"},
         {"op": "actionSet", "field": "name", "value": "Back up 2"},
         {"op": "actionRead", "write": seeded.replace('"Back up"', '"Back up disk"')},
-        {"op": "actionSave", "expectOpen": True, "errorContains": "changed in actions.json"},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "changed in actions.json", "label": "a change on disk meanwhile is not written over"},
         {"op": "actionCancel"},
         # A new action whose name came into the file meanwhile: 2 with 1 name would run the wrong one.
         {"op": "actionRead", "write": seeded},
@@ -4010,11 +4010,11 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionSet", "field": "name", "value": "Late"},
         {"op": "actionSet", "field": "command", "value": "/bin/echo {path}"},
         {"op": "actionRead", "write": seeded.replace('"Back up"', '"Late"')},
-        {"op": "actionSave", "expectOpen": True, "errorContains": "has this name now"},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "has this name now", "label": "a name added on disk meanwhile is refused"},
         # Cancel right after Save: nothing is saved behind it.
         {"op": "actionSet", "field": "name", "value": "Too late"},
         {"op": "actionCancel", "saveFirst": True},
-        {"op": "actionRead", "names": ["Mark done", "Late"], "textLacks": ["Too late"]},
+        {"op": "actionRead", "names": ["Mark done", "Late"], "textLacks": ["Too late"], "label": "Cancel right after Save saves nothing"},
         # ⌘⌫ in Settings (no sheet) also leaves the selected file behind alone.
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},
@@ -4027,9 +4027,9 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionRead", "names": ["Mark done", "Back up"], "canUndo": False},
         # 6. File with a mistake stays byte for byte the same; + and Edit… disabled.
         {"op": "actionRead", "write": bad_json, "count": 0, "addEnabled": False, "editEnabled": False,
-         "statusContains": "has no command", "textEquals": bad_json},
+         "statusContains": "has no command", "textEquals": bad_json, "label": "a file with a mistake shows it and stays as it is"},
         # ⌘W closes Settings, not a tab of the window behind it.
-        {"op": "actionKey", "keys": "cmd+w", "handled": True, "settingsOpen": False},
+        {"op": "actionKey", "keys": "cmd+w", "handled": True, "settingsOpen": False, "label": "⌘W closes Settings"},
         {"op": "actionRead", "write": seeded, "count": 2},
     ]
 
@@ -4045,10 +4045,10 @@ def customactions_readonly_suite(fx: dict) -> list:
         {"op": "actionRead", "write": seeded, "count": 1},
         {"op": "actionOpen", "name": "Mark done"},
         {"op": "actionSet", "field": "name", "value": "Renamed"},
-        {"op": "actionSave", "expectOpen": True, "errorContains": "Read-only"},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "Read-only", "label": "read-only refuses Save"},
         {"op": "actionCancel"},
-        {"op": "actionRemove", "name": "Mark done", "expectOk": True, "statusContains": "Read-only"},
-        {"op": "actionRead", "textEquals": seeded},
+        {"op": "actionRemove", "name": "Mark done", "expectOk": True, "statusContains": "Read-only", "label": "read-only refuses Remove"},
+        {"op": "actionRead", "textEquals": seeded, "label": "read-only leaves the file as it is"},
     ]
 
 

@@ -2675,6 +2675,7 @@ final class QAHarness {
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "previewContrast": (wc.qaPreviewContrast * 10).rounded() / 10,
                 "sidebarSections": wc.sidebar.qaSections,
                 "cloudReads": CloudStatusCache.shared.readCount,
                 "cloudCalls": (CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? [],

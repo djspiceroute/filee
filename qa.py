@@ -3760,6 +3760,18 @@ def quick_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["clip (720p).mov"]},
         {"op": "quick", "label": "the 720p copy: 720p is now already the size",
          "videoTitles": ["1080p · already", "720p · already", "480p · about "]},
+        # 1 made, 1 skipped: the row stays with its note until dismissed, and still offers its own Undo.
+        {"op": "select", "pane": 0, "names": ["clip.mov", "clip (720p).mov"]},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720"},
+        {"op": "waitTransfers", "ms": 90000},
+        {"op": "wait", "ms": 5500},
+        {"op": "queue", "label": "a row that stays (1 video was skipped) offers Undo too", "rows": 1,
+         "titles": ["made 1 item · clip (720p).mov is already 720p"], "actions": ["Undo"]},
+        {"op": "expect", "label": "the 2nd 720p copy is there", "exists": Q + "/clip (720p) 2.mov"},
+        {"op": "queue", "press": "Undo", "row": 0, "label": "a click on its Undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "takes the new video away, and the row", "missing": Q + "/clip (720p) 2.mov",
+         "exists": Q + "/clip (720p).mov", "transferRows": 0},
 
         # Settings > Actions: Quick Actions off hides the submenu; Convert to JPEG and Create PDF go back to Tools.
         {"op": "settings", "set": {"quickActions": False}},

@@ -574,6 +574,16 @@ final class TransferPanel: FlippedView {
             self.headerChanged()
             self.onHeightChange?()
         }
+        if let undo, OperationCenter.shared.undoStack.isNext(undo.step) {
+            // The row goes first: "Copied 3 items" is no longer true once they're undone.
+            let run = {
+                remove()
+                undo.run()
+            }
+            row.undoStep = undo.step
+            row.setAction("Undo", run)
+            row.menuProvider = { TransferPanel.menu([("Undo", run)]) }
+        }
         if sticky {
             row.title.isSelectable = true
             row.title.toolTip = text
@@ -584,15 +594,7 @@ final class TransferPanel: FlippedView {
         row.cancel.isHidden = true
         // How long the row stays: an Undo adds 3 s, for as long as it's there (undoStepsChanged takes it away early).
         let end = DispatchTime.now() + (error ? 5 : 2)
-        if let undo, OperationCenter.shared.undoStack.isNext(undo.step) {
-            // The row goes first: "Copied 3 items" is no longer true once they're undone.
-            let run = {
-                remove()
-                undo.run()
-            }
-            row.undoStep = undo.step
-            row.setAction("Undo", run)
-            row.menuProvider = { TransferPanel.menu([("Undo", run)]) }
+        if row.undoStep != nil {
             row.onUndoGone = { if DispatchTime.now() >= end { remove() } }
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { remove() }
         }

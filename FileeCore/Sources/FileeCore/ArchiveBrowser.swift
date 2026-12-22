@@ -103,10 +103,12 @@ public final class ArchiveCache: @unchecked Sendable {
             let archive = ((mount(for: zip)?.zip ?? "the archive") as NSString).lastPathComponent
             throw OperationError.failed("open", "“\(name)” is a link to somewhere outside \(archive)")
         }
-        let canonical = URL(fileURLWithPath: zip).standardizedFileURL.resolvingSymlinksInPath().path
+        // The zip keeps the path it was opened by: Up must not jump from ~/Dropbox to the folder that link points to.
+        let asked = (zip as NSString).standardizingPath
+        let canonical = URL(fileURLWithPath: asked).resolvingSymlinksInPath().path
         var info = stat()
         guard lstat(canonical, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw ZipProblem.unreadable("not a file") }
-        let identity = Identity(path: canonical, size: info.st_size, seconds: Int64(info.st_mtimespec.tv_sec),
+        let identity = Identity(path: asked, size: info.st_size, seconds: Int64(info.st_mtimespec.tv_sec),
                                 nanoseconds: Int64(info.st_mtimespec.tv_nsec), inode: UInt64(info.st_ino), device: info.st_dev)
         condition.lock()
         while pending[identity] != nil, !closing, !cancel.isCancelled {
@@ -118,12 +120,12 @@ public final class ArchiveCache: @unchecked Sendable {
         condition.unlock()
 
         let stage = (sessionPath as NSString).appendingPathComponent(UUID().uuidString)
-        let root = (stage as NSString).appendingPathComponent((canonical as NSString).lastPathComponent)
+        let root = (stage as NSString).appendingPathComponent((asked as NSString).lastPathComponent)
         do {
             try FileManager.default.createDirectory(atPath: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             try Archive.unpack(canonical, into: root, limits: limits, cancel: cancel, browsing: true)
             try cancel.check()
-            let mount = ArchiveMount(root: root, zip: canonical, displayRoot: displayPath(canonical), sourceZip: sourceZip(canonical) ?? canonical)
+            let mount = ArchiveMount(root: root, zip: asked, displayRoot: displayPath(asked), sourceZip: sourceZip(asked) ?? asked)
             condition.lock()
             if closing || cancel.isCancelled {
                 condition.unlock()
@@ -161,11 +163,11 @@ public final class ArchiveCache: @unchecked Sendable {
 
     public func isInside(_ path: String) -> Bool { mount(for: path) != nil }
 
-    /// Mutation guards resolve aliases; row lookups use the pure `isInside` instead.
+    /// Mutation guards resolve links; row lookups use the pure `isInside` instead.
     public func isInsideResolved(_ path: String) -> Bool {
         if isInside(path) { return true }
         condition.lock()
-        let empty = mounts.isEmpty && openCopies.isEmpty
+        let empty = mounts.isEmpty
         condition.unlock()
         if empty { return false }
         return isInside(URL(fileURLWithPath: path).resolvingSymlinksInPath().path)
@@ -198,6 +200,17 @@ public final class ArchiveCache: @unchecked Sendable {
             (Self.pathKey($0.element.displayRoot).count, $0.offset) < (Self.pathKey($1.element.displayRoot).count, $1.offset)
         })?.element else { return path }
         return found.root + String(key.dropFirst(Self.pathKey(found.displayRoot).count))
+    }
+
+    /// The folder a crumb of `path` stands for. It stays in the copy `path` shows, even when the zip changed since and
+    /// a newer copy of it is open too.
+    public func realPath(forDisplay shown: String, from path: String) -> String {
+        var current = path
+        while let found = mount(for: current) {
+            if Self.contains(found.displayRoot, shown) { return found.root + String(shown.dropFirst(found.displayRoot.count)) }
+            current = found.zip
+        }
+        return shown
     }
 
     public func sourceZip(_ path: String) -> String? { mount(for: path)?.sourceZip }
@@ -311,6 +324,8 @@ public enum ArchiveRules {
         "quickLook", "info", "folderSizes", "expand", "collapse", "expandAll", "collapseAll", "copy", "copyToOther", "moveToOther",
         "share", "connectServer", "extract", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "selectAll", "selectPattern", "invertSelection",
         "comparePanes", "compareSelectDifferences", "compareDifferencesOnly", "stackAdd", "stackClear", "cancelCut", "cancelOperation",
+        // These act on other things than the archive, or check their own paths (Undo, a favourite).
+        "undo", "redo", "saveWorkspace", "updateWorkspace", "templatesFolder", "emptyTrash",
         "openSettings", "editSettingsFile", "openKeybindings", "openActions", "showMemory", "newWindow"
     ]
 
@@ -349,10 +364,14 @@ enum ArchiveFiles {
         let kind = info.st_mode & S_IFMT
         let link = kind == S_IFLNK
         let original = info.st_mode & 0o7777
-        if !link {
-            guard lchflags(path, 0) == 0, chmod(path, original | (kind == S_IFDIR ? 0o700 : 0o600)) == 0 else { throw fileError(path) }
-        } else {
-            guard lchflags(path, 0) == 0 else { throw fileError(path) }
+        // Only what needs changing: a share or an exFAT disk can refuse both calls, and extracting there must still work.
+        let writable = original | (kind == S_IFDIR ? 0o700 : 0o600)
+        let locks = info.st_flags & UInt32(UF_IMMUTABLE | UF_APPEND)
+        if locks != 0 {
+            guard lchflags(path, info.st_flags & ~locks) == 0 else { throw fileError(path) }
+        }
+        if !link, writable != original {
+            guard chmod(path, writable) == 0 else { throw fileError(path) }
         }
         if let value = quarantine {
             let result = value.withUnsafeBytes { setxattr(path, "com.apple.quarantine", $0.baseAddress, value.count, 0, XATTR_NOFOLLOW) }
@@ -366,10 +385,10 @@ enum ArchiveFiles {
                 size = overflow ? .max : sum
             }
         }
-        if !link, !browsing {
+        if !link, !browsing, writable != original {
             guard chmod(path, original) == 0 else { throw fileError(path) }
         }
-        if !browsing, info.st_flags != 0 {
+        if !browsing, locks != 0 {
             guard lchflags(path, info.st_flags) == 0 else { throw fileError(path) }
         }
         return size

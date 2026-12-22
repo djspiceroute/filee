@@ -82,7 +82,8 @@ public enum Archive {
         let freeAtStart = freeSpace(folder)
         if let free = freeAtStart, declared > free { throw ZipProblem.tooLarge(needed: declared, free: free) }
         let allowed = limits.allowed(declared)
-        let quarantine = try ArchiveFiles.quarantine(zip)
+        // The mark is on the zip itself, not on a link to it.
+        let quarantine = try ArchiveFiles.quarantine(URL(fileURLWithPath: zip).resolvingSymlinksInPath().path)
         let watch: () -> Bool = {
             guard let start = freeAtStart, let now = freeSpace(folder), now < start else { return true }
             return start - now <= allowed

@@ -12,7 +12,8 @@ this file is the human-readable summary of it.
   files and copy or drag them out. Extract All keeps the usual extraction
   and Undo. Paths show the zip's name, and Up returns to its real folder.
   Downloads keep their quarantine warning; files opened in other apps get
-  a separate locked copy. Filee clears its browsing copies at quit.
+  a separate locked copy. Filee clears its browsing copies at quit. A double-click no longer extracts:
+  use Extract All or Extract Here.
 
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with

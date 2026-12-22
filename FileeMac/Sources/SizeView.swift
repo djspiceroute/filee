@@ -527,10 +527,12 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        let archive = selectedItems.contains { ArchiveCache.shared.isInsideResolved($0.path) }
+        guard row < rows.count else { return nil }
+        let item = rows[row].item
+        let archive = ArchiveCache.shared.isInside(item.path)
         tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
         tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
-        return row < rows.count ? archiveDragURL(rows[row].item) : nil
+        return item.url as NSURL
     }
 
     // MARK: FileView

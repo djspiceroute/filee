@@ -615,10 +615,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         guard let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count else { return nil }
-        let archive = selectedItems.contains { ArchiveCache.shared.isInsideResolved($0.path) }
+        let item = columns[t.column].items[row]
+        let archive = ArchiveCache.shared.isInside(item.path)
         tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
         tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
-        return archiveDragURL(columns[t.column].items[row])
+        return item.url as NSURL
     }
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {

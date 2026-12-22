@@ -91,6 +91,49 @@ final class ArchiveBrowserTests: XCTestCase {
         XCTAssertNil(cache.parentOfTop(mount.root + "/2025"))
     }
 
+    func testAZipKeepsThePathOfALinkedFolderAndItsQuarantine() throws {
+        let z = try zip("real/photos.zip", [.file("a.txt", "a")])
+        let mark = Data("0083;abcdef01;Browser Agent;LINKED".utf8)
+        try putQuarantine(mark, on: z)
+        try fm.createSymbolicLink(atPath: path("linked"), withDestinationPath: path("real"))
+        let mount = try cache.open(path("linked/photos.zip"))
+        XCTAssertEqual(cache.parentOfTop(mount.root), path("linked"))
+        XCTAssertEqual(cache.displayPath(mount.root + "/a.txt"), path("linked/photos.zip/a.txt"))
+        XCTAssertEqual(try quarantine(mount.root + "/a.txt"), mark)
+
+        try fm.createSymbolicLink(atPath: path("photos link.zip"), withDestinationPath: z)
+        let extracted = try Archive.extract(path("photos link.zip"))
+        XCTAssertEqual(try quarantine(extracted + "/a.txt"), mark, "a link to a download doesn't lose its warning")
+    }
+
+    func testCrumbsStayInTheCopyTheyAreShownFor() throws {
+        let inner = TestZip.build([.file("b/a.txt", "nested")])
+        let z = try zip("outer.zip", [.init(name: Array("sub/inner.zip".utf8), data: inner)])
+        let outer = try cache.open(z)
+        let nested = try cache.open(outer.root + "/sub/inner.zip")
+        try TestZip.build([.file("sub/new.txt", "a newer zip of another size")]).write(to: URL(fileURLWithPath: z))
+        _ = try cache.open(z)
+        let from = nested.root + "/b"
+        XCTAssertEqual(cache.realPath(forDisplay: z + "/sub/inner.zip/b", from: from), from)
+        XCTAssertEqual(cache.realPath(forDisplay: z + "/sub/inner.zip", from: from), nested.root)
+        XCTAssertEqual(cache.realPath(forDisplay: z + "/sub", from: from), outer.root + "/sub")
+        XCTAssertEqual(cache.realPath(forDisplay: z, from: from), outer.root)
+        XCTAssertEqual(cache.realPath(forDisplay: root, from: from), root)
+    }
+
+    func testExtractKeepsReadOnlyModes() throws {
+        let source = path("modes")
+        try fm.createDirectory(atPath: source, withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: URL(fileURLWithPath: source + "/a.txt"))
+        XCTAssertEqual(chmod(source + "/a.txt", 0o444), 0)
+        let z = try Archive.compress([source])
+        try putQuarantine(Data("0083;abcdef01;Agent;ID".utf8), on: z)
+        let extracted = try Archive.extract(z)
+        var info = stat()
+        XCTAssertEqual(lstat(extracted + "/a.txt", &info), 0)
+        XCTAssertEqual(info.st_mode & 0o777, 0o444)
+    }
+
     func testNestedZipDisplayPathsAndSource() throws {
         let inner = TestZip.build([.file("a.txt", "nested")])
         let z = try zip("outer.zip", [.init(name: Array("inner.zip".utf8), data: inner)])
@@ -110,7 +153,9 @@ final class ArchiveBrowserTests: XCTestCase {
         XCTAssertEqual(try cache.open(z).root, first.root)
         let alias = path("alias.zip")
         try fm.createSymbolicLink(atPath: alias, withDestinationPath: z)
-        XCTAssertEqual(try cache.open(alias).root, first.root)
+        let linked = try cache.open(alias)
+        XCTAssertEqual(linked.zip, alias, "a zip opened through a link keeps the place it was opened from")
+        XCTAssertEqual(try cache.open(alias).root, linked.root)
         try TestZip.build([.file("b.txt", "second, a different size")]).write(to: URL(fileURLWithPath: z))
         let changed = try cache.open(z)
         XCTAssertNotEqual(changed.root, first.root)
@@ -307,7 +352,7 @@ final class ArchiveBrowserTests: XCTestCase {
     }
 
     func testUnknownCommandsAreRefusedByDefault() {
-        for command in ["open", "openArchive", "copy", "copyPath", "extract", "copyToOther", "quickLook", "info"] {
+        for command in ["open", "openArchive", "copy", "copyPath", "extract", "copyToOther", "quickLook", "info", "undo", "redo"] {
             XCTAssertTrue(ArchiveRules.allows(command), command)
         }
         for command in ["rename", "trash", "newFolder", "paste", "cut", "compress", "terminal", "futureWriteCommand"] {

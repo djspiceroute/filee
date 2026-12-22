@@ -145,6 +145,7 @@ final class PreviewPane: FlippedView {
             noPreview(message, for: item)
             details.show(PreviewDetails(name: item.name.singleLine), selected: items.count)
             shownItems = items
+            needsLayout = true
             return
         } else if !asked.contains(item.path), NetworkFolders.previewsOff(for: item) {
             noPreview("Previews are off on network drives", for: item)
@@ -200,7 +201,6 @@ final class PreviewPane: FlippedView {
     }
 
     private func showPreview(of item: FileItem) {
-        guard let url = ArchiveUI.previewURL(item) else { noPreview("Extract it first to open it", for: item); return }
         offItem = nil
         placeholder.isHidden = true
         typeIcon.isHidden = true
@@ -215,7 +215,7 @@ final class PreviewPane: FlippedView {
         preview?.isHidden = false
         if item.path != shownPath {
             shownPath = item.path
-            preview?.previewItem = url as NSURL
+            preview?.previewItem = item.url as NSURL
         }
     }
 

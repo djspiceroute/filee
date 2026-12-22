@@ -1045,11 +1045,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     // MARK: Drag and drop
 
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
-        let archive = selectedItems.contains { ArchiveCache.shared.isInsideResolved($0.path) }
+        guard let item = (item as? ListNode)?.item else { return nil }
+        // Called for each dragged row: a test of the path alone. Out of an archive only as a copy.
+        let archive = ArchiveCache.shared.isInside(item.path)
         outlineView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
         outlineView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
-        guard let item = (item as? ListNode)?.item else { return nil }
-        return archiveDragURL(item)
+        return item.url as NSURL
     }
 
     /// Calm motion: the dragged rows lift away while the drag lasts.
@@ -1141,27 +1142,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 }
 
-/// Files handed to other apps are locked copies; folders and links keep copy-as-is semantics.
-func archiveDragURL(_ item: FileItem) -> NSURL? {
-    if let message = ArchiveUI.linkMessage(item.path) {
-        OperationCenter.shared.window?.showMessage(message, error: true)
-        return nil
-    }
-    guard ArchiveCache.shared.isInside(item.path), !item.isFolder, item.kind != .symlink else { return item.url as NSURL }
-    do {
-        guard !item.isPackage, item.ext != "app" else { throw OperationError.failed("open", "Extract it first to open it") }
-        return URL(fileURLWithPath: try ArchiveCache.shared.copyForOpening(item.path)) as NSURL
-    } catch {
-        OperationCenter.shared.window?.showMessage(error.localizedDescription, error: true)
-        return nil
-    }
-}
-
 /// Copy across volumes, move on the same volume. ⌥ forces a copy, ⌘ a move (Finder's rules).
 func dragOperation(_ info: NSDraggingInfo, into folder: String, urls: [URL]) -> NSDragOperation {
     guard !urls.isEmpty, !ArchiveCache.shared.isInsideResolved(folder) else { return [] }
     let mask = info.draggingSourceOperationMask
-    if urls.contains(where: { ArchiveCache.shared.isInsideResolved($0.path) }) { return mask.contains(.copy) ? .copy : [] }
+    if urls.contains(where: { ArchiveCache.shared.isInside($0.path) }) { return mask.contains(.copy) ? .copy : [] }
     let flags = NSEvent.modifierFlags
     if flags.contains(.option), mask.contains(.copy) { return .copy }
     if flags.contains(.command), mask.contains(.move) { return .move }

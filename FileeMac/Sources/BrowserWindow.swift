@@ -563,9 +563,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "open": pane.openSelection()
         case "openArchive":
             let zips = pane.selectedItems.filter { $0.ext == "zip" && !$0.isFolder }
-            if zips.count == 1, let zip = zips.first { pane.openArchive(zip.path) } else {
-                for zip in zips { pane.newTab(); pane.openArchive(zip.path) }
-            }
+            if zips.count == 1 { pane.openArchive(zips[0].path) } else { pane.openArchivesInTabs(zips.map(\.path)) }
         case "openWith": openWith()
         case "up": pane.goUp()
         case "selectLast":
@@ -1294,6 +1292,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let target = activePane.targetFolder
         if !urls.isEmpty {
+            // Refused before the cut is used up: it can still be pasted elsewhere.
+            guard !OperationCenter.shared.refuseIfReadOnly([target]) else { return }
             let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
             OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: target) { [weak self] r in self?.selectInPanes(r) }
             if move {
@@ -1324,6 +1324,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let pb = Clipboard.board
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard !urls.isEmpty else { return NSSound.beep() }
+        guard !OperationCenter.shared.refuseIfReadOnly([folder]) else { return }
         let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
         OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: folder) { [weak self] r in self?.selectInPanes(r) }
         if move {
@@ -1346,16 +1347,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Command state
 
-    /// The allowlist applies to the pane, the whole selection and explicit targets.
-    private func archiveRefusal(for id: String, args: String? = nil) -> String? {
+    /// The allowlist applies to the pane and its target folder; OperationCenter checks every path again.
+    func archiveRefusal(for id: String, args: String? = nil) -> String? {
         let cache = ArchiveCache.shared
         if ["copyToOther", "moveToOther"].contains(id), dualPane,
            cache.isInsideResolved(otherPane.targetFolder) { return otherPane.targetFolder }
         guard !ArchiveRules.allows(id) else { return nil }
-        let current = [activePane.path, activePane.targetFolder]
-        if let path = current.first(where: { cache.isInsideResolved($0) }) { return path }
-        if let args, args.hasPrefix("/"), cache.isInsideResolved(args) { return args }
-        return activePane.selectedItems.lazy.map(\.path).first { cache.isInsideResolved($0) }
+        // A sidebar or tab menu names its own folder.
+        if id == "toggleFavouritePath", let args { return cache.isInsideResolved(args) ? args : nil }
+        // The selection is in one of these 2 folders: going through its items for each button cost a pass apiece.
+        return [activePane.path, activePane.targetFolder].first { cache.isInsideResolved($0) }
     }
 
     /// Whether a command can run now: the command bar greys out the ones that can't (and the menus, later).
@@ -1692,7 +1693,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         if items.contains(where: { $0.ext == "zip" && !$0.isFolder }) {
             add("Open as Folder", "openArchive")
-            add("Extract Here", "extract")
         }
         add("Open", "open")
         if pane.folderModel.isSearch { add("Show in Enclosing Folder", "showInFolder") }

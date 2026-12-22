@@ -472,11 +472,11 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     // MARK: Drag and drop
 
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
-        let archive = selectedItems.contains { ArchiveCache.shared.isInsideResolved($0.path) }
+        guard let item = item(at: indexPath.item) else { return nil }
+        let archive = ArchiveCache.shared.isInside(item.path)
         collectionView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
         collectionView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
-        guard let item = item(at: indexPath.item) else { return nil }
-        return archiveDragURL(item)
+        return item.url as NSURL
     }
 
     func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo, proposedIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>, dropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {

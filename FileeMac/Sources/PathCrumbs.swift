@@ -94,7 +94,7 @@ final class PathCrumbs: NSView {
             base = (base as NSString).appendingPathComponent(String(name))
             out.append(Crumb(title: String(name).singleLine, path: base))
         }
-        return out.map { Crumb(title: $0.title, path: $0.path.map { ArchiveCache.shared.realPath(forDisplay: $0) }, symbol: $0.symbol) }
+        return out.map { Crumb(title: $0.title, path: $0.path.map { ArchiveCache.shared.realPath(forDisplay: $0, from: realPath) }, symbol: $0.symbol) }
     }
 
     /// Zoom (⌘+ ⌘- ⌘0) or a new font in settings.json.

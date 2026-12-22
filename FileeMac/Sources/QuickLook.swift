@@ -13,6 +13,10 @@ extension BrowserWindowController: QLPreviewPanelDataSource, QLPreviewPanelDeleg
                 showMessage(message, error: true)
                 return
             }
+            if let item = activePane.selectedItems.first, item.isPackage, ArchiveCache.shared.isInside(item.path) {
+                showMessage("Extract it first to open it", error: true)
+                return
+            }
             guard !activePane.selectedItems.isEmpty else {
                 NSSound.beep()
                 return
@@ -40,7 +44,7 @@ extension BrowserWindowController: QLPreviewPanelDataSource, QLPreviewPanelDeleg
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
         let items = activePane.selectedItems
         guard index < items.count, !ArchiveCache.shared.leavesArchive(items[index].path) else { return nil }
-        return ArchiveUI.previewURL(items[index]).map { $0 as NSURL }
+        return ArchiveUI.panelURL(items[index]).map { $0 as NSURL }
     }
 
     /// Arrow keys and Space while the panel is up go to the file list, so the preview follows the cursor.

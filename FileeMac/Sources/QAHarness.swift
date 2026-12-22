@@ -390,6 +390,9 @@ final class QAHarness {
                     ok = !wc.drop(urls: urls, into: p.path, copy: true)
                 }
                 ok = ok && before == archiveSnapshot(p.path) && undoBefore == OperationCenter.shared.undoStack.undo.count
+            case "crumb":
+                let title = step["title"] as? String
+                if let folder = PathCrumbs.crumbs(for: p.path).last(where: { $0.title == title })?.path { p.crumbs.onGo?(folder) } else { ok = false }
             case "extractBar":
                 ok = !p.archiveBar.isHidden
                 p.archiveBar.extractButton.performClick(nil)

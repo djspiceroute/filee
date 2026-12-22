@@ -5,8 +5,8 @@ import FileeCore
 enum ArchiveUI {
     private static var previewCopies: [String: URL] = [:]
 
-    /// Quick Look's Open With button must also hand an editor a locked copy.
-    static func previewURL(_ item: FileItem) -> URL? {
+    /// The Quick Look panel has an Open With button: it gets the locked copy an editor would.
+    static func panelURL(_ item: FileItem) -> URL? {
         guard ArchiveCache.shared.isInside(item.path) else { return item.url }
         guard !ArchiveCache.shared.leavesArchive(item.path) else { return nil }
         if item.isFolder { return item.url }

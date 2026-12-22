@@ -63,6 +63,16 @@ final class Toast: FlippedView {
         return ratio
     }
 
+    /// The work a message with Cancel stands for: it stays until that work ends or another message comes.
+    private var runningWork: ObjectIdentifier?
+
+    /// The work ended without a message of its own: its "Opening…" goes, a newer message stays.
+    func dismiss(for ended: AnyObject) {
+        guard runningWork == ObjectIdentifier(ended) else { return }
+        runningWork = nil
+        dismiss()
+    }
+
     @objc private func runAction() {
         let a = action
         action = nil
@@ -75,8 +85,9 @@ final class Toast: FlippedView {
     var text: String { isHidden ? "" : [title.stringValue, detail.stringValue].filter { !$0.isEmpty }.joined(separator: " ") }
 
     func show(_ text: String, detail more: String? = nil, error: Bool = false, action actionTitle: String? = nil, undoStep step: Int? = nil,
-              run: (() -> Void)? = nil) {
+              while running: AnyObject? = nil, run: (() -> Void)? = nil) {
         isError = error
+        runningWork = running.map { ObjectIdentifier($0) }
         action = run
         undoStep = step
         actionButton.isHidden = actionTitle == nil || run == nil
@@ -92,6 +103,7 @@ final class Toast: FlippedView {
             Theme.animate(.feedback) { animator().alphaValue = 1 }
         }
         announce()
+        guard running == nil else { return }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 6 : actionButton.isHidden ? 2.5 : 5), execute: work)

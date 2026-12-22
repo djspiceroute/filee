@@ -969,6 +969,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "sortReset", "sortUseAsDefault"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
+        if let w = activeWindow, w.archiveRefusal(for: info[0], args: info.count > 1 ? info[1] : nil) != nil { return false }
         return activeWindow != nil
     }
 

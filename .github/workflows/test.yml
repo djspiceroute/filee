@@ -38,7 +38,7 @@ jobs:
         run: |
           docs=false
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+            changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")
             echo "$changed"
             other=$(echo "$changed" | grep -vE '\.md$|^docs/|^assets/screenshots/|^LICENSE|^LICENSES/' || true)
             if [ -n "$changed" ] && [ -z "$other" ]; then docs=true; fi

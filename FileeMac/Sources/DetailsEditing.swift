@@ -80,7 +80,7 @@ extension OperationCenter {
 
     func setTags(_ path: String, _ names: [String]) {
         let old = FileTags.names(path)
-        guard old != names, !refuseIfReadOnly() else { return }
+        guard old != names, !refuseIfReadOnly([path]) else { return }
         do {
             try FileTags.set(path, names)
             let step = undoStack.push(.tags(path, from: old, to: names))
@@ -96,7 +96,7 @@ extension OperationCenter {
 
     /// Finder saves it (FinderComment), which can take a moment: off the main thread, 1 at a time.
     func setComment(_ path: String, _ text: String) {
-        guard !refuseIfReadOnly() else { return detailsChanged() }
+        guard !refuseIfReadOnly([path]) else { return detailsChanged() }
         Self.commentQueue.async { [weak self] in
             let old = FinderComment.read(path)
             guard old != text else { return }
@@ -119,6 +119,7 @@ extension OperationCenter {
 
     /// Undo and Redo of a comment.
     func restoreComment(_ path: String, _ text: String) {
+        guard !refuseIfReadOnly([path]) else { return }
         Self.commentQueue.async { [weak self] in
             let result = Result { try FinderComment.set(path, text) }
             DispatchQueue.main.async {
@@ -163,7 +164,7 @@ extension OperationCenter {
     /// Every file of this type opens with `app` from now on, as Finder's Change All does.
     func setDefaultApp(_ type: UTType, ext: String, of file: URL, to app: URL) {
         let old = DefaultApps.app(for: file, type: type.identifier)
-        guard old != app, !refuseIfReadOnly() else { return }
+        guard old != app, !refuseIfReadOnly([file.path]) else { return }
         DefaultApps.set(type.identifier, app) { [weak self] error in
             guard let self else { return }
             if let error {
@@ -180,7 +181,7 @@ extension OperationCenter {
     /// Hide File and Show File (item 20): the invisible flag of each item, with Undo. True when something changed.
     @discardableResult
     func setHidden(_ paths: [String], _ hidden: Bool, note: String?) -> Bool {
-        guard !paths.isEmpty, !refuseIfReadOnly() else { return false }
+        guard !paths.isEmpty, !refuseIfReadOnly(paths) else { return false }
         var changed: [String] = []
         var errors: [String] = []
         for p in paths {
@@ -224,6 +225,7 @@ enum DetailMenus {
     /// Finder's 7 tags, then the file's own others, each checked while it's on the file; a new tag by name.
     static func tags(_ path: String, in window: BrowserWindowController?) -> NSMenu {
         let menu = NSMenu()
+        guard !ArchiveCache.shared.isInsideResolved(path) else { return menu }
         let ops = OperationCenter.shared
         let now = FileTags.labelled(path)
         let has = { (n: String) in now.contains { $0.name.compare(n, options: .caseInsensitive) == .orderedSame } }
@@ -248,6 +250,7 @@ enum DetailMenus {
     /// The apps that open the file, the one that opens its type checked. Picking one is for every file of the type.
     static func apps(_ item: FileItem, type: UTType, in window: BrowserWindowController?) -> NSMenu {
         let menu = NSMenu()
+        guard !ArchiveCache.shared.isInsideResolved(item.path) else { return menu }
         menu.autoenablesItems = false
         let head = NSMenuItem(title: "Open all .\(item.ext) files with", action: nil, keyEquivalent: "")
         head.isEnabled = false
@@ -268,7 +271,7 @@ enum DetailMenus {
 
     /// Owner, Group and Everyone, each with Get Info's access levels, and whether a file runs as a program.
     static func permissions(_ item: FileItem) -> NSMenu? {
-        guard let mode = FileOps.mode(item.path) else { return nil }
+        guard !ArchiveCache.shared.isInsideResolved(item.path), let mode = FileOps.mode(item.path) else { return nil }
         let folder = item.kind == .directory
         // Read again on each pick: another app may have changed it while the menu was open.
         func change(_ new: @escaping (FileMode) -> FileMode) {

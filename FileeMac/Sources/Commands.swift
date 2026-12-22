@@ -159,6 +159,7 @@ enum CommandCatalog {
         .init(id: "redo", title: "Redo", key: "shift+cmd+z", args: nil),
         .init(id: "eject", title: "Eject", key: "cmd+e", args: nil),
         .init(id: "compress", title: "Compress to Zip", key: "ctrl+cmd+c", args: nil),
+        .init(id: "openArchive", title: "Open as Folder", key: nil, args: nil),
         .init(id: "extract", title: "Extract Zip Here", key: nil, args: nil),
         .init(id: "copyPath", title: "Copy Path", key: "shift+cmd+d", args: nil),
         .init(id: "copyTildePath", title: "Copy Path with ~", key: nil, args: nil),

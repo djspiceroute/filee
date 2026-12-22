@@ -302,6 +302,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         FolderWatch.shared.unsubscribe(watchID)
         watchedRoot = root
         canonicalRoot = canonicalPath(root)
+        guard !ArchiveCache.shared.isInside(root) else { watchID = nil; return }
         watchID = FolderWatch.shared.subscribeTree(root) { [weak self] changed, all in self?.diskChanged(changed, all: all) }
     }
 
@@ -526,7 +527,10 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        row < rows.count ? rows[row].item.url as NSURL : nil
+        let archive = selectedItems.contains { ArchiveCache.shared.isInsideResolved($0.path) }
+        tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
+        tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
+        return row < rows.count ? archiveDragURL(rows[row].item) : nil
     }
 
     // MARK: FileView

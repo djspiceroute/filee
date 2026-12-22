@@ -146,7 +146,7 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     private func springLoadTarget(_ draggingInfo: NSDraggingInfo) -> ListNode? {
         let p = convert(draggingInfo.draggingLocation, from: nil)
         let row = self.row(at: p)
-        guard row >= 0, let n = item(atRow: row) as? ListNode, n.item.isFolder else { return nil }
+        guard row >= 0, let n = item(atRow: row) as? ListNode, n.item.isFolder, !ArchiveCache.shared.isInsideResolved(n.item.path) else { return nil }
         return n
     }
 
@@ -717,7 +717,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     func outlineViewItemDidExpand(_ notification: Notification) {
         guard let node = notification.userInfo?["NSObject"] as? ListNode else { return }
         expandedPaths.insert(node.item.path)
-        if node.watchID == nil {
+        if node.watchID == nil, !ArchiveCache.shared.isInsideResolved(node.item.path) {
             node.watchID = FolderWatch.shared.subscribe(node.item.path) { [weak self, weak node] in
                 guard let self, let node, node.children != nil else { return }
                 guard self.editingNode == nil else {
@@ -969,6 +969,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let rows = outline.selectedRowIndexes
         guard rows.count == 1, let row = rows.first, let node = outline.item(atRow: row) as? ListNode,
               let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView else { return false }
+        guard !ArchiveCache.shared.isInsideResolved(node.item.path) else { return false }
         outline.scrollRowToVisible(row)
         editingNode = node
         cell.name.stringValue = node.item.name
@@ -1044,7 +1045,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     // MARK: Drag and drop
 
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
-        (item as? ListNode)?.item.url as NSURL?
+        let archive = selectedItems.contains { ArchiveCache.shared.isInsideResolved($0.path) }
+        outlineView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
+        outlineView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
+        guard let item = (item as? ListNode)?.item else { return nil }
+        return archiveDragURL(item)
     }
 
     /// Calm motion: the dragged rows lift away while the drag lasts.
@@ -1136,10 +1141,27 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 }
 
+/// Files handed to other apps are locked copies; folders and links keep copy-as-is semantics.
+func archiveDragURL(_ item: FileItem) -> NSURL? {
+    if let message = ArchiveUI.linkMessage(item.path) {
+        OperationCenter.shared.window?.showMessage(message, error: true)
+        return nil
+    }
+    guard ArchiveCache.shared.isInside(item.path), !item.isFolder, item.kind != .symlink else { return item.url as NSURL }
+    do {
+        guard !item.isPackage, item.ext != "app" else { throw OperationError.failed("open", "Extract it first to open it") }
+        return URL(fileURLWithPath: try ArchiveCache.shared.copyForOpening(item.path)) as NSURL
+    } catch {
+        OperationCenter.shared.window?.showMessage(error.localizedDescription, error: true)
+        return nil
+    }
+}
+
 /// Copy across volumes, move on the same volume. ⌥ forces a copy, ⌘ a move (Finder's rules).
 func dragOperation(_ info: NSDraggingInfo, into folder: String, urls: [URL]) -> NSDragOperation {
-    guard !urls.isEmpty else { return [] }
+    guard !urls.isEmpty, !ArchiveCache.shared.isInsideResolved(folder) else { return [] }
     let mask = info.draggingSourceOperationMask
+    if urls.contains(where: { ArchiveCache.shared.isInsideResolved($0.path) }) { return mask.contains(.copy) ? .copy : [] }
     let flags = NSEvent.modifierFlags
     if flags.contains(.option), mask.contains(.copy) { return .copy }
     if flags.contains(.command), mask.contains(.move) { return .move }

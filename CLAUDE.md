@@ -27,6 +27,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   GitStatus (SPEC 3.9: GitRepository finds .git and reads HEAD; GitRunner runs `git status` with the
                   repository's own commands switched off; GitStatus parses it into tags),
                   PathSuggest (SPEC 4.4: the path field's suggestions; PathRowFit: what gives way to the folder's name).
+                  ArchiveBrowser (SPEC 5.3: ArchiveCache session snapshots, display paths, locked opening copies and ArchiveRules).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Design (SPEC 3, Design rules: Theme.Space, TextSize, Corner, Motion; every fixed size in a view comes from here),
@@ -43,6 +44,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus; `decorate` gives
                   every right-click menu item its icon from FileeCore's MenuIcons: by command, else by title),
                   Operations, ActionRunner, QuickLook, HotKey,
+                  ArchiveBrowser (SPEC 5.3: the read-only archive bar, path boundaries and locked copies for external apps),
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   Toast (messages), TransferPanel (copy and move progress, and the recovery rows after a crash),
                   ClashSheet (SPEC 5.8: the name-clash sheet, both items side by side; Keep Newer, Merge; Transfer's resolveClash),

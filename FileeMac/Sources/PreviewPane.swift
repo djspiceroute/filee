@@ -141,7 +141,12 @@ final class PreviewPane: FlippedView {
             needsLayout = true
             return
         }
-        if !asked.contains(item.path), NetworkFolders.previewsOff(for: item) {
+        if let message = ArchiveUI.linkMessage(item.path) {
+            noPreview(message, for: item)
+            details.show(PreviewDetails(name: item.name.singleLine), selected: items.count)
+            shownItems = items
+            return
+        } else if !asked.contains(item.path), NetworkFolders.previewsOff(for: item) {
             noPreview("Previews are off on network drives", for: item)
         } else {
             showPreview(of: item)
@@ -195,6 +200,7 @@ final class PreviewPane: FlippedView {
     }
 
     private func showPreview(of item: FileItem) {
+        guard let url = ArchiveUI.previewURL(item) else { noPreview("Extract it first to open it", for: item); return }
         offItem = nil
         placeholder.isHidden = true
         typeIcon.isHidden = true
@@ -209,12 +215,13 @@ final class PreviewPane: FlippedView {
         preview?.isHidden = false
         if item.path != shownPath {
             shownPath = item.path
-            preview?.previewItem = item.url as NSURL
+            preview?.previewItem = url as NSURL
         }
     }
 
     /// The Change Tags…, Edit Comment…, Change Default App… and Change Permissions… commands: the row's own click.
     func edit(_ id: String) {
+        if let path = shown?.item?.path, ArchiveCache.shared.isInside(path) { return }
         if details.path == wanted { details.edit(id) } else { pendingEdit = id }
     }
 
@@ -281,7 +288,7 @@ struct PreviewDetails {
         let created = v?.creationDate?.timeIntervalSince1970, modified = v?.contentModificationDate?.timeIntervalSince1970
         if let created { d.rows.append(("Created", Format.date(created))) }
         if let modified { d.rows.append(("Modified", Format.date(modified))) }
-        d.rows.append(("Where", item.parent.abbreviatingHome.singleLine))
+        d.rows.append(("Where", ArchiveCache.shared.displayPath(item.parent).abbreviatingHome.singleLine))
         d.item = item
         d.type = DefaultApps.type(of: item)
         if !item.isFolder, item.ext != "app" {
@@ -384,7 +391,7 @@ final class PreviewDetailsView: FlippedView, NSTextFieldDelegate {
     /// 1 real item, and changes allowed. A link's tags, comment and permissions are its target's: not changed here.
     private var editable: Bool {
         guard selected == 1, let item = shown?.item, item.kind != .symlink else { return false }
-        return !OperationCenter.shared.readOnly
+        return !OperationCenter.shared.readOnly && !ArchiveCache.shared.isInsideResolved(item.path)
     }
 
     private func kind(_ label: String) -> Row.Kind {
@@ -456,6 +463,12 @@ final class PreviewDetailsView: FlippedView, NSTextFieldDelegate {
     /// A ▾ value: its words, the tags' dots before their names, in the accent colour that says it can be clicked.
     private func fillMenu(_ value: NSTextField, _ v: (label: String, value: String)) {
         guard let field = value as? DetailMenuField, let item = shown?.item else { return }
+        if ArchiveCache.shared.isInside(item.path) {
+            field.makeMenu = nil
+            field.stringValue = v.value
+            field.toolTip = "Read-only archive"
+            return
+        }
         let font = Theme.ui(.body)
         let words: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.accentText]
         let text = NSMutableAttributedString()
@@ -492,6 +505,7 @@ final class PreviewDetailsView: FlippedView, NSTextFieldDelegate {
 
     /// A command opens a row as a click would.
     func edit(_ id: String) {
+        if let path = shown?.item?.path, ArchiveCache.shared.isInside(path) { return }
         switch id {
         case "editComment":
             guard let f = field("Comment"), f.isEditable else { return NSSound.beep() }

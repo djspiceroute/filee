@@ -11,6 +11,7 @@ public enum MenuIcons {
     /// Command id (the `representedObject` of a command item, Commands' catalog) -> icon.
     public static let commands: [String: String] = [
         "open": "arrow.up.right.square",
+        "openArchive": "folder.open",
         "showInFolder": "folder.open",
         "openInNewTab": "plus.square.on.square",
         "openInOtherPane": "rectangle.split.2x1",

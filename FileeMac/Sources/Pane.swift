@@ -193,7 +193,7 @@ final class TabStrip: FlippedView {
                 .foregroundColor: isActive ? Theme.fg : Theme.muted,
                 .paragraphStyle: para,
             ])
-            let where_ = paths.indices.contains(i) ? paths[i].abbreviatingHome : t
+            let where_ = paths.indices.contains(i) ? ArchiveCache.shared.displayPath(paths[i]).abbreviatingHome : t
             b.setAccessibilityRole(.radioButton)
             b.setAccessibilityLabel(t)
             b.setAccessibilityValue(isActive ? 1 : 0)
@@ -399,6 +399,7 @@ final class TabButton: NSButton {
     }
 
     override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+        guard !operation(info).isEmpty else { return [] }
         layer?.borderWidth = 2
         layer?.borderColor = Theme.accent.cgColor
         // Hovering shows the tab, so the drop can go into a folder inside it.
@@ -418,7 +419,7 @@ final class TabButton: NSButton {
         defer { endDrag() }
         guard let folder = strip?.folder(of: tag) else { return false }
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        guard PathCrumbs.canDrop(urls, into: folder) else { return false }
+        guard PathCrumbs.canDrop(urls, into: folder), !ArchiveCache.shared.isInside(folder) else { return false }
         return strip?.drop(on: tag, urls: urls, copy: dragOperation(info, into: folder, urls: urls) == .copy) ?? false
     }
 
@@ -479,6 +480,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     let filterBar = ColorView(Theme.accentSoft)
     /// Compare Panes (SPEC 3.8): this pane's counts and buttons, under the path while it's on.
     let compareBar = CompareBar()
+    let archiveBar = ArchiveBar()
     private let filterStripe = ColorView(Theme.accent)
     private let filterIcon = NSImageView()
     let filterLabel = label("", size: .title, weight: .bold, color: Theme.fg)
@@ -608,6 +610,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         compareBar.onOnly = { [weak self] on in self?.window.setCompareDifferencesOnly(on) }
         compareBar.onEnd = { [weak self] in self?.window.endCompare() }
+        archiveBar.onExtract = { [weak self] in self?.extractArchive() }
         messageLabel.alignment = .center
         messageLabel.maximumNumberOfLines = 10
         messageLabel.lineBreakMode = .byWordWrapping
@@ -627,7 +630,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         searchSwitch.action = #selector(searchSwitchChanged)
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, gitBranch, countLabel, searchSwitch, contentHost, compareBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, gitBranch, countLabel, searchSwitch, contentHost, compareBar, archiveBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         for icon in [filterIcon, messageIcon] { icon.skippedByVoiceOver() }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
@@ -683,7 +686,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 self.goHistory(back: back, steps: n + 1)
                 self.focusContent()
             }
-            it.toolTip = p.abbreviatingHome
+            it.toolTip = ArchiveCache.shared.displayPath(p).abbreviatingHome
             it.image = Icons.symbol("folder")
             menu.addItem(it)
         }
@@ -978,8 +981,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         let top = tabTop + tabRowH + pathH
         headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
-        let compareH: CGFloat = compareBar.isHidden ? 0 : compareBar.height
-        compareBar.frame = NSRect(x: 0, y: top, width: b.width, height: compareH)
+        let archiveH: CGFloat = archiveBar.isHidden ? 0 : archiveBar.height
+        archiveBar.frame = NSRect(x: 0, y: top, width: b.width, height: archiveH)
+        let compareH: CGFloat = (compareBar.isHidden ? 0 : compareBar.height) + archiveH
+        compareBar.frame = NSRect(x: 0, y: top + archiveH, width: b.width, height: compareH - archiveH)
         let filterH: CGFloat = (filterBar.isHidden ? 0 : 34) + compareH
         filterBar.frame = NSRect(x: 0, y: top + compareH, width: b.width, height: filterH - compareH)
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
@@ -1067,6 +1072,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     private func updatePathLabel() {
         defer { syncPathRow() }
+        archiveBar.show(path)
         tintChanged()
         updateDriveBar()
         updateGit()
@@ -1095,7 +1101,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// repository may have come or gone.
     private func updateGit(again: Bool = false) {
         let onScreen = window.dualPane || isActivePane
-        GitCenter.shared.show(Theme.settings.gitStatus && onScreen && !folderModel.isSearch ? path : nil, for: self, again: again)
+        GitCenter.shared.show(Theme.settings.gitStatus && onScreen && !folderModel.isSearch && !ArchiveCache.shared.isInside(path) ? path : nil, for: self, again: again)
     }
 
     @objc private func gitChanged() {
@@ -1241,7 +1247,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             freeText = ""
             return
         }
-        let ask = freeAsk, url = URL(fileURLWithPath: path)
+        let ask = freeAsk, url = URL(fileURLWithPath: ArchiveCache.shared.sourceZip(path) ?? path)
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let free = url.volumeFreeSpace
             DispatchQueue.main.async {
@@ -1300,6 +1306,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             NSSound.beep()
             return
         }
+        tabs[idx].archiveOpening?.cancel()
         tabs[idx].folder.stopWatching()
         tabs.remove(at: idx)
         let next = min(idx == activeTab ? idx : (idx < activeTab ? activeTab - 1 : activeTab), tabs.count - 1)
@@ -1324,7 +1331,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     func closeOtherTabs(_ keep: Int) {
         guard tabs.indices.contains(keep), tabs.count > 1 else { return }
         let kept = tabs[keep]
-        for t in tabs where t !== kept { t.folder.stopWatching() }
+        for t in tabs where t !== kept { t.archiveOpening?.cancel(); t.folder.stopWatching() }
         tabs = [kept]
         activeTab = -1
         showTab(0)
@@ -1359,7 +1366,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     var state: PaneState {
-        PaneState(tabs: tabs.map { TabState(path: $0.path.abbreviatingHome) }, activeTab: activeTab)
+        PaneState(tabs: tabs.map { TabState(path: ArchiveUI.savedFolder($0.path).abbreviatingHome) }, activeTab: activeTab)
     }
 
     /// The tabs as a workspace keeps them (SPEC 3.7): each with its view and sort. A search tab keeps its folder.
@@ -1367,7 +1374,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         PaneState(tabs: tabs.map { t in
             // A tab not shown since a workspace opened hasn't put its saved sort on its folder yet: keep that one.
             let o = t.sortOverride.flatMap { $0.path == t.path ? $0 : nil }
-            return TabState(path: t.path.abbreviatingHome, view: t.view, sort: o?.key ?? t.folder.sortKey,
+            return TabState(path: ArchiveUI.savedFolder(t.path).abbreviatingHome, view: t.view, sort: o?.key ?? t.folder.sortKey,
                             ascending: o?.ascending ?? t.folder.ascending)
         }, activeTab: activeTab)
     }
@@ -1378,6 +1385,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         guard !saved.tabs.isEmpty else { return }
         if fileView != nil { leavePlace() }
         for t in tabs {
+            t.archiveOpening?.cancel()
             t.folder.stopWatching()
             t.folder.diskSearchStop()
         }
@@ -1510,7 +1518,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                     return FileManager.default.fileExists(atPath: p, isDirectory: &isDir) && isDir.boolValue
                 }
                 messageLabel.attributedStringValue = Self.missingText(why)
-                messageLabel.toolTip = m.path
+                messageLabel.toolTip = ArchiveCache.shared.displayPath(m.path)
                 var list: [(String, () -> Void)] = [("Try Again", { [weak self] in self?.reload() })]
                 if why.disk != nil, tabs.count > 1 {
                     list.append(("Close Tab", { [weak self] in self?.closeTab() }))
@@ -1584,10 +1592,35 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             search(spec, record: record)
             return
         }
-        let p = canonicalFolder(rawPath.expandingHome)
+        cancelArchiveOpening()
+        let cache = ArchiveCache.shared
+        let expanded = rawPath.expandingHome
+        var realDirectory: ObjCBool = false
+        if (expanded as NSString).pathExtension.lowercased() == "zip",
+           FileManager.default.fileExists(atPath: expanded, isDirectory: &realDirectory), !realDirectory.boolValue {
+            openArchive(expanded, record: record)
+            return
+        }
+        let resolved = cache.realPath(forDisplay: expanded)
+        if let message = ArchiveUI.linkMessage(resolved) { window.showMessage(message, error: true); return }
+        var candidate = resolved
+        var suffix: [String] = []
+        while candidate != "/" {
+            var directory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: candidate, isDirectory: &directory) {
+                if !directory.boolValue, (candidate as NSString).pathExtension.lowercased() == "zip" {
+                    openArchive(candidate, inside: suffix.reversed().joined(separator: "/"), record: record)
+                    return
+                }
+                break
+            }
+            suffix.append((candidate as NSString).lastPathComponent)
+            candidate = (candidate as NSString).deletingLastPathComponent
+        }
+        let p = canonicalFolder(resolved)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue else {
-            window.showMessage("Not a folder: \(rawPath)", error: true)
+            window.showMessage("Not a folder: \(cache.displayPath(rawPath))", error: true)
             return
         }
         if p == path, select.isEmpty, !folderModel.isSearch {
@@ -1624,6 +1657,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// Shows the results of a disk search in this tab, as a folder of their own: every file command works on them.
     func search(_ spec: SearchSpec, record: Bool = true) {
+        cancelArchiveOpening()
+        guard !ArchiveCache.shared.isInside(spec.base) else { window.showMessage(ArchiveRules.refusal(spec.base), error: true); return }
         let text = spec.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             editSearch()
@@ -1735,7 +1770,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func goFromCrumb(_ folder: String) {
         window.activate(pane: index)
         let base = folder == "/" ? "" : folder
-        let child = path.hasPrefix(base + "/") ? path.dropFirst(base.count + 1).split(separator: "/").first.map { base + "/" + $0 } : nil
+        let shown = ArchiveCache.shared.displayPath(path)
+        let child = shown.hasPrefix(base + "/") ? shown.dropFirst(base.count + 1).split(separator: "/").first.map { base + "/" + $0 } : nil
         navigate(to: folder, select: child.map { [$0] } ?? [])
         focusContent()
     }
@@ -1745,6 +1781,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // From results, Up goes back to the folder the search started from.
         if folderModel.isSearch { return navigate(to: current) }
         guard current != "/" else { return }
+        if let parent = ArchiveCache.shared.parentOfTop(current), let mount = ArchiveCache.shared.mount(for: current) {
+            navigate(to: parent, select: [mount.zip])
+            return
+        }
         navigate(to: (current as NSString).deletingLastPathComponent, select: [current])
     }
 
@@ -1754,7 +1794,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             return
         }
         tab.forward.append(folderModel.historyKey)
-        let from = path
+        let from = ArchiveCache.shared.mount(for: path).flatMap { ArchiveCache.shared.parentOfTop(path) == p ? $0.zip : nil } ?? path
         let saved = tab.placeSelection[p] ?? []
         navigate(to: p, select: saved.isEmpty ? [from].filter { ($0 as NSString).deletingLastPathComponent == p } : saved, record: false)
     }
@@ -1793,36 +1833,121 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// Enter, ⌘O, double-click.
     func open(_ item: FileItem) {
-        if item.isFolder {
-            navigate(to: item.path)
-            return
-        }
+        if let message = ArchiveUI.linkMessage(item.path) { window.showMessage(message, error: true); return }
+        if item.isFolder { navigate(to: item.path); return }
+        if item.ext == "zip", Theme.settings.openZipsInFilee { openArchive(item.path); return }
         let url = item.url
-        if let v = try? url.resourceValues(forKeys: [.isAliasFileKey]), v.isAliasFile == true,
+        if !ArchiveCache.shared.isInside(item.path),
+           let v = try? url.resourceValues(forKeys: [.isAliasFileKey]), v.isAliasFile == true,
            let target = try? URL(resolvingAliasFileAt: url), (try? target.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
             navigate(to: target.path)
             return
         }
-        if item.ext == "zip", Theme.settings.openZipsInFilee { return extractZips([item.path]) }
-        NSWorkspace.shared.open(url)
+        guard let files = ArchiveUI.externalURLs([item.path], window: window),
+              ProcessInfo.processInfo.environment["FILEE_QA"] == nil else { return }
+        for file in files { NSWorkspace.shared.open(file) }
     }
 
     func openSelection() {
         let items = selectedItems
-        if items.count == 1 {
-            open(items[0])
-        } else {
-            let files = items.filter { !$0.isFolder }
-            let inFilee = { (it: FileItem) in it.ext == "zip" && Theme.settings.openZipsInFilee }
-            extractZips(files.filter(inFilee).map(\.path))
-            for it in files where !inFilee(it) { NSWorkspace.shared.open(it.url) }
+        if items.count == 1 { open(items[0]); return }
+        for item in items where !item.isFolder {
+            if item.ext == "zip", Theme.settings.openZipsInFilee {
+                newTab(path: path)
+                openArchive(item.path)
+            } else { open(item) }
         }
     }
 
-    /// A zip opens in Filee: Archive Utility refuses some valid zips, such as an Office file renamed to .zip.
-    private func extractZips(_ zips: [String]) {
-        guard !zips.isEmpty else { return }
-        OperationCenter.shared.extract(zips) { [weak window] out in window?.selectInPanes(out) }
+    func cancelArchiveOpening() {
+        tab.archiveOpening?.cancel()
+        tab.archiveOpening = nil
+    }
+
+    /// Requests belong to tab objects: a closed or redirected tab never accepts late work.
+    func openArchive(_ zip: String, inside: String = "", record: Bool = true) {
+        cancelArchiveOpening()
+        if let message = ArchiveUI.linkMessage(zip) { window.showMessage(message, error: true); return }
+        let owner = tab
+        let request = ArchiveCancellation()
+        owner.archiveOpening = request
+        let name = (zip as NSString).lastPathComponent
+        window.showMessage("Opening \(name)…")
+        window.toast.show("Opening \(name)…", action: "Cancel") { [weak self, weak owner] in
+            request.cancel()
+            owner?.archiveOpening = nil
+            self?.window.showMessage("Opening cancelled")
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak owner] in
+            do {
+                let entries = try ZipCheck.entries(zip)
+                try ZipCheck.checkPaths(entries)
+                if entries.contains(where: \.isEncrypted) { throw ZipProblem.encrypted }
+                let declared = ZipCheck.declaredSize(entries)
+                DispatchQueue.main.async {
+                    guard let self, let owner, owner.archiveOpening === request, !request.isCancelled,
+                          self.tabs.contains(where: { $0 === owner }) else { return }
+                    if declared > 1 << 30 {
+                        let alert = NSAlert()
+                        alert.messageText = "Opening “\(name)” needs \(Format.size(Int64(clamping: declared))) until you quit Filee"
+                        alert.addButton(withTitle: "Open")
+                        alert.addButton(withTitle: "Extract All")
+                        alert.addButton(withTitle: "Cancel")
+                        let answer = alert.runModal()
+                        guard answer == .alertFirstButtonReturn else {
+                            request.cancel()
+                            owner.archiveOpening = nil
+                            if answer == .alertSecondButtonReturn {
+                                OperationCenter.shared.extract([ArchiveCache.shared.sourceZip(zip) ?? zip]) { [weak self] out in self?.window.selectInPanes(out) }
+                            } else { self.window.showMessage("Opening cancelled") }
+                            return
+                        }
+                    }
+                    self.unpackArchive(zip, inside: inside, owner: owner, request: request, record: record)
+                }
+            } catch {
+                DispatchQueue.main.async { self?.archiveFailed(error, zip: zip, owner: owner, request: request) }
+            }
+        }
+    }
+
+    private func unpackArchive(_ zip: String, inside: String, owner: TabModel, request: ArchiveCancellation, record: Bool) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak owner] in
+            do {
+                let mount = try ArchiveCache.shared.open(zip, cancel: request)
+                DispatchQueue.main.async {
+                    guard let self, let owner, !request.isCancelled, owner.archiveOpening === request,
+                          self.tabs.contains(where: { $0 === owner }) else { return }
+                    owner.archiveOpening = nil
+                    let destination = inside.isEmpty ? mount.root : (mount.root as NSString).appendingPathComponent(inside)
+                    if self.tab === owner {
+                        self.window.showMessage("Opened \((zip as NSString).lastPathComponent) · Read-only")
+                        self.navigate(to: destination, record: record)
+                    } else {
+                        _ = owner.go(to: destination, record: record)
+                        self.tabStrip.paths = self.tabs.map(\.path)
+                        self.tabStrip.titles = self.tabs.map { $0.folder.name }
+                        self.window.stateChanged()
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async { self?.archiveFailed(error, zip: zip, owner: owner, request: request) }
+            }
+        }
+    }
+
+    private func archiveFailed(_ error: Error, zip: String, owner: TabModel?, request: ArchiveCancellation) {
+        guard let owner, owner.archiveOpening === request, !request.isCancelled else { return }
+        owner.archiveOpening = nil
+        if let problem = error as? ZipProblem, problem == .encrypted {
+            if let files = ArchiveUI.externalURLs([zip], window: window) { OperationCenter.openInArchiveUtility(files.map(\.path)) }
+            window.showMessage("🔒 \((zip as NSString).lastPathComponent) has a password: opened in Archive Utility")
+        } else { window.showMessage(error.localizedDescription, error: true) }
+    }
+
+    func extractArchive() {
+        guard let zip = ArchiveCache.shared.sourceZip(path) else { return }
+        OperationCenter.shared.extract([zip]) { [weak self] out in self?.window.selectInPanes(out) }
     }
 
     // MARK: Views
@@ -2081,7 +2206,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         layout()
         pathField.font = Theme.listFont()
         pathField.textColor = Theme.fg
-        pathField.stringValue = path.abbreviatingHome + (path == "/" ? "" : "/")
+        pathField.stringValue = ArchiveCache.shared.displayPath(path).abbreviatingHome + (path == "/" ? "" : "/")
         container.window?.makeFirstResponder(pathField)
         suggestions.begin(field: pathField, current: path)
         pathField.currentEditor()?.selectedRange = NSRange(location: 0, length: (pathField.stringValue as NSString).length)
@@ -2133,10 +2258,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             }
             let text = Self.pastedPath(pathField.stringValue)
             endPathEdit()
-            let full = text.expandingHome
+            let full = ArchiveCache.shared.realPath(forDisplay: text.expandingHome)
             var isDir: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: full, isDirectory: &isDir)
-            if exists, !isDir.boolValue {
+            if exists, !isDir.boolValue, (full as NSString).pathExtension.lowercased() != "zip" {
                 // A file path: go to its folder and select it.
                 navigate(to: (full as NSString).deletingLastPathComponent, select: [full])
             } else if !exists, !text.isEmpty, !text.hasPrefix("/"), !text.hasPrefix("~") {
@@ -2160,7 +2285,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             guard editingPath else { return true }
             if let folder = suggestions.chosen {
                 // The chosen folder goes into the field, ready for the next one.
-                let text = folder.path.abbreviatingHome + (folder.path == "/" ? "" : "/")
+                let text = ArchiveCache.shared.displayPath(folder.path).abbreviatingHome + (folder.path == "/" ? "" : "/")
                 textView.string = text
                 textView.selectedRange = NSRange(location: (text as NSString).length, length: 0)
             } else {
@@ -2250,7 +2375,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     func listing(of folder: String) -> [FileItem] {
-        (try? DirectoryLister.list(folder)) ?? []
+        if let message = ArchiveUI.linkMessage(folder) { window.showMessage(message, error: true); return [] }
+        return (try? DirectoryLister.list(folder)) ?? []
     }
 }
 

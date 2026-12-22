@@ -8,6 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Open zips like folders**: browse a zip in a read-only tab, preview its
+  files and copy or drag them out. Extract All keeps the usual extraction
+  and Undo. Paths show the zip's name, and Up returns to its real folder.
+  Downloads keep their quarantine warning; files opened in other apps get
+  a separate locked copy. Filee clears its browsing copies at quit.
+
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with
   Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.

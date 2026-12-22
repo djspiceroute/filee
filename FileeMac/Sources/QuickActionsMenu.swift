@@ -57,7 +57,7 @@ extension BrowserWindowController {
     /// The right-click menu's Quick Actions submenu: only the actions that work on every selected item, nil when
     /// none does (or Settings > Actions has them off).
     func quickActionsItem(for items: [FileItem]) -> NSMenuItem? {
-        guard Theme.settings.quickActions else { return nil }
+        guard Theme.settings.quickActions, !items.contains(where: { ArchiveCache.shared.isInsideResolved($0.path) }) else { return nil }
         let actions = QuickAction.available(for: Self.quickKinds(items))
         guard !actions.isEmpty else { return nil }
         let menu = NSMenu()
@@ -141,14 +141,14 @@ extension BrowserWindowController {
         let select: ([String]) -> Void = { [weak self] out in if !out.isEmpty { self?.selectInPanes(out) } }
         switch action {
         case .shrinkPDF:
-            ops.runQuick("Shrank", "Shrinking", paths, each: QuickWork.shrinkPDF, completion: select)
+            ops.runQuick("Shrank", "Shrinking", paths, touching: paths, each: QuickWork.shrinkPDF, completion: select)
         case .combinePDFs:
-            ops.runQuick("Combined", "Combining", [paths], each: { group in .made(try QuickWork.combinePDFs(group)) }, completion: select)
+            ops.runQuick("Combined", "Combining", [paths], touching: paths, each: { group in .made(try QuickWork.combinePDFs(group)) }, completion: select)
         case .resizeImages:
             let side = Int(args ?? "") ?? ImageSize.medium.rawValue
-            ops.runQuick("Resized", "Resizing", paths, each: { try QuickWork.resizeImage($0, longestSide: side) }, completion: select)
+            ops.runQuick("Resized", "Resizing", paths, touching: paths, each: { try QuickWork.resizeImage($0, longestSide: side) }, completion: select)
         case .removeLocation:
-            ops.runQuick("Removed the location from", "Removing the location from", paths, each: QuickWork.removeLocation, completion: select)
+            ops.runQuick("Removed the location from", "Removing the location from", paths, touching: paths, each: QuickWork.removeLocation, completion: select)
         case .makeVideoSmaller:
             let target = VideoTarget(rawValue: Int(args ?? "") ?? 720) ?? .p720
             ops.makeVideosSmaller(paths, target: target, completion: select)
@@ -165,9 +165,9 @@ extension OperationCenter {
 
     /// A Quick Action over several items (or groups of them) in the background: each a new file, never a change to
     /// the original. 1 Undo for all of them (it moves the new files to the Trash).
-    func runQuick<Item>(_ done: String, _ doing: String, _ items: [Item], each: @escaping (Item) throws -> QuickOutcome,
+    func runQuick<Item>(_ done: String, _ doing: String, _ items: [Item], touching paths: [String], each: @escaping (Item) throws -> QuickOutcome,
                         completion: @escaping ([String]) -> Void) {
-        guard !items.isEmpty, !refuseIfReadOnly() else { return }
+        guard !items.isEmpty, !refuseIfReadOnly(paths) else { return }
         window?.showMessage("\(doing) \(Format.items(items.count))…")
         Self.quickBusy += 1
         queue.async { [weak self] in
@@ -196,7 +196,7 @@ extension OperationCenter {
     /// Make Video Smaller: 1 job in the transfer queue (SPEC 5.7) for the videos, with progress, Pause and Cancel.
     /// Each video is encoded in turn; the new files land next to the originals.
     func makeVideosSmaller(_ paths: [String], target: VideoTarget, completion: (([String]) -> Void)? = nil) {
-        guard !paths.isEmpty, !refuseIfReadOnly() else { return }
+        guard !paths.isEmpty, !refuseIfReadOnly(paths) else { return }
         let t = Transfer(mode: .copy, sources: paths, into: (paths[0] as NSString).deletingLastPathComponent)
         let title = "Make Video Smaller"
         t.workTitle = title

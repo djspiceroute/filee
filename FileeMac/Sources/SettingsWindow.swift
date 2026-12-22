@@ -555,7 +555,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(changeSizeRefreshDelay(_:))),
             labeledSwitch(
                 title: "Open zips in Filee",
-                caption: "A double-click extracts the zip next to it. Off: it opens in Archive Utility. Zips with "
+                caption: "A double-click opens the zip as a read-only folder. Off: it opens in its default app. Zips with "
                     + "unsafe paths, links or bomb sizes are always refused; zips with a password go to Archive Utility.",
                 initial: Theme.settings.openZipsInFilee,
                 store: { self.openZipsSwitch = $0 },

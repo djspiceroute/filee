@@ -223,7 +223,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         c.scroll.drawsBackground = true
         c.scroll.backgroundColor = Theme.bg
         strip.addSubview(c.scroll)
-        if columns.count > 0 {
+        if columns.count > 0, !ArchiveCache.shared.isInsideResolved(folder) {
             // Column 0 follows the pane's model, which watches its folder already.
             c.watchID = FolderWatch.shared.subscribe(folder) { [weak self, weak c] in
                 guard let self, let c else { return }
@@ -448,7 +448,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     func springLoadFolder(column: Int, row: Int) -> FileItem? {
         guard column < columns.count, row >= 0, row < columns[column].items.count else { return nil }
         let it = columns[column].items[row]
-        return it.isFolder ? it : nil
+        return it.isFolder && !ArchiveCache.shared.isInsideResolved(it.path) ? it : nil
     }
 
     func springLoadActivate(column: Int, row: Int) {
@@ -560,6 +560,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         let c = columns[focused]
         let rows = c.table.selectedRowIndexes
         guard rows.count == 1, let row = rows.first, row < c.items.count else { return false }
+        guard !ArchiveCache.shared.isInsideResolved(c.items[row].path) else { return false }
         c.table.scrollRowToVisible(row)
         var rect = c.table.rect(ofRow: row)
         if let cell = c.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView {
@@ -614,7 +615,10 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         guard let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count else { return nil }
-        return columns[t.column].items[row].url as NSURL
+        let archive = selectedItems.contains { ArchiveCache.shared.isInsideResolved($0.path) }
+        tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
+        tableView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
+        return archiveDragURL(columns[t.column].items[row])
     }
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {

@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         OperationCenter.shared.offerRecovery(in: w)
         QAHarness.startIfRequested()
         LiveState.publish()
+        DispatchQueue.global(qos: .background).async { ArchiveCache.shared.removeOldSessions() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -98,7 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        for window in windows { for pane in window.panes { for tab in pane.tabs { tab.archiveOpening?.cancel() } } }
         saveState()
+        ArchiveCache.shared.cleanUp()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -325,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func addFavourites(_ paths: [String]) {
         updateSettings { s in
-            for p in paths where !s.favourites.contains(where: { $0.path.expandingHome == p }) {
+            for p in paths where !ArchiveCache.shared.isInside(p) && !s.favourites.contains(where: { $0.path.expandingHome == p }) {
                 s.favourites.append(.init((p as NSString).lastPathComponent, p.abbreviatingHome))
             }
         }
@@ -411,11 +414,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.paneSplit = w.paneSplit
         }
         state.zoomSteps = Theme.zoomSteps
-        config.saveState(state)
+        var saved = state
+        saved.dropStack.removeAll { ArchiveCache.shared.isInside($0) }
+        config.saveState(saved)
     }
 
     /// A folder shown in either pane: first in Recent (1 list for both panes), and the drive bar's last folder on its volume.
     func addRecent(_ path: String) {
+        guard !ArchiveCache.shared.isInside(path) else { return }
         state.recent = RecentFolders.add(path.abbreviatingHome, to: state.recent)
         rememberDrive(path)
         for w in windows { w.sidebar.reload() }
@@ -424,6 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The drive bar's memory: this folder is the last one shown on its drive (a navigation, or a tab brought to the front).
     func rememberDrive(_ path: String) {
+        guard !ArchiveCache.shared.isInside(path) else { return }
         // Before the first window's sidebar has its disks, every folder would count as the startup disk's.
         guard let roots = windows.first?.sidebar?.volumeRows.map(\.path) else { return }
         let memory = VolumeMemory.remember(path, roots: roots, in: state.volumeFolders)
@@ -484,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func rememberView(for path: String, _ mode: ViewMode) {
+        guard !ArchiveCache.shared.isInside(path) else { return }
         var f = state.folders[path.abbreviatingHome] ?? FolderView()
         f.view = mode
         state.folders[path.abbreviatingHome] = f
@@ -491,6 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func rememberSort(for path: String, key: SortKey, ascending: Bool) {
+        guard !ArchiveCache.shared.isInside(path) else { return }
         var f = state.folders[path.abbreviatingHome] ?? FolderView()
         f.sort = key
         f.ascending = ascending
@@ -507,6 +516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Sort By > Reset to Default Sort: the folder forgets its own sort and follows its rule or the default again.
     func forgetSort(for path: String) {
+        guard !ArchiveCache.shared.isInside(path) else { return }
         guard var f = state.folders[path.abbreviatingHome], f.sort != nil || f.ascending != nil else { return }
         f.sort = nil
         f.ascending = nil
@@ -516,6 +526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// View > Group By for 1 folder. The Settings default (`groupBy`) applies where a folder has none.
     func rememberGroup(for path: String, _ group: GroupBy) {
+        guard !ArchiveCache.shared.isInside(path) else { return }
         var f = state.folders[path.abbreviatingHome] ?? FolderView()
         f.group = group.rawValue
         state.folders[path.abbreviatingHome] = f
@@ -529,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func rememberThumbnailSize(for path: String, _ size: Double) {
+        guard !ArchiveCache.shared.isInside(path) else { return }
         var f = state.folders[path.abbreviatingHome] ?? FolderView()
         f.thumbnailSize = size
         state.folders[path.abbreviatingHome] = f

@@ -55,7 +55,11 @@ final class OperationCenter {
 
     var readOnly: Bool { ProcessInfo.processInfo.environment["FILEE_READONLY"] == "1" }
 
-    func refuseIfReadOnly() -> Bool {
+    func refuseIfReadOnly(_ paths: [String]) -> Bool {
+        if let path = paths.first(where: { ArchiveCache.shared.isInsideResolved($0) }) {
+            window?.showMessage(ArchiveRules.refusal(path), error: true)
+            return true
+        }
         if readOnly { window?.showMessage("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true) }
         return readOnly
     }
@@ -73,9 +77,15 @@ final class OperationCenter {
     // MARK: Copy and move
 
     func transfer(_ mode: Transfer.Mode, _ sources: [String], into folder: String, completion: (([String]) -> Void)? = nil) {
-        guard !sources.isEmpty, !refuseIfReadOnly() else { return }
+        guard !sources.isEmpty, !refuseIfReadOnly([folder]) else { return }
+        let archiveSources = sources.filter { ArchiveCache.shared.isInsideResolved($0) }
+        if mode == .move, !archiveSources.isEmpty, archiveSources.count != sources.count {
+            window?.showMessage("Archive items can only be copied. Copy this mixed selection instead.", error: true)
+            return
+        }
+        let mode: Transfer.Mode = archiveSources.isEmpty ? mode : .copy
         let t = Transfer(mode: mode, sources: sources, into: folder)
-        if Theme.settings.transferRecovery { t.journal = journal }
+        if Theme.settings.transferRecovery, archiveSources.isEmpty { t.journal = journal }
         t.pauseBeforeEachItem = qaPauseBeforeItem
         t.verify = VerifyMode(rawValue: Theme.settings.verifyCopies) ?? .off
         t.verifyAlgorithm = ChecksumAlgorithm(rawValue: Theme.settings.verifyAlgorithm) ?? .sha256
@@ -175,7 +185,7 @@ final class OperationCenter {
 
     @discardableResult
     func trash(_ paths: [String]) -> Bool {
-        guard !paths.isEmpty, !refuseIfReadOnly() else { return false }
+        guard !paths.isEmpty, !refuseIfReadOnly(paths) else { return false }
         var pairs: [UndoRecord.Pair] = []
         var errors: [String] = []
         var noTrash: [String] = []
@@ -220,7 +230,7 @@ final class OperationCenter {
     /// (a big folder takes a while); `done` gets whether anything went.
     @discardableResult
     func deleteImmediately(_ paths: [String], done: @escaping (Bool) -> Void = { _ in }) -> Bool {
-        guard !paths.isEmpty, !refuseIfReadOnly() else { return false }
+        guard !paths.isEmpty, !refuseIfReadOnly(paths) else { return false }
         let roots = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: []) ?? []).map(\.path)
         if let refusal = paths.lazy.compactMap({ FileOps.deleteImmediatelyRefusal($0, volumeRoots: roots) }).first {
             window?.showMessage("❌ " + refusal, error: true)
@@ -273,7 +283,7 @@ final class OperationCenter {
 
     /// Get Info's Permissions: sets 1 item's mode (never recursive), with Undo. Returns the mode it has now, nil on failure.
     func setMode(_ path: String, _ mode: FileMode) -> FileMode? {
-        guard !refuseIfReadOnly() else { return nil }
+        guard !refuseIfReadOnly([path]) else { return nil }
         do {
             let old = try FileOps.setMode(path, mode)
             if old != mode {
@@ -290,7 +300,7 @@ final class OperationCenter {
     }
 
     func rename(_ path: String, to name: String) -> String? {
-        guard !refuseIfReadOnly() else { return nil }
+        guard !refuseIfReadOnly([path, ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(name)]) else { return nil }
         do {
             let target = try FileOps.rename(path, to: name)
             undoStack.push(.moved([.init(path, target)]))
@@ -303,7 +313,7 @@ final class OperationCenter {
     }
 
     func apply(_ plan: RenamePlan) -> [String] {
-        guard !refuseIfReadOnly() else { return [] }
+        guard !refuseIfReadOnly(plan.entries.flatMap { [$0.path, (($0.path as NSString).deletingLastPathComponent as NSString).appendingPathComponent($0.newName)] }) else { return [] }
         do {
             let pairs = try Renamer.apply(plan)
             let step = pairs.isEmpty ? nil : undoStack.push(.moved(pairs))
@@ -317,7 +327,7 @@ final class OperationCenter {
     }
 
     func newFolder(in folder: String, moving items: [String] = []) -> String? {
-        guard !refuseIfReadOnly() else { return nil }
+        guard !refuseIfReadOnly([folder] + items) else { return nil }
         do {
             let path = try FileOps.newFolder(in: folder, name: items.isEmpty ? "untitled folder" : "New Folder With Items")
             var pairs: [UndoRecord.Pair] = []
@@ -337,7 +347,7 @@ final class OperationCenter {
     }
 
     func newFile(in folder: String, name: String = "untitled.txt") -> String? {
-        guard !refuseIfReadOnly() else { return nil }
+        guard !refuseIfReadOnly([folder]) else { return nil }
         do {
             let path = try FileOps.newFile(in: folder, name: name)
             undoStack.push(.created([path]))
@@ -350,7 +360,7 @@ final class OperationCenter {
     }
 
     func newFromTemplate(_ templateURL: URL, baseName: String, ext: String, in folder: String) -> String? {
-        guard !refuseIfReadOnly() else { return nil }
+        guard !refuseIfReadOnly([folder]) else { return nil }
         do {
             let path = try FileOps.copyTemplate(templateURL, baseName: baseName, ext: ext, in: folder)
             undoStack.push(.created([path]))
@@ -364,7 +374,7 @@ final class OperationCenter {
 
     /// 1 of the person's own templates (~/.filee/templates), copied under its own name.
     func newFromOwnTemplate(_ path: String, in folder: String) -> String? {
-        guard !refuseIfReadOnly() else { return nil }
+        guard !refuseIfReadOnly([folder]) else { return nil }
         do {
             let made = try FileOps.newFromTemplate(path, in: folder)
             undoStack.push(.created([made]))
@@ -377,7 +387,7 @@ final class OperationCenter {
     }
 
     func makeSymlinks(_ paths: [String], in folder: String) {
-        guard !refuseIfReadOnly() else { return }
+        guard !refuseIfReadOnly([folder]) else { return }
         var made: [String] = []
         for p in paths {
             let name = FileOps.uniqueName((p as NSString).lastPathComponent + " link", in: folder)
@@ -391,7 +401,7 @@ final class OperationCenter {
     // MARK: Zip
 
     func compress(_ paths: [String], completion: @escaping (String?) -> Void) {
-        guard !paths.isEmpty, !refuseIfReadOnly() else { return }
+        guard !paths.isEmpty, !refuseIfReadOnly(paths) else { return }
         window?.showMessage("Compressing \(Format.items(paths.count))…")
         queue.async { [weak self] in
             let result = Result { try Archive.compress(paths) }
@@ -411,7 +421,7 @@ final class OperationCenter {
     }
 
     func createPDF(from paths: [String], completion: @escaping (String?) -> Void) {
-        guard !paths.isEmpty, !refuseIfReadOnly() else { return }
+        guard !paths.isEmpty, !refuseIfReadOnly(paths) else { return }
         window?.showMessage("Creating PDF from \(Format.items(paths.count))…")
         queue.async { [weak self] in
             let result = Result { try PDFBuilder.fromImages(paths) }
@@ -431,7 +441,9 @@ final class OperationCenter {
     }
 
     func extract(_ zips: [String], completion: @escaping ([String]) -> Void) {
-        guard !zips.isEmpty, !refuseIfReadOnly() else { return }
+        var seen = Set<String>()
+        let zips = zips.map { ArchiveCache.shared.sourceZip($0) ?? $0 }.filter { seen.insert($0).inserted }
+        guard !zips.isEmpty, !refuseIfReadOnly(zips.map { ($0 as NSString).deletingLastPathComponent }) else { return }
         window?.showMessage("Extracting \(Format.items(zips.count))…")
         queue.async { [weak self] in
             var out: [String] = []
@@ -469,7 +481,7 @@ final class OperationCenter {
     }
 
     func convertToJPEG(_ paths: [String], completion: @escaping ([String]) -> Void) {
-        guard !paths.isEmpty, !refuseIfReadOnly() else { return }
+        guard !paths.isEmpty, !refuseIfReadOnly(paths) else { return }
         window?.showMessage("Converting \(Format.items(paths.count))…")
         queue.async { [weak self] in
             var out: [String] = []
@@ -494,6 +506,7 @@ final class OperationCenter {
 
     func undo() -> [String]? {
         waitForComment()
+        guard !refuseIfReadOnly(undoStack.undo.last.map(pathsOf) ?? []) else { return nil }
         guard let r = undoStack.popUndo() else {
             window?.showMessage("Nothing to undo")
             return nil
@@ -514,6 +527,7 @@ final class OperationCenter {
 
     func redo() -> [String]? {
         waitForComment()
+        guard !refuseIfReadOnly(undoStack.redo.last.map(pathsOf) ?? []) else { return nil }
         guard let r = undoStack.popRedo() else {
             window?.showMessage("Nothing to redo")
             return nil
@@ -538,6 +552,17 @@ final class OperationCenter {
         case .mode: return true
         case .group(let records): return records.contains(where: changesMode)
         default: return false
+        }
+    }
+
+    /// Undo checks both ends before it changes anything, including paths reached through links.
+    private func pathsOf(_ record: UndoRecord) -> [String] {
+        switch record {
+        case .moved(let pairs), .trashed(let pairs): return pairs.flatMap { [$0.from, $0.to] }
+        case .created(let paths), .hidden(let paths, _): return paths
+        case .mode(let path, _, _), .tags(let path, _, _), .comment(let path, _, _): return [path]
+        case .group(let records): return records.flatMap(pathsOf)
+        case .defaultApp: return []
         }
     }
 

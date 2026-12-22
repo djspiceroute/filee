@@ -61,8 +61,7 @@ final class ThumbItem: NSCollectionViewItem {
         v.addSubview(cloud)
         v.addSubview(compare)
         // The tile says it all in 1 go: its picture, name and badges aren't read again.
-        for part in [thumb, name, cloud, compare] as [NSView] { part.setAccessibilityElement(false) }
-        name.cell?.setAccessibilityElement(false)
+        for part in [thumb, name, cloud, compare] as [NSView] { part.skippedByVoiceOver() }
         view = v
         imageView = thumb
         textField = name

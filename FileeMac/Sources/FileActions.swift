@@ -208,7 +208,7 @@ final class ConnectSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             let c = NSTableCellView()
             c.identifier = id
             let icon = NSImageView()
-            icon.setAccessibilityElement(false)
+            icon.skippedByVoiceOver()
             let text = NSTextField(labelWithString: "")
             text.lineBreakMode = .byTruncatingMiddle
             for v in [icon, text] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; c.addSubview(v) }

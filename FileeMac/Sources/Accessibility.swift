@@ -14,6 +14,15 @@ enum RowWords {
     }
 }
 
+extension NSView {
+    /// A picture that only decorates what the words beside it say. For a control VoiceOver reads the cell, not the view:
+    /// `setAccessibilityElement(false)` on an image view alone still left "image" in what it reads.
+    func skippedByVoiceOver() {
+        setAccessibilityElement(false)
+        (self as? NSControl)?.cell?.setAccessibilityElement(false)
+    }
+}
+
 /// The accessibility elements of a view that draws its own buttons (the drive bar, the path): each has a name, a place
 /// and a press. An element is kept while its button is there, so VoiceOver doesn't lose its place at a redraw.
 final class DrawnControls {

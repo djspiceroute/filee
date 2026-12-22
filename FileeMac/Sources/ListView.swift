@@ -1129,7 +1129,7 @@ final class GroupHeaderView: NSTableCellView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         chevron.imageScaling = .scaleProportionallyDown
-        chevron.setAccessibilityElement(false)
+        chevron.skippedByVoiceOver()
         title.lineBreakMode = .byTruncatingTail
         count.lineBreakMode = .byClipping
         for v in [chevron, title, count] as [NSView] { addSubview(v) }

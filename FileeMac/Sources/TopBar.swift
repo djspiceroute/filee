@@ -447,7 +447,7 @@ final class TopBarTitle: NSView {
         // NSApp.applicationIconImage: it decodes 1024 px images and costs 35-65 MB.
         logo.image = Icons.titleBarSymbol
         logo.contentTintColor = .labelColor
-        logo.setAccessibilityElement(false)
+        logo.skippedByVoiceOver()
         logo.imageScaling = .scaleProportionallyUpOrDown
         name.textColor = .labelColor
         path.textColor = Theme.muted

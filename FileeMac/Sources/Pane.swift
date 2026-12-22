@@ -473,7 +473,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private let filterIcon = NSImageView()
     let filterLabel = label("", size: .title, weight: .bold, color: Theme.fg)
     private let filterCaret = ColorView(Theme.accent)
-    private let filterHint = label("", size: .body, color: Theme.muted)
+    private let filterHint = label("", size: .body, color: Theme.fg2)
     /// ✕ in the filter bar: clears the filter with the mouse, as Esc does.
     private let filterClear = iconButton("xmark.circle.fill", tip: "Clear the filter (Esc)", target: nil, action: #selector(PaneController.clickClearFilter))
     /// Opened with the mouse (the filter button, View > Filter This Folder): the bar shows, empty, waiting for a letter.
@@ -612,7 +612,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         headWash.isHidden = true
         for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, compareBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
-        for icon in [filterIcon, messageIcon] { icon.setAccessibilityElement(false) }
+        for icon in [filterIcon, messageIcon] { icon.skippedByVoiceOver() }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -1950,7 +1950,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let waiting = q.isEmpty && filterArmed
         // Spaces would be invisible: show them as a middle dot.
         filterLabel.stringValue = waiting ? "Type to filter this folder" : q.replacingOccurrences(of: " ", with: "·")
-        filterLabel.textColor = waiting ? Theme.muted : Theme.fg
+        filterLabel.textColor = waiting ? Theme.fg2 : Theme.fg
         filterHint.stringValue = hidden ? "" : waiting ? "Esc closes" : "\(folderModel.visible.count.formatted()) of \(folderModel.unfilteredCount.formatted())   ·   Esc clears   ·   ⌫ deletes"
         window.refreshCommandBar()
         if filterBar.isHidden != hidden {

@@ -106,7 +106,7 @@ final class CompareBar: NSView {
     /// What differs, beside the buttons.
     let text = label("", size: .body, color: Theme.fg)
     /// What doesn't: matching details, and the folders whose contents aren't compared. Under it, the bar's whole width.
-    let matches = label("", size: .caption, color: Theme.muted)
+    let matches = label("", size: .caption, color: Theme.fg2)
     let selectButton = NSButton(title: "Select Differences", target: nil, action: nil)
     let onlyButton = NSButton(checkboxWithTitle: "Differences Only", target: nil, action: nil)
     let endButton = iconButton("xmark.circle.fill", tip: "End Compare", target: nil, action: #selector(CompareBar.clickEnd))
@@ -123,7 +123,7 @@ final class CompareBar: NSView {
         super.init(frame: .zero)
         icon.image = Icons.symbol("arrow.left.arrow.right")
         icon.contentTintColor = Theme.accent
-        icon.setAccessibilityElement(false)
+        icon.skippedByVoiceOver()
         text.lineBreakMode = .byTruncatingTail
         matches.lineBreakMode = .byTruncatingTail
         selectButton.bezelStyle = .rounded

@@ -231,7 +231,7 @@ No setting: it is how Filee works.
 - Every control and picture that means something has a name for VoiceOver. Decorative icons are left out. Drawn buttons (the drive bar, the path) are elements with a press (`DrawnControls`).
 - A row reads as name, kind, size and date, then what it shows only as a picture: a compare mark, a cloud badge, new today, cut (`RowText`, `RowWords`). A thumbnail reads the same. A folder nobody measured says no size.
 - A click on a button leaves the keyboard in the files. The keyboard itself reaches every button (⌃F5 for the top bar, then Tab), with macOS's focus ring; Esc goes back to the files.
-- Text has a contrast of 4.5:1 or more (WCAG AA) in Light and Dark, in the other pane (`Theme.otherPane`), on a selection and in faded rows (`Theme.fade`). An accent colour too light for white text is darkened under it.
+- Text has a contrast of 4.5:1 or more (WCAG AA) in Light and Dark, in the other pane (`Theme.otherPane`), on a selection and in faded rows (`Theme.fade`). An accent colour too light for white text is darkened under it. The palette's chosen result is white on the accent, as a selected file is. What macOS dims by itself (the sidebar while the window is inactive) is macOS's own.
 - Nothing is said by colour alone: each compare mark and cloud badge has its own symbol, and a failed copy has an icon and its reason.
 - `qa.py --only a11y` checks all of this in every view, sheet and Settings pane, light and dark (`AccessibilityAudit`). It reads the same tree VoiceOver does, but can't hear VoiceOver speak.
 
@@ -241,7 +241,7 @@ No setting: it is how Filee works.
 
 - The keymap sees every key before the views and menus (as in Notee).
 - **Filter with the mouse** (DJ, 15th December 2026): the command bar's Filter button opens the active pane's filter bar, empty with a caret, so the next letter filters; a ✕ in the bar clears it, as Esc does. The button shows on while a filter is on, and a click on it then clears it. (Not in the path row: the path keeps its room.)
-- **Cut files** fade (45%) in every view until they're pasted, and the status bar shows "✂︎ n items cut · Paste moves them" with a ✕ that cancels the cut. Copying something else ends the cut. The command bar's tooltips name where a paste or a Copy to Other goes (in Columns view, the folder in focus).
+- **Cut files** fade (to 70%) in every view until they're pasted, and the status bar shows "✂︎ n items cut · Paste moves them" with a ✕ that cancels the cut. Copying something else ends the cut. The command bar's tooltips name where a paste or a Copy to Other goes (in Columns view, the folder in focus).
 - **Type ▾** in the command bar lists the file-type families by name, checked, at any pane width; its label shows the family while one is on, in the accent colour.
 - **Rename in place in every view**: ⌘R or a second, slow click on a selected name (list) edits the name where it is. Columns and thumbnails lay a field over the name; ↩ renames, Esc keeps the old name.
 - **History**: Back and Forward return to the selection the folder had. Mouse buttons 4 and 5 and a swipe go back and forward in the pane under the mouse.

@@ -88,9 +88,10 @@ enum Theme {
     static let accentSoft = NSColor(name: nil) { appearance in
         var c = NSColor.controlAccentColor
         appearance.performAsCurrentDrawingAppearance { c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c }
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return c.withAlphaComponent(dark ? 0.28 : 0.14)
+        return soft(c, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
     }
+    /// `accentSoft` for any accent. Small text on it: `fg2` (`muted` fell under 4.5:1 on a yellow or orange one).
+    static func soft(_ accent: NSColor, dark: Bool) -> NSColor { accent.withAlphaComponent(dark ? 0.28 : 0.14) }
     /// Errors: failed transfers, rename problems, error messages. Never the accent, which the user picks.
     static let danger = NSColor.pair("#d70015", "#ff453a")
     static let dangerText = NSColor.pair("#c4001a", "#ff6961")

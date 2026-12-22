@@ -138,7 +138,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private let locationScroll = NSScrollView()
     private var locationScrollHeight: NSLayoutConstraint?
     private let locationRowsMaxHeight: CGFloat = 260
-    private var locationSection: NSView?
 
     // The sections' list (option C)
     private let sectionTable = NSTableView()
@@ -1929,7 +1928,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         section.spacing = Theme.Space.s
         section.identifier = Self.stretches
         locationScroll.trailingAnchor.constraint(equalTo: section.trailingAnchor).isActive = true
-        locationSection = section
         let pane = paneView(title: "Colours", rows: [
             labeledPicker(
                 title: "Colour theme:",
@@ -2000,7 +1998,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         locationRows.layoutSubtreeIfNeeded()
         locationScrollHeight?.constant = min(locationRows.fittingSize.height, locationRowsMaxHeight)
         // The rows only show in the Location theme: dimmed in the accent theme, still there to set up first.
-        locationSection?.alphaValue = Theme.locationTheme ? 1 : 0.55
+        // Their heading, words and Add Folder… stay as they are: all of it works in both themes, so all of it reads.
+        locationScroll.alphaValue = Theme.locationTheme ? 1 : Theme.fade
     }
 
     @objc private func changeColourTheme(_ sender: NSPopUpButton) {
@@ -2391,7 +2390,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let cell = NSTableCellView()
             let icon = NSImageView(image: info.flatMap { Icons.feature($0.2, size: 16, line: .labelColor) ?? Icons.symbol($0.2, size: 16) } ?? NSImage())
             icon.contentTintColor = .controlAccentColor
-            icon.setAccessibilityElement(false)
+            icon.skippedByVoiceOver()
             let label = NSTextField(labelWithString: info?.1 ?? id)
             label.lineBreakMode = .byTruncatingTail
             for v in [icon, label] as [NSView] {

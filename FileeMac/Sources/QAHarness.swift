@@ -3451,7 +3451,13 @@ final class QAHarness {
                 return
             }
             view?.displayIfNeeded()
-            then(ok)
+            // QA's window is behind the others, where AppKit lays the toolbar out only when it draws: the search field that
+            // opened since the last picture came out as an empty circle. A draw nobody sees, then the picture.
+            if let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: rep) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                view?.displayIfNeeded()
+                then(ok)
+            }
         }
         look()
     }
@@ -3523,13 +3529,15 @@ final class QAHarness {
         case "info": return InfoPanel.shared.qaContentView
         case "rename": return RenameSheet.qaContentView
         case "settings": return SettingsWindowController.shared.window?.contentView
+        case "sheet": return wc.window?.attachedSheet?.contentView
+        case "palette": return wc.palette?.qaPanel.contentView
         default: return nil
         }
     }
 
     /// The Settings window leaves its background to the window: cacheDisplay draws it clear, so it gets a fill.
     private func shotBackground(_ step: [String: Any]) -> NSColor? {
-        ["settings", "rename"].contains(step["target"] as? String ?? "") ? .windowBackgroundColor : nil
+        ["settings", "rename", "sheet"].contains(step["target"] as? String ?? "") ? .windowBackgroundColor : nil
     }
 
     /// `background`: a colour painted under the view first, for views that leave the window to draw their

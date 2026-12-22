@@ -332,7 +332,7 @@ private final class ClashNote: FlippedView {
         let icon = NSImageView(frame: NSRect(x: Theme.Space.m, y: 7, width: 15, height: 15))
         icon.image = Icons.symbol("exclamationmark.triangle", size: 15)
         icon.contentTintColor = Theme.warning
-        icon.setAccessibilityElement(false)
+        icon.skippedByVoiceOver()
         addSubview(icon)
         addSubview(text)
     }

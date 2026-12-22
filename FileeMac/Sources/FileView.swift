@@ -232,7 +232,7 @@ final class NameCellView: NSTableCellView {
         imageView = icon
         textField = name
         // The name says it; VoiceOver would read "image" before every one.
-        icon.setAccessibilityElement(false)
+        icon.skippedByVoiceOver()
     }
 
     /// The size of the cloud badge at the list's zoom.

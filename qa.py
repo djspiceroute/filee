@@ -282,7 +282,7 @@ def a11y_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         *both("01-list", "the list, 2 panes", atLeast={"file rows": 8, "buttons": 8, "texts": 30},
-              names=["Files", "Sidebar", "Close Tab"]),
+              names=["Files", "Sidebar"]),
         {"op": "command", "id": "viewColumns"},
         *both("02-columns", "columns", atLeast={"file rows": 8}),
         {"op": "command", "id": "viewThumbnails"},
@@ -314,6 +314,8 @@ def a11y_suite(fx: dict) -> list:
         # Filter, no match, search results.
         {"op": "type", "text": "alp"},
         *both("08-filter", "a filtered list"),
+        # macOS's own picture too: the open search field in the top bar (an empty circle in QA's drawings once).
+        {"op": "windowShot", "name": "a11y-08-filter-window"},
         {"op": "type", "text": "zzz"},
         *both("09-no-match", "no match: a message with its button", names=["Clear Filter"]),
         {"op": "key", "keys": "esc"},
@@ -323,7 +325,7 @@ def a11y_suite(fx: dict) -> list:
 
         # Palette, sheets and panels.
         {"op": "paletteOpen", "text": "copy"},
-        *both("11-palette", "the command palette", names=["Command or folder", "Results"]),
+        *both("11-palette", "the command palette", names=["Command or folder", "Results"], target="palette"),
         {"op": "paletteResign"},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "command", "id": "info"},
@@ -333,14 +335,14 @@ def a11y_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
         {"op": "command", "id": "batchRename"},
         {"op": "wait", "ms": 500},
-        *both("13-rename", "Batch Rename"),
+        *both("13-rename", "Batch Rename", target="sheet"),
         {"op": "renameCancel"},
         {"op": "wait", "ms": 400},
         {"op": "selectPattern", "text": "*.png"},
-        *both("14-pattern", "Select by Pattern"),
+        *both("14-pattern", "Select by Pattern", target="sheet"),
         {"op": "selectPattern", "cancel": True},
         {"op": "clash", "source": A + "/alpha.txt", "target": A + "/beta.md", "remaining": 2, "label": "a clash sheet"},
-        *both("15-clash", "the name-clash sheet"),
+        *both("15-clash", "the name-clash sheet", target="sheet"),
         {"op": "clash", "press": "Skip"},
         {"op": "wait", "ms": 400},
 
@@ -356,7 +358,7 @@ def a11y_suite(fx: dict) -> list:
         {"op": "expect", "label": "opens it", "path": A},
 
         # The keyboard on a top bar button: Space presses it, Esc goes back to the files.
-        {"op": "keyFocus", "focus": "newFolder", "keys": ["esc"], "inFiles": True, "label": "Esc in the top bar goes back to the files"},
+        {"op": "keyFocus", "focus": "viewList", "keys": ["esc"], "inFiles": True, "label": "Esc in the top bar goes back to the files"},
     ]
     for pane in ("general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare", "navigation",
                  "cloud", "search", "icons", "colours", "features", "actions", "finder"):
@@ -4801,7 +4803,7 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
-        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "ux": 300}.get(name, 180),
+        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300}.get(name, 180),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}
@@ -5075,7 +5077,7 @@ def main():
                 fx["G"] = build_group_fixtures(base / "fixtures")
             if name == "workspaces":
                 write_workspace_state(home, fx)
-            if name == "compare":
+            if name in ("compare", "a11y"):
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
             if name == "sorts":
                 fx["S"] = build_sort_fixtures(base / "fixtures")

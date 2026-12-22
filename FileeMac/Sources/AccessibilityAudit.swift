@@ -28,7 +28,8 @@ struct AccessibilityAudit {
             guard let root = w.contentView?.superview ?? w.contentView else { continue }
             let byPath = Dictionary(items.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
             views(root, byPath: byPath)
-            if let shot = Drawn(root, base: w.backgroundColor) { contrast(root, shot) }
+            // Behind a sheet the window is dimmed and off: its text is measured without one.
+            if w.attachedSheet == nil, let shot = Drawn(root, base: w.backgroundColor) { contrast(root, shot) }
         }
         shapes()
         palette()
@@ -56,19 +57,27 @@ struct AccessibilityAudit {
         "AXRadioGroup", "AXToolbar", "AXIncrementor", "AXSegmentedControl", "AXGrid", "AXBrowser",
     ]
 
+    /// Parts macOS makes and reads itself, with no way for an app to name them: the toolbar, a grid's section, Quick Look's text.
+    private static func isSystemPart(_ o: NSObject) -> Bool {
+        let c = NSStringFromClass(type(of: o))
+        return c == "NSToolbarView" || c.hasPrefix("NSCollectionView") && c.hasSuffix("SectionAccessibility") || c.hasPrefix("QL")
+    }
+
     private mutating func tree(_ window: NSWindow) {
         var seen = Set<ObjectIdentifier>()
         func walk(_ o: NSObject, _ path: String, _ depth: Int) {
             guard depth < 40, seen.count < 6000, seen.insert(ObjectIdentifier(o)).inserted else { return }
             let role = Self.role(o), subrole = Self.text(o, "accessibilitySubrole")
             let titled = (Self.ask(o, "accessibilityTitleUIElement") as? NSObject).map { Self.text($0, "accessibilityValue") } ?? ""
-            let name = [Self.text(o, "accessibilityLabel"), Self.text(o, "accessibilityTitle"), titled].first { !$0.isEmpty } ?? ""
+            // A control's name is set on the view, and VoiceOver reads it for the view's cell (checked with System Events).
+            let onView = (o as? NSCell)?.controlView.map { Self.text($0, "accessibilityLabel") } ?? ""
+            let name = [onView, Self.text(o, "accessibilityLabel"), Self.text(o, "accessibilityTitle"), titled].first { !$0.isEmpty } ?? ""
             let here = path + " > " + (role.isEmpty ? "?" : role) + (name.isEmpty ? "" : " “\(name.prefix(30))”")
             // The window's own buttons and the scroll bars' parts are AppKit's, named by their subrole.
             let own = subrole.isEmpty || ["AXSwitch", "AXToggle", "AXSearchField", "AXSecureTextField", "AXTabButton", "AXOutlineRow", "AXTableRow",
                                           "AXSortButton", "AXSegment", "AXCollectionList", "AXSectionList", "AXContentList"].contains(subrole)
             if role == "AXScrollBar" { return }
-            if own, Self.needName.contains(role) {
+            if own, Self.needName.contains(role), !Self.isSystemPart(o) {
                 count("controls")
                 if name.isEmpty { fail("no name: \(here) (\(type(of: o)))") }
                 names.insert(name)
@@ -96,15 +105,37 @@ struct AccessibilityAudit {
         return false
     }
 
+    /// The part of a view that shows. A view that doesn't clip has a `visibleRect` larger than itself.
+    private static func shown(_ v: NSView) -> NSRect { v.visibleRect.intersection(v.bounds) }
+
+    /// macOS's own button: the window's 3, a search field's ×, the search button the toolbar folds the field into.
+    private static func isSystemButton(_ b: NSControl) -> Bool {
+        if NSStringFromClass(type(of: b)).hasPrefix("_NS") { return true }
+        guard type(of: b) == NSButton.self else { return false }
+        var up = b.superview
+        while let u = up {
+            if NSStringFromClass(type(of: u)).hasPrefix("NSToolbar") { return true }
+            up = u.superview
+        }
+        return false
+    }
+
+    /// On, with something to press: a capsule whose buttons are all greyed takes no keyboard.
+    private static func canPress(_ b: NSControl) -> Bool {
+        guard b.isEnabled, b.action != nil else { return false }
+        guard let s = b as? NSSegmentedControl else { return b is NSButton || b is NSSlider || b is NSSwitch }
+        return (0..<s.segmentCount).contains { s.isEnabled(forSegment: $0) }
+    }
+
     private mutating func views(_ v: NSView, byPath: [String: FileItem]) {
-        guard !v.isHidden, v.visibleRect.width > 1, v.visibleRect.height > 1 else { return }
+        guard !v.isHidden, Self.shown(v).width > 1, Self.shown(v).height > 1 else { return }
         if Self.takesClicks(v) {
             count("clickable views")
             let named = !Self.text(v, "accessibilityLabel").isEmpty || !Self.text(v, "accessibilityTitle").isEmpty
             let element = v.isAccessibilityElement() || v is NSControl
             if !element || !named { fail("takes clicks, but VoiceOver doesn't get it: \(type(of: v))") }
         }
-        if let b = v as? NSControl, b.isEnabled, b.action != nil, b is NSButton || b is NSSegmentedControl || b is NSSlider || b is NSSwitch {
+        if let b = v as? NSControl, Self.canPress(b), !Self.isSystemButton(b) {
             count("buttons")
             if !b.acceptsFirstResponder { fail("the keyboard can't reach it: \(type(of: b)) “\(Self.text(b, "accessibilityLabel"))”") }
             if b.focusRingType == .none { fail("no focus ring: \(type(of: b)) “\(Self.text(b, "accessibilityLabel"))”") }
@@ -132,48 +163,65 @@ struct AccessibilityAudit {
 
     // MARK: Contrast
 
-    /// The window as it's drawn: what is behind a text.
+    /// The window as it's drawn, in sRGB: what is behind a text. (`NSBitmapImageRep.colorAt` gives the screen's own numbers as if
+    /// they were in the old calibrated space: a red row read 4.05:1 instead of 4.9:1.)
     private struct Drawn {
         let root: NSView
-        let rep: NSBitmapImageRep
-        let scale: CGFloat
+        private let context: CGContext
+        private let scale: CGFloat
         /// The window's own colour, under anything drawn with some clear left.
         let base: RGB
 
         init?(_ root: NSView, base: NSColor) {
             guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { return nil }
             root.cacheDisplay(in: root.bounds, to: rep)
-            self.root = root
-            self.rep = rep
-            scale = CGFloat(rep.pixelsWide) / max(1, root.bounds.width)
+            guard let image = rep.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
             var b: RGB?
             root.effectiveAppearance.performAsCurrentDrawingAppearance { b = base.rgb }
-            self.base = b ?? RGB(r: 1, g: 1, b: 1)
+            let under = b ?? RGB.white
+            let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            context.setFillColor(red: under.r, green: under.g, blue: under.b, alpha: 1)
+            context.fill(all)
+            context.draw(image, in: all)
+            self.root = root
+            self.context = context
+            self.base = under
+            scale = CGFloat(image.width) / max(1, root.bounds.width)
         }
 
         /// The colour most of the area has: the text covers less than half of it.
         func background(of rect: NSRect) -> RGB? {
             let r = rect.intersection(root.bounds)
-            guard r.width >= 2, r.height >= 2 else { return nil }
-            var seen: [Int: (n: Int, c: RGB)] = [:]
+            guard r.width >= 2, r.height >= 2, let data = context.data else { return nil }
+            let px = data.assumingMemoryBound(to: UInt8.self), row = context.bytesPerRow
+            var seen: [Int: (n: Int, r: Int, g: Int, b: Int)] = [:]
             let nx = min(48, Int(r.width * scale)), ny = min(12, Int(r.height * scale))
             for i in 0..<nx {
                 for j in 0..<ny {
                     let x = r.minX + (CGFloat(i) + 0.5) * r.width / CGFloat(nx), y = r.minY + (CGFloat(j) + 0.5) * r.height / CGFloat(ny)
-                    let py = root.isFlipped ? y : root.bounds.height - y
-                    guard let px = rep.colorAt(x: Int(x * scale), y: Int(py * scale))?.usingColorSpace(.sRGB) else { continue }
-                    let a = Double(px.alphaComponent)
-                    let c = base.mixed(with: RGB(r: Double(px.redComponent), g: Double(px.greenComponent), b: Double(px.blueComponent)), a)
-                    let key = Int(c.r * 63) << 12 | Int(c.g * 63) << 6 | Int(c.b * 63)
-                    seen[key] = ((seen[key]?.n ?? 0) + 1, c)
+                    // The first row of a bitmap is its top.
+                    let down = root.isFlipped ? y : root.bounds.height - y
+                    let ix = min(context.width - 1, max(0, Int(x * scale))), iy = min(context.height - 1, max(0, Int(down * scale)))
+                    let p = px + iy * row + ix * 4
+                    let c = (Int(p[0]), Int(p[1]), Int(p[2]))
+                    let key = (c.0 >> 2) << 12 | (c.1 >> 2) << 6 | (c.2 >> 2)
+                    let s = seen[key] ?? (0, 0, 0, 0)
+                    seen[key] = (s.n + 1, s.r + c.0, s.g + c.1, s.b + c.2)
                 }
             }
-            return seen.values.max { $0.n < $1.n }?.c
+            return seen.values.max { $0.n < $1.n }.map { s in
+                let n = Double(s.n) * 255
+                return RGB(r: Double(s.r) / n, g: Double(s.g) / n, b: Double(s.b) / n)
+            }
         }
     }
 
     private mutating func contrast(_ v: NSView, _ shot: Drawn) {
-        guard !v.isHidden, v.visibleRect.width > 6, v.visibleRect.height > 6 else { return }
+        guard !v.isHidden, Self.shown(v).width > 6, Self.shown(v).height > 6 else { return }
+        // A message on its way in or out: measured when it's there.
+        if v is Toast, v.alphaValue < 1 { return }
         var inks: [(NSColor, String)] = []
         if let f = v as? NSTextField, f.isEnabled, !f.stringValue.isEmpty {
             inks = Self.inks(f.attributedStringValue, plain: f.textColor)
@@ -184,7 +232,7 @@ struct AccessibilityAudit {
         } else if let t = v as? NSTextView, !t.isFieldEditor, let s = t.textStorage {
             inks = Self.inks(s, plain: t.textColor, link: t.linkTextAttributes?[.foregroundColor] as? NSColor)
         }
-        if !inks.isEmpty, let behind = shot.background(of: v.convert(v.visibleRect, to: shot.root)) {
+        if !inks.isEmpty, let behind = shot.background(of: v.convert(Self.shown(v), to: shot.root)) {
             var group = 1.0
             var up: NSView? = v
             while let u = up { group *= Double(u.alphaValue); up = u.superview }
@@ -240,6 +288,14 @@ struct AccessibilityAudit {
                 ("errors on a bar", Theme.dangerText, on(Theme.surface, bg)),
                 ("the accent's own text", Theme.accentFillText, on(Theme.accentFill, bg)),
             ]
+            // The filter bar and Compare's, whatever the user's accent colour is.
+            for (name, accent) in [("blue", NSColor.systemBlue), ("purple", .systemPurple), ("pink", .systemPink), ("red", .systemRed),
+                                   ("orange", .systemOrange), ("yellow", .systemYellow), ("green", .systemGreen), ("graphite", .systemGray)] {
+                let bar = on(Theme.soft(accent, dark: look.isDark), bg)
+                for (what, ink) in [("small text", Theme.fg2), ("text", Theme.fg)] {
+                    found.append((on(ink, bar).contrast(with: bar), "\(what) on a \(name) bar"))
+                }
+            }
             for (what, ink, behind) in pairs {
                 let c = on(ink, behind)
                 found.append((c.contrast(with: behind), what))

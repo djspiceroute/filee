@@ -567,12 +567,13 @@ def a11y_suite(fx: dict) -> list:
         # Filter, no match, search results.
         {"op": "type", "text": "alp"},
         *both("08-filter", "a filtered list"),
-        # macOS's own picture too: the open search field in the top bar (an empty circle in QA's drawings once).
+        # macOS's own picture too: the open search field in the top bar (QA's own light drawing can show it as an empty circle).
         {"op": "windowShot", "name": "a11y-08-filter-window"},
         {"op": "type", "text": "zzz"},
         *both("09-no-match", "no match: a message with its button", names=["Clear Filter"]),
         {"op": "key", "keys": "esc"},
-        {"op": "search", "text": "png", "base": A},
+        # "in:": the default is the whole Mac, whose real files don't belong in a check or its pictures.
+        {"op": "search", "text": f"png in:../{Path(A).name}", "base": A},
         *both("10-search", "search results", atLeast={"file rows": 2}),
         {"op": "navigate", "pane": 0, "path": A},
 
@@ -4123,7 +4124,8 @@ def slow_suite(fx: dict) -> list:
         {"op": "expect", "label": "shows its own files only", "path": S, "visible": 1, "selected": ["plan.txt"], "hasPlaceholders": False},
         # A choice made while it lists stays.
         {"op": "slowFolder", "open": P},
-        {"op": "wait", "ms": 1700},
+        # A folder gives its files in any order: wait for this one, however slow the Mac is.
+        {"op": "waitLoaded", "arrived": names[1]},
         {"op": "select", "pane": 0, "names": [names[1]]},
         {"op": "waitLoaded"},
         {"op": "expect", "label": "a file selected while the folder lists stays selected", "selected": [names[1]]},

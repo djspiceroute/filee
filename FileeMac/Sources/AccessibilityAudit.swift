@@ -63,10 +63,17 @@ struct AccessibilityAudit {
         return c == "NSToolbarView" || c.hasPrefix("NSCollectionView") && c.hasSuffix("SectionAccessibility") || c.hasPrefix("QL")
     }
 
+    /// A list's rows are AppKit's own elements, which answer nothing when asked their role this way: known by their class.
+    private static func isRow(_ o: NSObject) -> Bool {
+        role(o) == "AXRow" || ["NSTableRow", "NSOutlineRow"].contains(NSStringFromClass(type(of: o)))
+    }
+
     private mutating func tree(_ window: NSWindow) {
         var seen = Set<ObjectIdentifier>()
         func walk(_ o: NSObject, _ path: String, _ depth: Int) {
-            guard depth < 40, seen.count < 6000, seen.insert(ObjectIdentifier(o)).inserted else { return }
+            guard depth < 40, !seen.contains(ObjectIdentifier(o)) else { return }
+            guard seen.count < 6000 else { return fail("too much to read: the rest of \(window.title) wasn't checked") }
+            seen.insert(ObjectIdentifier(o))
             let role = Self.role(o), subrole = Self.text(o, "accessibilitySubrole")
             let titled = (Self.ask(o, "accessibilityTitleUIElement") as? NSObject).map { Self.text($0, "accessibilityValue") } ?? ""
             // A control's name is set on the view, and VoiceOver reads it for the view's cell (checked with System Events).
@@ -84,7 +91,15 @@ struct AccessibilityAudit {
             }
             if Icons.symbolTable[name] != nil, name.contains(".") { fail("an icon's code name: \(here)") }
             if role == "AXRow" { count("rows") }
-            for c in Self.ask(o, "accessibilityChildren") as? [NSObject] ?? [] { walk(c, here, depth + 1) }
+            // The first rows of a long list stand for the rest: 10,000 of them would leave no room for the other views.
+            var listed = 0
+            for c in Self.ask(o, "accessibilityChildren") as? [NSObject] ?? [] {
+                if Self.isRow(c) {
+                    listed += 1
+                    if listed > 100 { continue }
+                }
+                walk(c, here, depth + 1)
+            }
         }
         walk(window, window.title.isEmpty ? "\(type(of: window))" : "“\(window.title)”", 0)
     }
@@ -227,6 +242,9 @@ struct AccessibilityAudit {
         guard !v.isHidden, Self.shown(v).width > 6, Self.shown(v).height > 6 else { return }
         // A message on its way in or out: measured when it's there.
         if v is Toast, v.alphaValue < 1 { return }
+        // The top bar's search field: macOS picks its text colour and the glass behind it, and the drawn window leaves glass out
+        // (on macOS 26 its white text was measured on nothing). Its name and keyboard are still checked.
+        if NSStringFromClass(type(of: v)) == "NSSearchToolbarItemView" { return }
         var inks: [(NSColor, String)] = []
         if let f = v as? NSTextField, f.isEnabled, !f.stringValue.isEmpty {
             inks = Self.inks(f.attributedStringValue, plain: f.textColor)

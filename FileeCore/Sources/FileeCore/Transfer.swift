@@ -12,6 +12,13 @@ public enum UndoRecord: Sendable, Equatable {
     indirect case group([UndoRecord])
     /// An item's permissions changed (Get Info): its path, the mode bits before and after.
     case mode(String, from: Int, to: Int)
+    /// An item's Finder tags or comment changed (the preview's details): its path, before and after.
+    case tags(String, from: [String], to: [String])
+    case comment(String, from: String, to: String)
+    /// These items were hidden (true) or shown (false) by their invisible flag.
+    case hidden([String], Bool)
+    /// Files of this content type open with another app: the apps' paths, before and after.
+    case defaultApp(String, from: String, to: String)
 
     public struct Pair: Sendable, Equatable {
         public var from: String
@@ -32,6 +39,10 @@ public enum UndoRecord: Sendable, Equatable {
             let main = r.first { if case .trashed = $0 { return false } else { return true } }
             return (main ?? r.first)?.title ?? "Change"
         case .mode: return "Change Permissions"
+        case .tags: return "Change Tags"
+        case .comment: return "Change Comment"
+        case .hidden(let p, let hidden): return (hidden ? "Hide " : "Show ") + (p.count == 1 ? "Item" : Count.of(p.count, "Item", "Items"))
+        case .defaultApp: return "Change Default App"
         }
     }
 
@@ -80,6 +91,18 @@ public enum UndoRecord: Sendable, Equatable {
         case .mode(let path, let from, let to):
             try FileOps.setMode(path, FileMode(from))
             return .mode(path, from: to, to: from)
+        case .tags(let path, let from, let to):
+            try FileTags.set(path, from)
+            return .tags(path, from: to, to: from)
+        case .comment(let path, let from, let to):
+            if let later = FinderComment.setLater { later(path, from) } else { try FinderComment.set(path, from) }
+            return .comment(path, from: to, to: from)
+        case .hidden(let paths, let hidden):
+            for p in paths { try FileOps.setHidden(p, !hidden) }
+            return .hidden(paths, !hidden)
+        case .defaultApp(let type, let from, let to):
+            DefaultApp.set?(type, from)
+            return .defaultApp(type, from: to, to: from)
         }
     }
 
@@ -90,7 +113,9 @@ public enum UndoRecord: Sendable, Equatable {
         case .created(let p): return p
         case .trashed: return []
         case .group(let r): return r.last?.resultPaths ?? []
-        case .mode(let p, _, _): return [p]
+        case .mode(let p, _, _), .tags(let p, _, _), .comment(let p, _, _): return [p]
+        case .hidden(let p, _): return p
+        case .defaultApp: return []
         }
     }
 }

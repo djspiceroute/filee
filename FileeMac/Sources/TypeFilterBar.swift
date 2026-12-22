@@ -19,11 +19,16 @@ final class TypeFilterBar: FlippedView {
             b.imageScaling = .scaleNone
             b.setButtonType(.momentaryChange)
             b.toolTip = f == .all ? "Show all files" : "Show only \(f.title) files. Folders stay"
+            b.setAccessibilityLabel(f == .all ? "All files" : "\(f.title) files only")
+            b.setAccessibilityRole(.radioButton)
             b.wantsLayer = true
             b.layer?.cornerRadius = Theme.radius(.small)
             addSubview(b)
             buttons.append(b)
         }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.radioGroup)
+        setAccessibilityLabel("File type filter")
         refresh()
         Self.loadAppIcons { [weak self] in self?.showAppIcons() }
     }
@@ -228,6 +233,7 @@ final class TypeFilterBar: FlippedView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             for (i, b) in buttons.enumerated() {
                 let on = FileTypeFilter.allCases[i] == selected
+                b.setAccessibilityValue(on ? 1 : 0)
                 let hover = !on && hovered == i && Theme.settings.largeTypeFilter
                 b.layer?.backgroundColor = (on ? Self.onFill(paneTint) : hover ? Theme.surface2 : NSColor.clear).cgColor
                 b.alphaValue = on || hover || selected == .all ? 1 : 0.5

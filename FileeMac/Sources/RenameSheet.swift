@@ -68,6 +68,8 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         modePopup.frame = NSRect(x: edge, y: 48, width: 220, height: 26)
         field1.frame = NSRect(x: fieldX, y: 49, width: fieldW, height: 24)
         field2.frame = NSRect(x: fieldX + fieldW + gap, y: 49, width: fieldW, height: 24)
+        modePopup.setAccessibilityLabel("Rename by")
+        table.setAccessibilityLabel("Current and new names")
         for f in [field1, field2] {
             f.delegate = self
             f.font = Theme.ui(.control)
@@ -126,10 +128,13 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         switch i {
         case 0:
             field1.placeholderString = "Base name, e.g. YYMMDD-world-summit-ai"
+            field1.setAccessibilityLabel("Base name")
             help.stringValue = "Every item gets the base name plus _01, _02… in the current sort order. YYMMDD becomes each file's capture date (EXIF, else creation date). Extensions stay."
         case 1:
             field1.placeholderString = "Find"
             field2.placeholderString = "Replace with"
+            field1.setAccessibilityLabel("Find")
+            field2.setAccessibilityLabel("Replace with")
             help.stringValue = "Acts on the name without the extension. With Regex, $1 inserts a group."
         case 2: help.stringValue = "Adds YYMMDD- from the capture date. Names that already start with 6 digits are left as they are."
         case 3: help.stringValue = "Adds YYMMDD- with today's date. Names that already start with 6 digits are left as they are."

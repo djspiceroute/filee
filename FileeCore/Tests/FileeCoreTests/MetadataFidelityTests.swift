@@ -17,13 +17,24 @@ final class MetadataFidelityTests: XCTestCase {
 
     override func tearDownWithError() throws {
         DiskImage.detachAll()
-        try? fm.removeItem(atPath: root)
+        // The fixture's "deny delete" entry holds for the test too: with it on, the folder and its disk images stayed
+        // behind on every run. Off first, and a folder that still can't go fails the test.
+        try run("/bin/chmod", ["-RN", root])
+        try fm.removeItem(atPath: root)
     }
 
     var fixture: String { (root as NSString).appendingPathComponent("Fixture") }
 
     func setXattr(_ path: String, _ name: String, _ value: Data) {
         _ = value.withUnsafeBytes { setxattr(path, name, $0.baseAddress, value.count, 0, XATTR_NOFOLLOW) }
+    }
+
+    func run(_ tool: String, _ args: [String]) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        try p.run()
+        p.waitUntilExit()
     }
 
     func makeFixture(_ dir: String) throws {
@@ -46,11 +57,7 @@ final class MetadataFidelityTests: XCTestCase {
         fm.createFile(atPath: script, contents: Data("#!/bin/sh\n".utf8))
         chmod(script, 0o755)
         try fm.createSymbolicLink(atPath: dir + "/Folder/report link", withDestinationPath: "../report.pdf")
-        let acl = Process()
-        acl.executableURL = URL(fileURLWithPath: "/bin/chmod")
-        acl.arguments = ["+a", "everyone deny delete", file]
-        try acl.run()
-        acl.waitUntilExit()
+        try run("/bin/chmod", ["+a", "everyone deny delete", file])
         chmod(dir + "/Folder", 0o750)
         // Dates last: writing inside a folder moves its date.
         for p in [file, hidden, script, dir + "/Folder", dir] {

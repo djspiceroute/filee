@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var t = Profile.mark("launch: willFinish → didFinish", launchStart)
         // Folders granted with Grant Access… open again before any pane lists them.
         FolderGrants.shared.restore()
+        DefaultApps.install()
         let w = BrowserWindowController(state: state)
         t = Profile.mark("launch: window", t)
         windows.append(w)
@@ -289,8 +290,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let aboutCredits: NSAttributedString = {
         let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
             + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt.\n"
-            + "Find Duplicates: ported from Strata Files, © 2026 Cristian Pufu, MIT licence.\n"
-            + "Contents/Resources/Strata-MIT.txt."
+            + "Blank PowerPoint file: from python-pptx, MIT licence, © 2013 Steve Canny (Contents/Resources/Templates/LICENSE.txt).\n"
+            + "The Git status, the path suggestions and Find Duplicates adapt code from Strata Files, MIT licence, © 2026 Cristian Pufu "
+            + "(Contents/Resources/Strata-MIT.txt)."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),
@@ -701,12 +703,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSMenuItem(title: "Hide Filee", action: #selector(NSApplication.hide(_:)), keyEquivalent: ""),
             NSMenuItem(title: "Quit Filee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
         ])
+        // New ▾'s list, templates included: filled when it opens.
+        let newItem = NSMenuItem(title: "New", action: nil, keyEquivalent: "")
+        newItem.submenu = NSMenu(title: "New")
+        newItem.submenu?.delegate = NewMenu.shared
         menu("File", [
             cmd("New Window", "newWindow"), cmd("New Tab", "newTab"), cmd("New Folder", "newFolder"),
-            cmd("New Folder with Selection", "newFolderWithSelection"), cmd("New Text File", "newFile"), sep(),
+            cmd("New Folder with Selection", "newFolderWithSelection"), cmd("New Text File", "newFile"), newItem, sep(),
             cmd("Open", "open"), cmd("Open With…", "openWith"), cmd("Quick Look", "quickLook"), cmd("Get Info", "info"),
             ShareMenu.item(for: []), cmd("Download Now", "cloudDownload"), cmd("Remove Download", "cloudRemoveDownload"), sep(),
-            cmd("Rename…", "rename"), cmd("Batch Rename…", "batchRename"), cmd("Add Today's Date (YYMMDD-)", "prefixToday"), cmd("Slugify Names", "slugifyNames"), cmd("Duplicate", "duplicate"), cmd("Make Symbolic Link", "makeSymlink"),
+            cmd("Rename…", "rename"), cmd("Batch Rename…", "batchRename"), cmd("Add Today's Date (YYMMDD-)", "prefixToday"), cmd("Slugify Names", "slugifyNames"), cmd("Duplicate", "duplicate"), cmd("Hide File", "hideItems"), cmd("Make Symbolic Link", "makeSymlink"),
             cmd("Compress to Zip", "compress"), cmd("Extract Zip Here", "extract"), sep(),
             cmd("Move to Trash", "trash"), cmd("Delete Immediately…", "deleteNow"), cmd("Empty Trash…", "emptyTrash"), cmd("Eject", "eject"), sep(),
             cmd("Close Tab", "closeTab"),
@@ -932,6 +938,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Edit > Copy to Lisbon Offsite: the folder in the other pane, as it is when the menu opens.
                 item.title = w.otherPaneTitle(info[0])
                 item.toolTip = w.otherPaneTip
+            case "hideItems", "showItems":
+                // File > Hide File: Show File on a hidden one, grey when neither can do anything.
+                let choice = w.activePane.hasSelection ? FileOps.hideChoice(w.activePane.selectedItems) : nil
+                item.title = choice?.title ?? "Hide File"
+                item.representedObject = [choice?.hide == false ? "showItems" : "hideItems"]
+                if choice == nil { return false }
             case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar",
                  "comparePanes", "compareDifferencesOnly":
                 item.state = w.isOn(info[0]) ? .on : .off

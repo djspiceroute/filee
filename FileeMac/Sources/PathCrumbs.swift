@@ -55,6 +55,9 @@ final class PathCrumbs: NSView {
         // Views don't clip since macOS 14: a current folder wider than the room drew over the pane's count.
         clipsToBounds = true
         registerForDraggedTypes([.fileURL])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.toolbar)
+        setAccessibilityLabel("Path")
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -154,6 +157,15 @@ final class PathCrumbs: NSView {
         // Still too wide (a large zoom, a narrow pane): the root keeps its icon and drops its name; its tooltip has the path.
         if total(fold) > bounds.width, shown.count > 1, shown[0].symbol != nil {
             shown[0] = Crumb(title: "", path: shown[0].path, symbol: shown[0].symbol)
+        }
+        func need() -> CGFloat {
+            shown.indices.reduce(separatorWidth * CGFloat(shown.count - 1)) { $0 + width(shown[$1], current: $1 == shown.count - 1) }
+        }
+        // Still: the root goes behind "…" too, then "…" goes. The current folder's name is the last to be cut.
+        if need() > bounds.width, shown.count > 1, let last = all.last {
+            folded = Array(all.dropLast())
+            shown = [ellipsis, last]
+            if need() > bounds.width { shown = [last] }
         }
         var x: CGFloat = 0
         for i in shown.indices {
@@ -421,6 +433,30 @@ final class PathCrumbs: NSView {
         }
         guard let i = dropIndex, let folder = shown[i].path else { return false }
         return onDrop?(dragged, folder, dragOperation(info, into: folder, urls: dragged) == .copy) ?? false
+    }
+
+    // MARK: VoiceOver and Full Keyboard Access
+
+    private lazy var drawn = DrawnControls(self)
+
+    /// The path is drawn, not views: each folder, and the "›" menu after it, as a button to read and press.
+    override func accessibilityChildren() -> [Any]? {
+        layoutSubtreeIfNeeded()
+        var out: [DrawnControls.Item] = []
+        for (i, c) in shown.enumerated() {
+            let current = i == shown.count - 1
+            // The root drops its name when the path is long; its folder still has one.
+            let name = c.path == nil ? "Folders that don't fit" : c.title.isEmpty ? all.first?.title ?? "" : c.title
+            let press = { [weak self] in _ = self?.click(at: NSPoint(x: c.rect.midX, y: c.rect.midY)) }
+            out.append(.init(id: c.path ?? "…", label: name, help: current ? "Type or paste a path to go to" : c.path.map { "Go to " + $0 },
+                             role: c.path == nil ? .menuButton : .button, selected: current, rect: c.rect, press: press))
+            if menusOn, c.path != nil, !current || trailFits {
+                out.append(.init(id: "in:" + (c.path ?? ""), label: "Folders inside \(name)", role: .menuButton, rect: separatorRect(i)) { [weak self] in
+                    self?.showChildren(of: i)
+                })
+            }
+        }
+        return drawn.elements(out)
     }
 
     // MARK: QA

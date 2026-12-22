@@ -6,6 +6,8 @@ final class Toast: FlippedView {
     let title = label("", size: .message, weight: .bold, color: .white)
     let detail = label("", size: .body, color: .white)
     private(set) var isError = false
+    /// White text reads on it in Light and Dark (the dark mode's brighter red is 3.3:1).
+    private static let errorFill = NSColor(hex: "#d70015")
     /// "Undo" after an operation that can be undone: the only part of the pill that takes a click.
     private let actionButton = NSButton(title: "", target: nil, action: nil)
     private var action: (() -> Void)?
@@ -89,9 +91,18 @@ final class Toast: FlippedView {
             isHidden = false
             Theme.animate(.feedback) { animator().alphaValue = 1 }
         }
+        announce()
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 6 : actionButton.isHidden ? 2.5 : 5), execute: work)
+    }
+
+    /// The pill comes and goes by itself: VoiceOver reads it out, an error at once.
+    private func announce() {
+        guard let window else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: (isError ? NSAccessibilityPriorityLevel.high : .medium).rawValue,
+        ])
     }
 
     /// The undo steps changed: an Undo whose step is no longer the next one goes (a copy that ended meanwhile, ⌘Z).
@@ -121,13 +132,13 @@ final class Toast: FlippedView {
     /// Inverted colours: black pill in light mode, white pill in dark mode, red for errors (never the accent).
     func applyColours() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = (isError ? Theme.danger : Theme.fg).cgColor
+            layer?.backgroundColor = (isError ? Self.errorFill : Theme.fg).cgColor
         }
         let ink = isError ? NSColor.white : Theme.bg
         title.textColor = ink
-        detail.textColor = ink.withAlphaComponent(0.75)
+        detail.textColor = isError ? ink : ink.withAlphaComponent(0.75)
         actionButton.attributedTitle = NSAttributedString(string: actionButton.title, attributes: [
-            .font: Theme.ui(.control, weight: .bold), .foregroundColor: isError ? NSColor.white : Theme.accent,
+            .font: Theme.ui(.control, weight: .bold), .foregroundColor: ink,
             .underlineStyle: NSUnderlineStyle.single.rawValue,
         ])
     }

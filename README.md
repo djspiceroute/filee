@@ -5,7 +5,7 @@
 <h1>Filee</h1>
 
 <p><strong>A fast, native file manager for macOS, built for the mouse as much as the keyboard.</strong><br>
-2 panes, a clickable path, a full right-click menu, a transfer queue that survives a crash, and no third-party code.</p>
+2 panes, a clickable path, a full right-click menu, a transfer queue that survives a crash, and no third-party packages.</p>
 
 <p>
 <img src="https://img.shields.io/badge/macOS-26%2B-111111?logo=apple&logoColor=white" alt="macOS 26 or later">
@@ -47,7 +47,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 `benchmark.py` measured these numbers on an Apple M2 Pro running macOS 27.2.1, opening each app on folders of 10,000 files and reading the screen with OCR to find the moment the first files show. It never touches the apps it measures. To measure on your Mac, run `python3 benchmark.py`.
 
 - Filee reads folders with `getattrlistbulk`, copies with `copyfile` (an instant clone on APFS) and draws with AppKit.
-- No third-party code, no telemetry. It only uses the network when you connect to a server.
+- No third-party packages, no telemetry. It only uses the network when you connect to a server.
 - It never deletes a file for good unless you ask it to: files go to the Trash, and a move removes its original only once the copy is whole.
 
 ## Features
@@ -56,7 +56,8 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 - **2 panes, each with its own tabs, history and view.** Drag the divider to resize them (a double-click makes them equal), Swap Panes exchanges them, and a 1-pane layout is a click away.
 - **4 views, remembered per folder:** a tree list that expands folders in place, Miller columns, thumbnails from 64 to 384 px, and the **Size Browser**, which shows where the space in a folder went, largest first, computed in the background.
-- **A path you can click and drop on.** Each folder in the path is a button, its ▾ lists the folders beside it, a right-click gives its menu, and a file dropped on it moves or copies there. A click on the path turns it into a text field for a paste, with Tab completion.
+- **A path you can click and drop on.** Each folder in the path is a button, its ▾ lists the folders beside it, a right-click gives its menu, and a file dropped on it moves or copies there. A click on the path turns it into a text field for a paste, which suggests folders as you type, recent ones first.
+- **Git at a glance:** inside a repository the path bar shows the branch, and changed files carry a small tag (M, A, U). Read only, worked out in the background, with a switch in Settings.
 - **The drive bar** above each pane lists every mounted drive: a click goes back to the last folder you used on it, a drop copies onto it, ⏏ ejects it.
 - **Sort per folder:** each folder keeps its own sort, Downloads opens newest first, and Sort By says where a folder's sort comes from.
 - **Group By** in the list: by kind, date modified, size or Finder tag, under headers you can fold.
@@ -64,6 +65,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 - **Workspaces:** save both panes' tabs, views and layout under a name and open them again from the sidebar or the Window menu. Folders that moved or disks that aren't connected keep their tabs and say why.
 - **Side preview:** a live Quick Look of the selected file with its kind, size, dates, dimensions, type and permissions.
 - **Get Info** (⌘I): size and size on disk, dates, kind, where a download came from, tags, permissions you can change (with Undo), and SHA-256, SHA-1 and MD5 checksums that you can match against the clipboard.
+- **Change details from the preview:** Finder tags, the comment, the default app and permissions, each with Undo.
 - **New today:** a dot marks every file added to its folder today.
 
 ### Find
@@ -76,9 +78,9 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 ### Work with files
 
-- **A right-click menu for everything:** Open With, Copy Path, New (folder, text file, blank Word or Excel document), Share, Copy to the other pane, Stage in Drop Stack, and an icon on every item.
+- **A right-click menu for everything:** Open With, Copy Path, New (folder, text file, blank Word, Excel or PowerPoint file, your own templates, any extension), Hide or Show File, Share, Copy to the other pane, Stage in Drop Stack, and an icon on every item.
 - **Quick Actions by file type:** shrink or combine PDFs, convert, resize or remove the location from photos, and make a video smaller (1080p, 720p or 480p, with the estimated size). Only the actions that work on every selected file show.
-- **A transfer queue:** 1 copy per disk at a time, copies to other disks alongside, with Pause, Resume, Move Up, Pause All, and a History tab that can Retry only what failed.
+- **A transfer queue:** 1 copy per disk at a time, copies to other disks alongside, with Pause, Resume, Move Up, Pause All, and a History tab that can Retry only what failed. An icon in the menu bar shows the progress while Filee is hidden.
 - **A name-clash sheet** that shows both items side by side, with Skip, Keep Both, Keep Newer, Replace, and Merge for 2 folders.
 - **Copy verification** (optional): a move to another disk is checked by checksum before the original goes.
 - **Crash recovery:** if Filee quits mid-copy, the next launch shows what stopped and offers Resume or Remove Partial Copy. Quit and eject wait for running copies, or cancel them cleanly.
@@ -252,7 +254,8 @@ python3 qa.py --only queue    # 1 suite (see CLAUDE.md for the list)
 
 - **Original project:** [Filee](https://github.com/ndeville/filee) by Nicolas Deville, who wrote the core this fork builds on. [The story behind Filee](https://notes.nicolasdeville.com/nicai/filee/) is his.
 - **Icons:** [Phosphor](https://phosphoricons.com) 2.1.1, MIT licence, in [LICENSES/Phosphor-MIT.txt](LICENSES/Phosphor-MIT.txt).
-- **Find Duplicates:** ported from Strata Files by Cristian Pufu, © 2026, MIT licence, in [LICENSES/Strata-MIT.txt](LICENSES/Strata-MIT.txt).
+- **Blank PowerPoint file:** from [python-pptx](https://github.com/scanny/python-pptx), MIT licence, in [LICENSES/python-pptx-MIT.txt](LICENSES/python-pptx-MIT.txt).
+- **Git status, path suggestions and Find Duplicates:** adapted from [Strata Files](https://github.com/cristipufu/strata-files) by Cristian Pufu, MIT licence, in [LICENSES/Strata-MIT.txt](LICENSES/Strata-MIT.txt).
 - **Licence:** MIT. Copyright © 2026 Nicolas Deville, and the contributors to this fork. See [LICENSE](LICENSE).
 
 Filee is not affiliated with Apple, Google, Dropbox, Microsoft or Proton. Their names appear only to say which cloud folders Filee can show.

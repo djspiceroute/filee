@@ -145,6 +145,8 @@ final class RowHover: NSResponder {
         guard let table, let pointer else { return nil }
         let p = table.convert(pointer, from: nil)
         guard table.visibleRect.contains(p) else { return nil }
+        // The path field's suggestions lie over the rows.
+        if PathSuggestions.covers(pointer, table) { return nil }
         // The column titles lie over the rows that scrolled up.
         if let header = table.headerView, header.window != nil, header.visibleRect.contains(header.convert(pointer, from: nil)) { return nil }
         let r = table.row(at: p)

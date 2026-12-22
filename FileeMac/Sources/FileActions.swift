@@ -167,7 +167,7 @@ final class ConnectSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         if !recents.isEmpty {
             let label = NSTextField(labelWithString: "Recent")
             label.font = Theme.system(.caption, weight: .semibold)
-            label.textColor = .secondaryLabelColor
+            label.textColor = Theme.muted
             let table = NSTableView()
             table.headerView = nil
             table.rowHeight = 22
@@ -208,6 +208,7 @@ final class ConnectSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             let c = NSTableCellView()
             c.identifier = id
             let icon = NSImageView()
+            icon.skippedByVoiceOver()
             let text = NSTextField(labelWithString: "")
             text.lineBreakMode = .byTruncatingMiddle
             for v in [icon, text] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; c.addSubview(v) }

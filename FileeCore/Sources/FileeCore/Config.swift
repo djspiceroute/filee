@@ -52,6 +52,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Drag a file over a folder, hover: the folder opens. Follows the system's own Accessibility
     /// spring-loading delay — Filee has no delay of its own to set.
     public var springLoadedFolders: Bool
+    /// Thumbnails and the side preview for files on network drives. Off: a large image can hold a slow drive for minutes, so
+    /// they show their type's icon, and the preview has a button for 1 file at a time.
+    public var networkPreviews: Bool
     /// What to do on a name conflict without asking. `nil` = always ask (today's only behavior).
     public var defaultConflictChoice: ConflictChoice?
     /// File sizes in base-1000 units ("1 GB" = 1000 MB) instead of base-2 ("1 GB" = 1024 MB).
@@ -116,6 +119,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var emptyFolderHelp: Bool
     /// 3 dots in the middle of the line between the 2 panes: it can be dragged (↔), a double-click splits 50/50.
     public var dividerGrip: Bool
+    /// Git (SPEC 3.9): the branch in the path bar and a small tag on changed files. Read only, in the background.
+    public var gitStatus: Bool
     /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
     public var iconSet: String
     /// Phosphor's weight: "auto" (default: Bold at 16 points and below, Regular above), "regular" or "bold".
@@ -162,6 +167,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var transferQueue: Bool
     /// Window > Transfers keeps the last 100 transfers in a History tab, with Retry (`run/transfer-history.json`).
     public var transferHistory: Bool
+    /// While copies and moves run, an icon in the menu bar with their progress, Pause, Cancel and Show in Filee.
+    public var menuBarTransfers: Bool
     /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
@@ -212,6 +219,7 @@ public struct Settings: Codable, Equatable, Sendable {
         quitFinderOnLaunch = false
         revealInNewTab = false
         springLoadedFolders = false
+        networkPreviews = false
         defaultConflictChoice = nil
         sizeUnitBase1000 = false
         hideSingleTabBar = false
@@ -240,6 +248,7 @@ public struct Settings: Codable, Equatable, Sendable {
         calmMotion = true
         emptyFolderHelp = true
         dividerGrip = true
+        gitStatus = true
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
@@ -255,6 +264,7 @@ public struct Settings: Codable, Equatable, Sendable {
         clashSheetDetails = true
         transferQueue = true
         transferHistory = true
+        menuBarTransfers = true
         driveBar = true
         pathFolderMenus = true
         sidebarLocations = true
@@ -293,6 +303,7 @@ public struct Settings: Codable, Equatable, Sendable {
         quitFinderOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .quitFinderOnLaunch) ?? d.quitFinderOnLaunch
         revealInNewTab = try c.decodeIfPresent(Bool.self, forKey: .revealInNewTab) ?? d.revealInNewTab
         springLoadedFolders = try c.decodeIfPresent(Bool.self, forKey: .springLoadedFolders) ?? d.springLoadedFolders
+        networkPreviews = try c.decodeIfPresent(Bool.self, forKey: .networkPreviews) ?? d.networkPreviews
         // A misspelled value here (hand-edited settings.json) falls back to "always ask" rather than
         // failing the whole file's decode — every other field still needs to come through.
         defaultConflictChoice = (try? c.decodeIfPresent(ConflictChoice.self, forKey: .defaultConflictChoice))?.flatMap { $0 } ?? d.defaultConflictChoice
@@ -324,6 +335,7 @@ public struct Settings: Codable, Equatable, Sendable {
         calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
         emptyFolderHelp = try c.decodeIfPresent(Bool.self, forKey: .emptyFolderHelp) ?? d.emptyFolderHelp
         dividerGrip = try c.decodeIfPresent(Bool.self, forKey: .dividerGrip) ?? d.dividerGrip
+        gitStatus = try c.decodeIfPresent(Bool.self, forKey: .gitStatus) ?? d.gitStatus
         iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
@@ -341,6 +353,7 @@ public struct Settings: Codable, Equatable, Sendable {
         clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
         transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
         transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
+        menuBarTransfers = try c.decodeIfPresent(Bool.self, forKey: .menuBarTransfers) ?? d.menuBarTransfers
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
         pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations
@@ -373,9 +386,11 @@ public struct Settings: Codable, Equatable, Sendable {
         // sortBy: the sort of folders without their own, a key (name, kind, ext, size, modified, added, created, items) and
         // ascending or descending. folderSorts: folder path -> sort, e.g. "~/Downloads": "added descending". A header click
         // or View > Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browser).
+        // networkPreviews: thumbnails and the side preview for files on network drives (Settings > Browser).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
+        // gitStatus (the Git branch in the path bar, a tag on changed files): Settings > Panes.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
@@ -549,6 +564,8 @@ public final class ConfigStore: @unchecked Sendable {
     public var keybindingsURL: URL { home.appendingPathComponent("keybindings.json") }
     public var actionsURL: URL { home.appendingPathComponent("actions.json") }
     public var stateURL: URL { home.appendingPathComponent("state.json") }
+    /// The person's own templates: each shows in New ▾ (SPEC 5.5).
+    public var templatesURL: URL { home.appendingPathComponent("templates") }
     public var logsURL: URL { home.appendingPathComponent("logs") }
     /// Running copies and moves, for recovery after a crash (SPEC 5.6).
     public var journalURL: URL { home.appendingPathComponent("run/journal") }

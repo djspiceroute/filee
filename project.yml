@@ -26,8 +26,6 @@ targets:
     type: application
     platform: macOS
     sources:
-      - path: LICENSES/Strata-MIT.txt
-        buildPhase: resources
       - path: FileeMac/Sources
       - path: FileeMac/Resources/AppIcon.icon
         buildPhase: resources
@@ -39,6 +37,8 @@ targets:
         buildPhase: resources
       - path: FileeMac/Resources/TypeIcons
         type: folder
+        buildPhase: resources
+      - path: LICENSES/Strata-MIT.txt
         buildPhase: resources
     dependencies:
       - package: FileeCore
@@ -62,7 +62,7 @@ targets:
         NSHighResolutionCapable: true
         NSPrincipalClass: Filee.FileeApplication
         NSSupportsAutomaticTermination: false
-        NSAppleEventsUsageDescription: Filee asks Finder to empty the Trash and to reveal files.
+        NSAppleEventsUsageDescription: Filee asks Finder to empty the Trash, to reveal files and to save file comments.
         NSDesktopFolderUsageDescription: Filee lists the folders you open.
         NSDocumentsFolderUsageDescription: Filee lists the folders you open.
         NSDownloadsFolderUsageDescription: Filee lists the folders you open.

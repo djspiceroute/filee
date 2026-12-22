@@ -18,6 +18,10 @@ this file is the human-readable summary of it.
   tooltip. "(folder walk)" is now "Including subfolders".
 - **Preview details in tidy rows**: labels and values line up, and the type
   ID, permissions, exact dates and inode fold away under Technical details.
+- **A tab's close button has its own space**: the name ends before the ×, at
+  every zoom level. A long name is cut with "…" instead of running under it.
+- **Command palette**: a plain **Copy** command, and a height that fits the
+  results instead of a half-empty box.
 - **One small set of design rules**: every view now takes its spacing (4, 8,
   12, 16, 24), text (11, 12, 13, 14, 16), corners (4, 6, 10) and animation
   times from `Design.swift`, so text sizes and margins line up across the

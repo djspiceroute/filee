@@ -253,6 +253,91 @@ def design_suite(fx: dict) -> list:
     return steps
 
 
+def tabs_suite(fx: dict) -> list:
+    """A tab's × has its own room: at every zoom level the name ends before it, measured on the drawn tabs with the × showing
+    on all of them, few tabs (whole names) and many (names cut with "…")."""
+    A, B = fx["A"], fx["B"]
+
+    def tab(path: str) -> list:
+        return [{"op": "key", "keys": "cmd+t"}, {"op": "navigate", "pane": 0, "path": path}]
+
+    def every_zoom(what: str) -> list:
+        steps = [{"op": "key", "keys": "cmd+0"}]
+        steps += [{"op": "key", "keys": "cmd+-"}] * 4  # Theme.zoomRange: 4 steps down, 8 up
+        steps += [{"op": "tabClose", "label": f"{what}, the smallest size: the × is clear of every name"}]
+        for n in range(1, 13):
+            steps += [{"op": "key", "keys": "cmd+="}, {"op": "tabClose", "label": f"{what}, {n} zoom steps up"}]
+        return steps + [{"op": "key", "keys": "cmd+0"}]
+
+    steps = [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        *tab(A + "/sub"),
+        {"op": "expect", "label": "2 tabs", "tabs": 2},
+        *every_zoom("2 tabs"),
+    ]
+    for theme in ("light", "dark"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True},
+                  {"op": "tabClose", "label": f"2 tabs, {theme}", "screenshot": f"tabs-{theme}"}]
+    for p in (A + "/sub/deeper", fx["big"], fx["pics"], fx.get("branded", "")):
+        steps += tab(p)
+    steps += [{"op": "expect", "label": "6 tabs, their names cut", "tabs": 6}, *every_zoom("6 tabs")]
+    for theme in ("light", "dark"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True},
+                  {"op": "tabClose", "label": f"6 tabs, {theme}", "screenshot": f"tabs-many-{theme}"}]
+    for theme in ("dark", "light"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True}, *[{"op": "key", "keys": "cmd+="}] * 8,
+                  {"op": "tabClose", "label": f"6 tabs at the largest size, {theme}", "screenshot": f"tabs-largest-{theme}"},
+                  {"op": "key", "keys": "cmd+0"}]
+    return steps + [
+        {"op": "tab", "tab": 5, "action": "close", "label": "a click on a tab's ×"},
+        {"op": "expect", "label": "closes that tab", "tabs": 5},
+        {"op": "tab", "tab": 4, "action": "menu", "pick": "Close Tab", "label": "right-click > Close Tab"},
+        {"op": "expect", "label": "closes it too", "tabs": 4},
+        {"op": "key", "keys": "cmd+w"},
+        {"op": "expect", "label": "and so does ⌘W", "tabs": 3},
+    ]
+
+
+def palette_suite(fx: dict) -> list:
+    """The command palette: a plain Copy, and a height that fits its results while the field stays where it is."""
+    A = fx["A"]
+    steps = [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "edit", "action": "clear"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "paletteOpen", "text": ""},
+        {"op": "paletteList", "label": "every command: a full list that scrolls", "countAtLeast": 13, "fits": True},
+        {"op": "paletteList", "text": "copy", "label": "“copy” finds the plain Copy first, with its key", "first": "Copy", "key": "⌘C",
+         "fits": True, "sameTop": True},
+        {"op": "paletteKey", "keys": "enter"},
+        {"op": "expect", "label": "Enter copies the selected file, and the palette closes", "palette": False, "clipboard": A + "/alpha.txt"},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "paletteOpen", "text": "copy"},
+        {"op": "paletteKey", "keys": "enter"},
+        {"op": "expect", "label": "Copy with nothing selected leaves the clipboard alone", "clipboard": A + "/alpha.txt"},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "contextPick", "pick": "Copy", "label": "right-click > Copy"},
+        {"op": "expect", "label": "copies too", "clipboard": A + "/beta.md"},
+        {"op": "paletteOpen", "text": ""},
+        {"op": "paletteList", "label": "opened again: the full list"},
+        {"op": "paletteList", "text": "calculate folder sizes", "label": "1 result: 1 row high, the field hasn't moved", "count": 1,
+         "fits": True, "sameTop": True},
+        {"op": "paletteList", "text": "zzqxj", "label": "no result: only the field", "count": 0, "fits": True, "sameTop": True},
+        {"op": "paletteList", "text": "zoom", "label": "and back to a few", "countAtLeast": 3, "fits": True, "sameTop": True},
+        {"op": "paletteList", "text": "", "label": "cleared: the full list again", "countAtLeast": 13, "fits": True, "sameTop": True},
+        {"op": "paletteClose"},
+    ]
+    for theme in ("light", "dark"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True}, {"op": "paletteOpen", "text": ""},
+                  *[{"op": "paletteList", "text": text, "fits": True, "label": f"{name}, {theme}", "screenshot": f"palette-{name}-{theme}"}
+                    for name, text in (("full", ""), ("copy", "copy"), ("few", "zoom"), ("none", "zzqxj"))],
+                  {"op": "paletteClose"}]
+    return steps
+
+
 def undo_suite(fx: dict) -> list:
     """Undo belongs to its own message: a copy's is on its row, a message about something else never offers it, and it
     goes once it would undo another step. A row shows its Undo for 5 s: no slow step between a copy and its checks."""
@@ -2936,6 +3021,8 @@ def suites(fx: dict) -> dict:
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
         "design": design_suite(fx),
+        "tabs": tabs_suite(fx),
+        "palette": palette_suite(fx),
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
     }

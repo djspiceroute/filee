@@ -6,7 +6,8 @@
     "The build, the unit tests, the release script and the `always` suites run for every code change."
   ],
   "full": ["browse", "filter", "ops", "rename", "sizes", "ux", "settings", "search", "budgets", "recovery", "queue", "clash",
-           "verify", "quick", "cli", "appicon", "cloud", "info", "compare", "workspaces", "sorts", "menuicons", "undo", "preview", "design"],
+           "verify", "quick", "cli", "appicon", "cloud", "info", "compare", "workspaces", "sorts", "menuicons", "undo", "preview", "design",
+           "tabs", "palette"],
   "always": ["filter", "budgets"],
   "mac_only": ["colours", "panes", "zip", "icons", "topbar", "actions", "menus", "macos27", "macos27-fallback", "navigation",
                "select", "groups", "access", "worst"],
@@ -77,7 +78,7 @@
     "FileeMac/Sources/InfoPanel.swift": ["info", "settings", "browse", "ux", "macos27"],
     "FileeMac/Sources/LiveState.swift": ["cli", "browse", "queue"],
     "FileeMac/Sources/MenuImages.swift": ["menuicons", "quick", "menus", "macos27", "macos27-fallback"],
-    "FileeMac/Sources/Palette.swift": ["browse", "actions"],
+    "FileeMac/Sources/Palette.swift": ["palette", "browse", "actions", "design"],
     "FileeMac/Sources/PathCrumbs.swift": ["browse", "ux", "ops", "navigation"],
     "FileeMac/Sources/PreviewPane.swift": ["preview", "ux", "settings", "workspaces", "topbar", "macos27"],
     "FileeMac/Sources/QuickActionsMenu.swift": ["quick", "menuicons"],

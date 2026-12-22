@@ -15,6 +15,8 @@ final class QAHarness {
     private var failures = 0
     /// An eject that `ejectAsk` asked about would have gone ahead (SPEC 5.6).
     private var qaEjected = false
+    /// The command palette's top edge at the last paletteList step.
+    private var paletteTop: CGFloat = 0
 
     static func startIfRequested() {
         let env = ProcessInfo.processInfo.environment
@@ -1226,6 +1228,48 @@ final class QAHarness {
             wc.showPalette()
             wc.palette?.qaType(step["text"] as? String ?? "")
             record(step, ok: wc.palette?.qaPanel.isVisible ?? false)
+            done()
+
+        case "paletteList":
+            // The open palette's results after typing "text" (left alone without it): "first" (title) and its "key", "count",
+            // "countAtLeast", the height ("fits": true) and the top edge ("sameTop": as at the last paletteList step).
+            // "screenshot": a picture of the panel.
+            guard let pal = wc.palette, pal.isVisible else {
+                record(step, ok: false)
+                done()
+                return
+            }
+            if let t = step["text"] as? String { pal.qaType(t) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                let titles = pal.qaTitles
+                var ok = true
+                if let f = step["first"] as? String { ok = ok && titles.first == f }
+                if let k = step["key"] as? String { ok = ok && pal.qaDetails.first == k }
+                if let n = step["count"] as? Int { ok = ok && titles.count == n }
+                if let n = step["countAtLeast"] as? Int { ok = ok && titles.count >= n }
+                if step["fits"] as? Bool == true { ok = ok && pal.qaFits }
+                if step["sameTop"] as? Bool == true { ok = ok && abs(pal.qaTop - self.paletteTop) < 0.5 }
+                self.paletteTop = pal.qaTop
+                if let name = step["screenshot"] as? String { self.screenshot(name, of: pal.contentView) }
+                self.record(step, ok: ok, ["first": titles.first ?? "", "results": titles.count, "height": Double(pal.qaHeight), "top": Double(pal.qaTop)])
+                done()
+            }
+
+        case "tabClose":
+            // Every tab's × against its name, measured on the drawn tabs: at least "gap" points between them (default 4).
+            // "screenshot": a picture of the window with the × showing on every tab.
+            let p = pane(step)
+            p.container.layoutSubtreeIfNeeded()
+            let gaps = p.tabStrip.qaCloseGaps()
+            let least = step["gap"] as? Double ?? 4
+            let ok = !gaps.isEmpty && gaps.allSatisfy { $0.map { Double($0) >= least } ?? false }
+            if let name = step["screenshot"] as? String {
+                p.tabStrip.qaHoverAll(true)
+                p.container.layoutSubtreeIfNeeded()
+                screenshot(name)
+                p.tabStrip.qaHoverAll(false)
+            }
+            record(step, ok: ok, ["gaps": gaps.map { Double($0 ?? -999) }, "fontSize": Double(Theme.listSize)])
             done()
 
         case "paletteClose":

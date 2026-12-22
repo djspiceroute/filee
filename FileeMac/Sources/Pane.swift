@@ -88,6 +88,16 @@ final class TabStrip: FlippedView {
         return f.minX >= -0.5 && f.maxX <= clip.bounds.width + 0.5
     }
 
+    /// For QA: each tab's gap between its name and its ×, with the × showing on every tab.
+    func qaCloseGaps() -> [CGFloat?] {
+        layoutSubtreeIfNeeded()
+        buttons.forEach { $0.qaHover(true) }
+        defer { buttons.forEach { $0.qaHover(false) } }
+        return buttons.map { $0.qaCloseGap() }
+    }
+    /// For QA: a picture shows the × on every tab, as under the mouse.
+    func qaHoverAll(_ on: Bool) { buttons.forEach { $0.qaHover(on) } }
+
     @objc private func clicked(_ b: NSButton) {
         if NSEvent.modifierFlags.contains(.option) || NSApp.currentEvent?.buttonNumber == 2 { onClose?(b.tag) } else { onSelect?(b.tag) }
     }
@@ -173,9 +183,12 @@ final class TabStrip: FlippedView {
             let isActive = i == active
             // Location colours: the active tab is a plain tab on the tinted row, as a sheet in front of its colour.
             b.layer?.backgroundColor = (isActive ? (paneTint == nil ? Theme.surface2 : Theme.bg) : NSColor.clear).cgColor
+            let para = NSMutableParagraphStyle()
+            para.lineBreakMode = .byTruncatingTail
             b.attributedTitle = NSAttributedString(string: t, attributes: [
                 .font: Theme.listFont(bold: isActive),
                 .foregroundColor: isActive ? Theme.fg : Theme.muted,
+                .paragraphStyle: para,
             ])
             let where_ = paths.indices.contains(i) ? paths[i].abbreviatingHome : t
             b.toolTip = "\(where_)\nClick: show. Drag: move the tab. Right-click: more. Drop files: move or copy them here."
@@ -187,7 +200,8 @@ final class TabStrip: FlippedView {
 
     override func layout() {
         super.layout()
-        // A margin around each tab and its name: 8 px from the pane's edge, 4 px above and below, 16 px each side of the name.
+        // A margin around each tab and its name: 8 px from the pane's edge, 4 px above and below, and what `TabButton` keeps
+        // around its name (the × has its own room there, shown or not, so a tab never changes width under the mouse).
         let h = bounds.height
         let p = (h * 0.7).rounded(), edge = Theme.Space.s, gap = Theme.Space.xs
         // Tabs shrink to share the room before any hides behind the chevron: the room is what's left after the 8 px
@@ -195,8 +209,10 @@ final class TabStrip: FlippedView {
         // so 4 shrunk tabs overflowed by a few px once the larger type filter (PR 22) narrowed the strip (worst suite).
         let n = CGFloat(max(1, buttons.count))
         let reserve = edge + edge + p + gap + gap * (n - 1)
-        let maxW = max(60, min(Theme.listSize * 15, ((bounds.width - reserve) / n).rounded(.down)))
-        let widths = buttons.map { min(maxW, $0.intrinsicContentSize.width + 2 * Theme.Space.l + ($0.closable ? 14 : 0)) }
+        // At the least, 2 letters' width of the name shows, at any zoom.
+        let minW = (buttons.first?.margins ?? 0) + 2 * Theme.listSize
+        let maxW = max(minW, min(Theme.listSize * 15, ((bounds.width - reserve) / n).rounded(.down)))
+        let widths = buttons.map { min(maxW, $0.fullWidth) }
         let total = widths.reduce(0, +) + gap * CGFloat(max(0, widths.count - 1))
         if bounds.width != lastWidth { revealActive = true; lastWidth = bounds.width }
         // Without overflow the + follows the last tab; with it, the + and the chevron hold the trailing edge.
@@ -236,12 +252,38 @@ final class TabStrip: FlippedView {
 /// a right-click opens its menu, and files dropped on it go into its folder (hovering a moment shows the tab).
 final class TabButton: NSButton {
     weak var strip: TabStrip?
-    var closable = false { didSet { updateClose() } }
+    var closable = false { didSet { updateClose(); needsDisplay = true } }
     var isActiveTab = false { didSet { updateClose() } }
     private var hovering = false { didSet { updateClose() } }
     /// Made the first time the × shows (a strip rebuilds every tab's button on each change).
     private var closeButton: NSButton?
     private var springTimer: Timer?
+    private static let closeSize: CGFloat = 14
+
+    override class var cellClass: AnyClass? {
+        get { TabCell.self }
+        set {}
+    }
+
+    /// The width that shows the whole name.
+    var fullWidth: CGFloat { attributedTitle.size().width.rounded(.up) + margins }
+    /// What the tab keeps on both sides of its name.
+    var margins: CGFloat { Theme.Space.l + nameTrailing }
+
+    /// Right of the name: the ×'s own room when the tab can close, else the same margin as on the left.
+    private var nameTrailing: CGFloat { closable ? Theme.Space.s + Self.closeSize + Theme.Space.xs : Theme.Space.l }
+
+    /// Where the name is drawn: cut with "…" before the ×, never under it.
+    fileprivate func nameRect(in b: NSRect) -> NSRect {
+        let h = min(b.height, attributedTitle.size().height.rounded(.up))
+        return NSRect(x: b.minX + Theme.Space.l, y: b.minY + ((b.height - h) / 2).rounded(),
+                      width: max(0, b.width - Theme.Space.l - nameTrailing), height: h)
+    }
+
+    private var closeRect: NSRect {
+        NSRect(x: bounds.width - Theme.Space.xs - Self.closeSize, y: ((bounds.height - Self.closeSize) / 2).rounded(),
+               width: Self.closeSize, height: Self.closeSize)
+    }
 
     convenience init(tabTitle title: String, target: AnyObject?, action: Selector) {
         self.init(frame: .zero)
@@ -274,8 +316,37 @@ final class TabButton: NSButton {
 
     override func layout() {
         super.layout()
-        closeButton?.frame = NSRect(x: bounds.width - Theme.Space.xs - 14, y: (bounds.height - 14) / 2, width: 14, height: 14)
+        closeButton?.frame = closeRect
     }
+
+    /// For QA: the points between the last pixel the name draws and the ×, read from the drawn tab, not from the layout
+    /// above. Nil when the name draws nothing, or the × isn't inside the tab.
+    func qaCloseGap() -> CGFloat? {
+        layoutSubtreeIfNeeded()
+        guard closable, bounds.contains(closeRect), closeButton.map({ $0.frame == closeRect }) ?? true else { return nil }
+        let hidden = closeButton?.isHidden ?? true
+        closeButton?.isHidden = true
+        defer { closeButton?.isHidden = hidden }
+        guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        cacheDisplay(in: bounds, to: rep)
+        // The tab's own colour, from the middle of its height just inside the left edge: the name starts further in.
+        let scale = CGFloat(rep.pixelsWide) / bounds.width
+        guard let base = rep.colorAt(x: Int(4 * scale), y: rep.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else { return nil }
+        // Not the rows at the top and bottom, where the rounded corners are.
+        let inset = Int(5 * scale)
+        for x in stride(from: rep.pixelsWide - 1, through: 0, by: -1) {
+            for y in inset..<max(inset, rep.pixelsHigh - inset) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                let d = abs(c.redComponent - base.redComponent) + abs(c.greenComponent - base.greenComponent)
+                    + abs(c.blueComponent - base.blueComponent) + abs(c.alphaComponent - base.alphaComponent)
+                if d > 0.15 { return closeRect.minX - CGFloat(x + 1) / scale }
+            }
+        }
+        return nil
+    }
+
+    /// For QA: the × shows, as under the mouse.
+    func qaHover(_ on: Bool) { hovering = on }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -343,6 +414,14 @@ final class TabButton: NSButton {
         springTimer?.invalidate()
         springTimer = nil
         layer?.borderWidth = 0
+    }
+}
+
+/// Draws a tab's name in its own part of the tab. A plain button cell centres it over the whole width, under the ×.
+private final class TabCell: NSButtonCell {
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let tab = controlView as? TabButton else { return super.drawInterior(withFrame: cellFrame, in: controlView) }
+        attributedTitle.draw(in: tab.nameRect(in: tab.bounds))
     }
 }
 

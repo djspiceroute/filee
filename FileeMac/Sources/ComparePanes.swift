@@ -38,6 +38,7 @@ enum CompareMarks {
     static func symbol(_ m: PaneCompare.Mark) -> String? {
         switch m {
         case .same: return nil
+        case .notCompared: return "info.circle"
         case .onlyHere: return "plus.circle"
         case .newer: return "arrow.up.circle"
         case .older: return "arrow.down.circle"
@@ -48,7 +49,7 @@ enum CompareMarks {
     /// System colours: they follow Light and Dark by themselves.
     static func tint(_ m: PaneCompare.Mark) -> NSColor {
         switch m {
-        case .same: return .tertiaryLabelColor
+        case .same, .notCompared: return .tertiaryLabelColor
         case .onlyHere: return .systemGreen
         case .newer: return .systemOrange
         case .older: return .secondaryLabelColor
@@ -97,20 +98,28 @@ final class CompareBar: NSView {
     let background = ColorView(Theme.accentSoft)
     let stripe = ColorView(Theme.accent)
     let icon = NSImageView()
+    /// What differs, beside the buttons.
     let text = label("", size: 12, color: Theme.fg)
+    /// What doesn't: matching details, and the folders whose contents aren't compared. Under it, the bar's whole width.
+    let matches = label("", size: 11, color: Theme.muted)
     let selectButton = NSButton(title: "Select Differences", target: nil, action: nil)
     let onlyButton = NSButton(checkboxWithTitle: "Differences Only", target: nil, action: nil)
     let endButton = iconButton("xmark.circle.fill", tip: "End Compare", target: nil, action: #selector(CompareBar.clickEnd))
     var onSelect: (() -> Void)?
     var onOnly: ((Bool) -> Void)?
     var onEnd: (() -> Void)?
-    static let height: CGFloat = 30
+    private static let rowHeight: CGFloat = 30
+    /// 1 row, or 2 with matches to count.
+    var height: CGFloat { matches.stringValue.isEmpty ? Self.rowHeight : Self.rowHeight + 18 }
+    /// Both lines as 1, for VoiceOver and QA.
+    var summary: String { [text.stringValue, matches.stringValue].filter { !$0.isEmpty }.joined(separator: " · ") }
 
     init() {
         super.init(frame: .zero)
         icon.image = Icons.symbol("arrow.left.arrow.right")
         icon.contentTintColor = Theme.accent
         text.lineBreakMode = .byTruncatingTail
+        matches.lineBreakMode = .byTruncatingTail
         selectButton.bezelStyle = .rounded
         selectButton.controlSize = .small
         selectButton.font = Theme.ui(11)
@@ -121,9 +130,9 @@ final class CompareBar: NSView {
         onlyButton.font = Theme.ui(11)
         onlyButton.target = self
         onlyButton.action = #selector(clickOnly)
-        onlyButton.toolTip = "Hide what is the same in both panes"
+        onlyButton.toolTip = "Hide files with matching details, and folders both panes have"
         endButton.target = self
-        for v in [background, stripe, icon, text, selectButton, onlyButton, endButton] as [NSView] { addSubview(v) }
+        for v in [background, stripe, icon, text, matches, selectButton, onlyButton, endButton] as [NSView] { addSubview(v) }
         isHidden = true
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -132,12 +141,16 @@ final class CompareBar: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// `summary` nil: the panes can't be compared now, `note` says why.
-    func show(summary: String?, note: String?, differences: Int, differencesOnly: Bool) {
-        text.stringValue = summary ?? note ?? ""
-        text.textColor = summary == nil ? Theme.muted : Theme.fg
-        selectButton.isEnabled = summary != nil && differences > 0
-        onlyButton.isEnabled = summary != nil
+    /// `counts` nil: the panes can't be compared now, `note` says why.
+    func show(counts: PaneCompare.Counts?, note: String?, differencesOnly: Bool) {
+        text.stringValue = counts?.differenceSummary ?? note ?? ""
+        text.textColor = counts == nil ? Theme.muted : Theme.fg
+        matches.stringValue = counts?.matchSummary ?? ""
+        // A narrow pane cuts the lines: the tooltip has them whole.
+        toolTip = counts?.summary
+        setAccessibilityLabel("Compare Panes: " + summary)
+        selectButton.isEnabled = (counts?.differences ?? 0) > 0
+        onlyButton.isEnabled = counts != nil
         onlyButton.state = differencesOnly ? .on : .off
         needsLayout = true
     }
@@ -147,8 +160,9 @@ final class CompareBar: NSView {
         let b = bounds
         background.frame = b
         stripe.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)
-        icon.frame = NSRect(x: 10, y: (b.height - 16) / 2, width: 16, height: 16)
-        endButton.frame = NSRect(x: b.width - 26, y: (b.height - 18) / 2, width: 18, height: 18)
+        let row = Self.rowHeight
+        icon.frame = NSRect(x: 10, y: (row - 16) / 2, width: 16, height: 16)
+        endButton.frame = NSRect(x: b.width - 26, y: (row - 18) / 2, width: 18, height: 18)
         // Narrow pane: the checkbox goes first, then Select Differences; the counts always keep their room.
         var right = endButton.frame.minX - 6
         let onlyW = ceil(onlyButton.fittingSize.width), selW = ceil(selectButton.fittingSize.width) + 4
@@ -156,16 +170,19 @@ final class CompareBar: NSView {
         onlyButton.isHidden = right - onlyW - selW - 12 < 32 + textMin
         selectButton.isHidden = right - selW - 6 < 32 + textMin
         if !onlyButton.isHidden {
-            onlyButton.frame = NSRect(x: right - onlyW, y: (b.height - onlyButton.fittingSize.height) / 2, width: onlyW, height: onlyButton.fittingSize.height)
+            onlyButton.frame = NSRect(x: right - onlyW, y: (row - onlyButton.fittingSize.height) / 2, width: onlyW, height: onlyButton.fittingSize.height)
             right = onlyButton.frame.minX - 8
         }
         if !selectButton.isHidden {
             let h = selectButton.fittingSize.height
-            selectButton.frame = NSRect(x: right - selW, y: (b.height - h) / 2, width: selW, height: h)
+            selectButton.frame = NSRect(x: right - selW, y: (row - h) / 2, width: selW, height: h)
             right = selectButton.frame.minX - 8
         }
         let th = ceil(text.intrinsicContentSize.height)
-        text.frame = NSRect(x: 32, y: (b.height - th) / 2, width: max(0, right - 32), height: th)
+        text.frame = NSRect(x: 32, y: (row - th) / 2, width: max(0, right - 32), height: th)
+        matches.isHidden = matches.stringValue.isEmpty
+        let mh = ceil(matches.intrinsicContentSize.height)
+        matches.frame = NSRect(x: 32, y: row - 3, width: max(0, b.width - 40), height: mh)
     }
 
     @objc private func clickSelect() { onSelect?() }
@@ -225,7 +242,7 @@ final class CompareSession {
                 for it in items {
                     guard let m = ms[it.name] else { continue }
                     let other = m == .onlyHere ? nil : otherByKey[PaneCompare.key(it.name, ignoreCase: o.ignoreCase)]
-                    marks[it.path] = CompareMarks.Entry(mark: m, detail: PaneCompare.detail(m, item: it, other: other))
+                    marks[it.path] = CompareMarks.Entry(mark: m, detail: PaneCompare.detail(m, item: it, other: other, options: o))
                 }
             }
         } else {
@@ -234,10 +251,9 @@ final class CompareSession {
         CompareMarks.set(marks, owner: window)
         for (i, p) in window.panes.enumerated() {
             let ms = result.marks(i)
-            let hide = differencesOnly && note == nil ? Set(ms.filter { $0.value == .same }.map(\.key)) : []
+            let hide = differencesOnly && note == nil ? Set(ms.filter { !$0.value.isDifference }.map(\.key)) : []
             p.folderModel.compareHide = hide
-            let c = result.counts(i)
-            p.compareBar.show(summary: note == nil ? c.summary : nil, note: note, differences: c.differences, differencesOnly: differencesOnly)
+            p.compareBar.show(counts: note == nil ? result.counts(i) : nil, note: note, differencesOnly: differencesOnly)
             p.layout()
         }
     }
@@ -270,11 +286,9 @@ extension BrowserWindowController {
         s.refresh()
         if let note = s.note {
             showMessage("Compare Panes: \(note)")
-        } else if s.result.identical {
-            showMessage("Both panes hold the same items")
         } else {
-            let d = s.result.leftCounts.differences + s.result.rightCounts.differences
-            showMessage("Compare Panes: \(Format.items(d)) differ")
+            let folders = s.result.leftCounts.notCompared > 0
+            showMessage(s.result.message(from: activePane.index), detail: folders ? "Folder contents aren't compared" : nil)
         }
         refreshCommandBar()
     }
@@ -308,6 +322,7 @@ enum CompareQA {
         guard let m else { return "none" }
         switch m {
         case .same: return "same"
+        case .notCompared: return "notCompared"
         case .onlyHere: return "onlyHere"
         case .newer: return "newer"
         case .older: return "older"
@@ -354,7 +369,7 @@ enum CompareQA {
             if on {
                 // Under the path row, over the files: nothing covers it, it covers nothing.
                 ok = ok && wc.panes.allSatisfy { p in
-                    p.compareBar.frame.height == CompareBar.height && p.compareBar.frame.maxY <= p.contentHost.frame.minY + 0.5
+                    p.compareBar.frame.height == p.compareBar.height && p.compareBar.frame.maxY <= p.contentHost.frame.minY + 0.5
                         && p.compareBar.frame.minY >= p.crumbs.frame.maxY - 0.5
                 }
             }
@@ -373,11 +388,19 @@ enum CompareQA {
                     }
                 case "compareDrawn":
                     for (name, mark) in want as? [String: String] ?? [:] { ok = ok && drawnBadge(name, pane: p) == mark }
-                case "compareSummary": ok = ok && p.compareBar.text.stringValue.contains(want as? String ?? "\u{0}")
+                case "compareSummary": ok = ok && p.compareBar.summary == want as? String
                 case "compareVisible": ok = ok && Set(p.folderModel.visible.map(\.name)) == Set(want as? [String] ?? [])
                 case "compareSelected": ok = ok && Set(p.selectedItems.map(\.name)) == Set(want as? [String] ?? [])
                 default: break
                 }
+            }
+        }
+        if step["compareTextFits"] as? Bool == true {
+            // Neither line is cut off, and the second sits under the first, inside the bar.
+            ok = ok && wc.panes.allSatisfy { p in
+                let bar = p.compareBar
+                return [bar.text, bar.matches].allSatisfy { $0.intrinsicContentSize.width <= $0.frame.width + 0.5 }
+                    && bar.matches.frame.minY >= bar.text.frame.maxY - 1 && bar.matches.frame.maxY <= bar.bounds.maxY + 0.5
             }
         }
         if let n = step["compareNote"] as? String { ok = ok && wc.compare?.note?.contains(n) == true }
@@ -392,7 +415,7 @@ enum CompareQA {
         for (i, p) in wc.panes.enumerated() {
             var marks: [String: String] = [:]
             for it in p.folderModel.items { marks[it.name] = markName(CompareMarks.entry(for: it.path, owner: wc)?.mark) }
-            out["\(i)"] = ["summary": p.compareBar.text.stringValue, "marks": marks, "visible": p.folderModel.visible.map(\.name),
+            out["\(i)"] = ["summary": p.compareBar.summary, "marks": marks, "visible": p.folderModel.visible.map(\.name),
                            "bar": NSStringFromRect(p.compareBar.frame), "hidden": p.compareBar.isHidden]
         }
         return out

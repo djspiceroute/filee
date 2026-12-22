@@ -115,6 +115,22 @@ final class PathCrumbs: NSView {
         textWidth(c.title, font: current ? currentFont : font) + 2 * pad + (c.symbol == nil ? 0 : iconWidth + 3)
     }
 
+    /// The room the path needs at its shortest: the root's icon, "…" and the current folder's whole name.
+    var leastWidth: CGFloat {
+        guard let root = all.first, let last = all.last else { return 0 }
+        guard all.count > 1 else { return width(last, current: true) }
+        let short = Crumb(title: root.symbol == nil ? root.title : "", path: root.path, symbol: root.symbol)
+        let ellipsis = all.count > 2 ? width(Crumb(title: "…", path: nil), current: false) + separatorWidth : 0
+        return ceil(width(short, current: false) + separatorWidth + ellipsis + width(last, current: true))
+    }
+
+    /// QA: the current folder's name is whole, not cut to "…".
+    var qaCurrentWhole: Bool {
+        layoutSubtreeIfNeeded()
+        guard let last = shown.last else { return false }
+        return last.rect.width >= width(last, current: true) - 0.5 && last.rect.maxX <= bounds.width + 0.5
+    }
+
     /// Folds the folders after the root into "…", from the top down, until the rest fits.
     private func arrange() {
         let t = Profile.now

@@ -29,7 +29,9 @@ final class FolderModel {
         }
     }
     var query = "" { didSet { if query != oldValue { refilter() } } }
-    /// Compare Panes' Differences Only (SPEC 3.8): the names that are the same in the other pane, hidden.
+    /// The folder can't be shown (gone, refused, unreadable): it has no item count, not 0. A search has its own words.
+    var unavailable: Bool { !isSearch && error != nil }
+    /// Compare Panes' Differences Only (SPEC 3.8): the names with no difference in the other pane, hidden.
     var compareHide: Set<String> = [] {
         didSet {
             guard compareHide != oldValue else { return }

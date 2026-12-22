@@ -778,7 +778,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(toggleCompareSetting(_:))),
             labeledSwitch(
                 title: "Compare dates",
-                caption: "A file changed more than 2 seconds apart from the other pane's copy is marked newer (\u{2191}) or older (\u{2193}); 2 seconds, as FAT disks and network shares round times. Folders are compared by name only.",
+                caption: "A file changed more than 2 seconds apart from the other pane's copy is marked newer (\u{2191}) or older (\u{2193}); 2 seconds, as FAT disks and network shares round times. Folders are compared by name only: their contents aren't compared.",
                 initial: Theme.settings.compareDates,
                 store: { self.compareDatesSwitch = $0 },
                 action: #selector(toggleCompareSetting(_:))),
@@ -790,7 +790,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(toggleCompareSetting(_:))),
             labeledSwitch(
                 title: "Start with Differences Only",
-                caption: "Compare Panes hides what is the same in both panes from the start. The checkbox in the compare bar turns it on and off while comparing.",
+                caption: "Compare Panes hides files with matching details, and folders both panes have, from the start. The checkbox in the compare bar turns it on and off while comparing.",
                 initial: Theme.settings.compareDifferencesOnly,
                 store: { self.compareDifferencesOnlySwitch = $0 },
                 action: #selector(toggleCompareSetting(_:))),

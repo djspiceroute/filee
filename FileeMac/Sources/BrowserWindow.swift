@@ -455,7 +455,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard panes.count == 2, pane === activePane else { return }
         let sel = pane.selectedItems
         if sel.isEmpty {
-            statusBar.left.stringValue = Format.items(pane.folderModel.unfilteredCount)
+            statusBar.left.stringValue = pane.folderModel.unavailable ? "Unavailable" : Format.items(pane.folderModel.unfilteredCount)
         } else {
             let bytes = sel.reduce(Int64(0)) { $0 + max(0, pane.folderModel.size(of: $1)) }
             let folders = sel.filter(\.isFolder).count
@@ -1430,44 +1430,50 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 if f == .all { menu.addItem(.separator()) }
             }
             return menu
-        case "sortMenu":
-            let menu = NSMenu()
-            menu.autoenablesItems = false
-            let m = activePane.folderModel
-            for (key, title) in Self.sortTitles {
-                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
-                it.target = self
-                it.representedObject = ["sort", key.rawValue]
-                it.state = m.sortKey == key ? .on : .off
-                menu.addItem(it)
-            }
-            menu.addItem(.separator())
-            for (dir, title) in [("ascending", "Ascending"), ("descending", "Descending")] {
-                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
-                it.target = self
-                it.representedObject = ["sort", dir]
-                it.state = m.ascending == (dir == "ascending") ? .on : .off
-                menu.addItem(it)
-            }
-            // Roadmap item 39: where this folder's sort comes from, and the 2 ways to change that.
-            menu.addItem(.separator())
-            let source = NSMenuItem(title: FolderSort.describe(activePane.sortSource), action: nil, keyEquivalent: "")
-            source.isEnabled = false
-            menu.addItem(source)
-            for (title, id) in [("Reset to Default Sort", "sortReset"), ("Use as Default for All Folders", "sortUseAsDefault")] {
-                let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
-                it.target = self
-                it.representedObject = [id]
-                it.isEnabled = canRun(id)
-                menu.addItem(it)
-            }
+        case "sortMenu": return sortMenu(withGroupBy: true)
+        default: return nil
+        }
+    }
+
+    /// Sort By's menu. The Sort ▾ button also holds Group By, which the empty area's right-click menu shows by itself.
+    private func sortMenu(withGroupBy: Bool) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let m = activePane.folderModel
+        for (key, title) in Self.sortTitles {
+            let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = ["sort", key.rawValue]
+            it.state = m.sortKey == key ? .on : .off
+            menu.addItem(it)
+        }
+        menu.addItem(.separator())
+        for (dir, title) in [("ascending", "Ascending"), ("descending", "Descending")] {
+            let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = ["sort", dir]
+            it.state = m.ascending == (dir == "ascending") ? .on : .off
+            menu.addItem(it)
+        }
+        // Roadmap item 39: where this folder's sort comes from, and the 2 ways to change that.
+        menu.addItem(.separator())
+        let source = NSMenuItem(title: FolderSort.describe(activePane.sortSource), action: nil, keyEquivalent: "")
+        source.isEnabled = false
+        menu.addItem(source)
+        for (title, id) in [("Reset to Default Sort", "sortReset"), ("Use as Default for All Folders", "sortUseAsDefault")] {
+            let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = [id]
+            it.isEnabled = canRun(id)
+            menu.addItem(it)
+        }
+        if withGroupBy {
             menu.addItem(.separator())
             let group = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
             group.submenu = groupByMenu()
             menu.addItem(group)
-            return menu
-        default: return nil
         }
+        return menu
     }
 
     /// The menu of a folder outside the file list: a path crumb, a tab. Explorer-style: open it anywhere, copy its path.
@@ -1500,6 +1506,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add("Reveal in Finder") { [weak self] in self?.revealInFinder([folder]) }
         return MenuImages.decorate(menu)
     }
+
+    /// "Copy to Lisbon Offsite", "Move to Lisbon Offsite": the menus' words for F5 and F6, with the folder they go to.
+    func otherPaneTitle(_ id: String) -> String {
+        TransferTitle.menu(move: id == "moveToOther", folder: dualPane && panes.count == 2 ? otherPane.targetFolder : nil)
+    }
+
+    /// The whole path, for 2 folders of the same name. Nil with 1 pane: the palette asks for the folder.
+    var otherPaneTip: String? { dualPane && panes.count == 2 ? otherPane.targetFolder.abbreviatingHome : nil }
 
     // MARK: Context menu
 
@@ -1537,7 +1551,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 view.items.last?.state = isOn(id) ? .on : .off
             }
             submenu("View", view)
-            if let sort = commandBarMenu("sortMenu") { submenu("Sort By", sort) }
+            // Group By is its own item just below, so not inside Sort By too.
+            submenu("Sort By", sortMenu(withGroupBy: false))
             submenu("Group By", groupByMenu())
             add(showHidden ? "Hide Invisible Files" : "Show Invisible Files", "toggleHidden")
             add("Reload", "reload")
@@ -1601,17 +1616,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Paste", "pasteHere")
         }
         menu.addItem(.separator())
-        let newItem = NSMenuItem(title: "New", action: nil, keyEquivalent: "")
-        newItem.submenu = newSubmenu(for: pane)
-        menu.addItem(newItem)
+        // No New here: it makes something beside the selection, not from it. The empty area's menu and the top bar have it.
         add("Quick Look", "quickLook")
         add("Get Info", "info")
         menu.addItem(.separator())
         add(items.count == 1 ? "Rename…" : "Batch Rename…", items.count == 1 ? "rename" : "batchRename")
         let allImages = !files.isEmpty && files.count == items.count && files.allSatisfy(Self.isImage)
         add("Duplicate", "duplicate")
-        add("Copy to Other Pane", "copyToOther")
-        add("Move to Other Pane", "moveToOther")
+        // The folder they go to, by name: "Copy to Lisbon Offsite" (SPEC 5.1).
+        for id in ["copyToOther", "moveToOther"] {
+            add(otherPaneTitle(id), id)
+            menu.items.last?.toolTip = otherPaneTip
+        }
         if Theme.settings.shareMenu { menu.addItem(ShareMenu.item(for: items.map(\.url))) }
         appendCloudItems(to: menu, items: items, add: { add($0, $1) })
         add("Add to Drop Stack", "stackAdd")
@@ -1652,7 +1668,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         appendActions(to: menu, items: items)
         menu.addItem(.separator())
         add("Move to Trash", "trash")
-        if Theme.settings.deleteImmediately { add("Delete Immediately…", "deleteNow") }
+        if Theme.settings.deleteImmediately {
+            // Apart from Move to Trash, so a slip of the mouse doesn't land on the one that can't be undone.
+            menu.addItem(.separator())
+            add("Delete Immediately…", "deleteNow")
+        }
         return MenuImages.decorate(menu)
     }
 

@@ -25,7 +25,7 @@ final class DetailMenuField: NSTextField {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityChildren() -> [Any]? { [] }
     override func accessibilityRole() -> NSAccessibility.Role? { .popUpButton }
-    override func accessibilityValue() -> Any? { stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+    override func accessibilityValue() -> String? { stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     override func accessibilityPerformPress() -> Bool {
         openMenu()
         return true

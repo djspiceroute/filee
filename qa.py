@@ -3792,7 +3792,8 @@ def recovery_suite(fx: dict) -> list:
         {"op": "quitAsk", "answer": "keep", "reply": "now", "label": "Ask before quitting off: Filee quits at once"},
         {"op": "waitTransfers"},
         {"op": "settings", "set": {"safeQuit": True, "transferRecovery": False}},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B, "pauseMs": 1000},
+        # 3 s: on GitHub's busy Macs a 1 s copy was over before the check, which needs it still running.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B, "pauseMs": 3000},
         {"op": "wait", "ms": 400},
         {"op": "safety", "label": "Recover copies off: no record is written", "running": 1, "journalFiles": 2},
         {"op": "waitTransfers"},

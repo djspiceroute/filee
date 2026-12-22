@@ -46,7 +46,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         background.frame = NSRect(x: 0, y: 0, width: 640, height: 420)
         content.addSubview(background)
         field.placeholderString = "Type a command, folder or file…"
-        field.font = Theme.ui(16)
+        field.font = Theme.ui(.title)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -73,7 +73,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         content.addSubview(field)
         content.addSubview(line)
         content.addSubview(scroll)
-        field.frame = NSRect(x: 16, y: 14, width: 608, height: 24)
+        field.frame = NSRect(x: Theme.Space.l, y: Theme.Space.m, width: 640 - 2 * Theme.Space.l, height: 24)
         line.frame = NSRect(x: 0, y: 48, width: 640, height: 1)
         scroll.frame = NSRect(x: 0, y: 50, width: 640, height: 370)
         // The column takes the scroll view's width: the shortcuts sit flush right, inside the panel.
@@ -309,8 +309,8 @@ private final class PalettePanel: FileePanel {
 private final class PaletteCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("paletteRow")
     let icon = NSImageView()
-    let title = label("", size: 13.5, color: Theme.fg)
-    let detail = label("", size: 12, color: Theme.muted)
+    let title = label("", size: .control, color: Theme.fg)
+    let detail = label("", size: .body, color: Theme.muted)
     /// The key cap behind a shortcut.
     private let cap = NSView()
     private var isKey = false
@@ -321,7 +321,7 @@ private final class PaletteCell: NSTableCellView {
         title.lineBreakMode = .byTruncatingTail
         detail.alignment = .right
         cap.wantsLayer = true
-        cap.layer?.cornerRadius = Theme.radius()
+        cap.layer?.cornerRadius = Theme.radius(.small)
         for v in [icon, title, cap, detail] { addSubview(v) }
     }
 
@@ -330,27 +330,27 @@ private final class PaletteCell: NSTableCellView {
     func show(detail text: String, asKey: Bool) {
         isKey = asKey && !text.isEmpty
         detail.stringValue = text
-        detail.font = isKey ? Theme.ui(12, weight: .medium) : Theme.ui(12)
+        detail.font = isKey ? Theme.ui(.body, weight: .medium) : Theme.ui(.body)
         detail.alignment = isKey ? .center : .right
         cap.isHidden = !isKey
         cap.layer?.backgroundColor = Theme.surface2.cgColor
-        cap.layer?.cornerRadius = Theme.radius()
+        cap.layer?.cornerRadius = Theme.radius(.small)
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        let h = bounds.height, pad: CGFloat = 16
+        let h = bounds.height, pad = Theme.Space.l
         icon.frame = NSRect(x: pad, y: ((h - 16) / 2).rounded(), width: 16, height: 16)
         var dw: CGFloat = 0
         if !detail.stringValue.isEmpty {
-            dw = min(textWidth(detail.stringValue, font: detail.font!) + (isKey ? 14 : 8), (bounds.width * 0.45).rounded())
+            dw = min(textWidth(detail.stringValue, font: detail.font!) + (isKey ? 2 * Theme.Space.s : Theme.Space.s), (bounds.width * 0.45).rounded())
         }
         let dh = detail.intrinsicContentSize.height
         detail.frame = NSRect(x: bounds.width - pad - dw, y: ((h - dh) / 2).rounded(), width: dw, height: dh)
         cap.frame = NSRect(x: detail.frame.minX, y: ((h - 20) / 2).rounded(), width: dw, height: 20)
-        let x = icon.frame.maxX + 10
+        let x = icon.frame.maxX + Theme.Space.s
         let th = title.intrinsicContentSize.height
-        title.frame = NSRect(x: x, y: ((h - th) / 2).rounded(), width: max(0, detail.frame.minX - 12 - x), height: th)
+        title.frame = NSRect(x: x, y: ((h - th) / 2).rounded(), width: max(0, detail.frame.minX - Theme.Space.m - x), height: th)
     }
 }

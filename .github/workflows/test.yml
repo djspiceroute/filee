@@ -35,6 +35,9 @@ jobs:
       - name: Test the picker and its map
         run: python3 qa_scope_test.py
 
+      - name: The design rules hold (SPEC 3)
+        run: python3 design_test.py
+
       - name: Pick the suites
         id: pick
         env:

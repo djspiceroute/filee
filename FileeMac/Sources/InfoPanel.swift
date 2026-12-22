@@ -72,7 +72,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         text.isSelectable = true
         text.delegate = self
         text.isRichText = true
-        text.textContainerInset = NSSize(width: 14, height: 14)
+        text.textContainerInset = NSSize(width: Theme.Space.m, height: Theme.Space.m)
         text.autoresizingMask = [.width]
         text.isVerticallyResizable = true
         text.isHorizontallyResizable = false
@@ -456,18 +456,18 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             let name: (String, URL?, NSColor?, NSFont?) = ("\(checksumAlgorithm.title) ▾", link("algorithm"), nil, nil)
             switch checksum {
             case .idle:
-                return [name, dot, ("Calculate", link("checksum"), nil, Theme.ui(12.5, weight: .semibold))]
+                return [name, dot, ("Calculate", link("checksum"), nil, Theme.ui(.body, weight: .semibold))]
             case .running(let f):
                 return [name, dot, ("Calculating… \(Int((f * 100).rounded(.down)))%", nil, Theme.muted, nil), dot, ("Cancel", link("cancelChecksum"), nil, nil)]
             case .failed(let why):
                 return [name, dot, (why, nil, .systemOrange, nil), dot, ("Try Again", link("checksum"), nil, nil)]
             case .done(let digest):
                 var out: [(String, URL?, NSColor?, NSFont?)] = [name, ("\u{2028}", nil, nil, nil),
-                    (digest, nil, nil, .monospacedSystemFont(ofSize: 11.5, weight: .regular)), ("\u{2028}", nil, nil, nil),
+                    (digest, nil, nil, Theme.mono(.caption)), ("\u{2028}", nil, nil, nil),
                     ("Copy", link("copyChecksum"), nil, nil), dot, ("Compare with Clipboard", link("compare"), nil, nil)]
                 switch clipboardMatch {
-                case .some(.some(true)): out += [dot, ("✓ Matches the clipboard", nil, .systemGreen, Theme.ui(12.5, weight: .semibold))]
-                case .some(.some(false)): out += [dot, ("✗ Doesn't match the clipboard", nil, .systemRed, Theme.ui(12.5, weight: .semibold))]
+                case .some(.some(true)): out += [dot, ("✓ Matches the clipboard", nil, .systemGreen, Theme.ui(.body, weight: .semibold))]
+                case .some(.some(false)): out += [dot, ("✗ Doesn't match the clipboard", nil, .systemRed, Theme.ui(.body, weight: .semibold))]
                 case .some(.none): out += [dot, ("No \(checksumAlgorithm.title) on the clipboard", nil, Theme.muted, nil)]
                 case .none: break
                 }
@@ -505,17 +505,17 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     }
 
     private func render() {
-        let out = NSMutableAttributedString(string: title + "\n\n", attributes: [.font: Theme.ui(15, weight: .bold), .foregroundColor: Theme.fg])
+        let out = NSMutableAttributedString(string: title + "\n\n", attributes: [.font: Theme.ui(.title, weight: .bold), .foregroundColor: Theme.fg])
         let para = NSMutableParagraphStyle()
         para.tabStops = [NSTextTab(textAlignment: .left, location: 110)]
         para.headIndent = 110
-        para.paragraphSpacing = 4
+        para.paragraphSpacing = Theme.Space.xs
         for k in Self.order {
             if Self.richRows.contains(k) {
                 guard let pieces = richValue(k) else { continue }
-                out.append(NSAttributedString(string: "\(k)\t", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+                out.append(NSAttributedString(string: "\(k)\t", attributes: [.font: Theme.ui(.body), .foregroundColor: Theme.muted, .paragraphStyle: para]))
                 for (s, url, colour, font) in pieces {
-                    var attrs: [NSAttributedString.Key: Any] = [.font: font ?? Theme.ui(12.5), .foregroundColor: colour ?? Theme.fg, .paragraphStyle: para]
+                    var attrs: [NSAttributedString.Key: Any] = [.font: font ?? Theme.ui(.body), .foregroundColor: colour ?? Theme.fg, .paragraphStyle: para]
                     if let url { attrs[.link] = url }
                     out.append(NSAttributedString(string: s, attributes: attrs))
                 }
@@ -524,8 +524,8 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             }
             guard let v = values[k] else { continue }
             let pending = v == Self.calculating || v.hasSuffix(" so far")
-            out.append(NSAttributedString(string: "\(k)\t", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
-            var attrs: [NSAttributedString.Key: Any] = [.font: Theme.ui(12.5), .foregroundColor: pending ? Theme.muted : Theme.fg, .paragraphStyle: para]
+            out.append(NSAttributedString(string: "\(k)\t", attributes: [.font: Theme.ui(.body), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+            var attrs: [NSAttributedString.Key: Any] = [.font: Theme.ui(.body), .foregroundColor: pending ? Theme.muted : Theme.fg, .paragraphStyle: para]
             // Where and Points to are links: a click shows that folder in Filee.
             if k == "Where" || k == "Points to" {
                 var c = URLComponents()
@@ -540,8 +540,8 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         out.append(NSAttributedString(string: "\n"))
         let actions = [("Copy Path", "copy"), ("Show in Filee", "reveal"), ("Reveal in Finder", "finder")]
         for (i, (title, id)) in actions.enumerated() {
-            if i > 0 { out.append(NSAttributedString(string: "   ·   ", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted])) }
-            out.append(NSAttributedString(string: title, attributes: [.font: Theme.ui(12, weight: .semibold), .link: URL(string: "filee-info:" + id)!]))
+            if i > 0 { out.append(NSAttributedString(string: "   ·   ", attributes: [.font: Theme.ui(.body), .foregroundColor: Theme.muted])) }
+            out.append(NSAttributedString(string: title, attributes: [.font: Theme.ui(.body, weight: .semibold), .link: URL(string: "filee-info:" + id)!]))
         }
         text.textStorage?.setAttributedString(out)
         text.linkTextAttributes = [.foregroundColor: Theme.accent, .cursor: NSCursor.pointingHand]

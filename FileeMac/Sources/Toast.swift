@@ -3,8 +3,8 @@ import AppKit
 /// Messages ("Copied path", "Moved 3 items to the Trash", errors) as a pill at the bottom centre of the window:
 /// high contrast, large type, gone after 2.5 s (errors 6 s). Clicks pass through.
 final class Toast: FlippedView {
-    let title = label("", size: 14, weight: .bold, color: .white)
-    let detail = label("", size: 12, color: .white)
+    let title = label("", size: .message, weight: .bold, color: .white)
+    let detail = label("", size: .body, color: .white)
     private(set) var isError = false
     /// "Undo" after an operation that can be undone: the only part of the pill that takes a click.
     private let actionButton = NSButton(title: "", target: nil, action: nil)
@@ -24,7 +24,7 @@ final class Toast: FlippedView {
         layer?.shadowOffset = CGSize(width: 0, height: -3)
         title.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingMiddle
-        detail.font = Theme.mono(12)
+        detail.font = Theme.mono(.body)
         addSubview(title)
         addSubview(detail)
         actionButton.isBordered = false
@@ -87,10 +87,7 @@ final class Toast: FlippedView {
         hideWork?.cancel()
         if isHidden || alphaValue < 1 {
             isHidden = false
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.15
-                animator().alphaValue = 1
-            }
+            Theme.animate(.feedback) { animator().alphaValue = 1 }
         }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         hideWork = work
@@ -108,10 +105,7 @@ final class Toast: FlippedView {
     }
 
     func dismiss() {
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.3
-            animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
+        Theme.animate(.feedback, { animator().alphaValue = 0 }, done: { [weak self] in
             guard let self, self.alphaValue == 0 else { return }
             self.isHidden = true
         })
@@ -133,21 +127,21 @@ final class Toast: FlippedView {
         title.textColor = ink
         detail.textColor = ink.withAlphaComponent(0.75)
         actionButton.attributedTitle = NSAttributedString(string: actionButton.title, attributes: [
-            .font: Theme.ui(13, weight: .bold), .foregroundColor: isError ? NSColor.white : Theme.accent,
+            .font: Theme.ui(.control, weight: .bold), .foregroundColor: isError ? NSColor.white : Theme.accent,
             .underlineStyle: NSUnderlineStyle.single.rawValue,
         ])
     }
 
     func place() {
-        let pad: CGFloat = 20
+        let pad = Theme.Space.l
         let hasDetail = !detail.isHidden
         let tw = textWidth(title.stringValue, font: title.font!)
         let dw = hasDetail ? textWidth(detail.stringValue, font: detail.font!) : 0
-        let aw: CGFloat = actionButton.isHidden ? 0 : textWidth(actionButton.title, font: Theme.ui(13, weight: .bold)) + 20
+        let aw: CGFloat = actionButton.isHidden ? 0 : textWidth(actionButton.title, font: Theme.ui(.control, weight: .bold)) + 20
         let w = min(anchor.maxWidth, max(tw, dw) + pad * 2 + 4 + aw)
         let h: CGFloat = hasDetail ? 56 : 38
         frame = NSRect(x: (anchor.x - w / 2).rounded(), y: anchor.bottom - h, width: w, height: h)
-        layer?.cornerRadius = min(Theme.radius(12), h / 2)
+        layer?.cornerRadius = min(Theme.radius(.large), h / 2)
         title.frame = NSRect(x: pad, y: hasDetail ? 9 : 10, width: w - pad * 2 - aw, height: 19)
         detail.frame = NSRect(x: pad, y: 31, width: w - pad * 2 - aw, height: 16)
         actionButton.frame = NSRect(x: w - pad - aw + 8, y: (h - 22) / 2, width: aw - 8, height: 22)

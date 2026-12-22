@@ -250,7 +250,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         var w: CGFloat = 140
         for it in longest { w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular)) }
         let icon = min(18, (Theme.listSize * 1.3).rounded())
-        return min(520, ceil(w + 11 + icon + 6 + 28))
+        return min(520, ceil(w + NameCellView.iconX + icon + NameCellView.iconGap + 28))
     }
 
     private var separators: [ColorView] = []

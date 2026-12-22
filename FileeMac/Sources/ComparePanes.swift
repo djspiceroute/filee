@@ -99,9 +99,9 @@ final class CompareBar: NSView {
     let stripe = ColorView(Theme.accent)
     let icon = NSImageView()
     /// What differs, beside the buttons.
-    let text = label("", size: 12, color: Theme.fg)
+    let text = label("", size: .body, color: Theme.fg)
     /// What doesn't: matching details, and the folders whose contents aren't compared. Under it, the bar's whole width.
-    let matches = label("", size: 11, color: Theme.muted)
+    let matches = label("", size: .caption, color: Theme.muted)
     let selectButton = NSButton(title: "Select Differences", target: nil, action: nil)
     let onlyButton = NSButton(checkboxWithTitle: "Differences Only", target: nil, action: nil)
     let endButton = iconButton("xmark.circle.fill", tip: "End Compare", target: nil, action: #selector(CompareBar.clickEnd))
@@ -122,12 +122,12 @@ final class CompareBar: NSView {
         matches.lineBreakMode = .byTruncatingTail
         selectButton.bezelStyle = .rounded
         selectButton.controlSize = .small
-        selectButton.font = Theme.ui(11)
+        selectButton.font = Theme.ui(.caption)
         selectButton.target = self
         selectButton.action = #selector(clickSelect)
         selectButton.toolTip = "Select what is only here, newer, older or different in this pane"
         onlyButton.controlSize = .small
-        onlyButton.font = Theme.ui(11)
+        onlyButton.font = Theme.ui(.caption)
         onlyButton.target = self
         onlyButton.action = #selector(clickOnly)
         onlyButton.toolTip = "Hide files with matching details, and folders both panes have"
@@ -160,29 +160,30 @@ final class CompareBar: NSView {
         let b = bounds
         background.frame = b
         stripe.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)
-        let row = Self.rowHeight
-        icon.frame = NSRect(x: 10, y: (row - 16) / 2, width: 16, height: 16)
-        endButton.frame = NSRect(x: b.width - 26, y: (row - 18) / 2, width: 18, height: 18)
+        let row = Self.rowHeight, gap = Theme.Space.s
+        let textX = Theme.Space.m + 16 + Theme.Space.xs
+        icon.frame = NSRect(x: Theme.Space.m, y: (row - 16) / 2, width: 16, height: 16)
+        endButton.frame = NSRect(x: b.width - gap - 18, y: (row - 18) / 2, width: 18, height: 18)
         // Narrow pane: the checkbox goes first, then Select Differences; the counts always keep their room.
-        var right = endButton.frame.minX - 6
+        var right = endButton.frame.minX - gap
         let onlyW = ceil(onlyButton.fittingSize.width), selW = ceil(selectButton.fittingSize.width) + 4
         let textMin: CGFloat = 120
-        onlyButton.isHidden = right - onlyW - selW - 12 < 32 + textMin
-        selectButton.isHidden = right - selW - 6 < 32 + textMin
+        onlyButton.isHidden = right - onlyW - selW - 2 * gap < textX + textMin
+        selectButton.isHidden = right - selW - gap < textX + textMin
         if !onlyButton.isHidden {
             onlyButton.frame = NSRect(x: right - onlyW, y: (row - onlyButton.fittingSize.height) / 2, width: onlyW, height: onlyButton.fittingSize.height)
-            right = onlyButton.frame.minX - 8
+            right = onlyButton.frame.minX - gap
         }
         if !selectButton.isHidden {
             let h = selectButton.fittingSize.height
             selectButton.frame = NSRect(x: right - selW, y: (row - h) / 2, width: selW, height: h)
-            right = selectButton.frame.minX - 8
+            right = selectButton.frame.minX - gap
         }
         let th = ceil(text.intrinsicContentSize.height)
-        text.frame = NSRect(x: 32, y: (row - th) / 2, width: max(0, right - 32), height: th)
+        text.frame = NSRect(x: textX, y: (row - th) / 2, width: max(0, right - textX), height: th)
         matches.isHidden = matches.stringValue.isEmpty
         let mh = ceil(matches.intrinsicContentSize.height)
-        matches.frame = NSRect(x: 32, y: row - 3, width: max(0, b.width - 40), height: mh)
+        matches.frame = NSRect(x: textX, y: row - 3, width: max(0, b.width - textX - gap), height: mh)
     }
 
     @objc private func clickSelect() { onSelect?() }

@@ -736,12 +736,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let stride = max(1, rows.count / 300)
         let sample = Swift.stride(from: 0, to: rows.count, by: stride).map { rows[$0].0 }
         var widths: [ListColumn: CGFloat] = [:]
-        let headerFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let headerFont = Theme.system(.caption)
         for c in columns {
             var w = textWidth(c.title, font: headerFont) + 24
             switch c {
             case .name:
-                let iconSpace = 11 + min(18, (Theme.listSize * 1.3).rounded()) + 6 + 10
+                let iconSpace = NameCellView.iconX + min(18, (Theme.listSize * 1.3).rounded()) + NameCellView.iconGap + 10
                 // Measure the longest names only: the 150 longest by character count.
                 let candidates = rows.map { ($0, $0.0.name.utf16.count + $0.1 * 3) }.sorted { $0.1 > $1.1 }.prefix(150)
                 for ((it, level), _) in candidates {
@@ -1120,13 +1120,13 @@ final class GroupHeaderView: NSTableCellView {
         super.layout()
         let h = bounds.height
         let c = chevron.image?.size.width ?? 12
-        chevron.frame = NSRect(x: 8, y: (h - c) / 2, width: c, height: c)
+        chevron.frame = NSRect(x: Theme.Space.s, y: (h - c) / 2, width: c, height: c)
         title.sizeToFit()
         count.sizeToFit()
-        let x = chevron.frame.maxX + 6
-        let tw = min(title.frame.width, max(0, bounds.width - x - count.frame.width - 16))
+        let x = chevron.frame.maxX + Theme.Space.s
+        let tw = min(title.frame.width, max(0, bounds.width - x - count.frame.width - 2 * Theme.Space.s))
         title.frame = NSRect(x: x, y: (h - title.frame.height) / 2, width: tw, height: title.frame.height)
-        count.frame = NSRect(x: title.frame.maxX + 6, y: (h - count.frame.height) / 2, width: count.frame.width, height: count.frame.height)
+        count.frame = NSRect(x: title.frame.maxX + Theme.Space.s, y: (h - count.frame.height) / 2, width: count.frame.width, height: count.frame.height)
     }
 
     override func accessibilityPerformPress() -> Bool {

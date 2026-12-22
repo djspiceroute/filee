@@ -290,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
-        return NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 11),
+        return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),
                                                              .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para])
     }()
 

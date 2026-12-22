@@ -99,10 +99,6 @@ enum Theme {
 
     static var listSize: CGFloat { (CGFloat(settings.fontSize) * zoom).rounded() }
     static var rowHeight: CGFloat { (listSize * 1.7).rounded() }
-    /// A highlight's corner radius (selection, current folder, tab, buttons): `base` at the default cornerRadius of 4,
-    /// scaled by settings.json "cornerRadius". 0 draws square corners.
-    static func radius(_ base: CGFloat = 4) -> CGFloat { base * CGFloat(settings.cornerRadius) / 4 }
-
     /// The pane's tab strip: the tab names use the file list's font and size.
     static var tabHeight: CGFloat { max(30, (listSize * 2.1).rounded()) }
 
@@ -124,7 +120,8 @@ enum Theme {
         return font
     }
 
-    static func ui(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+    /// The interface font at a size worked out from another one. Fixed sizes: `ui(_: TextSize)` (Design.swift).
+    static func ui(points size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
         let bold = weight == .bold || weight == .semibold || weight == .heavy || weight == .black
         let name = settings.uiFontName + (bold ? "-Bold" : "-Regular")
         return NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size, weight: weight)
@@ -145,10 +142,6 @@ enum Theme {
         settings.calmMotion && !(qaReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
     static var qaReduceMotion: Bool?
-    /// Every animation is this long, with no bounce.
-    static let motionDuration: TimeInterval = 0.15
-
-    static func mono(_ size: CGFloat) -> NSFont { NSFont.monospacedSystemFont(ofSize: size, weight: .regular) }
 }
 
 extension NSColor {
@@ -264,9 +257,10 @@ class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-func label(_ text: String, size: CGFloat = 12, weight: NSFont.Weight = .regular, color: NSColor = Theme.fg2) -> NSTextField {
+/// A label at a size that follows a setting (the sidebar's font). Fixed sizes: `label(_:size:)` (Design.swift).
+func label(_ text: String, points size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = Theme.fg2) -> NSTextField {
     let l = NSTextField(labelWithString: text)
-    l.font = Theme.ui(size, weight: weight)
+    l.font = Theme.ui(points: size, weight: weight)
     l.textColor = color
     l.lineBreakMode = .byTruncatingMiddle
     l.cell?.truncatesLastVisibleLine = true

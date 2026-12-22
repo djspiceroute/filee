@@ -46,7 +46,7 @@ final class ThumbItem: NSCollectionViewItem {
     override func loadView() {
         let v = FlippedView()
         v.wantsLayer = true
-        v.layer?.cornerRadius = Theme.radius(6)
+        v.layer?.cornerRadius = Theme.radius(.medium)
         thumb.imageScaling = .scaleProportionallyUpOrDown
         name.alignment = .center
         name.lineBreakMode = .byTruncatingMiddle
@@ -68,12 +68,12 @@ final class ThumbItem: NSCollectionViewItem {
     override func viewDidLayout() {
         super.viewDidLayout()
         let b = view.bounds
-        let labelH: CGFloat = 34
-        thumb.frame = NSRect(x: 6, y: 6, width: b.width - 12, height: b.height - labelH - 10)
-        name.frame = NSRect(x: 4, y: b.height - labelH, width: b.width - 8, height: labelH - 2)
-        compare.frame = NSRect(x: 6, y: 6, width: 16, height: 16)
-        dot.frame = NSRect(x: compare.isHidden ? 8 : 26, y: 8, width: 8, height: 8)
-        cloud.frame = NSRect(x: b.width - 22, y: 6, width: 16, height: 16)
+        let labelH: CGFloat = 34, pad = Theme.Space.xs
+        thumb.frame = NSRect(x: pad, y: pad, width: b.width - 2 * pad, height: b.height - labelH - 2 * pad)
+        name.frame = NSRect(x: pad, y: b.height - labelH, width: b.width - 2 * pad, height: labelH - 2)
+        compare.frame = NSRect(x: pad, y: pad, width: 16, height: 16)
+        dot.frame = NSRect(x: compare.isHidden ? 2 * pad : pad + 16 + pad, y: 2 * pad, width: 8, height: 8)
+        cloud.frame = NSRect(x: b.width - pad - 16, y: pad, width: 16, height: 16)
     }
 
     /// Cloud status in the tile's top right corner (SPEC 3, Cloud status).
@@ -94,7 +94,7 @@ final class ThumbItem: NSCollectionViewItem {
     override var highlightState: NSCollectionViewItem.HighlightState { didSet { updateSelection() } }
 
     func updateSelection() {
-        view.layer?.cornerRadius = Theme.radius(6)
+        view.layer?.cornerRadius = Theme.radius(.medium)
         let tint = view.paneTint
         let fill = activePane ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)
         view.layer?.backgroundColor = isSelected ? fill.cgColor : NSColor.clear.cgColor
@@ -233,9 +233,9 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
                       withIdentifier: Self.gapID)
         grid.registerForDraggedTypes([.fileURL])
         grid.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
-        layout.minimumInteritemSpacing = 8
-        layout.minimumLineSpacing = 8
-        layout.sectionInset = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        layout.minimumInteritemSpacing = Theme.Space.s
+        layout.minimumLineSpacing = Theme.Space.s
+        layout.sectionInset = NSEdgeInsets(top: Theme.Space.s, left: Theme.Space.s, bottom: Theme.Space.s, right: Theme.Space.s)
         scroll.documentView = grid
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true

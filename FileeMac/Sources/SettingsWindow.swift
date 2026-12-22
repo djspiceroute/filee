@@ -916,12 +916,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func paneView(title: String, rows: [NSView]) -> NSView {
         let heading = NSTextField(labelWithString: title)
-        heading.font = .boldSystemFont(ofSize: 15)
+        heading.font = Theme.system(.title, weight: .bold)
         let stack = NSStackView(views: [heading] + rows)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 18
-        stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+        stack.spacing = Theme.Space.l
+        stack.edgeInsets = NSEdgeInsets(top: Theme.Space.xl, left: Theme.Space.xl, bottom: Theme.Space.xl, right: Theme.Space.xl)
         stack.translatesAutoresizingMaskIntoConstraints = false
         // Lists (Favourites, Jumps, Location colours) stretch with the window; the rest keeps its width.
         for row in rows where row.identifier == Self.stretches {
@@ -987,15 +987,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let titleLabel = NSTextField(labelWithString: title)
         let row = NSStackView(views: [toggle, titleLabel])
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = Theme.Space.s
         let captionLabel = NSTextField(wrappingLabelWithString: caption)
         captionLabel.textColor = .secondaryLabelColor
-        captionLabel.font = .systemFont(ofSize: 11)
+        captionLabel.font = Theme.system(.caption)
         captionLabel.preferredMaxLayoutWidth = 408
         let column = NSStackView(views: [row, captionLabel])
         column.orientation = .vertical
         column.alignment = .leading
-        column.spacing = 4
+        column.spacing = Theme.Space.xs
         return column
     }
 
@@ -1015,14 +1015,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         popup.item(at: 1)?.toolTip = note
         popup.toolTip = note
         let caption = NSTextField(wrappingLabelWithString: note)
-        caption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        caption.font = Theme.system(.caption)
         caption.textColor = .secondaryLabelColor
         caption.preferredMaxLayoutWidth = 360
         windowCornersNote = caption
         let stack = NSStackView(views: [row, caption])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 4
+        stack.spacing = Theme.Space.xs
         return stack
     }
 
@@ -1037,7 +1037,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let titleLabel = NSTextField(labelWithString: title)
         let row = NSStackView(views: [titleLabel, popup])
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = Theme.Space.s
         return row
     }
 
@@ -1059,7 +1059,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let titleLabel = NSTextField(labelWithString: title)
         let row = NSStackView(views: [titleLabel, slider, valueLabel])
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = Theme.Space.s
         return row
     }
 
@@ -1091,7 +1091,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
         let row = NSStackView(views: views)
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = Theme.Space.s
         return row
     }
 
@@ -1104,7 +1104,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
         let row = NSStackView(views: buttons)
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = Theme.Space.s
         return row
     }
 
@@ -1112,12 +1112,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func captioned(_ view: NSView, caption: String) -> NSView {
         let captionLabel = NSTextField(wrappingLabelWithString: caption)
         captionLabel.textColor = .secondaryLabelColor
-        captionLabel.font = .systemFont(ofSize: 11)
+        captionLabel.font = Theme.system(.caption)
         captionLabel.preferredMaxLayoutWidth = 408
         let column = NSStackView(views: [view, captionLabel])
         column.orientation = .vertical
         column.alignment = .leading
-        column.spacing = 4
+        column.spacing = Theme.Space.xs
         if view.identifier == Self.stretches {
             // A list keeps stretching inside its caption's column.
             column.identifier = Self.stretches
@@ -1148,7 +1148,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 let v = NSStackView(views: [title, grid])
                 v.orientation = .vertical
                 v.alignment = .leading
-                v.spacing = 6
+                v.spacing = Theme.Space.s
                 return v
             }(),
             caption: "Name always shows. Also a right-click on the list's column headers.")
@@ -1623,7 +1623,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sortOrderPopup = order
         let row = NSStackView(views: [NSTextField(labelWithString: "Sort folders by:"), key, order])
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = Theme.Space.s
         return row
     }
 
@@ -1698,7 +1698,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func captionRow(_ text: String) -> NSView {
         let label = NSTextField(wrappingLabelWithString: text)
         label.textColor = .secondaryLabelColor
-        label.font = .systemFont(ofSize: 11)
+        label.font = Theme.system(.caption)
         label.preferredMaxLayoutWidth = 432
         return label
     }
@@ -1880,14 +1880,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func buildColoursPane() -> NSView {
         locationRows.orientation = .vertical
         locationRows.alignment = .leading
-        locationRows.spacing = 6
+        locationRows.spacing = Theme.Space.s
         let heading = NSTextField(labelWithString: "Location colours")
-        heading.font = .boldSystemFont(ofSize: 13)
+        heading.font = Theme.system(.control, weight: .bold)
         let caption = NSTextField(wrappingLabelWithString: "Each pane takes the colour of the place it shows: the bar over it, "
             + "its tabs and path, its selection. A volume keeps its sidebar colour, your Mac is blue, and a folder you add "
             + "colours everything inside it. Click a colour to change it.")
         caption.textColor = .secondaryLabelColor
-        caption.font = .systemFont(ofSize: 11)
+        caption.font = Theme.system(.caption)
         caption.preferredMaxLayoutWidth = 408
         let add = NSButton(title: "Add Folder…", target: self, action: #selector(addLocationFolder(_:)))
         add.bezelStyle = .rounded
@@ -1918,7 +1918,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let section = NSStackView(views: [heading, caption, locationScroll, add])
         section.orientation = .vertical
         section.alignment = .leading
-        section.spacing = 8
+        section.spacing = Theme.Space.s
         section.identifier = Self.stretches
         locationScroll.trailingAnchor.constraint(equalTo: section.trailingAnchor).isActive = true
         locationSection = section
@@ -1986,7 +1986,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
             let row = NSStackView(views: views)
             row.orientation = .horizontal
-            row.spacing = 8
+            row.spacing = Theme.Space.s
             locationRows.addArrangedSubview(row)
         }
         locationRows.layoutSubtreeIfNeeded()
@@ -2368,14 +2368,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         switch sectionRows[row] {
         case .heading(let title):
             let label = NSTextField(labelWithString: title)
-            label.font = .systemFont(ofSize: 11, weight: .semibold)
+            label.font = Theme.system(.caption, weight: .semibold)
             label.textColor = .secondaryLabelColor
             let cell = NSView()
             label.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(label)
             NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14),
-                label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -3),
+                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Theme.Space.m),
+                label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -Theme.Space.xs),
             ])
             return cell
         case .pane(let id):
@@ -2392,12 +2392,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             cell.imageView = icon
             cell.textField = label
             NSLayoutConstraint.activate([
-                icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14),
+                icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Theme.Space.m),
                 icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 icon.widthAnchor.constraint(equalToConstant: 16),
                 icon.heightAnchor.constraint(equalToConstant: 16),
-                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-                label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -10),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Theme.Space.s),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -Theme.Space.s),
                 label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             ])
             return cell
@@ -2550,11 +2550,11 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
         for b in buttons { b.bezelStyle = .rounded }
         let bar = NSStackView(views: buttons)
-        bar.spacing = 4
+        bar.spacing = Theme.Space.xs
         let stack = NSStackView(views: [heading, scroll, bar])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = Theme.Space.s
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -2661,7 +2661,7 @@ final class SettingsSectionRowView: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         (isEmphasized ? NSColor.controlAccentColor : NSColor.unemphasizedSelectedContentBackgroundColor).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: Theme.Space.xs, dy: 1), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
     }
 
     override func didAddSubview(_ subview: NSView) {

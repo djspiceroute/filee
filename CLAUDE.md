@@ -20,6 +20,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown),
                   Workspaces (SPEC 3.7: Workspace, WorkspaceList's naming and table-edit rules, MissingFolder's words),
                   TransferTitle (the menus' "Copy to <folder>" words for F5 and F6),
+                  FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none).
                   Unit tests in FileeCore/Tests.
@@ -60,6 +61,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   QuickActionsMenu (SPEC 5.10: the right-click Quick Actions submenu by file type, VideoInfoCache for
                   Make Video Smaller's estimates, the video job in the transfer queue; rules and work in FileeCore's
                   QuickActions and QuickActionWork, with QuickFixtures for tests and QA),
+                  DetailsEditing (SPEC 5.5: the preview's ▾ rows and comment: tags, default app, permissions; New's one list of
+                  items, NewMenu; New > Other…; Hide File. QA keeps default apps in memory and never asks Finder for comments),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
@@ -118,6 +121,9 @@ python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, go
 python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
 python3 qa.py --only design # design rules: labels at the shared sizes, motion under Reduce motion, the main views in light and dark
 python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse; its rows, Technical details; 1 date and size style
+python3 qa.py --only details # the preview's changeable rows: tags, comment, default app, permissions, each with Undo
+python3 qa.py --only newfiles # the New menu: PowerPoint, own templates, Other… with any extension
+python3 qa.py --only hide   # Hide File and Show File, Copy Name
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = the accent

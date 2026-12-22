@@ -168,6 +168,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var layoutObserver: NSKeyValueObservation?
     /// The side preview (PreviewPane), right of the panes: made the first time it shows (memory budget).
     private var previewPane: PreviewPane?
+    /// After a change to a file's details: the preview reads them again.
+    func refreshPreview() {
+        if previewVisible { preview.show(activePane.selectedItems) }
+    }
+    /// QA: the sheet that asks for a name (New > Other…, New Tag…) while it's up, and the preview's changeable rows.
+    var qaAsk: (alert: NSAlert, field: NSTextField)?
+    var qaDetails: PreviewDetailsView? { previewVisible ? previewPane?.qaDetails : nil }
     /// QA: the preview's metadata ("" while it shows none).
     var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
     var qaPreviewTechnical: Bool { previewVisible && previewPane?.qaTechnical == true }
@@ -599,6 +606,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 _ = perform("togglePreview")
                 if !preview.qaTechnical { preview.toggleTechnical() }
             }
+        case "editTags", "editComment", "editDefaultApp", "editPermissions":
+            // The preview's rows from the keyboard: shows it if need be, then opens the row's menu or its text.
+            guard pane.selectedItems.count == 1 else { return beep() }
+            if !previewVisible { _ = perform("togglePreview") }
+            preview.edit(id)
         case "toggleToolbarLabels":
             AppDelegate.shared.updateSettings { $0.toolbarLabels.toggle() }
         case "customizeToolbar":
@@ -747,6 +759,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if let p = ops.newFile(in: pane.targetFolder) { selectAndRename(p, in: pane) }
         case "newWordDoc": newFromTemplate(ext: "docx", baseName: "New Document")
         case "newExcelDoc": newFromTemplate(ext: "xlsx", baseName: "New Spreadsheet")
+        case "newPowerPointDoc": newFromTemplate(ext: "pptx", baseName: "New Presentation")
+        case "newFromTemplate":
+            guard let template = args else { return beep() }
+            if let p = ops.newFromOwnTemplate(template, in: newItemFolder) { selectAndRename(p, in: pane) }
+        case "newOther":
+            // args: the name, for a key of your own; else a sheet asks for it.
+            if let name = args { createNamedFile(name, in: newItemFolder, pane: pane) } else { askNewFile() }
+        case "templatesFolder":
+            let folder = AppDelegate.shared.config.templatesURL
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            pane.newTab(path: folder.path)
+            showMessage("Your templates", detail: "Every file here shows in New, by its name")
+        case "hideItems", "showItems":
+            guard canRun(id) else { return beep() }
+            return toggleHiddenFlag(id == "hideItems")
         case "duplicate":
             let sel = pane.selectedItems.map(\.path)
             guard !sel.isEmpty else { return beep() }
@@ -959,7 +986,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func nextSelection(after items: [FileItem], in pane: PaneController) -> String? {
+    func nextSelection(after items: [FileItem], in pane: PaneController) -> String? {
         let visible = pane.folderModel.visible
         let gone = Set(items.map(\.path))
         guard let last = visible.lastIndex(where: { gone.contains($0.path) }) else { return nil }
@@ -1044,13 +1071,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func newFromTemplate(ext: String, baseName: String) {
-        guard let template = Bundle.main.url(forResource: "Blank", withExtension: ext, subdirectory: "Templates") else {
+        guard let template = Self.blank(ext) else {
             showMessage("❌ Template for .\(ext) not found", error: true)
             return
         }
         let pane = activePane
-        let folder = pane.selectedItems.first?.parent ?? pane.targetFolder
-        if let p = OperationCenter.shared.newFromTemplate(template, baseName: baseName, ext: ext, in: folder) {
+        if let p = OperationCenter.shared.newFromTemplate(template, baseName: baseName, ext: ext, in: newItemFolder) {
             selectAndRename(p, in: pane)
         }
     }
@@ -1296,6 +1322,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let src = CloudStatusCache.shared.source
             if p.folderModel.isSearch || src.isCloudFolder(p.path) { return true }
             return p.tab.view != .thumbnails && p.selectedItems.contains { src.isCloudFolder($0.parent) }
+        case "hideItems", "showItems":
+            return hasSelection && FileOps.hideChoice(activePane.selectedItems)?.hide == (id == "hideItems")
+        case "editTags", "editComment", "editDefaultApp", "editPermissions": return hasSelection
         case "pasteHere": return Self.clipboardHasPaste
         case "pasteIntoFolder": return Clipboard.board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         case "cutEmpty", "copyEmpty": return false
@@ -1647,6 +1676,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         add("Add to Drop Stack", "stackAdd")
         add("New Folder with Selection", "newFolderWithSelection")
 
+        // Hide File or Show File, whichever the selection needs (item 20).
+        let choice = FileOps.hideChoice(items)
+        add(choice?.title ?? "Show File", choice?.hide == true ? "hideItems" : "showItems")
+        if choice == nil { menu.items.last?.toolTip = "A name that starts with a dot is always invisible: rename it to show it" }
+
         let copyAsMenu = NSMenu()
         add("Copy Path", "copyPath", to: copyAsMenu)
         add("Copy Path with ~", "copyTildePath", to: copyAsMenu)
@@ -1747,16 +1781,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     private func newSubmenu(for pane: PaneController) -> NSMenu {
         let menu = NSMenu()
-        func add(_ title: String, _ id: String) {
+        NewMenu.fill(menu) { title, id, args in
             let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
             it.target = self
-            it.representedObject = [id]
-            menu.addItem(it)
+            it.representedObject = [id] + (args.map { [$0] } ?? [])
+            return it
         }
-        add("Folder", "newFolder")
-        add("Text File", "newFile")
-        add("Word Document", "newWordDoc")
-        add("Excel Spreadsheet", "newExcelDoc")
         return menu
     }
 

@@ -281,6 +281,7 @@ final class OperationCenter {
                 window?.showMessage("🔒 Permissions of “\((path as NSString).lastPathComponent)”: \(mode.symbolic(folder: false).dropFirst()) (\(mode.octal))", undo: step)
             }
             touched([(path as NSString).deletingLastPathComponent])
+            detailsChanged()
             return mode
         } catch {
             window?.showMessage("❌ \(error.localizedDescription)", error: true)
@@ -335,10 +336,10 @@ final class OperationCenter {
         }
     }
 
-    func newFile(in folder: String) -> String? {
+    func newFile(in folder: String, name: String = "untitled.txt") -> String? {
         guard !refuseIfReadOnly() else { return nil }
         do {
-            let path = try FileOps.newFile(in: folder)
+            let path = try FileOps.newFile(in: folder, name: name)
             undoStack.push(.created([path]))
             touched([folder])
             return path
@@ -355,6 +356,20 @@ final class OperationCenter {
             undoStack.push(.created([path]))
             touched([folder])
             return path
+        } catch {
+            window?.showMessage("❌ \(error.localizedDescription)", error: true)
+            return nil
+        }
+    }
+
+    /// 1 of the person's own templates (~/.filee/templates), copied under its own name.
+    func newFromOwnTemplate(_ path: String, in folder: String) -> String? {
+        guard !refuseIfReadOnly() else { return nil }
+        do {
+            let made = try FileOps.newFromTemplate(path, in: folder)
+            undoStack.push(.created([made]))
+            touched([folder])
+            return made
         } catch {
             window?.showMessage("❌ \(error.localizedDescription)", error: true)
             return nil
@@ -487,6 +502,7 @@ final class OperationCenter {
             undoStack.pushRedo(redo)
             window?.showMessage("↩︎ Undid: \(r.title)")
             touched(foldersOf(r) + foldersOf(redo))
+            detailsChanged()
             if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
             return redo.resultPaths
         } catch {
@@ -505,6 +521,7 @@ final class OperationCenter {
             let step = undoStack.pushUndoKeepingRedo(back)
             window?.showMessage("↪︎ Redid: \(back.title)", undo: step)
             touched(foldersOf(r) + foldersOf(back))
+            detailsChanged()
             if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
             return back.resultPaths
         } catch {
@@ -528,7 +545,9 @@ final class OperationCenter {
         case .created(let p): return p.map { ($0 as NSString).deletingLastPathComponent }
         case .trashed(let p): return p.map { ($0.from as NSString).deletingLastPathComponent }
         case .group(let r): return r.flatMap { foldersOf($0) }
-        case .mode(let p, _, _): return [(p as NSString).deletingLastPathComponent]
+        case .mode(let p, _, _), .tags(let p, _, _), .comment(let p, _, _): return [(p as NSString).deletingLastPathComponent]
+        case .hidden(let p, _): return p.map { ($0 as NSString).deletingLastPathComponent }
+        case .defaultApp: return []
         }
     }
 }

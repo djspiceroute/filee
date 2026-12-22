@@ -110,6 +110,9 @@
  "doc": {
   "icon": "file"
  },
+ "doc.badge.plus": {
+  "icon": "file-plus"
+ },
  "doc.on.clipboard": {
   "icon": "clipboard-text"
  },
@@ -262,6 +265,9 @@
  "play.fill": {
   "icon": "play",
   "weight": "fill"
+ },
+ "play.rectangle": {
+  "icon": "file-ppt"
  },
  "plus": {
   "icon": "plus"

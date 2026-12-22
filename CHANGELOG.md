@@ -8,6 +8,15 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Change a file from the preview**: the details under the preview now set
+  Finder tags, the comment, the app that opens that type of file and the
+  permissions, each with Undo.
+- **More in New**: a blank PowerPoint file, your own templates (any file in
+  `~/.filee/templates`, listed by name) and Other…, for a name with any
+  extension. The same list is in File > New, the right-click menu and the
+  top bar.
+- **Hide File and Show File** in the right-click and File menus, for one item
+  or many, with Undo.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

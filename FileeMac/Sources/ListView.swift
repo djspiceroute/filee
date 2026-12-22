@@ -972,7 +972,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if !placeholders.isEmpty { w = max(w, textWidth(c == .name ? "A file with a name of ordinary length.pdf" : "3 days ago", font: regular)) }
             widths[c] = ceil(w)
         }
-        let gaps = CGFloat(max(0, columns.count - 1)) * outline.intercellSpacing.width
+        // The table adds the spacing after every column, the last one too: with 1 less it was wider than the pane.
+        let gaps = CGFloat(columns.count) * outline.intercellSpacing.width
         let available = scroll.contentSize.width - gaps
         let others = columns.filter { $0 != .name && $0 != .kind }.reduce(CGFloat(0)) { $0 + (widths[$1] ?? 60) }
         let fit = ColumnFit.widths(name: Double(widths[.name] ?? 0), kind: widths[.kind].map { Double($0) },

@@ -4339,7 +4339,10 @@ def menubar_suite(fx: dict) -> list:
         {"op": "menuBar", "press": ["Pause All"], "label": "Pause All", "paused": True,
          "titles": ["Copy 2 items to B", "Copy “A very long name", "Copy 2 items to C", "Resume All"]},
         {"op": "menuBar", "press": ["Resume All"], "label": "Resume All", "paused": False},
-        {"op": "menuBar", "press": ["Copy “A very long name", "Cancel"], "label": "Cancel 1 of them, from its submenu",
+        {"op": "menuBar", "press": ["Copy “A very long name", "Cancel"], "label": "Cancel 1 of them, from its submenu"},
+        # It had started (while the 1st was paused), so it stops on its own thread; the open menu follows.
+        {"op": "wait", "ms": 1200},
+        {"op": "menuBar", "label": "its line goes from the open menu",
          "titles": ["Copy 2 items to B", "Copy 2 items to C", "Pause All"]},
         {"op": "waitTransfers", "ms": 60000},
         {"op": "menuBar", "close": True, "label": "all done: the icon goes", "shown": False},
@@ -4348,7 +4351,7 @@ def menubar_suite(fx: dict) -> list:
 
         # The window a copy started from is closed: Show in Filee puts its row in the one that's open.
         {"op": "wait", "ms": 5600},
-        {"op": "menuBar", "orphan": {"paths": [A + "/IMG02.png"], "into": C, "pauseMs": ms}, "label": "a copy without a window"},
+        {"op": "menuBar", "orphan": {"paths": [A + "/IMG02.png"], "into": C, "pauseMs": 3 * ms}, "label": "a copy without a window"},
         {"op": "queue", "label": "no row for it", "rows": 0, "jobs": 1},
         {"op": "wait", "ms": 1700},
         {"op": "menuBar", "open": True, "press": ["Show in Filee"], "close": True, "shown": True,

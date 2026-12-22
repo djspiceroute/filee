@@ -553,6 +553,8 @@ public final class ConfigStore: @unchecked Sendable {
     public var keybindingsURL: URL { home.appendingPathComponent("keybindings.json") }
     public var actionsURL: URL { home.appendingPathComponent("actions.json") }
     public var stateURL: URL { home.appendingPathComponent("state.json") }
+    /// The person's own templates: each shows in New ▾ (SPEC 5.5).
+    public var templatesURL: URL { home.appendingPathComponent("templates") }
     public var logsURL: URL { home.appendingPathComponent("logs") }
     /// Running copies and moves, for recovery after a crash (SPEC 5.6).
     public var journalURL: URL { home.appendingPathComponent("run/journal") }

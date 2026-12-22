@@ -64,6 +64,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 - **Workspaces:** save both panes' tabs, views and layout under a name and open them again from the sidebar or the Window menu. Folders that moved or disks that aren't connected keep their tabs and say why.
 - **Side preview:** a live Quick Look of the selected file with its kind, size, dates, dimensions, type and permissions.
 - **Get Info** (⌘I): size and size on disk, dates, kind, where a download came from, tags, permissions you can change (with Undo), and SHA-256, SHA-1 and MD5 checksums that you can match against the clipboard.
+- **Change details from the preview:** Finder tags, the comment, the default app and permissions, each with Undo.
 - **New today:** a dot marks every file added to its folder today.
 
 ### Find
@@ -76,7 +77,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 ### Work with files
 
-- **A right-click menu for everything:** Open With, Copy Path, New (folder, text file, blank Word or Excel document), Share, Copy to the other pane, Stage in Drop Stack, and an icon on every item.
+- **A right-click menu for everything:** Open With, Copy Path, New (folder, text file, blank Word, Excel or PowerPoint file, your own templates, any extension), Hide or Show File, Share, Copy to the other pane, Stage in Drop Stack, and an icon on every item.
 - **Quick Actions by file type:** shrink or combine PDFs, convert, resize or remove the location from photos, and make a video smaller (1080p, 720p or 480p, with the estimated size). Only the actions that work on every selected file show.
 - **A transfer queue:** 1 copy per disk at a time, copies to other disks alongside, with Pause, Resume, Move Up, Pause All, and a History tab that can Retry only what failed. An icon in the menu bar shows the progress while Filee is hidden.
 - **A name-clash sheet** that shows both items side by side, with Skip, Keep Both, Keep Newer, Replace, and Merge for 2 folders.
@@ -251,6 +252,7 @@ python3 qa.py --only queue    # 1 suite (see CLAUDE.md for the list)
 
 - **Original project:** [Filee](https://github.com/ndeville/filee) by Nicolas Deville, who wrote the core this fork builds on. [The story behind Filee](https://notes.nicolasdeville.com/nicai/filee/) is his.
 - **Icons:** [Phosphor](https://phosphoricons.com) 2.1.1, MIT licence, in [LICENSES/Phosphor-MIT.txt](LICENSES/Phosphor-MIT.txt).
+- **Blank PowerPoint file:** from [python-pptx](https://github.com/scanny/python-pptx), MIT licence, in [LICENSES/python-pptx-MIT.txt](LICENSES/python-pptx-MIT.txt).
 - **Licence:** MIT. Copyright © 2026 Nicolas Deville, and the contributors to this fork. See [LICENSE](LICENSE).
 
 Filee is not affiliated with Apple, Google, Dropbox, Microsoft or Proton. Their names appear only to say which cloud folders Filee can show.

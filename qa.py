@@ -222,6 +222,230 @@ def build_preview_fixtures(base: Path) -> str:
     return str(d)
 
 
+def build_details_fixtures(base: Path) -> str:
+    """Folder E for the details suite: 2 text files to change, a link and a folder."""
+    e = base / "E"
+    (e / "Plans").mkdir(parents=True, exist_ok=True)
+    for name in ("report.txt", "second.txt"):
+        (e / name).write_text(name, encoding="utf-8")
+        (e / name).chmod(0o644)
+    (e / "link.txt").symlink_to(e / "report.txt")
+    return str(e)
+
+
+def details_suite(fx: dict) -> list:
+    """The preview's details change the file (item 18, SPEC 5.5): Finder tags, the comment, the app that opens its type and
+    its permissions, each with Undo, by mouse and from the command palette. The default app is kept in memory and the
+    comment written without Finder, so a run changes nothing on this Mac but its own files."""
+    E = fx.get("E", "")
+    report, second = E + "/report.txt", E + "/second.txt"
+
+    def pick(*names: str) -> list:
+        return [{"op": "select", "pane": 0, "names": list(names)}, {"op": "wait", "ms": 700}]
+
+    def undo(label: str, **want) -> list:
+        return [{"op": "toastAction", "label": f"Undo on the message: {label}"}, {"op": "wait", "ms": 500},
+                {"op": "fileIs", "path": report, "label": f"undone: {label}", **want}]
+
+    return [
+        {"op": "navigate", "pane": 0, "path": E},
+        *pick("report.txt"),
+        {"op": "bar", "id": "togglePreview"},
+        {"op": "wait", "ms": 1000},
+        {"op": "expect", "label": "nothing set yet: the rows say what a click adds", "previewAligned": True,
+         "previewContains": ["Opens with: ", "Tags: Add tags", "Comment: "]},
+        {"op": "shots", "name": "details-01-empty"},
+
+        # Tags.
+        {"op": "detailMenu", "row": "Tags", "has": ["New Tag…"], "lacks": ["Remove All Tags"], "checked": [],
+         "shot": "details-02-tags-menu", "label": "Tags ▾: Finder's tags, none checked"},
+        {"op": "command", "id": "editTags"},
+        {"op": "detailMenu", "row": "Tags", "pick": "New Tag…", "label": "Tags ▾ > New Tag…"},
+        {"op": "ask", "title": "New Tag", "initial": "", "text": "Client work", "shot": "details-03-new-tag", "press": "Add Tag",
+         "label": "a tag typed by name"},
+        {"op": "fileIs", "path": report, "tags": ["Client work"], "label": "the file has the tag"},
+        {"op": "detailMenu", "row": "Tags", "checked": ["Client work"], "has": ["Remove All Tags"], "pick": "Red",
+         "label": "it is checked in the menu; Red picked too"},
+        {"op": "fileIs", "path": report, "tags": ["Client work", "Red"], "label": "both tags are on the file"},
+        {"op": "expect", "label": "and in the preview, lined up", "previewContains": ["Client work", "Red"], "previewAligned": True},
+        *undo("the 2nd tag", tags=["Client work"]),
+        {"op": "command", "id": "redo"},
+        {"op": "fileIs", "path": report, "tags": ["Client work", "Red"], "label": "Redo tags it again"},
+        {"op": "detailMenu", "row": "Tags", "checked": ["Red", "Client work"], "pick": "Client work", "label": "a checked tag, clicked"},
+        {"op": "fileIs", "path": report, "tags": ["Red"], "label": "comes off"},
+
+        # The comment.
+        {"op": "comment", "text": "Sent to the client on Monday", "end": "return", "label": "a comment typed, saved with ↩"},
+        {"op": "fileIs", "path": report, "comment": "Sent to the client on Monday", "tags": ["Red"], "label": "the file has it"},
+        {"op": "comment", "text": "not this", "end": "escape", "label": "Esc while typing"},
+        {"op": "fileIs", "path": report, "comment": "Sent to the client on Monday", "label": "keeps the old comment"},
+        {"op": "expect", "label": "and shows it", "previewContains": ["Comment: Sent to the client on Monday"], "previewLacks": ["not this"]},
+        {"op": "comment", "text": "A longer comment that needs more than 1 line in the preview, to check that the rows below make room for it",
+         "end": "stay", "label": "a long comment, still typing"},
+        {"op": "expect", "label": "the rows make room while it's typed", "previewAligned": True},
+        {"op": "shots", "name": "details-04-typing"},
+        *pick("second.txt"),
+        {"op": "fileIs", "path": report, "comment": "A longer comment that needs more than 1 line in the preview, to check that "
+         "the rows below make room for it", "label": "another file selected: saved to the file it was typed for"},
+        {"op": "fileIs", "path": second, "comment": "", "label": "never to the new one"},
+        {"op": "expect", "label": "the new file shows its own details", "previewContains": ["second.txt", "Tags: Add tags"],
+         "previewLacks": ["A longer comment", "Red"]},
+        *pick("report.txt"),
+        *undo("the comment", comment="Sent to the client on Monday"),
+
+        # The default app: another one of the apps this Mac has for .txt.
+        {"op": "detailMenu", "row": "Opens with", "has": ["Open all .txt files with", "Other…"], "pickOtherApp": True,
+         "shot": "details-05-apps-menu", "label": "Opens with ▾: the apps for .txt, another one picked"},
+        {"op": "opensWith", "picked": True, "label": "the preview says the new app"},
+        *pick("second.txt"),
+        {"op": "opensWith", "picked": True, "label": "for every .txt file"},
+        {"op": "toastAction", "label": "Undo on the message: the default app"},
+        {"op": "wait", "ms": 700},
+        {"op": "opensWith", "picked": False, "label": "undone: the old app is back"},
+        *pick("report.txt"),
+
+        # Permissions, under Technical details.
+        {"op": "command", "id": "editPermissions"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "Change Permissions… opens the technical details", "previewTechnical": True, "previewAligned": True,
+         "previewContains": ["Permissions: -rw-r--r-- (644)"]},
+        {"op": "detailMenu", "row": "Permissions", "has": ["Owner: Read & Write", "Group: Read only", "Everyone: Read only"],
+         "pick": "Everyone: Read only > No access", "shot": "details-06-permissions-menu", "label": "Permissions ▾ > Everyone > No access"},
+        {"op": "fileIs", "path": report, "mode": "640", "label": "the file's mode changed"},
+        {"op": "expect", "label": "the row says so", "previewContains": ["(640)"]},
+        *undo("the permissions", mode="644"),
+        {"op": "detailMenu", "row": "Permissions", "pick": "Runs as a Program", "label": "Permissions ▾ > Runs as a Program"},
+        {"op": "fileIs", "path": report, "mode": "755", "label": "x is set where it can be read"},
+        *undo("x", mode="644"),
+        {"op": "shots", "name": "details-07-filled"},
+
+        # What can't change says so by not looking like a button.
+        *pick("link.txt"),
+        {"op": "detailMenu", "row": "Tags", "none": True, "label": "a link: its tags aren't changed here"},
+        {"op": "detailMenu", "row": "Permissions", "none": True, "label": "nor its permissions"},
+        *pick("report.txt", "second.txt"),
+        {"op": "detailMenu", "row": "Tags", "none": True, "label": "several files: nothing to click"},
+        *pick("Plans"),
+        {"op": "detailMenu", "row": "Opens with", "none": True, "label": "a folder has no app"},
+        {"op": "detailMenu", "row": "Tags", "pick": "Blue", "label": "but tags"},
+        {"op": "fileIs", "path": E + "/Plans", "tags": ["Blue"], "label": "the folder is tagged"},
+        {"op": "settings", "set": {"infoEditPermissions": False}},
+        *pick("report.txt"),
+        {"op": "detailMenu", "row": "Permissions", "none": True, "label": "Get Info's permission editing off: off here too"},
+    ]
+
+
+def write_templates(home: Path):
+    """The person's own templates for the newfiles suite: 2 that share a name, an old one, a folder and an invisible file."""
+    t = home / "templates"
+    (t / "Project kit" / "Notes").mkdir(parents=True, exist_ok=True)
+    (t / "Invoice.csv").write_text("item,price\n", encoding="utf-8")
+    (t / "Letter.md").write_text("Dear", encoding="utf-8")
+    (t / "Letter.txt").write_text("Dear,", encoding="utf-8")
+    (t / ".DS_Store").write_bytes(b"")
+    old = datetime(2020, 1, 1).timestamp()
+    os.utime(t / "Invoice.csv", (old, old))
+
+
+def newfiles_suite(fx: dict) -> list:
+    """The New menu (item 19, SPEC 5.5), from File, the empty area's right-click and the top bar: a blank PowerPoint file, the
+    person's own templates by name, Other… with any extension."""
+    A = fx["A"]
+    kinds = ["Folder", "Text File", "Word Document", "Excel Spreadsheet", "PowerPoint Presentation"]
+    own = ["Invoice", "Letter.md", "Letter.txt", "Project kit"]
+    every = [*kinds, *own, "Other…", "Open Templates Folder"]
+    done = {"op": "key", "keys": "escape"}   # leaves the new item's name as it is
+    clear = {"op": "select", "pane": 0, "names": []}
+
+    def other(name: str) -> list:
+        return [clear, {"op": "newMenu", "pick": "Other…", "label": f"File > New > Other…: {name}"},
+                {"op": "ask", "title": "New File", "initial": "untitled.txt", "text": name, "press": "Create", "label": f"{name}, Create"}]
+
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        clear,
+        {"op": "newMenu", "has": every, "lacks": [".DS_Store", "Letter"], "label": "File > New: the kinds, the templates by name, Other…"},
+        {"op": "contextPick", "empty": True, "has": every, "pick": "PowerPoint Presentation", "label": "right-click > New > PowerPoint Presentation"},
+        done,
+        {"op": "fileIs", "path": A + "/New Presentation.pptx", "startsWith": "PK", "newerThan": 60, "label": "a real, blank .pptx"},
+        {"op": "menuShot", "name": "newfiles-01-menu", "menu": "empty"},
+        clear,
+        {"op": "barMenu", "id": "newMenu", "pick": "Invoice", "label": "top bar New ▾ > Invoice"},
+        done,
+        {"op": "fileIs", "path": A + "/Invoice.csv", "startsWith": "item,price", "newerThan": 60, "label": "a copy of the template, dated now"},
+        clear,
+        {"op": "barMenu", "id": "newMenu", "pick": "Invoice", "label": "the same again"},
+        done,
+        {"op": "expect", "label": "gets the next free name", "exists": [A + "/Invoice.csv", A + "/Invoice 2.csv"]},
+        {"op": "command", "id": "undo"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "Undo takes the 2nd away", "exists": A + "/Invoice.csv", "missing": A + "/Invoice 2.csv"},
+        clear,
+        {"op": "newMenu", "pick": "Project kit", "label": "a template folder"},
+        done,
+        {"op": "expect", "label": "comes with what's in it", "exists": A + "/Project kit/Notes"},
+
+        clear,
+        {"op": "newMenu", "pick": "Other…"},
+        {"op": "ask", "title": "New File", "initial": "untitled.txt", "shot": "newfiles-02-other", "press": "Cancel", "label": "Other…, cancelled"},
+        {"op": "expect", "label": "makes nothing", "missing": A + "/untitled.txt"},
+        *other("script.py"),
+        {"op": "fileIs", "path": A + "/script.py", "bytes": 0, "label": "an empty .py file"},
+        {"op": "expect", "label": "selected", "selected": ["script.py"]},
+        *other("Budget.xlsx"),
+        {"op": "fileIs", "path": A + "/Budget.xlsx", "startsWith": "PK", "label": "an Office name gets a real blank document"},
+        *other("memo.rtf"),
+        {"op": "fileIs", "path": A + "/memo.rtf", "startsWith": "{\\rtf1", "label": "a valid .rtf"},
+        *other("alpha.txt"),
+        {"op": "fileIs", "path": A + "/alpha.txt", "startsWith": "alpha", "label": "a name that is taken: the old file is untouched"},
+        *other("a/b.txt"),
+        {"op": "expect", "label": "a “/” is refused in words", "statusContains": "can't have a “/”", "missing": A + "/a"},
+        {"op": "command", "id": "templatesFolder"},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "Open Templates Folder: in a tab, 4 templates", "visible": 4},
+        {"op": "shots", "name": "newfiles-03-templates-folder"},
+    ]
+
+
+def hide_suite(fx: dict) -> list:
+    """Hide File and Show File (item 20, SPEC 5.5): the file's own invisible flag, by right-click and File menu, with Undo;
+    Copy Name in Copy As."""
+    A = fx["A"]
+    alpha, beta = A + "/alpha.txt", A + "/beta.md"
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "contextPick", "has": ["Hide File", "Copy Name"], "lacks": ["Show File"], "pick": "Copy Name", "label": "right-click > Copy As > Copy Name"},
+        {"op": "expect", "label": "the name is on the clipboard", "clipboard": "alpha.txt"},
+        {"op": "menuShot", "name": "hide-01-menu", "menu": "selection"},
+        {"op": "contextPick", "pick": "Hide File", "label": "right-click > Hide File"},
+        {"op": "fileIs", "path": alpha, "hidden": True, "label": "its invisible flag is set"},
+        {"op": "expect", "label": "it leaves the list, 7 stay, the next file is selected; Undo is offered", "visible": 7, "statusContains": "Hid “alpha.txt”",
+         "toastAction": "Undo", "exists": alpha},
+        {"op": "shots", "name": "hide-02-hidden"},
+        {"op": "toastAction", "label": "Undo on the message"},
+        {"op": "wait", "ms": 400},
+        {"op": "fileIs", "path": alpha, "hidden": False, "label": "undone"},
+        {"op": "expect", "label": "back in the list", "visible": 8},
+
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "menu", "path": ["File", "Hide 2 Items"], "enabled": True, "press": True, "label": "File > Hide 2 Items"},
+        {"op": "fileIs", "path": beta, "hidden": True, "label": "both are hidden"},
+        {"op": "command", "id": "toggleHidden"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "with invisible files shown they're back, dimmed", "visible": 9},
+        {"op": "shots", "name": "hide-03-invisible-shown"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "contextPick", "has": ["Show File"], "lacks": ["Hide File"], "pick": "Show File", "label": "right-click > Show File on a hidden one"},
+        {"op": "fileIs", "path": alpha, "hidden": False, "label": "the flag is gone"},
+        {"op": "select", "pane": 0, "names": ["sub"]},
+        {"op": "contextPick", "has": ["Hide Folder"], "label": "a folder: Hide Folder"},
+        {"op": "select", "pane": 0, "names": [".hidden"]},
+        {"op": "contextPick", "greyed": "Show File", "tip": "starts with a dot", "label": "a dot name: greyed, and its tooltip says why"},
+        {"op": "menu", "path": ["File", "Hide File"], "enabled": False, "label": "File > Hide File greyed for it too"},
+    ]
+
+
 def design_suite(fx: dict) -> list:
     """The design rules (SPEC 3): every label at a shared text size, motion by kind and none under Reduce motion, each main
     view drawn in light and dark. design_test.py checks the code for numbers typed by hand."""
@@ -3156,6 +3380,9 @@ def suites(fx: dict) -> dict:
         "palette": palette_suite(fx),
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
+        "details": details_suite(fx),
+        "newfiles": newfiles_suite(fx),
+        "hide": hide_suite(fx),
     }
 
 
@@ -5044,6 +5271,10 @@ def main():
                 Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
             if name == "preview":
                 fx["D"] = build_preview_fixtures(base / "fixtures")
+            if name == "details":
+                fx["E"] = build_details_fixtures(base / "fixtures")
+            if name == "newfiles":
+                write_templates(home)
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
             if name == "workspaces":

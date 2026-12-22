@@ -6,6 +6,8 @@ import QuickLookThumbnailing
 /// events go through the same path as the keyboard. Writes report.json and screenshots to FILEE_QA_OUT.
 final class QAHarness {
     static private(set) var isRunning = false
+    /// The app `detailMenu`'s pickOtherApp chose.
+    private var qaPicked = ""
     private static var instance: QAHarness?
 
     private var steps: [[String: Any]]
@@ -120,6 +122,21 @@ final class QAHarness {
             if let sub = item.submenu, pick(sub, title) { return true }
         }
         return false
+    }
+
+    /// A menu drawn off screen (`menuPicture`) in light and dark: <name>-light.png, -dark.png.
+    private func shootMenu(_ menu: NSMenu, _ name: String) {
+        for look in ["light", "dark"] {
+            let view = Self.menuPicture(menu, dark: look == "dark")
+            let scale: CGFloat = 2
+            if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
+                                          pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+                rep.size = view.bounds.size
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name)-\(look).png"))
+            }
+        }
     }
 
     private func names(_ items: [FileItem]) -> [String] { items.map(\.name) }
@@ -1029,20 +1046,112 @@ final class QAHarness {
             // greyed items grey. Off screen on purpose: a real menu would open over the person's screen, and macOS 26
             // draws a menu's items and its glass in 2 windows that no window picture holds.
             guard let menu = qaContextMenu(step) else { record(step, ok: false, ["error": "no menu"]); done(); return }
-            let name = step["name"] as? String ?? "menu-\(index)"
-            for look in ["light", "dark"] {
-                let view = Self.menuPicture(menu, dark: look == "dark")
-                let scale: CGFloat = 2
-                if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
-                                              pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
-                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
-                    rep.size = view.bounds.size
-                    view.cacheDisplay(in: view.bounds, to: rep)
-                    try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name)-\(look).png"))
-                }
-            }
+            shootMenu(menu, step["name"] as? String ?? "menu-\(index)")
             record(step, ["items": menu.numberOfItems])
             done()
+
+        case "detailMenu":
+            // A ▾ row of the preview's details ("row": Tags, Opens with, Permissions), as a click opens it: "has" and
+            // "lacks" are titles, "checked" the titles with a check mark, exactly. "shot" draws it in light and dark,
+            // "pick" clicks an item ("Everyone: Read only > Read & write" goes into a submenu).
+            // "none": true when the row must not be changeable.
+            let menu = wc.qaDetails?.qaMenu(step["row"] as? String ?? "")
+            if step["none"] as? Bool == true { record(step, ok: menu == nil); done(); return }
+            guard let menu else { record(step, ok: false, ["error": "no menu", "preview": wc.qaPreviewText]); done(); return }
+            let titles = menuTitles(menu)
+            func checkedTitles(_ m: NSMenu) -> [String] {
+                m.items.flatMap { ($0.state == .on ? [$0.title] : []) + ($0.submenu.map(checkedTitles) ?? []) }
+            }
+            let checked = checkedTitles(menu)
+            var ok = (step["has"] as? [String] ?? []).allSatisfy(titles.contains)
+                && !(step["lacks"] as? [String] ?? []).contains(where: titles.contains)
+            if let want = step["checked"] as? [String] { ok = ok && want == checked }
+            if let name = step["shot"] as? String { shootMenu(menu, name) }
+            if step["pickOtherApp"] as? Bool == true {
+                // The first app listed that isn't the default: which apps there are depends on the Mac.
+                let i = menu.items.firstIndex { $0.isEnabled && $0.state == .off && $0.image != nil && !$0.isSeparatorItem } ?? -1
+                if i >= 0 { menu.performActionForItem(at: i) } else { ok = false }
+                qaPicked = i >= 0 ? menu.items[i].title : ""
+            } else {
+                ok = pick(menu, step["pick"] as? String) && ok
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                record(step, ok: ok, ["items": titles, "checked": checked, "preview": wc.qaPreviewText])
+                done()
+            }
+
+        case "comment":
+            // The preview's comment, typed: "end" is return, escape, or stay (still typing).
+            let ok = wc.qaDetails?.qaComment(step["text"] as? String ?? "", end: step["end"] as? String ?? "return") == true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
+                let typing = (wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true
+                record(step, ok: ok && typing == (step["end"] as? String == "stay"), ["typing": typing, "preview": wc.qaPreviewText])
+                done()
+            }
+
+        case "ask":
+            // The sheet that asks for a name (New > Other…, New Tag…): "initial" is what it starts with, "text" is typed,
+            // "shot" draws it in light and dark, "press" clicks a button by its title.
+            guard let (alert, field) = wc.qaAsk else { record(step, ok: false, ["error": "no sheet"]); done(); return }
+            var ok = (step["title"] as? String).map { $0 == alert.messageText } ?? true
+            let initial = field.stringValue
+            if let want = step["initial"] as? String { ok = ok && initial == want }
+            if let text = step["text"] as? String { field.stringValue = text }
+            if let name = step["shot"] as? String, let v = alert.window.contentView {
+                for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                    alert.window.appearance = NSAppearance(named: look)
+                    v.layoutSubtreeIfNeeded()
+                    v.display()
+                    screenshot("\(name)-\(suffix)", of: v, background: .windowBackgroundColor)
+                }
+            }
+            if let title = step["press"] as? String {
+                if let b = alert.buttons.first(where: { $0.title == title }) { b.performClick(nil) } else { ok = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
+                record(step, ok: ok, ["initial": initial, "message": wc.toast.text])
+                done()
+            }
+
+        case "fileIs":
+            // A file on disk: "tags" (names), "comment", "hidden" (its invisible flag), "mode" ("644"), "bytes",
+            // "startsWith" (its first bytes as text), "sameBytes" (as another file), "newerThan" (seconds old at most).
+            let path = (step["path"] as? String ?? "").expandingHome
+            let tags = FileTags.names(path), comment = FinderComment.read(path)
+            var st = stat()
+            var ok = lstat(path, &st) == 0
+            let hidden = st.st_flags & UInt32(UF_HIDDEN) != 0
+            let mode = FileOps.mode(path)?.octal ?? ""
+            let data = FileManager.default.contents(atPath: path)
+            if let want = step["tags"] as? [String] { ok = ok && tags == want }
+            if let want = step["comment"] as? String { ok = ok && comment == want }
+            if let want = step["hidden"] as? Bool { ok = ok && hidden == want }
+            if let want = step["mode"] as? String { ok = ok && mode == want }
+            if let want = step["bytes"] as? Int { ok = ok && data?.count == want }
+            if let want = step["startsWith"] as? String { ok = ok && data?.starts(with: Data(want.utf8)) == true }
+            if let other = step["sameBytes"] as? String { ok = ok && data != nil && data == FileManager.default.contents(atPath: other) }
+            if let age = step["newerThan"] as? Double { ok = ok && Date().timeIntervalSince1970 - Double(st.st_mtimespec.tv_sec) < age }
+            record(step, ok: ok, ["tags": tags, "comment": comment, "hidden": hidden, "mode": mode, "bytes": data?.count ?? -1])
+            done()
+
+        case "opensWith":
+            // The preview's Opens with row: "picked": true is the app the last pickOtherApp chose, false another one.
+            let shown = wc.qaPreviewText.components(separatedBy: "\n").first { $0.hasPrefix("Opens with: ") } ?? ""
+            let same = !qaPicked.isEmpty && shown.contains(qaPicked)
+            record(step, ok: !shown.isEmpty && !qaPicked.isEmpty && same == (step["picked"] as? Bool ?? true), ["shown": shown, "picked": qaPicked])
+            done()
+
+        case "newMenu":
+            // File > New's items, filled as when it opens; "has", "lacks", "pick".
+            let file = NSApp.mainMenu?.item(withTitle: "File")?.submenu
+            guard let menu = file?.item(withTitle: "New")?.submenu else { record(step, ok: false, ["error": "no menu"]); done(); return }
+            menu.delegate?.menuNeedsUpdate?(menu)
+            let titles = menuTitles(menu)
+            let ok = (step["has"] as? [String] ?? []).allSatisfy(titles.contains)
+                && !(step["lacks"] as? [String] ?? []).contains(where: titles.contains)
+                && pick(menu, step["pick"] as? String)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.record(step, ok: ok, ["items": titles]); done() }
+
         case "quickLookMarkdown":
             // Quick Look's Markdown (roadmap item 22): the same text as "<name>.md" and "<name>.txt", each drawn by
             // Quick Look. Where it renders Markdown (macOS 27.3+: headings, lists, no "#"), the 2 pictures differ;
@@ -2150,7 +2259,14 @@ final class QAHarness {
             let apart = (step["separatorBefore"] as? [String] ?? []).allSatisfy { t in
                 menu.items.firstIndex { $0.title == t }.map { $0 > 0 && menu.items[$0 - 1].isSeparatorItem } ?? false
             }
-            let ok = pick(menu, step["pick"] as? String) && has && lacks && once && apart
+            // "greyed": an item that shows but can't be clicked, "tip" part of its tooltip.
+            var greyed = true
+            if let title = step["greyed"] as? String {
+                menu.update()
+                let item = menuItem(title, in: menu)
+                greyed = item?.isEnabled == false && (step["tip"] as? String).map { item?.toolTip?.contains($0) == true } ?? true
+            }
+            let ok = pick(menu, step["pick"] as? String) && has && lacks && once && apart && greyed
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 p.folderModel.load(sync: true)
                 self.record(step, ok: ok, ["items": titles, "path": p.path])

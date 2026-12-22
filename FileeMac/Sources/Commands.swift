@@ -131,7 +131,21 @@ enum CommandCatalog {
         .init(id: "newFolder", title: "New Folder", key: "shift+cmd+n", args: nil),
         .init(id: "newFolderWithSelection", title: "New Folder with Selection", key: nil, args: nil),
         .init(id: "newFile", title: "New Text File", key: "alt+cmd+n", args: nil),
+        // Item 19: the rest of New ▾. The person's own templates are in the menu only, by name.
+        .init(id: "newWordDoc", title: "New Word Document", key: nil, args: nil),
+        .init(id: "newExcelDoc", title: "New Excel Spreadsheet", key: nil, args: nil),
+        .init(id: "newPowerPointDoc", title: "New PowerPoint Presentation", key: nil, args: nil),
+        .init(id: "newOther", title: "New File with Any Extension…", key: nil, args: nil),
+        .init(id: "templatesFolder", title: "Open Templates Folder", key: nil, args: nil),
         .init(id: "duplicate", title: "Duplicate", key: nil, args: nil),
+        // Item 20: the invisible flag of the selected items.
+        .init(id: "hideItems", title: "Hide File", key: nil, args: nil),
+        .init(id: "showItems", title: "Show File", key: nil, args: nil),
+        // Item 18: the details the preview changes, from the keyboard.
+        .init(id: "editTags", title: "Change Tags…", key: nil, args: nil),
+        .init(id: "editComment", title: "Edit Comment…", key: nil, args: nil),
+        .init(id: "editDefaultApp", title: "Change Default App…", key: nil, args: nil),
+        .init(id: "editPermissions", title: "Change Permissions…", key: nil, args: nil),
         .init(id: "trash", title: "Move to Trash", key: "cmd+backspace", args: nil),
         .init(id: "emptyTrash", title: "Empty Trash…", key: "shift+cmd+backspace", args: nil),
         .init(id: "deleteNow", title: "Delete Immediately…", key: "alt+cmd+backspace", args: nil),

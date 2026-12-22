@@ -579,6 +579,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             if row.count == 4 { grid.addRow(with: row); row = [] }
         }
         if !row.isEmpty { grid.addRow(with: row + Array(repeating: NSGridCell.emptyContentView, count: 4 - row.count)) }
+        // Each column as wide as its widest box: the row's sentence is wider than the grid, and the grid gave that room to any column.
+        for i in 0..<grid.numberOfColumns {
+            let column = grid.column(at: i)
+            column.width = (0..<column.numberOfCells).compactMap { column.cell(at: $0).contentView?.fittingSize.width }.max() ?? 0
+        }
         controlWords["columns"] = ListColumn.allCases.map(\.title).joined(separator: " ")
         return grid
     }

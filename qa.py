@@ -5489,11 +5489,13 @@ def menubar_suite(fx: dict) -> list:
          "shot": "menubar-03-several"},
         {"op": "menuBar", "press": ["Pause All"], "label": "Pause All", "paused": True,
          "titles": ["Copy 2 items to B", "Copy “A very long name", "Copy 2 items to C", "Resume All", "Menu Bar Icon Settings…"]},
-        {"op": "menuBar", "press": ["Resume All"], "label": "Resume All", "paused": False},
+        # While all are paused, so that the 1st can't finish meanwhile on a slow Mac.
         {"op": "menuBar", "press": ["Copy “A very long name", "Cancel"], "label": "Cancel 1 of them, from its submenu"},
         # It had started (while the 1st was paused), so it stops on its own thread; the open menu follows.
         {"op": "wait", "ms": 1200},
-        {"op": "menuBar", "label": "its line goes from the open menu",
+        {"op": "menuBar", "label": "its line goes from the open menu", "paused": True,
+         "titles": ["Copy 2 items to B", "Copy 2 items to C", "Resume All", "Menu Bar Icon Settings…"]},
+        {"op": "menuBar", "press": ["Resume All"], "label": "Resume All", "paused": False,
          "titles": ["Copy 2 items to B", "Copy 2 items to C", "Pause All", "Menu Bar Icon Settings…"]},
         {"op": "waitTransfers", "ms": 60000},
         {"op": "menuBar", "close": True, "label": "all done: the icon goes", "shown": False},
@@ -5923,7 +5925,7 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
-        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300}.get(name, 180),
+        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300, "settings": 300}.get(name, 180),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}

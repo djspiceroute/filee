@@ -78,7 +78,8 @@ enum RowProgress {
 
 /// Draws the selection in the accent colour when the pane is active, grey when not (Location colours: the pane's colour).
 /// With calm motion, the row of an item being copied fills with the copy's progress.
-final class FileRowView: NSTableRowView {
+final class FileRowView: NSTableRowView, PointedRow {
+    let hoverTint = HoverTint()
     var activePane = true
     /// The row's item: finds its copy progress.
     var path: String? { didSet { updateFill(animated: false) } }
@@ -134,12 +135,16 @@ final class FileRowView: NSTableRowView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         colourFill()
+        hoverTint.colour(in: self)
     }
 
     override func layout() {
         super.layout()
         if fill != nil { updateFill(animated: false) }
+        hoverTint.place(in: self)
     }
+
+    override var isSelected: Bool { didSet { updateHover(animated: false) } }
 
     /// The fill's width now (QA), nil when no fill shows.
     var qaFillWidth: CGFloat? { fill.flatMap { $0.isHidden ? nil : $0.frame.width } }
@@ -307,11 +312,26 @@ final class TextCellView: NSTableCellView {
     /// The unit column's width for a font: its widest unit, measured once per font size.
     static func unitWidth(_ font: NSFont) -> CGFloat {
         if let w = unitWidths[font.pointSize] { return w }
-        let w = ["B", "KB", "MB", "GB", "TB", "PB"].map { textWidth($0, font: font) }.max() ?? 0
+        let w = ["B", "KB", "MB", "GB", "TB", "PB"].map { textWidth($0, font: font) }.max().map { $0 + labelInset } ?? 0
         unitWidths[font.pointSize] = w
         return w
     }
     private static var unitWidths: [CGFloat: CGFloat] = [:]
+
+    /// What a label keeps free around its text, left and right together: a frame as wide as the text cuts its last letter.
+    private static let labelInset: CGFloat = 4
+
+    /// The Size column's width: the widest number and unit that `Format` writes, so no size is ever cut.
+    static func sizeColumnWidth(_ font: NSFont) -> CGFloat {
+        let pad = Theme.Space.xs
+        if Theme.settings.sizeThreeDigits {
+            let digits = Theme.tabular(font)
+            let number = ["0.00", "00.0", "000"].map { textWidth($0, font: digits) }.max() ?? 0
+            return number + labelInset + unitWidth(font) + 3 * pad
+        }
+        let text = ["0000", "00.0", "0.00"].flatMap { n in ["B", "KB", "MB", "GB", "TB", "PB"].map { n + " " + $0 } }
+        return (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad
+    }
 
     override func layout() {
         super.layout()
@@ -373,7 +393,7 @@ enum ListColumn: String, CaseIterable {
         case .name: return item.name
         case .size: return item.isFolder || item.kind == .directory ? (size >= 0 ? Format.size(size, base1000: Theme.settings.sizeUnitBase1000) : "--") : Format.size(item.size, base1000: Theme.settings.sizeUnitBase1000)
         case .modified: return Format.date(item.modified)
-        case .kind: return Format.kind(item)
+        case .kind: return Format.shortKind(item)
         case .added: return Format.date(item.addedOrCreated)
         case .created: return Format.date(item.created)
         case .ext: return item.ext

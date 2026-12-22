@@ -6,6 +6,18 @@ final class SizeTableView: NSTableView {
     weak var fileDelegate: FileViewDelegate?
     weak var owner: SizeView?
     var activePane = true
+    /// The row under the pointer.
+    let hover = RowHover()
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        hover.track(self)
+    }
+
+    override func didAdd(_ rowView: NSTableRowView, forRow row: Int) {
+        super.didAdd(rowView, forRow: row)
+        hover.rowsChanged()
+    }
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)

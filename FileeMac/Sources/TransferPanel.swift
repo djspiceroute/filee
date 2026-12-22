@@ -279,6 +279,7 @@ final class TransferPanel: FlippedView {
         c.controlSize = .small
         c.font = Theme.system(.caption)
         c.selectedSegment = 0
+        c.selectedSegmentBezelColor = Theme.accentFill
         c.setToolTip("The copies and moves running or waiting, 1 per disk at a time", forSegment: 0)
         c.setToolTip("The last 100 copies and moves, with what failed and why", forSegment: 1)
         return c

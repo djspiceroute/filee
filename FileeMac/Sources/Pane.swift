@@ -912,6 +912,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if let tint { headWash.color = tint.head }
         tabStrip.active = tabStrip.active
         crumbs.needsDisplay = true
+        driveBar.needsDisplay = true
+        typeBar.refresh()
         activeChanged()
     }
 
@@ -926,6 +928,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let key = window.isKey
         activeEdge.isHidden = !(Theme.settings.activePaneEdge && active && window.dualPane)
         activeEdge.color = key ? (container.tint?.mark ?? Theme.activeBar) : Theme.line2
+        driveBar.active = active && key
         updatePathLabel()
         fileView?.activeChanged(active && key)
     }
@@ -949,7 +952,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             crumbs.isHidden = false
             pathField.isHidden = true
             pathField.toolTip = nil
-            crumbs.show(path: path, active: isActivePane)
+            crumbs.show(path: path, active: isActivePane && window.isKey)
         }
     }
 
@@ -1515,6 +1518,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     let searchSwitch: NSSegmentedControl = {
         let c = NSSegmentedControl(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
         c.selectedSegment = 0
+        c.selectedSegmentBezelColor = Theme.accentFill
         c.controlSize = .small
         c.segmentStyle = .rounded
         c.refusesFirstResponder = true

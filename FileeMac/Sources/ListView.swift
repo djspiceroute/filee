@@ -36,6 +36,18 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
     var isHeaderRow: ((Int) -> Bool)?
     var onHeaderClick: ((_ row: Int, _ all: Bool) -> Void)?
     var headerMenu: ((Int) -> NSMenu?)?
+    /// The row under the pointer.
+    let hover = RowHover()
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        hover.track(self)
+    }
+
+    override func didAdd(_ rowView: NSTableRowView, forRow row: Int) {
+        super.didAdd(rowView, forRow: row)
+        hover.rowsChanged()
+    }
 
     /// A header is never selected, whoever asks (Select All, Invert Selection, a restored selection).
     override func selectRowIndexes(_ indexes: IndexSet, byExtendingSelection extend: Bool) {
@@ -656,6 +668,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         } else {
             cell.showText(col.text(it, size: size), font: font)
         }
+        // The column says "Excel"; the tooltip has macOS's whole words.
+        if col == .kind { cell.toolTip = Format.kind(it) }
         cell.text.textColor = Theme.muted
         return cell
     }
@@ -745,31 +759,32 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             case .kind:
                 var kinds = Set<String>()
                 var exts = Set<String>()
-                for (it, _) in rows where exts.insert(it.isFolder ? "/" : it.ext).inserted { kinds.insert(Format.kind(it)) }
+                for (it, _) in rows where exts.insert(it.isFolder ? "/" : it.ext).inserted { kinds.insert(Format.shortKind(it)) }
                 for k in kinds { w = max(w, textWidth(k, font: small) + 14) }
+            case .size:
+                // Room for the widest size there is, whatever the folder holds: folder sizes come in later (⌃⌘S).
+                w = max(w, TextCellView.sizeColumnWidth(small))
             default:
                 var seen = Set<String>()
                 for it in sample {
                     let t = c.text(it, size: model.size(of: it))
                     if seen.insert(t).inserted { w = max(w, textWidth(t, font: small) + 14) }
                 }
-                if c == .size, let big = rows.max(by: { model.size(of: $0.0) < model.size(of: $1.0) }) {
-                    w = max(w, textWidth(c.text(big.0, size: model.size(of: big.0)), font: small) + 14)
-                }
-                // sizeThreeDigits: tabular digits and a unit column as wide as its widest unit take a little more.
-                if c == .size, Theme.settings.sizeThreeDigits { w += 8 }
             }
             widths[c] = ceil(w)
         }
         let gaps = CGFloat(max(0, columns.count - 1)) * outline.intercellSpacing.width
         let available = scroll.contentSize.width - gaps
-        let others = columns.filter { $0 != .name }.reduce(CGFloat(0)) { $0 + (widths[$1] ?? 60) }
-        if var nameW = widths[.name] {
-            nameW = max(160, min(nameW, available - others))
-            widths[.name] = nameW
-        }
+        let others = columns.filter { $0 != .name && $0 != .kind }.reduce(CGFloat(0)) { $0 + (widths[$1] ?? 60) }
+        let fit = ColumnFit.widths(name: Double(widths[.name] ?? 0), kind: widths[.kind].map { Double($0) },
+                                   minKind: Double(textWidth("Folder", font: small) + 14), others: Double(others), available: Double(available))
+        widths[.name] = CGFloat(fit.name)
+        widths[.kind] = fit.kind.map { CGFloat($0) }
         for col in outline.tableColumns {
-            if let c = ListColumn(rawValue: col.identifier.rawValue), let w = widths[c] { col.width = w }
+            guard let c = ListColumn(rawValue: col.identifier.rawValue), let w = widths[c] else { continue }
+            // Dragged narrower, Size stops where its digits would be cut.
+            if c == .size { col.minWidth = min(w, TextCellView.sizeColumnWidth(small)) }
+            col.width = w
         }
         // The last column takes any space left, so the header line runs to the edge.
         let total = outline.tableColumns.reduce(CGFloat(0)) { $0 + $1.width }

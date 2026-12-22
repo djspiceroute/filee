@@ -2256,6 +2256,33 @@ final class QAHarness {
                 done()
             }
 
+        case "pointer":
+            // The pointer over a row, as its table's tracking area reports it (QA drops real mouse input): "name" in the
+            // pane's view, or "sidebar" a row there. "scroll": the list then moves up by that many rows under the still
+            // pointer. "from": the tint's look straight away ("fading" or "still"), before the fade ends. No name: it leaves.
+            var ok = true
+            var look = ""
+            let rows = pointedRows(step)
+            if let want = step["name"] as? String ?? step["sidebar"] as? String {
+                if let hit = rows.first(where: { $0.name == want }) {
+                    let r = hit.table.rect(ofRow: hit.index)
+                    hit.hover.move(to: hit.table.convert(NSPoint(x: min(r.midX, hit.table.visibleRect.midX), y: r.midY), to: nil))
+                    if let rv = hit.table.rowView(atRow: hit.index, makeIfNecessary: false) as? any PointedRow {
+                        look = !rv.hoverTint.qaShown ? "none" : rv.hoverTint.qaFading ? "fading" : "still"
+                    }
+                    if let n = step["scroll"] as? Int, let clip = hit.table.enclosingScrollView?.contentView {
+                        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + CGFloat(n) * hit.table.rowHeight))
+                    }
+                } else { ok = false }
+            } else {
+                rows.forEach { $0.hover.move(to: nil) }
+            }
+            if let want = step["from"] as? String { ok = ok && look == want }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok, ["look": look])
+                done()
+            }
+
         case "hoverType":
             // The pointer over a type-filter button ("type", a FileTypeFilter raw value); none: off the bar.
             let p = pane(step)
@@ -2608,6 +2635,95 @@ final class QAHarness {
         return ok
     }
 
+    private typealias PointerRow = (name: String, index: Int, table: NSTableView, hover: RowHover)
+
+    /// Every row the pointer can be on: the pane's list, columns or sizes, or the sidebar's with a "sidebar" key.
+    private func pointedRows(_ step: [String: Any]) -> [PointerRow] {
+        func rows(_ t: NSTableView, _ h: RowHover, _ name: (Int) -> String?) -> [PointerRow] {
+            (0..<t.numberOfRows).compactMap { i in name(i).map { ($0, i, t, h) } }
+        }
+        if step["sidebar"] != nil || step["pointedSidebar"] != nil {
+            let o = wc.sidebar.outline
+            return rows(o, o.hover) { (o.item(atRow: $0) as? SidebarController.Row)?.name ?? (o.item(atRow: $0) as? SidebarController.Section)?.title }
+        }
+        let p = pane(step)
+        if let v = p.fileView as? ListView {
+            return rows(v.outline, v.outline.hover) { (v.outline.item(atRow: $0) as? ListNode)?.item.name }
+        }
+        if let v = p.fileView as? SizeView { return rows(v.table, v.table.hover) { v.rowNames[$0] } }
+        if let v = p.fileView as? ColumnsView {
+            return zip(v.qaTables, v.qaColumns).flatMap { t, c in rows(t, t.hover) { (c["names"] as? [String])?[$0] } }
+        }
+        return []
+    }
+
+    /// Clear rows (SPEC 3.3 and 3, Rows and buttons): the column widths, the tint under the pointer, 1 look for on.
+    private func checkRows(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        // The names whose row shows the tint now: 1 row, or none ("").
+        for key in ["pointed", "pointedSidebar"] {
+            guard let want = step[key] as? String else { continue }
+            let lit = pointedRows(step).filter {
+                ($0.table.rowView(atRow: $0.index, makeIfNecessary: false) as? any PointedRow)?.hoverTint.qaShown == true
+            }
+            ok = ok && lit.map(\.name) == (want.isEmpty ? [] : [want])
+        }
+        func cell(_ name: String, _ column: String) -> TextCellView? {
+            guard let r = listRow(p, name), let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == column }) else { return nil }
+            let c = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? TextCellView
+            c?.layoutSubtreeIfNeeded()
+            return c
+        }
+        if let want = step["kinds"] as? [String: String] { for (n, k) in want { ok = ok && cell(n, "kind")?.text.stringValue == k } }
+        if let want = step["kindTips"] as? [String: String] {
+            for (n, k) in want { ok = ok && (cell(n, "kind")?.toolTip ?? "").localizedCaseInsensitiveContains(k) }
+        }
+        if step["sizesWhole"] as? Bool == true, let list = p.fileView as? ListView {
+            // Every size and unit has the room its label asks for.
+            for r in 0..<list.outline.numberOfRows {
+                guard let n = (list.outline.item(atRow: r) as? ListNode)?.item.name else { continue }
+                guard let c = cell(n, "size") else { ok = false; continue }
+                ok = ok && !c.text.stringValue.isEmpty && c.text.frame.width >= c.text.intrinsicContentSize.width
+                    && (c.unit.isHidden || c.unit.frame.width >= c.unit.intrinsicContentSize.width)
+            }
+        }
+        if let want = step["kindSqueezed"] as? Bool, let list = p.fileView as? ListView {
+            // Squeezed: Kind is at its narrowest and the name has the rest. Not: every kind and name shows whole.
+            func width(_ id: String) -> CGFloat { list.outline.tableColumns.first { $0.identifier.rawValue == id }?.width ?? 0 }
+            let small = Theme.listFont(size: max(9, Theme.listSize - 1))
+            let least = textWidth("Folder", font: small) + 14
+            let widest = p.folderModel.visible.map { textWidth(Format.shortKind($0), font: small) }.max() ?? 0
+            ok = ok && (want ? abs(width("kind") - least) <= 1 && width("name") >= 160 : width("kind") >= widest + 8)
+        }
+        func same(_ a: CGColor?, _ b: NSColor) -> Bool {
+            var x: NSColor?, y: NSColor?
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance {
+                x = a.flatMap { NSColor(cgColor: $0) }?.usingColorSpace(.sRGB)
+                y = b.usingColorSpace(.sRGB)
+            }
+            guard let x, let y else { return false }
+            return abs(x.redComponent - y.redComponent) + abs(x.greenComponent - y.greenComponent) + abs(x.blueComponent - y.blueComponent)
+                + abs(x.alphaComponent - y.alphaComponent) < 0.02
+        }
+        let fill = p.container.tint?.fill ?? Theme.accentFill
+        if let t = (step["typeOn"] as? String).flatMap(FileTypeFilter.init(rawValue:)) {
+            // The type button that is on has the selected row's fill; the others have none.
+            for f in FileTypeFilter.allCases { ok = ok && same(p.typeBar.qaFill(f), f == t ? fill : .clear) }
+        }
+        if let v = step["driveOn"] as? Bool {
+            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? fill : (p.container.tint?.soft ?? Theme.selectionInactive))
+        }
+        if let ids = step["barAccent"] as? [String] {
+            // Buttons that are on, in a capsule that marks them in the row's accent (.selectOne would mark them grey).
+            for id in ids {
+                guard let (seg, i) = wc.topBar.qaSegments(id) else { ok = false; continue }
+                ok = ok && seg.isSelected(forSegment: i) && seg.trackingMode == .selectAny
+                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentFill) && seg.image(forSegment: i)?.isTemplate == true
+            }
+        }
+        return ok
+    }
+
     private func checkPanePolish(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
         func same(_ a: NSColor, _ b: NSColor) -> Bool {
@@ -2750,6 +2866,7 @@ final class QAHarness {
         if let e = step["exists"] as? String { ok = ok && FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["exists"] as? [String] { ok = ok && e.allSatisfy { FileManager.default.fileExists(atPath: $0.expandingHome) } }
         ok = ok && checkPanePolish(step, p)
+        ok = ok && checkRows(step, p)
         ok = ok && checkNavigation(step, p)
         ok = ok && checkCloud(step, p)
         if let t = step["fileText"] as? [String: String] {
@@ -3285,5 +3402,14 @@ final class QAHarness {
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: out.appendingPathComponent("\(name).png"))
         }
+    }
+}
+
+private extension NSColor {
+    /// The colour as `view` draws it: a dynamic colour's CGColor is fixed by the appearance it's asked in.
+    func cgColor(in view: NSView) -> CGColor {
+        var c = cgColor
+        view.effectiveAppearance.performAsCurrentDrawingAppearance { c = cgColor }
+        return c
     }
 }

@@ -90,6 +90,70 @@ public enum Format {
         return k
     }
 
+    nonisolated(unsafe) private static var shortKindCache: [String: String] = [:]
+
+    /// The list's Kind column: 1 or 2 short words ("Excel", "Movie", "Word"), so the names get the room. The tooltip,
+    /// Get Info and the preview keep the full `kind`. Cached per extension.
+    public static func shortKind(_ item: FileItem) -> String {
+        if item.isFolder { return "Folder" }
+        if item.kind == .symlink { return "Link" }
+        let ext = item.ext
+        if ext.isEmpty { return kind(item) }
+        if let k = shortKindByExt[ext] { return k }
+        let cacheKey = item.isPackage ? "pkg." + ext : ext
+        kindLock.lock()
+        let hit = shortKindCache[cacheKey]
+        kindLock.unlock()
+        if let hit { return hit }
+        let k = shortKind(ext: ext, isPackage: item.isPackage, full: kind(item))
+        kindLock.lock()
+        shortKindCache[cacheKey] = k
+        kindLock.unlock()
+        return k
+    }
+
+    /// The longest macOS description the Kind column shows as it is.
+    static let shortKindLimit = 12
+
+    private static func shortKind(ext: String, isPackage: Bool, full: String) -> String {
+        if !isPackage, let t = UTType(filenameExtension: ext) {
+            let families: [(UTType, String)] = [
+                (.image, "Image"), (.audio, "Audio"), (.audiovisualContent, "Movie"), (.diskImage, "Disk image"),
+                (.archive, "Archive"), (.font, "Font"), (.sourceCode, "Code"),
+            ]
+            if let family = families.first(where: { t.conforms(to: $0.0) }) { return family.1 }
+        }
+        if full.count <= shortKindLimit { return full }
+        if isPackage { return "Package" }
+        return ext.count <= 5 ? ext.uppercased() + " file" : "Document"
+    }
+
+    /// The words for the common extensions, where macOS's own are long ("Office Open XML spreadsheet") or wrong
+    /// (".ts" is a video to macOS).
+    private static let shortKindByExt: [String: String] = {
+        var m: [String: String] = [:]
+        func add(_ k: String, _ exts: [String]) { for e in exts { m[e] = k } }
+        add("App", ["app"])
+        add("Word", ["doc", "docx", "docm", "dot", "dotx"])
+        add("Excel", ["xls", "xlsx", "xlsm", "xlsb", "xltx"])
+        add("PowerPoint", ["ppt", "pptx", "pptm", "pps", "ppsx", "potx"])
+        add("Pages", ["pages"])
+        add("Numbers", ["numbers"])
+        add("Keynote", ["key"])
+        add("CSV", ["csv"])
+        add("PDF", ["pdf"])
+        add("Text", ["txt", "text", "log"])
+        add("Rich text", ["rtf", "rtfd"])
+        add("Markdown", ["md", "markdown", "mdown"])
+        add("Web page", ["html", "htm", "webarchive"])
+        add("JSON", ["json", "jsonc"])
+        add("Archive", ["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst"])
+        add("Disk image", ["dmg", "iso"])
+        add("Installer", ["pkg", "mpkg"])
+        add("Code", ["ts", "tsx", "jsx", "mts", "cts"])
+        return m
+    }()
+
     /// "1 item", "12 items".
     public static func items(_ count: Int) -> String { Count.of(count, "item", "items") }
 }

@@ -2210,6 +2210,128 @@ def groups_suite(fx: dict) -> list:
     ]
 
 
+def rows_suite(fx: dict) -> list:
+    """Clear rows (SPEC 3.3; SPEC 3, Rows and buttons; roadmap items 9 to 11): the names get their room before Kind, short
+    words in Kind with the whole ones in the tooltip, a size never cut; the soft tint under the pointer in the list, the
+    columns, the Size Browser and the sidebar; and 1 look for on and selected. Light and dark shots of every state."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []  # listing the suite names only: no fixtures to build
+    # Beside the fixtures, not in them (as in panes_suite).
+    root = Path(A).parent.parent / "rows-fixture" / "Rows"
+    shutil.rmtree(root, ignore_errors=True)
+    for d in ("01 Brief", "02 Design"):
+        (root / d).mkdir(parents=True)
+    (root / "02 Design" / "inside.txt").write_text("x", encoding="utf-8")
+    sizes = {"Brand guidelines for the spring campaign.pdf": 8_808_038, "Budget.xlsx": 1_023_000_000, "Contract.docx": 640_000,
+             "Hero loop.mp4": 50_331_648, "Launch.pptx": 5_347_738, "Mood.png": 89_395, "Notes.txt": 888, "Timeline.csv": 2_304,
+             "app.ts": 1_022_976, "backup.zip": 9_999_999}
+    for name, n in sizes.items():
+        with open(root / name, "wb") as f:
+            f.truncate(n)
+    # Enough rows to scroll.
+    for i in range(60):
+        (root / f"z{i:02d}.txt").write_text("x", encoding="utf-8")
+    folder = str(root)
+    kinds = {"01 Brief": "Folder", "Brand guidelines for the spring campaign.pdf": "PDF", "Budget.xlsx": "Excel", "Contract.docx": "Word",
+             "Hero loop.mp4": "Movie", "Launch.pptx": "PowerPoint", "Mood.png": "Image", "Notes.txt": "Text", "Timeline.csv": "CSV",
+             "app.ts": "Code", "backup.zip": "Archive"}
+    return [
+        {"op": "settings", "set": {"driveBar": True, "calmMotion": True, "sizeThreeDigits": True}},
+        {"op": "reduceMotion", "value": False},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": folder},
+        {"op": "select", "pane": 0, "names": ["Contract.docx"]},
+
+        # Item 9: names first.
+        {"op": "expect", "label": "Kind says it in short words", "kinds": kinds},
+        {"op": "expect", "label": "the whole kind is in the tooltip", "kindTips": {"Budget.xlsx": "spreadsheet", "Hero loop.mp4": "movie"}},
+        {"op": "expect", "label": "every size and unit shows whole", "sizesWhole": True},
+        {"op": "shots", "name": "rows-01-kinds"},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "1 pane, room for all: names and kinds whole", "nameFits": True, "kindSqueezed": False, "sizesWhole": True},
+        {"op": "shots", "name": "rows-02-one-pane"},
+        {"op": "key", "keys": "cmd+2"},
+        {"op": "window", "width": 1000, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "narrow: Kind gives way, the name has the rest, sizes whole", "kindSqueezed": True, "sizesWhole": True},
+        {"op": "shots", "name": "rows-03-narrow"},
+        {"op": "settings", "set": {"sizeThreeDigits": False}},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "sizes whole without 3 digits too", "sizesWhole": True},
+        {"op": "settings", "set": {"sizeThreeDigits": True}},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "wait", "ms": 1000},
+        {"op": "expect", "label": "folder sizes that come in later aren't cut either", "sizesWhole": True},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "command", "id": "sort", "args": "kind"},
+        {"op": "expect", "label": "sorted by the words Kind shows: Archive, Code, CSV, Excel", "sort": "kind",
+         "visibleNames": ["01 Brief", "02 Design", "backup.zip", "Timeline.csv", "app.ts", "Budget.xlsx"]},
+        {"op": "command", "id": "sort", "args": "name"},
+
+        # Item 10: the row under the pointer.
+        {"op": "pointer", "name": "Mood.png", "from": "fading", "label": "the pointer on a file: its tint fades in"},
+        {"op": "expect", "label": "only that row has the tint", "pointed": "Mood.png"},
+        {"op": "shots", "name": "rows-04-pointer-list"},
+        {"op": "pointer", "name": "Contract.docx", "label": "on the selected row"},
+        {"op": "expect", "label": "the selection stays as it is, the last row's tint is gone", "pointed": ""},
+        {"op": "select", "pane": 0, "names": ["Notes.txt"]},
+        {"op": "expect", "label": "selected no more, still under the pointer: tinted", "pointed": "Contract.docx"},
+        {"op": "pointer", "name": "Hero loop.mp4", "scroll": 4, "label": "the list scrolls under a still pointer"},
+        {"op": "expect", "label": "the tint is on the row that came under it", "pointed": "Timeline.csv"},
+        {"op": "command", "id": "reload"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "a reload keeps the tint under the pointer", "pointed": "Timeline.csv"},
+        {"op": "pointer"},
+        {"op": "expect", "label": "the pointer leaves: no tint", "pointed": ""},
+        {"op": "reduceMotion", "value": True},
+        {"op": "pointer", "name": "Timeline.csv", "from": "still", "label": "Reduce Motion: the tint, without the fade"},
+        {"op": "pointer"},
+        {"op": "reduceMotion", "value": False},
+        {"op": "pointer", "sidebar": "B", "from": "fading", "label": "the pointer on a favourite"},
+        {"op": "expect", "label": "the sidebar's row has the tint", "pointedSidebar": "B"},
+        {"op": "shots", "name": "rows-05-pointer-sidebar"},
+        {"op": "pointer", "sidebar": "Favourites", "label": "on a sidebar heading"},
+        {"op": "expect", "label": "a heading takes none", "pointedSidebar": ""},
+        {"op": "key", "keys": "cmd+4"},
+        {"op": "wait", "ms": 400},
+        {"op": "pointer", "name": "Mood.png", "from": "fading", "label": "columns: the pointer on a file"},
+        {"op": "expect", "label": "columns: only that row has the tint", "pointed": "Mood.png"},
+        {"op": "shots", "name": "rows-06-pointer-columns"},
+        {"op": "pointer"},
+        {"op": "key", "keys": "cmd+6"},
+        {"op": "waitSizeWalk", "label": "the sizes are in"},
+        {"op": "pointer", "name": "Hero loop.mp4", "from": "fading", "label": "Size Browser: the pointer on a file"},
+        {"op": "expect", "label": "Size Browser: only that row has the tint", "pointed": "Hero loop.mp4"},
+
+        # Item 11: on is the accent, off is plain.
+        {"op": "expect", "label": "the views and the panes' buttons are on in the same accent", "barOn": {"viewSizes": True, "viewList": False},
+         "barAccent": ["viewSizes", "toggleSidebar", "toggleDualPane"]},
+        {"op": "shots", "name": "rows-07-pointer-sizes"},
+        {"op": "closeUp", "target": "topBar", "name": "rows-08-bar-sizes"},
+        {"op": "pointer"},
+        {"op": "bar", "id": "viewList"},
+        {"op": "bar", "id": "viewList"},
+        {"op": "expect", "label": "a 2nd click on List leaves it on", "view": "list", "barOn": {"viewList": True, "viewSizes": False},
+         "barAccent": ["viewList"]},
+        {"op": "expect", "label": "All types, the pane's drive: the selected row's accent", "typeOn": "all", "driveOn": True},
+        {"op": "expect", "label": "the other pane's drive is grey, as its selection", "pane": 1, "typeOn": "all", "driveOn": False},
+        {"op": "click", "target": "type:images"},
+        {"op": "expect", "label": "Images on: the accent moves to it", "types": "images", "typeOn": "images"},
+        {"op": "shots", "name": "rows-09-on"},
+        {"op": "closeUp", "target": "topBar", "name": "rows-10-bar-list"},
+        {"op": "theme", "theme": "dark"},
+        {"op": "expect", "label": "the same in dark", "typeOn": "images", "driveOn": True, "barAccent": ["viewList", "toggleSidebar"]},
+        {"op": "theme", "theme": "light"},
+        {"op": "click", "target": "type:all"},
+        {"op": "keyWindow", "value": False},
+        {"op": "expect", "label": "another window has the keys: the drive goes grey with the selection", "driveOn": False, "selectionEmphasized": False},
+        {"op": "keyWindow"},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -2853,6 +2975,7 @@ def suites(fx: dict) -> dict:
         "info": info_suite(fx),
         "select": select_suite(fx),
         "groups": groups_suite(fx),
+        "rows": rows_suite(fx),
         "compare": compare_suite(fx),
         "sorts": sorts_suite(fx),
         "recovery": recovery_suite(fx),

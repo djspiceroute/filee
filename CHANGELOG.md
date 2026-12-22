@@ -8,6 +8,14 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Names get their space first**: in a narrow pane the Kind column gives way
+  before the name does. Kind uses short words (Excel, Movie, Word), with the
+  whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).
+- **Rows answer the pointer**: a soft tint shows the row a click will hit, in
+  the list, the columns, the Size Browser and the sidebar.
+- **One look for on and selected**: every button that is on has the accent of
+  the selected row. The view buttons, the type filter and the drive bar each
+  had their own.
 - **One small set of design rules**: every view now takes its spacing (4, 8,
   12, 16, 24), text (11, 12, 13, 14, 16), corners (4, 6, 10) and animation
   times from `Design.swift`, so text sizes and margins line up across the

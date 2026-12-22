@@ -12,8 +12,9 @@ final class PreviewPane: FlippedView {
     static let width: CGFloat = 320
 
     private var preview: QLPreviewView?
-    private let placeholder = label("Select a file to preview it", size: 12, color: Theme.muted)
-    private let details = NSTextField(wrappingLabelWithString: "")
+    private let placeholder = label("Select a file to preview it", size: .body, color: Theme.muted)
+    private let details = PreviewDetailsView()
+    private let detailsScroll = NSScrollView()
     private let line = ColorView(Theme.line)
     private var shownPath: String?
     private var ask = 0
@@ -24,16 +25,25 @@ final class PreviewPane: FlippedView {
         wantsLayer = true
         paint()
         placeholder.alignment = .center
-        details.font = Theme.ui(11.5)
-        details.textColor = Theme.fg2
-        details.isSelectable = true
-        for v in [placeholder, details, line] as [NSView] { addSubview(v) }
+        detailsScroll.drawsBackground = false
+        detailsScroll.hasVerticalScroller = true
+        detailsScroll.autohidesScrollers = true
+        detailsScroll.documentView = details
+        details.onFold = { [weak self] in self?.folded() }
+        for v in [placeholder, detailsScroll, line] as [NSView] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// QA: the metadata under the preview, and whether a file preview shows.
-    var qaText: String { details.isHidden ? "" : details.stringValue }
+    /// QA: the details as shown, a "Label: value" line each, technical ones only while they're open.
+    var qaText: String { details.qaText }
+    /// QA: whether the technical details are open, and whether every value starts at 1 edge, right of every label, whole.
+    var qaTechnical: Bool { details.technicalShown }
+    func qaClickFold() { details.qaClickFold() }
+    var qaAligned: Bool {
+        layoutSubtreeIfNeeded()
+        return details.qaAligned
+    }
     /// QA: the file the Quick Look view is showing, nil when none.
     var qaPreviewPath: String? { preview?.isHidden == false ? (preview?.previewItem as? NSURL)?.path : nil }
 
@@ -41,7 +51,7 @@ final class PreviewPane: FlippedView {
     var qaContrast: Double {
         var ratio = 0.0
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            ratio = NSColor.contrast(details.textColor, layer?.backgroundColor.flatMap { NSColor(cgColor: $0) })
+            ratio = NSColor.contrast(details.valueColor, layer?.backgroundColor.flatMap { NSColor(cgColor: $0) })
         }
         return ratio
     }
@@ -96,7 +106,8 @@ final class PreviewPane: FlippedView {
             preview?.previewItem = nil
             preview?.isHidden = true
             placeholder.isHidden = false
-            details.stringValue = ""
+            details.show(nil)
+            needsLayout = true
             return
         }
         placeholder.isHidden = true
@@ -112,59 +123,252 @@ final class PreviewPane: FlippedView {
             shownPath = item.path
             preview?.previewItem = item.url as NSURL
         }
-        details.stringValue = items.count > 1 ? "\(items.count.formatted()) selected" : item.name.singleLine
+        let count = items.count
+        // The name at once; the rows come from the disk.
+        details.show(PreviewDetails(name: item.name.singleLine), selected: count)
         ask += 1
-        let n = ask, count = items.count, base1000 = Theme.settings.sizeUnitBase1000
+        let n = ask
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let text = Self.describe(item, base1000: base1000)
+            let read = PreviewDetails.read(item)
             DispatchQueue.main.async {
                 guard let self, n == self.ask else { return }
-                self.details.stringValue = (count > 1 ? "\(count.formatted()) selected · first:\n" : "") + text
+                self.details.show(read, selected: count)
                 self.needsLayout = true
             }
         }
     }
 
-    /// Name, kind, size, dates, dimensions (images), type identifier, permissions. No content is read but an image's header.
-    static func describe(_ item: FileItem, base1000: Bool) -> String {
-        let url = item.url
-        var rows: [String] = [item.name.singleLine]
-        let keys: Set<URLResourceKey> = [.contentTypeKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey, .localizedTypeDescriptionKey]
-        let v = try? url.resourceValues(forKeys: keys)
-        if let kind = v?.localizedTypeDescription { rows.append("Kind: \(kind)") }
-        if !item.isFolder, let size = v?.fileSize { rows.append("Size: \(Format.size(Int64(size), base1000: base1000))") }
-        let df = DateFormatter()
-        df.dateStyle = .medium
-        df.timeStyle = .short
-        if let d = v?.creationDate { rows.append("Created: \(df.string(from: d))") }
-        if let d = v?.contentModificationDate { rows.append("Modified: \(df.string(from: d))") }
-        if let type = v?.contentType {
-            if type.conforms(to: .image), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int {
-                rows.append("Dimensions: \(w) × \(h)")
-            }
-            rows.append("Type: \(type.identifier)")
-        }
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: item.path), let perms = attrs[.posixPermissions] as? Int {
-            rows.append("Permissions: \(Self.permissions(perms, folder: item.isFolder))  (\(String(perms, radix: 8)))")
-        }
-        rows.append("Where: \(item.parent.abbreviatingHome)")
-        return rows.joined(separator: "\n")
-    }
+    /// Opens or folds the technical details, as a click on their row does.
+    func toggleTechnical() { details.toggle() }
 
-    static func permissions(_ p: Int, folder: Bool) -> String {
-        let chars = Array("rwxrwxrwx")
-        return (folder ? "d" : "-") + (0..<9).map { p & (1 << (8 - $0)) != 0 ? String(chars[$0]) : "-" }.joined()
+    /// The user opened or folded the technical details: the area takes their height, and scrolls to them where it can't.
+    private func folded() {
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        if details.technicalShown { details.scrollToVisible(NSRect(x: 0, y: details.frame.height - 1, width: 1, height: 1)) }
     }
 
     override func layout() {
         super.layout()
-        let w = bounds.width, h = bounds.height
+        let w = bounds.width, h = bounds.height, edge = Theme.Space.m, gap = Theme.Space.s
         line.frame = NSRect(x: 0, y: 0, width: 1, height: h)
-        let detailH = min(h * 0.45, max(120, details.sizeThatFits(NSSize(width: w - 24, height: 1000)).height + 8))
-        preview?.frame = NSRect(x: 1, y: 0, width: w - 1, height: max(0, h - detailH - 8))
-        placeholder.frame = NSRect(x: 12, y: max(0, (h - detailH) / 2 - 10), width: w - 24, height: 20)
-        details.frame = NSRect(x: 12, y: h - detailH, width: w - 24, height: detailH - 6)
+        let content = details.height(width: w - 1)
+        let detailH = min(h * 0.45, max(120, content))
+        preview?.frame = NSRect(x: 1, y: 0, width: w - 1, height: max(0, h - detailH - gap))
+        placeholder.frame = NSRect(x: edge, y: max(0, (h - detailH) / 2 - 10), width: w - 2 * edge, height: 20)
+        detailsScroll.frame = NSRect(x: 1, y: h - detailH, width: w - 1, height: detailH)
+        // A scroller that takes room (a mouse, "always show") leaves the rows a little less.
+        let inner = detailsScroll.contentSize.width
+        details.frame = NSRect(x: 0, y: 0, width: inner, height: max(details.height(width: inner), detailsScroll.contentSize.height))
+    }
+}
+
+/// What the preview says about a file: the rows most people read, then the technical ones, folded away.
+struct PreviewDetails {
+    var name: String
+    var rows: [(label: String, value: String)] = []
+    var technical: [(label: String, value: String)] = []
+
+    init(name: String) { self.name = name }
+
+    /// Off the main thread. The words and rounding are the list's and Get Info's (`Format`). No content is read but an
+    /// image's header.
+    static func read(_ item: FileItem) -> PreviewDetails {
+        var d = PreviewDetails(name: item.name.singleLine)
+        let url = item.url
+        let v = try? url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey])
+        d.rows.append(("Kind", Format.kind(item)))
+        if !item.isFolder, let size = v?.fileSize { d.rows.append(("Size", Format.size(Int64(size)))) }
+        if let type = v?.contentType, type.conforms(to: .image), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+           let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int {
+            d.rows.append(("Dimensions", "\(w) × \(h) px"))
+        }
+        let created = v?.creationDate?.timeIntervalSince1970, modified = v?.contentModificationDate?.timeIntervalSince1970
+        if let created { d.rows.append(("Created", Format.date(created))) }
+        if let modified { d.rows.append(("Modified", Format.date(modified))) }
+        d.rows.append(("Where", item.parent.abbreviatingHome.singleLine))
+
+        if let type = v?.contentType { d.technical.append(("Type ID", type.identifier)) }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: item.path)
+        if let bits = attrs?[.posixPermissions] as? Int {
+            let mode = FileMode(bits)
+            d.technical.append(("Permissions", "\(mode.symbolic(folder: item.isFolder)) (\(mode.octal))"))
+        }
+        if let created { d.technical.append(("Created at", Format.exactDate(created))) }
+        if let modified { d.technical.append(("Modified at", Format.exactDate(modified))) }
+        // No thousands separators: it's an identifier, as `ls -i` prints it.
+        if let inode = attrs?[.systemFileNumber] as? UInt64 { d.technical.append(("Inode", String(inode))) }
+        return d
+    }
+}
+
+/// The details under the preview: the file's name, then a label and a value a row, the values at 1 edge. Technical
+/// details fold under their own row; whether they're open is kept in state.json (`previewTechnical`).
+final class PreviewDetailsView: FlippedView {
+    var onFold: (() -> Void)?
+    let valueColor = Theme.fg2
+    private(set) var technicalShown = AppDelegate.shared.state.previewTechnical
+
+    private let name = PreviewDetailsView.text(.control, weight: .semibold, color: Theme.fg)
+    private let fold = NSButton(title: "Technical details", target: nil, action: nil)
+    private var rows: [Row] = []
+    private var technical: [Row] = []
+
+    private struct Row {
+        let label: NSTextField
+        let value: NSTextField
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        fold.isBordered = false
+        fold.bezelStyle = .regularSquare
+        fold.setButtonType(.momentaryChange)
+        fold.font = Theme.ui(.body)
+        fold.contentTintColor = Theme.muted
+        fold.imagePosition = .imageLeading
+        fold.imageHugsTitle = true
+        fold.alignment = .left
+        fold.target = self
+        fold.action = #selector(toggle)
+        fold.isHidden = true
+        for v in [name, fold] as [NSView] { addSubview(v) }
+        foldChanged()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Selectable, so a value can be copied; it wraps rather than hide its end.
+    private static func text(_ size: Theme.TextSize, weight: NSFont.Weight = .regular, color: NSColor) -> NSTextField {
+        let t = NSTextField(wrappingLabelWithString: "")
+        t.font = Theme.ui(size, weight: weight)
+        t.textColor = color
+        t.isSelectable = true
+        return t
+    }
+
+    func show(_ d: PreviewDetails?, selected: Int = 1) {
+        name.stringValue = d.map { selected > 1 ? "\(selected.formatted()) selected · first:\n\($0.name)" : $0.name } ?? ""
+        fill(&rows, d?.rows ?? [])
+        fill(&technical, d?.technical ?? [])
+        fold.isHidden = technical.isEmpty
+        foldChanged()
+        needsLayout = true
+    }
+
+    /// The rows are kept from file to file: arrow keys held down don't make new views.
+    private func fill(_ rows: inout [Row], _ values: [(label: String, value: String)]) {
+        while rows.count > values.count {
+            let r = rows.removeLast()
+            r.label.removeFromSuperview()
+            r.value.removeFromSuperview()
+        }
+        while rows.count < values.count {
+            let r = Row(label: label("", size: .body, color: Theme.muted), value: Self.text(.body, color: valueColor))
+            addSubview(r.label)
+            addSubview(r.value)
+            rows.append(r)
+        }
+        for (r, v) in zip(rows, values) {
+            r.label.stringValue = v.label
+            r.value.stringValue = v.value
+            r.value.setAccessibilityLabel(v.label)
+        }
+    }
+
+    @objc func toggle() {
+        technicalShown.toggle()
+        AppDelegate.shared.setPreviewTechnical(technicalShown)
+        foldChanged()
+        onFold?()
+    }
+
+    private func foldChanged() {
+        fold.image = Icons.symbol(technicalShown ? "chevron.down" : "chevron.right", size: 12)
+        fold.toolTip = technicalShown ? "Hide the technical details" : "Show the type ID, permissions, exact dates and inode"
+        fold.setAccessibilityRole(.disclosureTriangle)
+        fold.setAccessibilityLabel("Technical details")
+        fold.setAccessibilityDisclosed(technicalShown)
+        for r in technical {
+            r.label.isHidden = !technicalShown
+            r.value.isHidden = !technicalShown
+        }
+    }
+
+    // MARK: Layout
+
+    func height(width: CGFloat) -> CGFloat { place(width: width, apply: false) }
+
+    override func layout() {
+        super.layout()
+        _ = place(width: bounds.width, apply: true)
+    }
+
+    /// 1 pass for both: the height the rows need at this width, and (`apply`) their frames.
+    private func place(width: CGFloat, apply: Bool) -> CGFloat {
+        guard !name.stringValue.isEmpty else { return 0 }
+        let edge = Theme.Space.m, gap = Theme.Space.xs
+        // Every label sets the column, folded or not: opening the technical rows moves nothing above them.
+        // A label exactly as wide as its intrinsic size can still shorten its text ("Per…ssions"): a few points spare.
+        let labelW = ((rows + technical).map { ceil($0.label.intrinsicContentSize.width) }.max() ?? 0) + Theme.Space.xs
+        let valueX = edge + labelW + Theme.Space.s
+        let valueW = max(40, width - valueX - edge)
+        var y = Theme.Space.s
+        func put(_ v: NSView, x: CGFloat, w: CGFloat, h: CGFloat) {
+            if apply { v.frame = NSRect(x: x, y: y, width: w, height: h) }
+        }
+        let nameH = Self.height(name, width: width - 2 * edge)
+        put(name, x: edge, w: width - 2 * edge, h: nameH)
+        y += nameH + Theme.Space.s
+        func putRows(_ rows: [Row]) {
+            for r in rows {
+                let h = Self.height(r.value, width: valueW)
+                put(r.label, x: edge, w: labelW, h: ceil(r.label.intrinsicContentSize.height))
+                put(r.value, x: valueX, w: valueW, h: h)
+                y += h + gap
+            }
+        }
+        putRows(rows)
+        if !fold.isHidden {
+            y += gap
+            let size = fold.intrinsicContentSize
+            put(fold, x: edge, w: min(width - 2 * edge, ceil(size.width) + gap), h: max(20, ceil(size.height)))
+            y += max(20, ceil(size.height)) + gap
+            if technicalShown { putRows(technical) }
+        }
+        return ceil(y + gap)
+    }
+
+    /// Measured a few points narrower than drawn: a label can break a line a little before the measure says so, and then
+    /// its last line is cut off.
+    private static func height(_ field: NSTextField, width: CGFloat) -> CGFloat {
+        ceil(field.sizeThatFits(NSSize(width: max(20, width - 6), height: 10_000)).height)
+    }
+
+    // MARK: QA
+
+    func qaClickFold() { fold.performClick(nil) }
+
+    var qaText: String {
+        guard !name.stringValue.isEmpty else { return "" }
+        let shown = rows + (technicalShown ? technical : [])
+        return ([name.stringValue] + shown.map { "\($0.label.stringValue): \($0.value.stringValue)" }).joined(separator: "\n")
+    }
+
+    var qaAligned: Bool {
+        let shown = rows + (technicalShown ? technical : [])
+        let labelEnd = shown.map(\.label.frame.maxX).max() ?? 0
+        var bottom = name.frame.maxY
+        for r in shown {
+            // 1 edge for the values, labels whole and left of it, rows one under the other, no value cut off.
+            guard r.value.frame.minX == shown[0].value.frame.minX, labelEnd < r.value.frame.minX,
+                  // AppKit's own answer to "is this text shortened?": an expansion frame only when it is.
+                  r.label.cell?.expansionFrame(withFrame: r.label.bounds, in: r.label).isEmpty == true, r.value.frame.minY >= bottom,
+                  r.value.frame.height >= r.value.sizeThatFits(NSSize(width: r.value.frame.width, height: 10_000)).height,
+                  r.value.frame.maxX <= bounds.width else { return false }
+            bottom = r.value.frame.maxY
+        }
+        return !shown.isEmpty && bottom <= bounds.height
     }
 }

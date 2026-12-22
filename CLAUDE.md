@@ -11,6 +11,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), CopyVerify (SPEC 5.9: CopyVerifier checks a copy against its original before a move deletes it or a Replace trashes the old item; MetadataSnapshot for the fidelity tests), FileMode (Get Info's permission edits), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
+                  ColumnFit (the list's Name and Kind widths in a narrow pane),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
                   FolderSort (sort per folder: its own from state.json, else a folderSorts rule, else sortBy),
                   FavouriteTree (the sidebar's favourites nested by path), LocationColours (the Location colours theme: place -> colour, contrast),
@@ -23,11 +24,12 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
+                  Design (SPEC 3, Design rules: Theme.Space, TextSize, Corner, Motion; every fixed size in a view comes from here),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
                   TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
                   TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
-                  PreviewPane (the side preview: QLPreviewView and the file's details), 
+                  PreviewPane (the side preview: QLPreviewView and PreviewDetailsView, the label and value rows with Technical details folded),
                   Corners (FileeWindow and FileePanel: square window corners from settings.json, gated by macOS version),
                   MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus; `decorate` gives
                   every right-click menu item its icon from FileeCore's MenuIcons: by command, else by title),
@@ -40,7 +42,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   FileeCore's TransferQueue: TransferLanes, PauseGate, TransferHistory),
                   FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
-                  FileView (what every view offers its pane), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
+                  FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: the sidebar of sections with search, every pane),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
@@ -105,6 +107,7 @@ comes from `volumeIcons` in `settings.json`.
 ./release.sh --check      # what's set up for a notarised release (identity, notary profile); changes nothing
 python3 qa_scope.py       # the QA suites this branch needs, and why; --all for every CI suite (see "GitHub checks")
 python3 qa_scope_test.py  # tests of the picker and of qa_map.json (1 s)
+python3 design_test.py    # the design rules in the code (1 s, no Mac needed)
 python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
@@ -113,7 +116,11 @@ python3 qa.py --only quick  # Quick Actions: which show for which files, each ac
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
 python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
-python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse
+python3 qa.py --only design # design rules: labels at the shared sizes, motion under Reduce motion, the main views in light and dark
+python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse; its rows, Technical details; 1 date and size style
+python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
+python3 qa.py --only palette # the command palette: Copy, a height that fits the results
+python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = the accent
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on

@@ -448,6 +448,8 @@ public struct AppState: Codable, Equatable, Sendable {
     public var toolbarVisible: Bool
     /// The side preview right of the panes.
     public var previewVisible: Bool
+    /// The preview's Technical details, open or folded.
+    public var previewTechnical: Bool
     /// The row above each pane's files: Back, Forward, Up, the clickable path and the item count (View > Show or Hide Path Bar).
     public var pathBarVisible: Bool
     /// The copy and move progress panel kept open while nothing runs (Window > Transfers).
@@ -484,6 +486,7 @@ public struct AppState: Codable, Equatable, Sendable {
         sidebarVisible = true
         toolbarVisible = true
         previewVisible = false
+        previewTechnical = false
         pathBarVisible = true
         transfersVisible = false
         sidebarWidth = 260
@@ -512,6 +515,7 @@ public struct AppState: Codable, Equatable, Sendable {
         sidebarVisible = try c.decodeIfPresent(Bool.self, forKey: .sidebarVisible) ?? d.sidebarVisible
         toolbarVisible = try c.decodeIfPresent(Bool.self, forKey: .toolbarVisible) ?? d.toolbarVisible
         previewVisible = try c.decodeIfPresent(Bool.self, forKey: .previewVisible) ?? d.previewVisible
+        previewTechnical = try c.decodeIfPresent(Bool.self, forKey: .previewTechnical) ?? d.previewTechnical
         pathBarVisible = try c.decodeIfPresent(Bool.self, forKey: .pathBarVisible) ?? d.pathBarVisible
         transfersVisible = try c.decodeIfPresent(Bool.self, forKey: .transfersVisible) ?? d.transfersVisible
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? d.sidebarWidth

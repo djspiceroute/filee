@@ -58,6 +58,7 @@ enum CommandCatalog {
         .init(id: "toggleToolbarLabels", title: "Show or Hide Toolbar Labels", key: nil, args: nil),
         .init(id: "customizeToolbar", title: "Customize Toolbar…", key: nil, args: nil),
         .init(id: "togglePreview", title: "Show or Hide Preview", key: nil, args: nil),
+        .init(id: "togglePreviewTechnical", title: "Show or Hide Technical Details in the Preview", key: nil, args: nil),
         .init(id: "togglePathBar", title: "Show or Hide Path Bar", key: "alt+cmd+p", args: nil),
         .init(id: "toggleTransfers", title: "Show or Hide Transfers", key: "alt+cmd+l", args: nil),
         .init(id: "transferHistory", title: "Transfer History", key: nil, args: nil),
@@ -119,6 +120,8 @@ enum CommandCatalog {
         .init(id: "expandAll", title: "Expand All", key: "alt+cmd+right", args: nil),
         .init(id: "collapseAll", title: "Collapse All", key: "alt+cmd+left", args: nil),
         // Files
+        // No key here: ⌘C is Edit > Copy's, and ⌘D stays with the macOS App Shortcut on it.
+        .init(id: "copy", title: "Copy", key: nil, args: nil),
         .init(id: "copyToOther", title: "Copy to Other Pane", key: "f5", args: nil),
         .init(id: "moveToOther", title: "Move to Other Pane", key: "f6", args: nil),
         .init(id: "rename", title: "Rename…", key: "cmd+r", args: nil),

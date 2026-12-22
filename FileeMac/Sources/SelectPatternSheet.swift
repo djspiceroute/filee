@@ -17,8 +17,8 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
     private let modePopup = NSPopUpButton()
     private let caseBox = NSButton(checkboxWithTitle: "Case sensitive", target: nil, action: nil)
     private let addBox = NSButton(checkboxWithTitle: "Add to selection", target: nil, action: nil)
-    private let status = label("", size: 12, color: Theme.fg2)
-    private let help = label("", size: 11.5, color: Theme.muted)
+    private let status = label("", size: .body, color: Theme.fg2)
+    private let help = label("", size: .caption, color: Theme.muted)
     private let selectButton = NSButton(title: "Select", target: nil, action: nil)
     private var matches: [Int] = []
     private var generation = 0
@@ -61,11 +61,12 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
         let v = FlippedView(frame: sheet.contentRect(forFrameRect: sheet.frame))
         v.autoresizingMask = [.width, .height]
         sheet.contentView = v
-        let w = Self.minSize.width
-        let title = label("Select by Pattern", size: 15, weight: .bold, color: Theme.fg)
-        title.frame = NSRect(x: 20, y: 16, width: w - 40, height: 20)
-        field.frame = NSRect(x: 20, y: 48, width: w - 210, height: 24)
-        field.font = Theme.ui(13)
+        let w = Self.minSize.width, edge = Theme.Space.l, gap = Theme.Space.s
+        let popupX = w - edge - 160, selectX = w - edge - 108
+        let title = label("Select by Pattern", size: .title, weight: .bold, color: Theme.fg)
+        title.frame = NSRect(x: edge, y: edge, width: w - 2 * edge, height: 20)
+        field.frame = NSRect(x: edge, y: 48, width: popupX - gap - edge, height: 24)
+        field.font = Theme.ui(.control)
         field.delegate = self
         field.placeholderString = "*.pdf"
         field.setAccessibilityLabel("Pattern")
@@ -73,25 +74,25 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
         modePopup.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
         modePopup.target = self
         modePopup.action = #selector(modeChanged)
-        modePopup.frame = NSRect(x: w - 180, y: 47, width: 160, height: 26)
+        modePopup.frame = NSRect(x: popupX, y: 47, width: 160, height: 26)
         modePopup.setAccessibilityLabel("Pattern type")
-        caseBox.frame = NSRect(x: 20, y: 80, width: 130, height: 20)
-        addBox.frame = NSRect(x: 150, y: 80, width: 160, height: 20)
+        caseBox.frame = NSRect(x: edge, y: 80, width: 130, height: 20)
+        addBox.frame = NSRect(x: edge + 130 + gap, y: 80, width: 160, height: 20)
         for b in [caseBox, addBox] {
             b.target = self
             b.action = #selector(optionChanged)
         }
-        status.frame = NSRect(x: 20, y: 106, width: w - 40, height: 18)
+        status.frame = NSRect(x: edge, y: 106, width: w - 2 * edge, height: 18)
         status.lineBreakMode = .byTruncatingTail
-        help.frame = NSRect(x: 20, y: 126, width: w - 40, height: 16)
+        help.frame = NSRect(x: edge, y: 126, width: w - 2 * edge, height: 16)
         help.lineBreakMode = .byTruncatingTail
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel))
         cancel.keyEquivalent = "\u{1b}"
-        cancel.frame = NSRect(x: w - 236, y: 152, width: 100, height: 30)
+        cancel.frame = NSRect(x: selectX - gap - 100, y: 152, width: 100, height: 30)
         selectButton.target = self
         selectButton.action = #selector(apply)
         selectButton.keyEquivalent = "\r"
-        selectButton.frame = NSRect(x: w - 128, y: 152, width: 108, height: 30)
+        selectButton.frame = NSRect(x: selectX, y: 152, width: 108, height: 30)
         field.autoresizingMask = [.width]
         modePopup.autoresizingMask = [.minXMargin]
         status.autoresizingMask = [.width]

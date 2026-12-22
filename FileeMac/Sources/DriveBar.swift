@@ -38,8 +38,8 @@ final class DriveBar: NSView {
     private var dragged: [URL] = []
     private var arrangedWidth: CGFloat = -1
 
-    private let font = Theme.ui(11.5)
-    private let currentFont = Theme.ui(11.5, weight: .semibold)
+    private let font = Theme.ui(.body)
+    private let currentFont = Theme.ui(.body, weight: .semibold)
     static let height: CGFloat = 26
 
     override var isFlipped: Bool { true }
@@ -78,26 +78,27 @@ final class DriveBar: NSView {
         arrange()
     }
 
-    private let pad: CGFloat = 7
+    private let pad = Theme.Space.s
     private let iconSide: CGFloat = 14
     private let ejectSide: CGFloat = 16
-    private let gap: CGFloat = 4
+    private let gap = Theme.Space.xs
 
     private func chipWidth(_ d: Drive) -> CGFloat {
         let text = min(150, textWidth(d.name.singleLine, font: d.path == current ? currentFont : font))
-        return pad + iconSide + 5 + text + (d.ejectable ? 3 + ejectSide : 0) + pad
+        return pad + iconSide + gap + text + (d.ejectable ? gap + ejectSide : 0) + pad
     }
 
     /// Left to right; what doesn't fit goes behind "»" at the right end, the current drive kept in view.
     private func arrange() {
         arrangedWidth = bounds.width
         let overflowW: CGFloat = 26
-        var x: CGFloat = 6
+        let edge = Theme.Space.s
+        var x = edge
         var out: [Drive] = []
         var rest: [Drive] = []
         let widths = drives.map(chipWidth)
-        let total = widths.reduce(0, +) + gap * CGFloat(max(0, drives.count - 1)) + 12
-        let room = total > bounds.width ? bounds.width - overflowW - 8 : bounds.width
+        let total = widths.reduce(0, +) + gap * CGFloat(max(0, drives.count - 1)) + 2 * edge
+        let room = total > bounds.width ? bounds.width - overflowW - Theme.Space.s : bounds.width
         for (i, d) in drives.enumerated() {
             if rest.isEmpty, x + widths[i] <= room {
                 var c = d
@@ -116,19 +117,23 @@ final class DriveBar: NSView {
             rest.insert(gone, at: 0)
             var c = drives.first { $0.path == cur }!
             let w = chipWidth(c)
-            let start = out.last.map { $0.rect.maxX + gap } ?? 6
+            let start = out.last.map { $0.rect.maxX + gap } ?? edge
             c.rect = NSRect(x: start, y: 3, width: min(w, room - start), height: bounds.height - 6)
             c.ejectRect = c.ejectable ? NSRect(x: c.rect.maxX - pad - ejectSide, y: c.rect.midY - ejectSide / 2, width: ejectSide, height: ejectSide) : .zero
             out.append(c)
         }
         shown = out
         overflow = rest
-        overflowRect = rest.isEmpty ? .zero : NSRect(x: bounds.width - overflowW - 4, y: 3, width: overflowW, height: bounds.height - 6)
+        overflowRect = rest.isEmpty ? .zero : NSRect(x: bounds.width - overflowW - gap, y: 3, width: overflowW, height: bounds.height - 6)
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
 
     private var overflow: [Drive] = []
+
+    /// The pane is the active one of the key window: its drive takes the accent, as its current folder and selection do.
+    var active = true { didSet { if active != oldValue { needsDisplay = true } } }
+    var currentFill: NSColor { active ? (paneTint?.fill ?? Theme.accentFill) : (paneTint?.soft ?? Theme.selectionInactive) }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -138,9 +143,11 @@ final class DriveBar: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
-        let r = Theme.radius()
+        let r = Theme.radius(.small)
         for (i, d) in shown.enumerated() {
             let isCurrent = d.path == current
+            // On the accent, everything in the chip is white.
+            let onFill = isCurrent && active && i != dropIndex ? (paneTint?.fillText ?? Theme.accentFillText) : nil
             if i == dropIndex {
                 Theme.accentSoft.setFill()
                 Theme.accent.setStroke()
@@ -148,12 +155,8 @@ final class DriveBar: NSView {
                 p.fill()
                 p.stroke()
             } else if isCurrent {
-                Theme.surface2.setFill()
+                currentFill.setFill()
                 NSBezierPath(roundedRect: d.rect, xRadius: r, yRadius: r).fill()
-                Theme.line2.setStroke()
-                let p = NSBezierPath(roundedRect: d.rect.insetBy(dx: 0.5, dy: 0.5), xRadius: r, yRadius: r)
-                p.lineWidth = 1
-                p.stroke()
             } else if i == hover {
                 Theme.surface2.setFill()
                 NSBezierPath(roundedRect: d.rect, xRadius: r, yRadius: r).fill()
@@ -162,28 +165,28 @@ final class DriveBar: NSView {
             let iconRect = NSRect(x: x, y: (d.rect.midY - iconSide / 2).rounded(), width: iconSide, height: iconSide)
             if let logo = d.logo {
                 logo.draw(in: iconRect)
-            } else if let img = Icons.symbol(d.symbol, size: iconSide, style: .tinted(d.colour)) {
+            } else if let img = Icons.symbol(d.symbol, size: iconSide, style: .tinted(onFill ?? d.colour)) {
                 img.draw(in: iconRect)
             }
-            x += iconSide + 5
+            x += iconSide + gap
             let f = isCurrent ? currentFont : font
             let lineH = ceil(f.ascender - f.descender)
-            let right = d.ejectable ? d.ejectRect.minX - 3 : d.rect.maxX - pad
-            let text = NSAttributedString(string: d.name.singleLine, attributes: [.font: f, .foregroundColor: isCurrent || i == hover ? Theme.fg : Theme.fg2, .paragraphStyle: para])
+            let right = d.ejectable ? d.ejectRect.minX - gap : d.rect.maxX - pad
+            let text = NSAttributedString(string: d.name.singleLine, attributes: [.font: f, .foregroundColor: onFill ?? (isCurrent || i == hover ? Theme.fg : Theme.fg2), .paragraphStyle: para])
             text.draw(with: NSRect(x: x, y: (d.rect.midY - lineH / 2).rounded(), width: max(0, right - x), height: lineH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             if d.ejectable {
                 if i == hoverEject {
-                    Theme.line2.setFill()
+                    (onFill?.withAlphaComponent(0.25) ?? Theme.line2).setFill()
                     NSBezierPath(roundedRect: d.ejectRect, xRadius: r, yRadius: r).fill()
                 }
-                if let img = Icons.symbol("eject.fill", size: 10, style: .tinted(i == hoverEject ? Theme.fg : Theme.muted)) {
+                if let img = Icons.symbol("eject.fill", size: 10, style: .tinted(onFill ?? (i == hoverEject ? Theme.fg : Theme.muted))) {
                     img.draw(in: NSRect(x: d.ejectRect.midX - 5, y: d.ejectRect.midY - 5, width: 10, height: 10))
                 }
             }
         }
         if !overflow.isEmpty {
-            let t = NSAttributedString(string: "»", attributes: [.font: Theme.ui(14, weight: .semibold), .foregroundColor: Theme.muted])
+            let t = NSAttributedString(string: "»", attributes: [.font: Theme.ui(.message, weight: .semibold), .foregroundColor: Theme.muted])
             let s = t.size()
             t.draw(at: NSPoint(x: overflowRect.midX - s.width / 2, y: overflowRect.midY - s.height / 2))
         }

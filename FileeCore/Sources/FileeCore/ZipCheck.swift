@@ -38,7 +38,7 @@ public enum ZipProblem: Error, LocalizedError, Equatable {
     case expandedPastDeclared(UInt64)
 
     public var errorDescription: String? {
-        let size = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(clamping: n), countStyle: .file) }
+        let size = { (n: UInt64) in Format.size(Int64(clamping: n)) }
         switch self {
         case .unreadable(let why): return "Not a readable zip: \(why)"
         case .encrypted: return "This zip needs a password"

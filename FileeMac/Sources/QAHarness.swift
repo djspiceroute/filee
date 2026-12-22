@@ -15,6 +15,8 @@ final class QAHarness {
     private var failures = 0
     /// An eject that `ejectAsk` asked about would have gone ahead (SPEC 5.6).
     private var qaEjected = false
+    /// The command palette's top edge at the last paletteList step.
+    private var paletteTop: CGFloat = 0
 
     static func startIfRequested() {
         let env = ProcessInfo.processInfo.environment
@@ -1228,6 +1230,48 @@ final class QAHarness {
             record(step, ok: wc.palette?.qaPanel.isVisible ?? false)
             done()
 
+        case "paletteList":
+            // The open palette's results after typing "text" (left alone without it): "first" (title) and its "key", "count",
+            // "countAtLeast", the height ("fits": true) and the top edge ("sameTop": as at the last paletteList step).
+            // "screenshot": a picture of the panel.
+            guard let pal = wc.palette, pal.isVisible else {
+                record(step, ok: false)
+                done()
+                return
+            }
+            if let t = step["text"] as? String { pal.qaType(t) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                let titles = pal.qaTitles
+                var ok = true
+                if let f = step["first"] as? String { ok = ok && titles.first == f }
+                if let k = step["key"] as? String { ok = ok && pal.qaDetails.first == k }
+                if let n = step["count"] as? Int { ok = ok && titles.count == n }
+                if let n = step["countAtLeast"] as? Int { ok = ok && titles.count >= n }
+                if step["fits"] as? Bool == true { ok = ok && pal.qaFits }
+                if step["sameTop"] as? Bool == true { ok = ok && abs(pal.qaTop - self.paletteTop) < 0.5 }
+                self.paletteTop = pal.qaTop
+                if let name = step["screenshot"] as? String { self.screenshot(name, of: pal.contentView) }
+                self.record(step, ok: ok, ["first": titles.first ?? "", "results": titles.count, "height": Double(pal.qaHeight), "top": Double(pal.qaTop)])
+                done()
+            }
+
+        case "tabClose":
+            // Every tab's × against its name, measured on the drawn tabs: at least "gap" points between them (default 4).
+            // "screenshot": a picture of the window with the × showing on every tab.
+            let p = pane(step)
+            p.container.layoutSubtreeIfNeeded()
+            let gaps = p.tabStrip.qaCloseGaps()
+            let least = step["gap"] as? Double ?? 4
+            let ok = !gaps.isEmpty && gaps.allSatisfy { $0.map { Double($0) >= least } ?? false }
+            if let name = step["screenshot"] as? String {
+                p.tabStrip.qaHoverAll(true)
+                p.container.layoutSubtreeIfNeeded()
+                screenshot(name)
+                p.tabStrip.qaHoverAll(false)
+            }
+            record(step, ok: ok, ["gaps": gaps.map { Double($0 ?? -999) }, "fontSize": Double(Theme.listSize)])
+            done()
+
         case "paletteClose":
             wc.palette?.close()
             record(step)
@@ -1781,6 +1825,13 @@ final class QAHarness {
             record(step, ok: ok, ["action": title])
             done()
 
+        case "previewFold":
+            // A click on the preview's Technical details row.
+            let was = wc.qaPreviewTechnical
+            wc.qaClickPreviewFold()
+            record(step, ok: wc.qaPreviewTechnical != was, ["open": wc.qaPreviewTechnical])
+            done()
+
         case "previewRemake":
             // The preview made while AppKit draws in the other theme: Filee Light on a Dark Mac, whatever this Mac uses.
             let other: NSAppearance.Name = AppDelegate.shared.isDark ? .aqua : .darkAqua
@@ -2169,6 +2220,28 @@ final class QAHarness {
             record(step, ok: true, ["motion": Theme.motion])
             done()
 
+        case "design":
+            // The design rules (SPEC 3): every label in Filee's windows is at one of the shared text sizes, or at a size that
+            // follows a setting (the file list, the sidebar); motion takes its kind's time, and none under Reduce motion.
+            let list = Theme.listSize, side = SidebarMetrics.font
+            let allowed = Theme.TextSize.allCases.map(\.rawValue) + [list, max(9, list - 1), max(10, list - 1), side, (side * 0.78).rounded()]
+            var odd: [String] = [], seen = 0
+            func walk(_ v: NSView) {
+                if v.isHidden { return }
+                if let l = v as? NSTextField, !l.stringValue.isEmpty, let size = l.font?.pointSize {
+                    seen += 1
+                    if !allowed.contains(where: { abs($0 - size) < 0.01 }) { odd.append("\(l.stringValue.prefix(30)): \(size)") }
+                }
+                v.subviews.forEach(walk)
+            }
+            for w in NSApp.windows where w is FileeWindow || w is FileePanel { w.contentView.map(walk) }
+            let times = Theme.Motion.allCases.map { Theme.duration($0) }
+            let want: [TimeInterval] = Theme.motion ? [0, 0.1, 0.15, 0.18, 0.22] : [0, 0, 0, 0, 0]
+            var ok = odd.isEmpty && seen > 0 && times == want
+            if let m = step["motion"] as? Bool { ok = ok && Theme.motion == m }
+            record(step, ok: ok, ["labels": seen, "odd": odd, "times": times])
+            done()
+
         case "cloudStatus":
             // QA's stand-in for macOS's cloud keys (fixtures can't be real cloud files): "folder" counts as a cloud
             // folder, "states" sets each name's state there (cloudOnly, synced, downloading, uploading, conflict, error,
@@ -2231,6 +2304,33 @@ final class QAHarness {
             list.outline.qaSpringCue(row: row, emphasized: step["emphasized"] as? Bool == true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 self.record(step)
+                done()
+            }
+
+        case "pointer":
+            // The pointer over a row, as its table's tracking area reports it (QA drops real mouse input): "name" in the
+            // pane's view, or "sidebar" a row there. "scroll": the list then moves up by that many rows under the still
+            // pointer. "from": the tint's look straight away ("fading" or "still"), before the fade ends. No name: it leaves.
+            var ok = true
+            var look = ""
+            let rows = pointedRows(step)
+            if let want = step["name"] as? String ?? step["sidebar"] as? String {
+                if let hit = rows.first(where: { $0.name == want }) {
+                    let r = hit.table.rect(ofRow: hit.index)
+                    hit.hover.move(to: hit.table.convert(NSPoint(x: min(r.midX, hit.table.visibleRect.midX), y: r.midY), to: nil))
+                    if let rv = hit.table.rowView(atRow: hit.index, makeIfNecessary: false) as? any PointedRow {
+                        look = !rv.hoverTint.qaShown ? "none" : rv.hoverTint.qaFading ? "fading" : "still"
+                    }
+                    if let n = step["scroll"] as? Int, let clip = hit.table.enclosingScrollView?.contentView {
+                        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + CGFloat(n) * hit.table.rowHeight))
+                    }
+                } else { ok = false }
+            } else {
+                rows.forEach { $0.hover.move(to: nil) }
+            }
+            if let want = step["from"] as? String { ok = ok && look == want }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok, ["look": look])
                 done()
             }
 
@@ -2586,6 +2686,102 @@ final class QAHarness {
         return ok
     }
 
+    private typealias PointerRow = (name: String, index: Int, table: NSTableView, hover: RowHover)
+
+    /// Every row the pointer can be on: the pane's list, columns or sizes, or the sidebar's with a "sidebar" key.
+    private func pointedRows(_ step: [String: Any]) -> [PointerRow] {
+        func rows(_ t: NSTableView, _ h: RowHover, _ name: (Int) -> String?) -> [PointerRow] {
+            (0..<t.numberOfRows).compactMap { i in name(i).map { ($0, i, t, h) } }
+        }
+        if step["sidebar"] != nil || step["pointedSidebar"] != nil {
+            let o = wc.sidebar.outline
+            return rows(o, o.hover) { (o.item(atRow: $0) as? SidebarController.Row)?.name ?? (o.item(atRow: $0) as? SidebarController.Section)?.title }
+        }
+        let p = pane(step)
+        if let v = p.fileView as? ListView {
+            return rows(v.outline, v.outline.hover) { (v.outline.item(atRow: $0) as? ListNode)?.item.name }
+        }
+        if let v = p.fileView as? SizeView { return rows(v.table, v.table.hover) { v.rowNames[$0] } }
+        if let v = p.fileView as? ColumnsView {
+            return zip(v.qaTables, v.qaColumns).flatMap { t, c in rows(t, t.hover) { (c["names"] as? [String])?[$0] } }
+        }
+        return []
+    }
+
+    /// Clear rows (SPEC 3.3 and 3, Rows and buttons): the column widths, the tint under the pointer, 1 look for on.
+    private func checkRows(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        // The names whose row shows the tint now: 1 row, or none ("").
+        for key in ["pointed", "pointedSidebar"] {
+            guard let want = step[key] as? String else { continue }
+            let lit = pointedRows(step).filter {
+                ($0.table.rowView(atRow: $0.index, makeIfNecessary: false) as? any PointedRow)?.hoverTint.qaShown == true
+            }
+            ok = ok && lit.map(\.name) == (want.isEmpty ? [] : [want])
+        }
+        func cell(_ name: String, _ column: String) -> TextCellView? {
+            guard let r = listRow(p, name), let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == column }) else { return nil }
+            let c = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? TextCellView
+            c?.layoutSubtreeIfNeeded()
+            return c
+        }
+        if let want = step["kinds"] as? [String: String] { for (n, k) in want { ok = ok && cell(n, "kind")?.text.stringValue == k } }
+        if let want = step["kindTips"] as? [String: String] {
+            for (n, k) in want { ok = ok && (cell(n, "kind")?.toolTip ?? "").localizedCaseInsensitiveContains(k) }
+        }
+        if step["sizesWhole"] as? Bool == true, let list = p.fileView as? ListView {
+            // The cell's own size: intrinsicContentSize is about 4 pt less than what the text needs to be drawn whole.
+            func whole(_ f: NSTextField) -> Bool { f.frame.width >= (f.cell?.cellSize.width ?? 0) }
+            // The rows on screen first, as they are: no layout asked for, so one that was missed shows.
+            let col = list.outline.column(withIdentifier: NSUserInterfaceItemIdentifier("size"))
+            list.outline.enumerateAvailableRowViews { rv, _ in
+                guard col >= 0, let c = rv.view(atColumn: col) as? TextCellView, !c.text.stringValue.isEmpty else { return }
+                ok = ok && whole(c.text) && (c.unit.isHidden || whole(c.unit))
+            }
+            // Every size and unit has the room its label asks for.
+            for r in 0..<list.outline.numberOfRows {
+                guard let n = (list.outline.item(atRow: r) as? ListNode)?.item.name else { continue }
+                guard let c = cell(n, "size") else { ok = false; continue }
+                ok = ok && !c.text.stringValue.isEmpty && whole(c.text) && (c.unit.isHidden || whole(c.unit))
+            }
+        }
+        if let want = step["kindSqueezed"] as? Bool, let list = p.fileView as? ListView {
+            // Squeezed: Kind is at its narrowest and the name has the rest. Not: every kind and name shows whole.
+            func width(_ id: String) -> CGFloat { list.outline.tableColumns.first { $0.identifier.rawValue == id }?.width ?? 0 }
+            let small = Theme.listFont(size: max(9, Theme.listSize - 1))
+            let least = ListView.leastKind(small)
+            let widest = p.folderModel.visible.map { textWidth(Format.shortKind($0), font: small) }.max() ?? 0
+            ok = ok && (want ? abs(width("kind") - least) <= 1 && width("name") >= 160 : width("kind") >= widest + 8)
+        }
+        func same(_ a: CGColor?, _ b: NSColor) -> Bool {
+            var x: NSColor?, y: NSColor?
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance {
+                x = a.flatMap { NSColor(cgColor: $0) }?.usingColorSpace(.sRGB)
+                y = b.usingColorSpace(.sRGB)
+            }
+            guard let x, let y else { return false }
+            return abs(x.redComponent - y.redComponent) + abs(x.greenComponent - y.greenComponent) + abs(x.blueComponent - y.blueComponent)
+                + abs(x.alphaComponent - y.alphaComponent) < 0.02
+        }
+        let fill = p.container.tint?.fill ?? Theme.accentFill
+        if let t = (step["typeOn"] as? String).flatMap(FileTypeFilter.init(rawValue:)) {
+            // The type button that is on has the selected row's fill; the others have none.
+            for f in FileTypeFilter.allCases { ok = ok && same(p.typeBar.qaFill(f), f == t ? fill : .clear) }
+        }
+        if let v = step["driveOn"] as? Bool {
+            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? fill : (p.container.tint?.soft ?? Theme.selectionInactive))
+        }
+        if let ids = step["barAccent"] as? [String] {
+            // Buttons that are on, in a capsule that marks them in the row's accent (.selectOne would mark them grey).
+            for id in ids {
+                guard let (seg, i) = wc.topBar.qaSegments(id) else { ok = false; continue }
+                ok = ok && seg.isSelected(forSegment: i) && seg.trackingMode == .selectAny
+                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentFill) && seg.image(forSegment: i)?.isTemplate == true
+            }
+        }
+        return ok
+    }
+
     private func checkPanePolish(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
         func same(_ a: NSColor, _ b: NSColor) -> Bool {
@@ -2629,6 +2825,24 @@ final class QAHarness {
                 }
             }
             ok = ok && numberEnds.count <= 1 && unitStarts.count <= 1
+        }
+        if let v = step["cellText"] as? [String: [String: String]] {
+            // {"inner.txt": {"folder": "A/sub"}}: the list's cells as shown, by column id. A size is its number and unit.
+            for (name, cells) in v {
+                for (column, text) in cells {
+                    guard let r = listRow(p, name),
+                          let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == column }),
+                          let cell = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? TextCellView else { ok = false; continue }
+                    ok = ok && cell.text.stringValue + (cell.unit.isHidden ? "" : " " + cell.unit.stringValue) == text
+                }
+            }
+        }
+        if let v = step["whereTip"] as? [String: String] {
+            for (name, text) in v {
+                guard let r = listRow(p, name),
+                      let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == "folder" }) else { ok = false; continue }
+                ok = ok && r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true)?.toolTip == text.abbreviatingHome
+            }
         }
         if let v = step["sizeText"] as? [String: String] {
             // The option off: 1 label, the old short form.
@@ -2708,6 +2922,7 @@ final class QAHarness {
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "previewText": wc.qaPreviewText, "previewAligned": wc.qaPreviewAligned,
                 "previewContrast": (wc.qaPreviewContrast * 10).rounded() / 10,
                 "sidebarSections": wc.sidebar.qaSections,
                 "cloudReads": CloudStatusCache.shared.readCount,
@@ -2728,6 +2943,7 @@ final class QAHarness {
         if let e = step["exists"] as? String { ok = ok && FileManager.default.fileExists(atPath: e.expandingHome) }
         if let e = step["exists"] as? [String] { ok = ok && e.allSatisfy { FileManager.default.fileExists(atPath: $0.expandingHome) } }
         ok = ok && checkPanePolish(step, p)
+        ok = ok && checkRows(step, p)
         ok = ok && checkNavigation(step, p)
         ok = ok && checkCloud(step, p)
         if let t = step["fileText"] as? [String: String] {
@@ -2757,7 +2973,7 @@ final class QAHarness {
             // and rounded with none. Elsewhere the window has no override at all, whatever the setting.
             ok = ok && Theme.settings.windowCorners == c && cornersAsExpected(w, square: c == "square")
         }
-        if let r = step["radius"] as? Double { ok = ok && Theme.radius() == CGFloat(r) && Theme.radius(12) == CGFloat(r * 3) }
+        if let r = step["radius"] as? Double { ok = ok && Theme.radius(.small) == CGFloat(r) && Theme.radius(.large) == CGFloat(r * 2.5) }
         if let s = step["sidebarSelected"] as? String { ok = ok && wc.sidebar.selectedRow?.path == canonicalFolder(s.expandingHome) }
         if let t = step["types"] as? String { ok = ok && p.folderModel.types.rawValue == t && p.typeBar.selected.rawValue == t }
         if let r = step["renaming"] as? Bool { ok = ok && ((p.fileView as? ListView)?.isRenaming ?? false) == r }
@@ -3088,6 +3304,9 @@ final class QAHarness {
         if let f = step["favourites"] as? [String] { ok = ok && Theme.settings.favourites.map(\.name) == f }
         if let j = step["jumps"] as? [String: String] { ok = ok && Theme.settings.jumps == j }
         if let n = step["recent"] as? Int { ok = ok && AppDelegate.shared.state.recent.count == n }
+        if let v = step["previewTechnical"] as? Bool { ok = ok && wc.qaPreviewTechnical == v }
+        if let v = step["previewAligned"] as? Bool { ok = ok && wc.qaPreviewAligned == v }
+        if let lacks = step["previewLacks"] as? [String] { ok = ok && lacks.allSatisfy { !wc.qaPreviewText.contains($0) } }
         if let want = step["previewContains"] as? [String] { ok = ok && want.allSatisfy { wc.qaPreviewText.contains($0) } }
         if let v = step["editing"] as? Bool { ok = ok && ((wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true) == v }
         if let want = step["tabOrder"] as? [String] { ok = ok && p.tabs.map { ($0.path as NSString).lastPathComponent } == want }
@@ -3263,5 +3482,14 @@ final class QAHarness {
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: out.appendingPathComponent("\(name).png"))
         }
+    }
+}
+
+private extension NSColor {
+    /// The colour as `view` draws it: a dynamic colour's CGColor is fixed by the appearance it's asked in.
+    func cgColor(in view: NSView) -> CGColor {
+        var c = cgColor
+        view.effectiveAppearance.performAsCurrentDrawingAppearance { c = cgColor }
+        return c
     }
 }

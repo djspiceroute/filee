@@ -141,6 +141,25 @@ final class SearchQueryTests: XCTestCase {
                        SearchQuery.day("2026-03-09"))   // 23 hours: clocks go forward
     }
 
+    func testResultPathStartsAtTheSearchedFolder() {
+        let one = ["/Volumes/Work/Clients/Acme"]
+        XCTAssertEqual(ResultPath.shown("/Volumes/Work/Clients/Acme", scopes: one), "Acme")
+        XCTAssertEqual(ResultPath.shown("/Volumes/Work/Clients/Acme/2026/Q4", scopes: one), "Acme/2026/Q4")
+        XCTAssertEqual(ResultPath.shown("/Volumes/Work/Clients/Acme/2026", scopes: ["/Volumes/Work/Clients/Acme/"]), "Acme/2026")
+        // Not inside it: a folder that only starts with the same letters, or anywhere else.
+        XCTAssertEqual(ResultPath.shown("/Volumes/Work/Clients/Acme Old", scopes: one), "/Volumes/Work/Clients/Acme Old")
+        // The whole Mac, the startup disk and home: the path as everywhere else.
+        let home = NSHomeDirectory()
+        XCTAssertEqual(ResultPath.shown(home + "/Projects", scopes: []), "~/Projects")
+        XCTAssertEqual(ResultPath.shown(home + "/Projects", scopes: ["/"]), "~/Projects")
+        XCTAssertEqual(ResultPath.shown(home + "/Projects", scopes: [home]), "~/Projects")
+        // 2 folders: each by its name, or whole when the names are the same.
+        XCTAssertEqual(ResultPath.shown("/b/Beta/x", scopes: ["/a/Alpha", "/b/Beta"]), "Beta/x")
+        XCTAssertEqual(ResultPath.shown("/b/Photos/x", scopes: ["/a/Photos", "/b/Photos"]), "/b/Photos/x")
+        // 1 inside the other: from the outer one.
+        XCTAssertEqual(ResultPath.shown("/a/Alpha/in/x", scopes: ["/a/Alpha/in", "/a/Alpha"]), "Alpha/in/x")
+    }
+
     func testOverlappingScopesWalkOnce() throws {
         XCTAssertEqual(SearchWalker.disjoint(["/a/b", "/a", "/a/", "/c", "/ab"]), ["/a", "/c", "/ab"])
         XCTAssertEqual(SearchWalker.disjoint(["/x", "/"]), ["/"])

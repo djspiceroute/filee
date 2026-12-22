@@ -20,7 +20,7 @@ final class TypeFilterBar: FlippedView {
             b.setButtonType(.momentaryChange)
             b.toolTip = f == .all ? "Show all files" : "Show only \(f.title) files. Folders stay"
             b.wantsLayer = true
-            b.layer?.cornerRadius = Theme.radius(5)
+            b.layer?.cornerRadius = Theme.radius(.small)
             addSubview(b)
             buttons.append(b)
         }
@@ -34,7 +34,7 @@ final class TypeFilterBar: FlippedView {
     /// `largeTypeFilter`: at least 28 px, nearly the row's full height, easier to hit with the mouse.
     private var size: CGFloat { Theme.settings.largeTypeFilter ? max(28, Theme.tabHeight - 2) : Theme.tabHeight - 4 }
     /// Room between 2 buttons.
-    private var gap: CGFloat { Theme.settings.largeTypeFilter ? 6 : 4 }
+    private let gap = Theme.Space.xs
     /// The button under the pointer (`largeTypeFilter`): a soft grey behind it.
     private var hovered: Int? { didSet { if hovered != oldValue { refresh() } } }
     private var tracking: NSTrackingArea?
@@ -43,7 +43,7 @@ final class TypeFilterBar: FlippedView {
     func styleChanged() {
         for (i, f) in FileTypeFilter.allCases.enumerated() {
             buttons[i].image = Self.image(for: f, size: size - 4)
-            buttons[i].layer?.cornerRadius = Theme.radius(5)
+            buttons[i].layer?.cornerRadius = Theme.radius(.small)
         }
         needsLayout = true
     }
@@ -217,17 +217,21 @@ final class TypeFilterBar: FlippedView {
         refresh()
     }
 
+    /// The fill of the button that is on: the selected row's (Location colours: the pane's).
+    static func onFill(_ tint: PaneTint?) -> NSColor { tint?.fill ?? Theme.accentFill }
+
+    /// QA: the button's background now.
+    func qaFill(_ f: FileTypeFilter) -> CGColor? { button(for: f)?.layer?.backgroundColor }
+
     /// Layer colours are fixed CGColors: also called by Pane.appearanceChanged.
     func refresh() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             for (i, b) in buttons.enumerated() {
                 let on = FileTypeFilter.allCases[i] == selected
                 let hover = !on && hovered == i && Theme.settings.largeTypeFilter
-                b.layer?.backgroundColor = (on ? Theme.accentSoft : hover ? Theme.surface2 : NSColor.clear).cgColor
-                b.layer?.borderWidth = on ? 1 : 0
-                b.layer?.borderColor = Theme.accent.cgColor
+                b.layer?.backgroundColor = (on ? Self.onFill(paneTint) : hover ? Theme.surface2 : NSColor.clear).cgColor
                 b.alphaValue = on || hover || selected == .all ? 1 : 0.5
-                b.contentTintColor = on ? Theme.accentText : Theme.muted
+                b.contentTintColor = on ? (paneTint?.fillText ?? Theme.accentFillText) : Theme.muted
             }
         }
     }

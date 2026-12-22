@@ -88,6 +88,16 @@ final class TabStrip: FlippedView {
         return f.minX >= -0.5 && f.maxX <= clip.bounds.width + 0.5
     }
 
+    /// For QA: each tab's gap between its name and its ×, with the × showing on every tab.
+    func qaCloseGaps() -> [CGFloat?] {
+        layoutSubtreeIfNeeded()
+        buttons.forEach { $0.qaHover(true) }
+        defer { buttons.forEach { $0.qaHover(false) } }
+        return buttons.map { $0.qaCloseGap() }
+    }
+    /// For QA: a picture shows the × on every tab, as under the mouse.
+    func qaHoverAll(_ on: Bool) { buttons.forEach { $0.qaHover(on) } }
+
     @objc private func clicked(_ b: NSButton) {
         if NSEvent.modifierFlags.contains(.option) || NSApp.currentEvent?.buttonNumber == 2 { onClose?(b.tag) } else { onSelect?(b.tag) }
     }
@@ -169,13 +179,16 @@ final class TabStrip: FlippedView {
             b.isActiveTab = i == active
             b.isBordered = false
             b.wantsLayer = true
-            b.layer?.cornerRadius = Theme.radius()
+            b.layer?.cornerRadius = Theme.radius(.small)
             let isActive = i == active
             // Location colours: the active tab is a plain tab on the tinted row, as a sheet in front of its colour.
             b.layer?.backgroundColor = (isActive ? (paneTint == nil ? Theme.surface2 : Theme.bg) : NSColor.clear).cgColor
+            let para = NSMutableParagraphStyle()
+            para.lineBreakMode = .byTruncatingTail
             b.attributedTitle = NSAttributedString(string: t, attributes: [
                 .font: Theme.listFont(bold: isActive),
                 .foregroundColor: isActive ? Theme.fg : Theme.muted,
+                .paragraphStyle: para,
             ])
             let where_ = paths.indices.contains(i) ? paths[i].abbreviatingHome : t
             b.toolTip = "\(where_)\nClick: show. Drag: move the tab. Right-click: more. Drop files: move or copy them here."
@@ -187,28 +200,31 @@ final class TabStrip: FlippedView {
 
     override func layout() {
         super.layout()
-        // A margin around each tab and its name: 8 px from the pane's edge, 4 px above and below, 14 px each side of the name.
+        // A margin around each tab and its name: 8 px from the pane's edge, 4 px above and below, and what `TabButton` keeps
+        // around its name (a whole name leaves the × its room, shown or not, so a tab never changes width under the mouse).
         let h = bounds.height
-        let p = (h * 0.7).rounded()
+        let p = (h * 0.7).rounded(), edge = Theme.Space.s, gap = Theme.Space.xs
         // Tabs shrink to share the room before any hides behind the chevron: the room is what's left after the 8 px
         // margins, the + (p + 4) and the 4 px gaps, so tabs at maxW always fit. A flat 48 px reserve left out the gaps,
         // so 4 shrunk tabs overflowed by a few px once the larger type filter (PR 22) narrowed the strip (worst suite).
         let n = CGFloat(max(1, buttons.count))
-        let reserve = 8 + 8 + p + 4 + 4 * (n - 1)
-        let maxW = max(60, min(Theme.listSize * 15, ((bounds.width - reserve) / n).rounded(.down)))
-        let widths = buttons.map { min(maxW, $0.intrinsicContentSize.width + 28 + ($0.closable ? 14 : 0)) }
-        let total = widths.reduce(0, +) + 4 * CGFloat(max(0, widths.count - 1))
+        let reserve = edge + edge + p + gap + gap * (n - 1)
+        // At the least, 2 letters' width of the name shows, at any zoom.
+        let minW = TabButton.tightMargins + 2 * Theme.listSize
+        let maxW = max(minW, min(Theme.listSize * 15, ((bounds.width - reserve) / n).rounded(.down)))
+        let widths = buttons.map { min(maxW, $0.fullWidth) }
+        let total = widths.reduce(0, +) + gap * CGFloat(max(0, widths.count - 1))
         if bounds.width != lastWidth { revealActive = true; lastWidth = bounds.width }
         // Without overflow the + follows the last tab; with it, the + and the chevron hold the trailing edge.
-        let fits = 8 + total + 8 + p + 4 <= bounds.width
+        let fits = edge + total + edge + p + gap <= bounds.width
         overflow.isHidden = fits
-        let room = fits ? bounds.width - 8 : max(0, bounds.width - 8 - (p + 4) * 2 - 4)
-        clip.frame = NSRect(x: 8, y: 0, width: room, height: h)
+        let room = fits ? bounds.width - edge : max(0, bounds.width - edge - (p + gap) * 2 - gap)
+        clip.frame = NSRect(x: edge, y: 0, width: room, height: h)
         let maxScroll = max(0, total - room)
         if fits { scrollX = 0 }
         var starts: [CGFloat] = []
         var x: CGFloat = 0
-        for w in widths { starts.append(x); x += w + 4 }
+        for w in widths { starts.append(x); x += w + gap }
         if !fits, revealActive, widths.indices.contains(active) {
             let a = starts[active], b = a + widths[active]
             if a < scrollX { scrollX = a } else if b > scrollX + room { scrollX = b - room }
@@ -218,15 +234,15 @@ final class TabStrip: FlippedView {
         hiddenTabs = []
         for (i, b) in buttons.enumerated() {
             let left = starts[i] - scrollX
-            b.frame = NSRect(x: left, y: 4, width: widths[i], height: h - 8)
+            b.frame = NSRect(x: left, y: gap, width: widths[i], height: h - 2 * gap)
             if left < -0.5 || left + widths[i] > room + 0.5 { hiddenTabs.append(i) }
         }
         let py = ((h - p) / 2).rounded()
         if fits {
-            plus.frame = NSRect(x: min(8 + x + 4, bounds.width - p - 4), y: py, width: p, height: p)
+            plus.frame = NSRect(x: min(edge + x + gap, bounds.width - p - gap), y: py, width: p, height: p)
         } else {
-            overflow.frame = NSRect(x: bounds.width - p - 4, y: py, width: p, height: p)
-            plus.frame = NSRect(x: bounds.width - (p + 4) * 2, y: py, width: p, height: p)
+            overflow.frame = NSRect(x: bounds.width - p - gap, y: py, width: p, height: p)
+            plus.frame = NSRect(x: bounds.width - (p + gap) * 2, y: py, width: p, height: p)
             overflow.toolTip = Count.of(hiddenTabs.count, "hidden tab", "hidden tabs")
         }
     }
@@ -239,9 +255,38 @@ final class TabButton: NSButton {
     var closable = false { didSet { updateClose() } }
     var isActiveTab = false { didSet { updateClose() } }
     private var hovering = false { didSet { updateClose() } }
+    private var showsClose: Bool { closable && (isActiveTab || hovering) }
     /// Made the first time the × shows (a strip rebuilds every tab's button on each change).
     private var closeButton: NSButton?
     private var springTimer: Timer?
+    private static let closeSize: CGFloat = 14
+
+    override class var cellClass: AnyClass? {
+        get { TabCell.self }
+        set {}
+    }
+
+    /// The width that shows the whole name.
+    var fullWidth: CGFloat { attributedTitle.size().width.rounded(.up) + margins }
+    /// What the tab keeps on both sides of its name.
+    private var margins: CGFloat { Theme.Space.l + (closable ? Theme.Space.s + Self.closeSize + Theme.Space.xs : Theme.Space.l) }
+    /// The same in a tab too narrow for its whole name, with the × showing.
+    static let tightMargins = Theme.Space.s + Theme.Space.xs + closeSize + Theme.Space.xs
+
+    /// Where the name is drawn: cut with "…" before the ×, never under it. A tab too narrow for its whole name has smaller
+    /// margins, and gives the ×'s room to the name while the × is hidden (else 4 tabs in 2 panes show 1 or 2 letters each).
+    fileprivate func nameRect(in b: NSRect) -> NSRect {
+        let h = min(b.height, attributedTitle.size().height.rounded(.up))
+        let tight = b.width < fullWidth
+        let left = tight ? Theme.Space.s : Theme.Space.l
+        let both = !tight ? margins : showsClose ? Self.tightMargins : 2 * Theme.Space.s
+        return NSRect(x: b.minX + left, y: b.minY + ((b.height - h) / 2).rounded(), width: max(0, b.width - both), height: h)
+    }
+
+    private var closeRect: NSRect {
+        NSRect(x: bounds.width - Theme.Space.xs - Self.closeSize, y: ((bounds.height - Self.closeSize) / 2).rounded(),
+               width: Self.closeSize, height: Self.closeSize)
+    }
 
     convenience init(tabTitle title: String, target: AnyObject?, action: Selector) {
         self.init(frame: .zero)
@@ -253,7 +298,8 @@ final class TabButton: NSButton {
     }
 
     private func updateClose() {
-        let show = closable && (isActiveTab || hovering)
+        let show = showsClose
+        needsDisplay = true
         if show, closeButton == nil {
             let b = NSButton()
             b.image = Icons.symbol("xmark", size: 10)
@@ -274,8 +320,37 @@ final class TabButton: NSButton {
 
     override func layout() {
         super.layout()
-        closeButton?.frame = NSRect(x: bounds.width - 18, y: (bounds.height - 14) / 2, width: 14, height: 14)
+        closeButton?.frame = closeRect
     }
+
+    /// For QA: the points between the last pixel the name draws and the ×, read from the drawn tab, not from the layout
+    /// above. Nil when the name draws nothing, or the × isn't inside the tab.
+    func qaCloseGap() -> CGFloat? {
+        layoutSubtreeIfNeeded()
+        guard closable, bounds.contains(closeRect), closeButton.map({ $0.frame == closeRect }) ?? true else { return nil }
+        let hidden = closeButton?.isHidden ?? true
+        closeButton?.isHidden = true
+        defer { closeButton?.isHidden = hidden }
+        guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        cacheDisplay(in: bounds, to: rep)
+        // The tab's own colour, from the middle of its height just inside the left edge: the name starts further in.
+        let scale = CGFloat(rep.pixelsWide) / bounds.width
+        guard let base = rep.colorAt(x: Int(4 * scale), y: rep.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else { return nil }
+        // Not the rows at the top and bottom, where the rounded corners are.
+        let inset = Int(5 * scale)
+        for x in stride(from: rep.pixelsWide - 1, through: 0, by: -1) {
+            for y in inset..<max(inset, rep.pixelsHigh - inset) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                let d = abs(c.redComponent - base.redComponent) + abs(c.greenComponent - base.greenComponent)
+                    + abs(c.blueComponent - base.blueComponent) + abs(c.alphaComponent - base.alphaComponent)
+                if d > 0.15 { return closeRect.minX - CGFloat(x + 1) / scale }
+            }
+        }
+        return nil
+    }
+
+    /// For QA: the × shows, as under the mouse.
+    func qaHover(_ on: Bool) { hovering = on }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -346,6 +421,14 @@ final class TabButton: NSButton {
     }
 }
 
+/// Draws a tab's name in its own part of the tab. A plain button cell centres it over the whole width, under the ×.
+private final class TabCell: NSButtonCell {
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let tab = controlView as? TabButton else { return super.drawInterior(withFrame: cellFrame, in: controlView) }
+        attributedTitle.draw(in: tab.nameRect(in: tab.bounds))
+    }
+}
+
 /// 1 pane: tabs, path, the file view, the filter line. Each pane has its own tabs, history and view.
 final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
     let container = PaneContainerView()
@@ -367,7 +450,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private let forwardButton = PaneController.navButton(symbol: "chevron.right", tip: "Forward")
     private let upButton = PaneController.navButton(symbol: "chevron.up", tip: "Enclosing Folder")
     /// Under the tabs, right of the path: what the folder holds and the free space on its volume, in the file list's size.
-    let countLabel = label("", size: 11, color: Theme.fg2)
+    let countLabel = label("", size: .caption, color: Theme.fg2)
     /// Folders and files in the listing, counted when it changes (not at each selection change).
     private var contents = (folders: 0, files: 0)
     private var freeText = ""
@@ -380,15 +463,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     let compareBar = CompareBar()
     private let filterStripe = ColorView(Theme.accent)
     private let filterIcon = NSImageView()
-    let filterLabel = label("", size: 15, weight: .bold, color: Theme.fg)
+    let filterLabel = label("", size: .title, weight: .bold, color: Theme.fg)
     private let filterCaret = ColorView(Theme.accent)
-    private let filterHint = label("", size: 11.5, color: Theme.muted)
+    private let filterHint = label("", size: .body, color: Theme.muted)
     /// ✕ in the filter bar: clears the filter with the mouse, as Esc does.
     private let filterClear = iconButton("xmark.circle.fill", tip: "Clear the filter (Esc)", target: nil, action: #selector(PaneController.clickClearFilter))
     /// Opened with the mouse (the filter button, View > Filter This Folder): the bar shows, empty, waiting for a letter.
     private var filterArmed = false
     private var caretTimer: Timer?
-    let messageLabel = label("", size: 13, color: Theme.muted)
+    let messageLabel = label("", size: .control, color: Theme.muted)
     /// Above the message, only in an empty folder (settings.json `emptyFolderHelp`): where files can be dropped.
     private let messageIcon = NSImageView()
     /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder and Paste, Open Privacy Settings),
@@ -605,7 +688,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
     /// The pixels the message's text covers, drawn off screen in a label of this size.
     private func messageInk(_ size: NSSize, maxLines: Int) -> Int? {
-        let copy = label("", size: 13, color: Theme.muted)
+        let copy = label("", size: .control, color: Theme.muted)
         copy.alignment = messageLabel.alignment
         copy.maximumNumberOfLines = maxLines
         copy.lineBreakMode = messageLabel.lineBreakMode
@@ -715,11 +798,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private static func refusedText(name: String) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
         para.alignment = .center
-        para.paragraphSpacing = 3
+        para.paragraphSpacing = Theme.Space.xs
         let a = NSMutableAttributedString(string: "Filee can't see this folder yet\n",
-                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+                                          attributes: [.font: Theme.ui(.control, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
         a.append(NSAttributedString(string: "macOS keeps “\(name.singleLine)” private until you allow it. Nothing is broken.",
-                                    attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+                                    attributes: [.font: Theme.ui(.body), .foregroundColor: Theme.muted, .paragraphStyle: para]))
         return a
     }
 
@@ -728,16 +811,16 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private static func missingText(_ why: MissingFolder) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
         para.alignment = .center
-        para.paragraphSpacing = 3
+        para.paragraphSpacing = Theme.Space.xs
         let pathPara = NSMutableParagraphStyle()
         pathPara.setParagraphStyle(para)
         pathPara.lineBreakMode = .byTruncatingMiddle
         let a = NSMutableAttributedString(string: why.title + "\n",
-                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+                                          attributes: [.font: Theme.ui(.control, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
         a.append(NSAttributedString(string: why.path + "\n",
-                                    attributes: [.font: Theme.ui(12), .foregroundColor: Theme.fg2, .paragraphStyle: pathPara]))
+                                    attributes: [.font: Theme.ui(.body), .foregroundColor: Theme.fg2, .paragraphStyle: pathPara]))
         a.append(NSAttributedString(string: why.hint,
-                                    attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+                                    attributes: [.font: Theme.ui(.body), .foregroundColor: Theme.muted, .paragraphStyle: para]))
         return a
     }
 
@@ -757,10 +840,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private static var emptyHelpText: NSAttributedString {
         let para = NSMutableParagraphStyle()
         para.alignment = .center
-        para.paragraphSpacing = 3
+        para.paragraphSpacing = Theme.Space.xs
         let a = NSMutableAttributedString(string: "This folder is empty\n",
-                                          attributes: [.font: Theme.ui(13, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
-        a.append(NSAttributedString(string: "Drop files here, or", attributes: [.font: Theme.ui(12), .foregroundColor: Theme.muted, .paragraphStyle: para]))
+                                          attributes: [.font: Theme.ui(.control, weight: .medium), .foregroundColor: Theme.fg2, .paragraphStyle: para])
+        a.append(NSAttributedString(string: "Drop files here, or", attributes: [.font: Theme.ui(.body), .foregroundColor: Theme.muted, .paragraphStyle: para]))
         return a
     }
 
@@ -801,8 +884,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let tabTop = accentH + driveH
         // The type filter sits right of the tabs; a narrow pane keeps the room for its tabs.
         // It also steps aside when it would leave the tabs too little room: at the largest zoom it covered every tab but 1.
-        typeBar.isHidden = b.width < 420 || b.width - typeBar.width - 10 < max(200, Theme.listSize * 12)
-        let typeW = typeBar.isHidden ? 0 : typeBar.width + 10
+        typeBar.isHidden = b.width < 420 || b.width - typeBar.width - Theme.Space.s < max(200, Theme.listSize * 12)
+        let typeW = typeBar.isHidden ? 0 : typeBar.width + Theme.Space.s
         typeBar.frame = NSRect(x: b.width - typeW, y: tabTop, width: typeBar.width, height: tabH)
         tabStrip.frame = NSRect(x: 0, y: tabTop, width: b.width - typeW, height: tabH)
         // The row tabStrip and typeBar share only fully collapses when both are hidden — typeBar can be
@@ -812,33 +895,35 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let switchShown = rowShown && editingSearch && Theme.settings.searchContentsSwitch
         searchSwitch.isHidden = !switchShown
         let switchSize = searchSwitch.fittingSize
-        var countW = switchShown ? ceil(switchSize.width) + 12
-            : min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + 12)
+        var countW = switchShown ? ceil(switchSize.width) + Theme.Space.m
+            : min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + Theme.Space.m)
         let countH = ceil(Theme.listSize * 1.3)
         let fieldH = (Theme.listSize * 1.35).rounded()
         // Below navMinWidth, Back/Forward/Up step aside and the crumbs/path field take the full row, as before.
         let navMinWidth: CGFloat = 260
+        // The path ends 4 pt before the count's box, which ends 4 pt before the pane's edge.
+        let edge = Theme.Space.xs, pathEnd = 2 * edge
         let navH = pathH - 4, navW: CGFloat = 20, navGap: CGFloat = 2
         let navShown = rowShown && b.width >= navMinWidth
         for btn in [backButton, forwardButton, upButton] { btn.isHidden = !navShown }
-        let navTotal = navShown ? navW * 3 + navGap * 2 + 6 : 0
+        let navTotal = navShown ? navW * 3 + navGap * 2 + Theme.Space.s : 0
         if navShown {
             let navY = tabTop + tabRowH + 2
-            backButton.frame = NSRect(x: 5, y: navY, width: navW, height: navH)
-            forwardButton.frame = NSRect(x: 5 + navW + navGap, y: navY, width: navW, height: navH)
-            upButton.frame = NSRect(x: 5 + (navW + navGap) * 2, y: navY, width: navW, height: navH)
+            backButton.frame = NSRect(x: edge, y: navY, width: navW, height: navH)
+            forwardButton.frame = NSRect(x: edge + navW + navGap, y: navY, width: navW, height: navH)
+            upButton.frame = NSRect(x: edge + (navW + navGap) * 2, y: navY, width: navW, height: navH)
         }
-        let pathX = 5 + navTotal
+        let pathX = edge + navTotal
         // "Unavailable" steps aside when it would cut the folder's own name to "…": the message below says it too.
-        let countSteps = !switchShown && folderModel.unavailable && b.width - countW - pathX - 10 < crumbs.leastWidth
+        let countSteps = !switchShown && folderModel.unavailable && b.width - countW - pathX - pathEnd < crumbs.leastWidth
         if countSteps { countW = 0 }
-        pathField.frame = NSRect(x: pathX + 5, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - 15, height: fieldH)
-        crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - 10, height: pathH - 4)
-        countLabel.frame = NSRect(x: b.width - countW - 6, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
+        pathField.frame = NSRect(x: pathX + edge, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - edge - pathEnd, height: fieldH)
+        crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - pathEnd, height: pathH - 4)
+        countLabel.frame = NSRect(x: b.width - countW - edge, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
         countLabel.isHidden = !rowShown || switchShown || countSteps
         if switchShown {
-            searchSwitch.frame = NSRect(x: b.width - countW + 0, y: tabTop + tabRowH + ((pathH - switchSize.height) / 2).rounded(),
+            searchSwitch.frame = NSRect(x: b.width - countW, y: tabTop + tabRowH + ((pathH - switchSize.height) / 2).rounded(),
                                         width: ceil(switchSize.width), height: switchSize.height)
         }
         if !rowShown {
@@ -856,31 +941,31 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         fileView?.root.frame = contentHost.bounds
         let iconShown = !messageIcon.isHidden
         messageIcon.frame = NSRect(x: ((b.width - 32) / 2).rounded(), y: top + filterH + 36, width: 32, height: 32)
-        let messageW = max(0, b.width - 60)
+        let messageW = max(0, b.width - 2 * Theme.Space.xl)
         // As tall as its text in this width: a narrow pane wraps it, and the buttons go below it, never over it.
         var messageH: CGFloat = iconShown ? 42 : 60
         if !messageLabel.isHidden, messageW > 0 {
             messageH = max(messageH, Self.messageHeight(messageLabel.attributedStringValue, width: messageW,
                                                         maxLines: messageLabel.maximumNumberOfLines))
         }
-        messageLabel.frame = NSRect(x: 30, y: top + filterH + (iconShown ? 76 : 60), width: messageW, height: messageH)
-        let buttonsY = max(top + filterH + 124, messageLabel.frame.maxY + 4)
-        // The buttons side by side, centred as a group, 10 px apart. In a pane too narrow for that (240 pt at the least)
+        messageLabel.frame = NSRect(x: Theme.Space.xl, y: top + filterH + (iconShown ? 76 : 60), width: messageW, height: messageH)
+        let buttonsY = max(top + filterH + 124, messageLabel.frame.maxY + Theme.Space.xs)
+        // The buttons side by side, centred as a group, 8 px apart. In a pane too narrow for that (240 pt at the least)
         // they stack, centred, each as wide as the pane allows: never past its edges, where clicks would miss them.
         let shown = messageButtons.filter { !$0.isHidden }
-        let widths = shown.map { max(120, textWidth($0.title, font: $0.font ?? Theme.ui(13)) + 36 + ($0.image == nil ? 0 : 22)) }
-        let room = max(0, b.width - 20)
-        let row = widths.reduce(0, +) + CGFloat(max(0, shown.count - 1)) * 10
+        let widths = shown.map { max(120, textWidth($0.title, font: $0.font ?? Theme.ui(.control)) + 36 + ($0.image == nil ? 0 : 22)) }
+        let room = max(0, b.width - 2 * Theme.Space.s)
+        let row = widths.reduce(0, +) + CGFloat(max(0, shown.count - 1)) * Theme.Space.s
         if row <= room {
             var bx = ((b.width - row) / 2).rounded()
             for (button, w) in zip(shown, widths) {
                 button.frame = NSRect(x: bx, y: buttonsY, width: w, height: 28)
-                bx += w + 10
+                bx += w + Theme.Space.s
             }
         } else {
             for (i, (button, w)) in zip(shown, widths).enumerated() {
                 let bw = min(w, room)
-                button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: buttonsY + CGFloat(i) * 36, width: bw, height: 28)
+                button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: buttonsY + CGFloat(i) * (28 + Theme.Space.s), width: bw, height: 28)
             }
         }
         // Over everything else, from the bar at the top to the bottom: nothing moves when it shows.
@@ -911,6 +996,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if let tint { headWash.color = tint.head }
         tabStrip.active = tabStrip.active
         crumbs.needsDisplay = true
+        driveBar.needsDisplay = true
+        typeBar.refresh()
         activeChanged()
     }
 
@@ -925,6 +1012,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let key = window.isKey
         activeEdge.isHidden = !(Theme.settings.activePaneEdge && active && window.dualPane)
         activeEdge.color = key ? (container.tint?.mark ?? Theme.activeBar) : Theme.line2
+        driveBar.active = active && key
         updatePathLabel()
         fileView?.activeChanged(active && key)
     }
@@ -948,7 +1036,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             crumbs.isHidden = false
             pathField.isHidden = true
             pathField.toolTip = nil
-            crumbs.show(path: path, active: isActivePane)
+            crumbs.show(path: path, active: isActivePane && window.isKey)
         }
     }
 
@@ -1016,7 +1104,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         return MenuImages.decorate(menu)
     }
 
-    /// "🔍 invoice ext:pdf  in Whole Mac": the symbol, the query, then where.
+    /// "🔍 invoice ext:pdf  in Projects · Including subfolders": the symbol, the query, then where.
     private func searchTitle(_ spec: SearchSpec) -> NSAttributedString {
         let font = Theme.listFont()
         let out = NSMutableAttributedString()
@@ -1029,7 +1117,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             out.append(NSAttributedString(string: " "))
         }
         out.append(NSAttributedString(string: spec.text.singleLine, attributes: [.font: Theme.listFont(bold: true), .foregroundColor: Theme.fg]))
-        let whereText = folderModel.diskSearch.map { "  in " + $0.scopeTitle + ($0.engine == .walk ? " (folder walk)" : "") } ?? ""
+        let whereText = folderModel.diskSearch.map { "  in " + $0.scopeTitle + ($0.scopes.isEmpty ? "" : " · Including subfolders") } ?? ""
         out.append(NSAttributedString(string: whereText, attributes: [.font: font, .foregroundColor: Theme.muted]))
         return out
     }
@@ -1514,6 +1602,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     let searchSwitch: NSSegmentedControl = {
         let c = NSSegmentedControl(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
         c.selectedSegment = 0
+        c.selectedSegmentBezelColor = Theme.accentFill
         c.controlSize = .small
         c.segmentStyle = .rounded
         c.refusesFirstResponder = true
@@ -1865,15 +1954,16 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func layoutFilterBar() {
         guard !filterBar.isHidden else { return }
         let w = filterBar.bounds.width, h = filterBar.bounds.height
+        let edge = Theme.Space.m, gap = Theme.Space.s, textX = edge + 18 + gap
         filterStripe.frame = NSRect(x: 0, y: 0, width: 3, height: h)
-        filterIcon.frame = NSRect(x: 12, y: (h - 18) / 2, width: 18, height: 18)
-        filterClear.frame = NSRect(x: w - 28, y: (h - 16) / 2, width: 16, height: 16)
+        filterIcon.frame = NSRect(x: edge, y: (h - 18) / 2, width: 18, height: 18)
+        filterClear.frame = NSRect(x: w - edge - 16, y: (h - 16) / 2, width: 16, height: 16)
         let hintW = min(w * 0.45, textWidth(filterHint.stringValue, font: filterHint.font!) + 8)
-        filterHint.frame = NSRect(x: w - hintW - 36, y: (h - 15) / 2, width: hintW, height: 15)
-        let maxQ = max(20, w - hintW - 36 - 54)
+        filterHint.frame = NSRect(x: filterClear.frame.minX - gap - hintW, y: (h - 16) / 2, width: hintW, height: 16)
+        let maxQ = max(20, filterHint.frame.minX - textX - Theme.Space.l)
         let qW = min(maxQ, textWidth(filterLabel.stringValue, font: filterLabel.font!) + 6)
-        filterLabel.frame = NSRect(x: 36, y: (h - 20) / 2, width: qW, height: 20)
-        filterCaret.frame = NSRect(x: 36 + qW, y: (h - 18) / 2, width: 2, height: 18)
+        filterLabel.frame = NSRect(x: textX, y: (h - 20) / 2, width: qW, height: 20)
+        filterCaret.frame = NSRect(x: textX + qW, y: (h - 18) / 2, width: 2, height: 18)
     }
 
     private func startCaret() {

@@ -180,12 +180,9 @@ public struct TransferHistoryEntry: Codable, Equatable, Sendable {
         }
     }
 
-    /// "21 Dec, 11:04 · 1.2 GB · 40 s · why it failed".
-    public func detail(base1000: Bool = false) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "d MMM, HH:mm"
-        var parts = [f.string(from: ended)]
+    /// "today 11:04 · 1.20 GB · 40 s · why it failed".
+    public func detail(base1000: Bool? = nil) -> String {
+        var parts = [Format.date(ended.timeIntervalSince1970)]
         if bytes > 0 { parts.append(Format.size(bytes, base1000: base1000)) }
         let secs = max(0, ended.timeIntervalSince(started))
         parts.append(secs < 60 ? "\(max(1, Int(secs.rounded()))) s" : "\(Int((secs / 60).rounded())) min")

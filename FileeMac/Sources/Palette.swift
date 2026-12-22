@@ -27,10 +27,19 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
     private var entries: [Entry] = []
     private var shown: [Entry] = []
     private var mode: Mode = .commands
+    private let background = ColorView(Theme.surface)
+    private let line = ColorView(Theme.line)
+
+    private static let width: CGFloat = 640
+    /// The field and the line under it.
+    private static let fieldHeight: CGFloat = 48
+    private static let rowHeight: CGFloat = 30
+    /// More results than this scroll.
+    private static let maxRows = 12
 
     init(window: BrowserWindowController) {
         self.window = window
-        panel = PalettePanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        panel = PalettePanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.fieldHeight), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
         super.init()
         panel.delegate = self
         panel.onClose = { [weak self] in self?.close() }
@@ -42,11 +51,9 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         panel.backgroundColor = Theme.surface
         let content = FlippedView()
         panel.contentView = content
-        let background = ColorView(Theme.surface)
-        background.frame = NSRect(x: 0, y: 0, width: 640, height: 420)
         content.addSubview(background)
         field.placeholderString = "Type a command, folder or file…"
-        field.font = Theme.ui(16)
+        field.font = Theme.ui(.title)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -56,7 +63,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         table.headerView = nil
         table.dataSource = self
         table.delegate = self
-        table.rowHeight = 30
+        table.rowHeight = Self.rowHeight
         table.intercellSpacing = .zero
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         col.resizingMask = .autoresizingMask
@@ -69,15 +76,29 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
-        let line = ColorView(Theme.line)
         content.addSubview(field)
         content.addSubview(line)
         content.addSubview(scroll)
-        field.frame = NSRect(x: 16, y: 14, width: 608, height: 24)
-        line.frame = NSRect(x: 0, y: 48, width: 640, height: 1)
-        scroll.frame = NSRect(x: 0, y: 50, width: 640, height: 370)
+        // As high as its text, centred above the line: a taller field draws its text at the top.
+        let fieldH = ceil(field.intrinsicContentSize.height)
+        field.frame = NSRect(x: Theme.Space.l, y: ((Self.fieldHeight - fieldH) / 2).rounded(), width: Self.width - 2 * Theme.Space.l, height: fieldH)
+        line.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: 1)
+        fit(top: 0)
         // The column takes the scroll view's width: the shortcuts sit flush right, inside the panel.
         table.sizeLastColumnToFit()
+    }
+
+    /// The panel is as tall as its results, up to `maxRows`, and only the field when nothing matches. Its top edge stays put
+    /// while typing changes the count, so the field never moves.
+    private func fit(top: CGFloat) {
+        let list = CGFloat(min(shown.count, Self.maxRows)) * Self.rowHeight
+        let y = Self.fieldHeight + 1
+        let height = shown.isEmpty ? Self.fieldHeight : y + list + Theme.Space.s
+        panel.setFrame(NSRect(x: panel.frame.minX, y: top - height, width: Self.width, height: height), display: true)
+        background.frame = NSRect(x: 0, y: 0, width: Self.width, height: height)
+        line.isHidden = shown.isEmpty
+        scroll.isHidden = shown.isEmpty
+        scroll.frame = NSRect(x: 0, y: y, width: Self.width, height: list)
     }
 
     var isVisible: Bool { panel.isVisible }
@@ -108,10 +129,10 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
             field.placeholderString = "\(m == .copy ? "Copy" : "Move") \(Format.items(paths.count)) to… (type a folder)"
         }
         entries = buildEntries()
-        filter()
         guard let w = window.window else { return }
         let f = w.frame
-        panel.setFrameOrigin(NSPoint(x: f.midX - 320, y: f.maxY - 140 - 420))
+        panel.setFrameTopLeftPoint(NSPoint(x: f.midX - Self.width / 2, y: f.maxY - 140))
+        filter()
         w.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
@@ -139,7 +160,9 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
                 let key = c.id + (c.args ?? "")
                 guard seen.insert(key).inserted else { continue }
                 let b = Keymap.shared.binding(for: c.id, args: c.args)
-                out.append(Entry(kind: .command, title: c.title, detail: b?.symbols ?? "", id: c.id, args: c.args, path: nil))
+                // Copy's ⌘C is the Edit menu's own key, not in the key map.
+                let shortcut = b?.symbols ?? (c.id == "copy" ? "⌘C" : "")
+                out.append(Entry(kind: .command, title: c.title, detail: shortcut, id: c.id, args: c.args, path: nil))
             }
             for ws in AppDelegate.shared.state.workspaces {
                 out.append(Entry(kind: .command, title: "Open Workspace “\(ws.name.singleLine)”", detail: ws.summary,
@@ -174,13 +197,32 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
             shown = idx.prefix(200).map { entries[$0] }
         }
         table.reloadData()
-        if !shown.isEmpty { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
+        fit(top: panel.frame.maxY)
+        if !shown.isEmpty {
+            table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            table.scrollRowToVisible(0)
+        }
     }
 
     func controlTextDidChange(_ obj: Notification) { filter() }
 
     /// For QA: the panel's window, and a typed query without key presses.
     var qaPanel: NSWindow { panel }
+    /// For QA: the results' titles, the panel's top edge, and whether its height fits them: every result in view without a
+    /// scroll and no empty row under the last one, or a full list that scrolls.
+    var qaTitles: [String] { shown.map(\.title) }
+    var qaDetails: [String] { shown.map(\.detail) }
+    var qaTop: CGFloat { panel.frame.maxY }
+    var qaHeight: CGFloat { panel.frame.height }
+    var qaFits: Bool {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        guard let content = panel.contentView, content.bounds.height == panel.frame.height else { return false }
+        guard !shown.isEmpty else { return scroll.isHidden && content.bounds.height < field.frame.maxY + Self.rowHeight }
+        let last = table.convert(table.rect(ofRow: min(shown.count, Self.maxRows) - 1), to: content)
+        let under = content.bounds.height - last.maxY
+        return !scroll.isHidden && under >= 0 && under < Self.rowHeight / 2 && scroll.frame.minY >= field.frame.maxY
+            && table.rows(in: table.visibleRect).length == min(shown.count, Self.maxRows)
+    }
     /// For QA: the keyboard in the list, as after a click on a row.
     func qaFocusList() { panel.makeFirstResponder(table) }
     func qaType(_ text: String) {
@@ -237,7 +279,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
     /// One icon per command category, not per command — about 40 commands, not 40 icons.
     /// A few high-frequency or destructive ones (naming, copying, trash) get their own on top of that.
     private static let namingCommands: Set<String> = ["rename", "batchRename", "prefixToday", "slugifyNames"]
-    private static let copyCommands: Set<String> = ["copyToOther", "moveToOther", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "duplicate"]
+    private static let copyCommands: Set<String> = ["copy", "copyToOther", "moveToOther", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "duplicate"]
     private static let trashCommands: Set<String> = ["trash", "emptyTrash", "deleteNow"]
     private static let stackCommands: Set<String> = ["stackAdd", "stackCopyHere", "stackMoveHere", "stackClear"]
     private static let appCommands: Set<String> = ["cancelOperation", "openSettings", "editSettingsFile", "openKeybindings", "openActions", "showMemory", "newWindow"]
@@ -309,8 +351,8 @@ private final class PalettePanel: FileePanel {
 private final class PaletteCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("paletteRow")
     let icon = NSImageView()
-    let title = label("", size: 13.5, color: Theme.fg)
-    let detail = label("", size: 12, color: Theme.muted)
+    let title = label("", size: .control, color: Theme.fg)
+    let detail = label("", size: .body, color: Theme.muted)
     /// The key cap behind a shortcut.
     private let cap = NSView()
     private var isKey = false
@@ -321,7 +363,7 @@ private final class PaletteCell: NSTableCellView {
         title.lineBreakMode = .byTruncatingTail
         detail.alignment = .right
         cap.wantsLayer = true
-        cap.layer?.cornerRadius = Theme.radius()
+        cap.layer?.cornerRadius = Theme.radius(.small)
         for v in [icon, title, cap, detail] { addSubview(v) }
     }
 
@@ -330,27 +372,27 @@ private final class PaletteCell: NSTableCellView {
     func show(detail text: String, asKey: Bool) {
         isKey = asKey && !text.isEmpty
         detail.stringValue = text
-        detail.font = isKey ? Theme.ui(12, weight: .medium) : Theme.ui(12)
+        detail.font = isKey ? Theme.ui(.body, weight: .medium) : Theme.ui(.body)
         detail.alignment = isKey ? .center : .right
         cap.isHidden = !isKey
         cap.layer?.backgroundColor = Theme.surface2.cgColor
-        cap.layer?.cornerRadius = Theme.radius()
+        cap.layer?.cornerRadius = Theme.radius(.small)
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        let h = bounds.height, pad: CGFloat = 16
+        let h = bounds.height, pad = Theme.Space.l
         icon.frame = NSRect(x: pad, y: ((h - 16) / 2).rounded(), width: 16, height: 16)
         var dw: CGFloat = 0
         if !detail.stringValue.isEmpty {
-            dw = min(textWidth(detail.stringValue, font: detail.font!) + (isKey ? 14 : 8), (bounds.width * 0.45).rounded())
+            dw = min(textWidth(detail.stringValue, font: detail.font!) + (isKey ? 2 * Theme.Space.s : Theme.Space.s), (bounds.width * 0.45).rounded())
         }
         let dh = detail.intrinsicContentSize.height
         detail.frame = NSRect(x: bounds.width - pad - dw, y: ((h - dh) / 2).rounded(), width: dw, height: dh)
         cap.frame = NSRect(x: detail.frame.minX, y: ((h - 20) / 2).rounded(), width: dw, height: 20)
-        let x = icon.frame.maxX + 10
+        let x = icon.frame.maxX + Theme.Space.s
         let th = title.intrinsicContentSize.height
-        title.frame = NSRect(x: x, y: ((h - th) / 2).rounded(), width: max(0, detail.frame.minX - 12 - x), height: th)
+        title.frame = NSRect(x: x, y: ((h - th) / 2).rounded(), width: max(0, detail.frame.minX - Theme.Space.m - x), height: th)
     }
 }

@@ -37,9 +37,9 @@ final class RootView: FlippedView {
 
 /// The status bar: the selection. Each pane shows its free space under its tabs. Messages are in Toast, copy and move progress in TransferPanel.
 final class StatusBar: FlippedView {
-    let left = label("", size: 11.5, color: Theme.muted)
+    let left = label("", size: .body, color: Theme.muted)
     /// Cut files waiting for a paste, and a button that cancels the cut.
-    let cutLabel = label("", size: 11.5, weight: .semibold, color: Theme.accent)
+    let cutLabel = label("", size: .body, weight: .semibold, color: Theme.accent)
     let cutCancel = iconButton("xmark.circle.fill", tip: "Cancel the cut", target: nil, action: #selector(BrowserWindowController.cancelCutClicked(_:)))
     let themeButton = iconButton("circle.lefthalf.filled", tip: "Switch light or dark theme (⌃⌘L)", target: nil, action: #selector(BrowserWindowController.toggleThemeClicked(_:)))
 
@@ -78,15 +78,16 @@ final class StatusBar: FlippedView {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
-        var right = w - 36
+        let edge = Theme.Space.m, gap = Theme.Space.s, themeX = w - edge - 16
+        var right = themeX - gap
         if !cutLabel.isHidden {
-            cutCancel.frame = NSRect(x: right - 16, y: (h - 14) / 2, width: 14, height: 14)
+            cutCancel.frame = NSRect(x: right - 14, y: (h - 14) / 2, width: 14, height: 14)
             let cw = min(w * 0.4, textWidth(cutLabel.stringValue, font: cutLabel.font!) + 6)
-            cutLabel.frame = NSRect(x: right - 20 - cw, y: (h - 15) / 2, width: cw, height: 15)
-            right = cutLabel.frame.minX - 12
+            cutLabel.frame = NSRect(x: cutCancel.frame.minX - Theme.Space.xs - cw, y: (h - 16) / 2, width: cw, height: 16)
+            right = cutLabel.frame.minX - Theme.Space.m
         }
-        left.frame = NSRect(x: 10, y: (h - 15) / 2, width: max(0, right - 10), height: 15)
-        themeButton.frame = NSRect(x: w - 26, y: (h - 16) / 2, width: 16, height: 16)
+        left.frame = NSRect(x: edge, y: (h - 16) / 2, width: max(0, right - edge), height: 16)
+        themeButton.frame = NSRect(x: themeX, y: (h - 16) / 2, width: 16, height: 16)
     }
 }
 
@@ -169,6 +170,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var previewPane: PreviewPane?
     /// QA: the preview's metadata ("" while it shows none).
     var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
+    var qaPreviewTechnical: Bool { previewVisible && previewPane?.qaTechnical == true }
+    func qaClickPreviewFold() { previewPane?.qaClickFold() }
+    var qaPreviewAligned: Bool { previewVisible && previewPane?.qaAligned == true }
     var qaPreviewPath: String? { previewVisible ? previewPane?.qaPreviewPath : nil }
     /// QA: the preview's text against its background (contrast ratio), 0 while it's hidden.
     var qaPreviewContrast: Double { previewVisible ? (previewPane?.qaContrast ?? 0) : 0 }
@@ -587,6 +591,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             layoutAll()
             preview.show(activePane.selectedItems)
             stateChanged()
+        case "togglePreviewTechnical":
+            // With the preview hidden: shows it, with the details open.
+            if previewVisible {
+                preview.toggleTechnical()
+            } else {
+                _ = perform("togglePreview")
+                if !preview.qaTechnical { preview.toggleTechnical() }
+            }
         case "toggleToolbarLabels":
             AppDelegate.shared.updateSettings { $0.toolbarLabels.toggle() }
         case "customizeToolbar":
@@ -649,7 +661,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let folder = pane.selectedItems.first?.path else { return false }
             pasteInto(folder)
         case "cut": cut(nil)
-        case "copy": copy(nil)
+        case "copy":
+            guard pane.hasSelection else { return beep() }
+            copy(nil)
         case "cutEmpty", "copyEmpty": beepVoid()
         case "cancelCut":
             guard !CutState.paths.isEmpty else { return false }
@@ -829,7 +843,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let sel = pane.selectedItems.map(\.path)
             guard !sel.isEmpty else { return beep() }
             AppDelegate.shared.addToStack(sel)
-            showMessage("Drop stack: \(Format.items(AppDelegate.shared.state.dropStack.count))")
+            showMessage("Drop Stack: \(Format.items(AppDelegate.shared.state.dropStack.count))")
         case "stackCopyHere", "stackMoveHere":
             let stack = AppDelegate.shared.state.dropStack.filter { FileManager.default.fileExists(atPath: $0) }
             guard !stack.isEmpty else { return beep() }
@@ -1836,14 +1850,13 @@ enum CutState {
     }
 }
 
-/// The pasteboard Filee writes to. QA uses a private one, so a test run never replaces Nic's clipboard, and 1 per suite
-/// (the name of its output folder), because CI runs suites side by side.
+/// The pasteboard Filee writes to. QA uses a private one, so a test run never replaces Nic's clipboard, and 1 per run
+/// (the path of its output folder): CI runs suites side by side, and 2 clones on 1 Mac can run the same suite at once.
 enum Clipboard {
     static var board: NSPasteboard {
         let env = ProcessInfo.processInfo.environment
         guard env["FILEE_QA"] != nil else { return .general }
-        let suite = ((env["FILEE_QA_OUT"] ?? "") as NSString).lastPathComponent
-        return NSPasteboard(name: .init("com.nicolasdeville.filee.qa." + suite))
+        return NSPasteboard(name: .init("com.nicolasdeville.filee.qa." + (env["FILEE_QA_OUT"] ?? "")))
     }
 }
 

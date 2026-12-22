@@ -21,7 +21,7 @@ import threading
 import time
 import unicodedata
 import zlib
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -161,6 +161,180 @@ def preview_suite(fx: dict) -> list:
             {"op": "theme", "theme": other, "quiet": True},
             {"op": "expect", "label": f"and after a switch to {other}", "previewContrast": 7.0},
         ]
+    if not fx.get("D"):
+        return steps
+    # The details (item 16): label and value rows, technical ones folded. Dates and sizes (item 12): the same words in the
+    # list, the preview, Get Info and the status bar.
+    three = datetime.fromtimestamp(os.stat(fx["D"] + "/budget.bin").st_mtime).strftime("%Y-%m-%d %H:%M")
+
+    def info(label: str, *want: str) -> list:
+        return [{"op": "command", "id": "info"}, {"op": "wait", "ms": 400}, {"op": "expect", "label": label, "infoContains": list(want)}]
+
+    steps += [
+        {"op": "navigate", "pane": 0, "path": fx["D"]},
+        {"op": "select", "pane": 0, "names": ["budget.bin"]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "rows line up, technical details folded", "previewAligned": True, "previewTechnical": False,
+         "previewContains": ["budget.bin", "Kind: ", "Size: 1.43 MB", "Modified: 3 days ago", "Where: "],
+         "previewLacks": ["Type ID", "Inode", "Permissions", three]},
+        {"op": "expect", "label": "the list says the same", "cellText": {"budget.bin": {"size": "1.43 MB", "modified": "3 days ago"}}},
+        {"op": "expect", "label": "and the status bar", "statusBar": "1.43 MB"},
+        *info("and Get Info, with the exact time after it", "Size\t1.43 MB\n", f"Modified\t3 days ago ({three})\n"),
+        {"op": "shots", "name": "preview-01-rows"},
+        {"op": "screenshot", "target": "info", "name": "preview-02-info"},
+        {"op": "previewFold", "label": "a click on Technical details"},
+        {"op": "expect", "label": "the technical rows open under it, lined up", "previewAligned": True, "previewTechnical": True,
+         "previewContains": ["Type ID: ", "Permissions: -rw-r--r-- (644)", f"Modified at: {three}:", "Inode: "]},
+        {"op": "shots", "name": "preview-03-technical"},
+        {"op": "select", "pane": 0, "names": ["poster with a long name that needs more than 1 line in the preview.png"]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "they stay open for the next file; an image has its dimensions, an old date is a date",
+         "previewAligned": True, "previewTechnical": True,
+         "previewContains": ["Dimensions: 64 × 48 px", "Modified: 2025-03-04 10:20", "Type ID: public.png"]},
+        {"op": "expect", "label": "the list has the same date", "cellText": {
+            "poster with a long name that needs more than 1 line in the preview.png": {"modified": "2025-03-04 10:20"}}},
+        {"op": "shots", "name": "preview-04-image"},
+        {"op": "command", "id": "togglePreviewTechnical"},
+        {"op": "expect", "label": "the command folds them (the command palette, or a key of your own)", "previewTechnical": False,
+         "previewAligned": True, "previewLacks": ["Type ID"]},
+        {"op": "select", "pane": 0, "names": ["budget.bin"]},
+        {"op": "settings", "set": {"sizeThreeDigits": False}},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Sizes: always 3 digits, off: the short form in every place", "previewContains": ["Size: 1.4 MB"],
+         "statusBar": "1.4 MB", "cellText": {"budget.bin": {"size": "1.4 MB"}}},
+        *info("Get Info too", "Size\t1.4 MB\n"),
+        {"op": "settings", "set": {"sizeThreeDigits": True}},
+    ]
+    return steps
+
+
+def build_preview_fixtures(base: Path) -> str:
+    """Folder D for the preview suite: a file changed 3 days ago and an image from 2025, so both kinds of date show."""
+    d = base / "D"
+    d.mkdir(parents=True, exist_ok=True)
+    bin_, png = d / "budget.bin", d / "poster with a long name that needs more than 1 line in the preview.png"
+    bin_.write_bytes(b"\0" * 1_500_000)
+    png.write_bytes(png_bytes(64, 48, (11, 107, 203)))
+    noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=3)
+    for f, when in ((bin_, noon), (png, datetime(2025, 3, 4, 10, 20))):
+        f.chmod(0o644)
+        os.utime(f, (when.timestamp(), when.timestamp()))
+    return str(d)
+
+
+def design_suite(fx: dict) -> list:
+    """The design rules (SPEC 3): every label at a shared text size, motion by kind and none under Reduce motion, each main
+    view drawn in light and dark. design_test.py checks the code for numbers typed by hand."""
+    A, B = fx["A"], fx["B"]
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "reduceMotion", "value": False},
+        {"op": "design", "label": "the window's labels are at the shared sizes, motion takes its kind's time", "motion": True},
+        {"op": "reduceMotion", "value": True},
+        {"op": "design", "label": "no motion under Reduce motion", "motion": False},
+        {"op": "reduceMotion"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "command", "id": "info"},
+        {"op": "wait", "ms": 400},
+        {"op": "design", "label": "with Get Info open too"},
+    ]
+    for theme in ("light", "dark"):
+        steps += [
+            {"op": "theme", "theme": theme, "quiet": True},
+            *[s for view in ("List", "Columns", "Thumbnails") for s in (
+                {"op": "command", "id": f"view{view}"},
+                {"op": "wait", "ms": 400},
+                {"op": "design", "label": f"{view.lower()} view, {theme}"},
+                {"op": "screenshot", "name": f"design-{view.lower()}-{theme}"})],
+            {"op": "command", "id": "viewList"},
+            {"op": "palette", "screenshot": f"design-palette-{theme}", "shortcutsFit": True, "label": f"the command palette, {theme}"},
+        ]
+    return steps
+
+
+def tabs_suite(fx: dict) -> list:
+    """A tab's × has its own room: at every zoom level the name ends before it, measured on the drawn tabs with the × showing
+    on all of them, few tabs (whole names) and many (names cut with "…")."""
+    A, B = fx["A"], fx["B"]
+
+    def tab(path: str) -> list:
+        return [{"op": "key", "keys": "cmd+t"}, {"op": "navigate", "pane": 0, "path": path}]
+
+    def every_zoom(what: str) -> list:
+        steps = [{"op": "key", "keys": "cmd+0"}]
+        steps += [{"op": "key", "keys": "cmd+-"}] * 4  # Theme.zoomRange: 4 steps down, 8 up
+        steps += [{"op": "tabClose", "label": f"{what}, the smallest size: the × is clear of every name"}]
+        for n in range(1, 13):
+            steps += [{"op": "key", "keys": "cmd+="}, {"op": "tabClose", "label": f"{what}, {n} zoom steps up"}]
+        return steps + [{"op": "key", "keys": "cmd+0"}]
+
+    steps = [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        *tab(A + "/sub"),
+        {"op": "expect", "label": "2 tabs", "tabs": 2},
+        *every_zoom("2 tabs"),
+    ]
+    for theme in ("light", "dark"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True},
+                  {"op": "tabClose", "label": f"2 tabs, {theme}", "screenshot": f"tabs-{theme}"}]
+    for p in (A + "/sub/deeper", fx["big"], fx["pics"], fx.get("branded", "")):
+        steps += tab(p)
+    steps += [{"op": "expect", "label": "6 tabs, their names cut", "tabs": 6}, *every_zoom("6 tabs")]
+    for theme in ("light", "dark"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True},
+                  {"op": "tabClose", "label": f"6 tabs, {theme}", "screenshot": f"tabs-many-{theme}"}]
+    for theme in ("dark", "light"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True}, *[{"op": "key", "keys": "cmd+="}] * 8,
+                  {"op": "tabClose", "label": f"6 tabs at the largest size, {theme}", "screenshot": f"tabs-largest-{theme}"},
+                  {"op": "key", "keys": "cmd+0"}]
+    return steps + [
+        {"op": "tab", "tab": 5, "action": "close", "label": "a click on a tab's ×"},
+        {"op": "expect", "label": "closes that tab", "tabs": 5},
+        {"op": "tab", "tab": 4, "action": "menu", "pick": "Close Tab", "label": "right-click > Close Tab"},
+        {"op": "expect", "label": "closes it too", "tabs": 4},
+        {"op": "key", "keys": "cmd+w"},
+        {"op": "expect", "label": "and so does ⌘W", "tabs": 3},
+    ]
+
+
+def palette_suite(fx: dict) -> list:
+    """The command palette: a plain Copy, and a height that fits its results while the field stays where it is."""
+    A = fx["A"]
+    steps = [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "edit", "action": "clear"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "paletteOpen", "text": ""},
+        {"op": "paletteList", "label": "every command: a full list that scrolls", "countAtLeast": 13, "fits": True},
+        {"op": "paletteList", "text": "copy", "label": "“copy” finds the plain Copy first, with its key", "first": "Copy", "key": "⌘C",
+         "fits": True, "sameTop": True},
+        {"op": "paletteKey", "keys": "enter"},
+        {"op": "expect", "label": "Enter copies the selected file, and the palette closes", "palette": False, "clipboard": A + "/alpha.txt"},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "paletteOpen", "text": "copy"},
+        {"op": "paletteKey", "keys": "enter"},
+        {"op": "expect", "label": "Copy with nothing selected leaves the clipboard alone", "clipboard": A + "/alpha.txt"},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "contextPick", "pick": "Copy", "label": "right-click > Copy"},
+        {"op": "expect", "label": "copies too", "clipboard": A + "/beta.md"},
+        {"op": "paletteOpen", "text": ""},
+        {"op": "paletteList", "label": "opened again: the full list"},
+        {"op": "paletteList", "text": "calculate folder sizes", "label": "1 result: 1 row high, the field hasn't moved", "count": 1,
+         "fits": True, "sameTop": True},
+        {"op": "paletteList", "text": "zzqxj", "label": "no result: only the field", "count": 0, "fits": True, "sameTop": True},
+        {"op": "paletteList", "text": "zoom", "label": "and back to a few", "countAtLeast": 3, "fits": True, "sameTop": True},
+        {"op": "paletteList", "text": "", "label": "cleared: the full list again", "countAtLeast": 13, "fits": True, "sameTop": True},
+        {"op": "paletteClose"},
+    ]
+    for theme in ("light", "dark"):
+        steps += [{"op": "theme", "theme": theme, "quiet": True}, {"op": "paletteOpen", "text": ""},
+                  *[{"op": "paletteList", "text": text, "fits": True, "label": f"{name}, {theme}", "screenshot": f"palette-{name}-{theme}"}
+                    for name, text in (("full", ""), ("copy", "copy"), ("few", "zoom"), ("none", "zzqxj"))],
+                  {"op": "paletteClose"}]
     return steps
 
 
@@ -283,7 +457,7 @@ def ux_suite(fx: dict) -> list:
         # Type menu.
         {"op": "barMenu", "id": "typeMenu", "pick": "Images"},
         {"op": "expect", "label": "Type ▾ > Images shows the images and the folders, the button says so",
-         "types": "images", "visible": 5, "barTitle": {"typeMenu": "Images"}, "barOn": {"typeMenu": True}},
+         "types": "images", "visible": 5, "barTitle": {"typeMenu": "Images"}, "barOn": {"typeMenu": True}, "pathNameWhole": True},
         shots("ux-05-type-images"),
         {"op": "barMenu", "id": "typeMenu", "pick": "All Files"},
         {"op": "expect", "label": "Type ▾ > All Files shows everything again", "types": "all", "visible": 9,
@@ -347,15 +521,22 @@ def ux_suite(fx: dict) -> list:
             {"op": "expect", "label": f"Trash ({theme}): the message offers Undo", "missing": A + "/alpha.txt",
              "toastAction": "Undo", "statusContains": "Trash"},
             {"op": "screenshot", "name": f"ux-10-undo-pill-{theme}"},
+            {"op": "toastAction"},
+            {"op": "waitIdle"},
+            {"op": "expect", "label": f"Undo on the pill ({theme}) puts the file back", "exists": A + "/alpha.txt",
+             "toastAction": ""},
+            # A second message for the theme switch: the pill stays 5 s, too short for 2 pictures and a click on a busy Mac.
+            {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+            {"op": "bar", "id": "trash"},
+            {"op": "waitIdle"},
             # The theme switches while the pill is up (macOS going dark at sunset): the pill follows, the text stays readable.
             {"op": "theme", "theme": "dark" if theme == "light" else "light", "quiet": True},
             {"op": "expect", "label": f"the pill shown in {theme} stays readable after a theme switch",
              "toastAction": "Undo", "toastContrast": 4.5},
             {"op": "screenshot", "name": f"ux-10b-pill-switched-from-{theme}"},
-            {"op": "toastAction"},
+            {"op": "key", "keys": "cmd+z"},
             {"op": "waitIdle"},
-            {"op": "expect", "label": f"Undo on the pill ({theme}) puts the file back", "exists": A + "/alpha.txt",
-             "toastAction": ""},
+            {"op": "expect", "label": f"⌘Z after the switch from {theme} puts the file back", "exists": A + "/alpha.txt"},
         ]
     steps += [
         # The path: the > after a folder lists the folders inside.
@@ -536,6 +717,10 @@ def search_suite(fx: dict) -> list:
          "searchLacks": ["beta.md"], "countContains": ["3 results"], "fieldContains": "txt"},
         {"op": "expect", "label": "results list: a Where column after the name",
          "listColumns": ["name", "folder", "size", "modified", "kind"]},
+        {"op": "expect", "label": "Where starts at the folder searched, the whole path in its tooltip",
+         "cellText": {"alpha.txt": {"folder": "A"}, "inner.txt": {"folder": "A/sub"}, "deep.txt": {"folder": "A/sub/deeper"}},
+         "whereTip": {"deep.txt": A + "/sub/deeper"}},
+        {"op": "expect", "label": "the path row says where it looked", "fieldContains": "in A · Including subfolders"},
         shots("search-02-results"),
 
         # A result in its folder, then Back to the results.
@@ -1649,8 +1834,10 @@ def macos27_suite(fx: dict, fallback: bool = False) -> list:
         {"op": "command", "id": "togglePreview"},
         {"op": "select", "pane": 0, "names": ["release-notes.md"]},
         {"op": "wait", "ms": 1500},
+        {"op": "command", "id": "togglePreviewTechnical"},
         {"op": "expect", "label": "the preview shows the Markdown file's details", "preview": True,
-         "previewContains": ["release-notes.md", "Kind:", "Type: net.daringfireball.markdown"]},
+         "previewContains": ["release-notes.md", "Kind:", "Type ID: net.daringfireball.markdown"]},
+        {"op": "command", "id": "togglePreviewTechnical"},
         {"op": "quickLookMarkdown", "path": md, "previewPath": md, "name": "macos27-" + pre + "06-quicklook",
          "label": "Quick Look renders Markdown (27.3+): the .md draws unlike the same text as .txt; the preview shows it"},
         shots("07-preview-markdown"),
@@ -2179,6 +2366,135 @@ def groups_suite(fx: dict) -> list:
     ]
 
 
+def rows_suite(fx: dict) -> list:
+    """Clear rows (SPEC 3.3; SPEC 3, Rows and buttons; roadmap items 9 to 11): the names get their room before Kind, short
+    words in Kind with the whole ones in the tooltip, a size never cut; the soft tint under the pointer in the list, the
+    columns, the Size Browser and the sidebar; and 1 look for on and selected. Light and dark shots of every state."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []  # listing the suite names only: no fixtures to build
+    # Beside the fixtures, not in them (as in panes_suite).
+    root = Path(A).parent.parent / "rows-fixture" / "Rows"
+    shutil.rmtree(root, ignore_errors=True)
+    for d in ("01 Brief", "02 Design"):
+        (root / d).mkdir(parents=True)
+    (root / "02 Design" / "inside.txt").write_text("x", encoding="utf-8")
+    sizes = {"Brand guidelines for the spring campaign.pdf": 8_808_038, "Budget.xlsx": 1_023_000_000, "Contract.docx": 640_000,
+             "Hero loop.mp4": 50_331_648, "Launch.pptx": 5_347_738, "Mood.png": 89_395, "Notes.txt": 888, "Timeline.csv": 2_304,
+             "app.ts": 1_022_976, "backup.zip": 9_999_999}
+    for name, n in sizes.items():
+        with open(root / name, "wb") as f:
+            f.truncate(n)
+    # Enough rows to scroll.
+    for i in range(60):
+        (root / f"z{i:02d}.txt").write_text("x", encoding="utf-8")
+    folder = str(root)
+    kinds = {"01 Brief": "Folder", "Brand guidelines for the spring campaign.pdf": "PDF", "Budget.xlsx": "Excel", "Contract.docx": "Word",
+             "Hero loop.mp4": "Movie", "Launch.pptx": "PowerPoint", "Mood.png": "Image", "Notes.txt": "Text", "Timeline.csv": "CSV",
+             "app.ts": "Code", "backup.zip": "Archive"}
+    return [
+        {"op": "settings", "set": {"driveBar": True, "calmMotion": True, "sizeThreeDigits": True}},
+        {"op": "reduceMotion", "value": False},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": folder},
+        {"op": "select", "pane": 0, "names": ["Contract.docx"]},
+
+        # Item 9: names first.
+        {"op": "expect", "label": "Kind says it in short words", "kinds": kinds},
+        {"op": "expect", "label": "the whole kind is in the tooltip", "kindTips": {"Budget.xlsx": "spreadsheet", "Hero loop.mp4": "movie"}},
+        {"op": "expect", "label": "every size and unit shows whole", "sizesWhole": True},
+        {"op": "shots", "name": "rows-01-kinds"},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "1 pane, room for all: names and kinds whole", "nameFits": True, "kindSqueezed": False, "sizesWhole": True},
+        {"op": "shots", "name": "rows-02-one-pane"},
+        {"op": "key", "keys": "cmd+2"},
+        {"op": "window", "width": 1000, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "narrow: Kind gives way, the name has the rest, sizes whole", "kindSqueezed": True, "sizesWhole": True},
+        {"op": "shots", "name": "rows-03-narrow"},
+        {"op": "settings", "set": {"sizeThreeDigits": False}},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "sizes whole without 3 digits too", "sizesWhole": True},
+        {"op": "settings", "set": {"sizeThreeDigits": True}},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "wait", "ms": 1000},
+        {"op": "expect", "label": "folder sizes that come in later aren't cut either", "sizesWhole": True},
+        {"op": "key", "keys": "cmd+="},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "zoomed in: sizes whole", "sizesWhole": True},
+        {"op": "expect", "pane": 1, "label": "zoomed in: the other pane's too", "sizesWhole": True},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "wide again: sizes whole", "sizesWhole": True},
+        {"op": "expect", "pane": 1, "label": "wide again: the other pane's sizes whole too", "sizesWhole": True},
+        {"op": "command", "id": "sort", "args": "kind"},
+        {"op": "expect", "label": "sorted by the words Kind shows: Archive, Code, CSV, Excel", "sort": "kind",
+         "visibleNames": ["01 Brief", "02 Design", "backup.zip", "Timeline.csv", "app.ts", "Budget.xlsx"]},
+        {"op": "command", "id": "sort", "args": "name"},
+
+        # Item 10: the row under the pointer.
+        {"op": "pointer", "name": "Mood.png", "from": "fading", "label": "the pointer on a file: its tint fades in"},
+        {"op": "expect", "label": "only that row has the tint", "pointed": "Mood.png"},
+        {"op": "shots", "name": "rows-04-pointer-list"},
+        {"op": "pointer", "name": "Contract.docx", "label": "on the selected row"},
+        {"op": "expect", "label": "the selection stays as it is, the last row's tint is gone", "pointed": ""},
+        {"op": "select", "pane": 0, "names": ["Notes.txt"]},
+        {"op": "expect", "label": "selected no more, still under the pointer: tinted", "pointed": "Contract.docx"},
+        {"op": "pointer", "name": "Hero loop.mp4", "scroll": 4, "label": "the list scrolls under a still pointer"},
+        {"op": "expect", "label": "the tint is on the row that came under it", "pointed": "Timeline.csv"},
+        {"op": "command", "id": "reload"},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "a reload keeps the tint under the pointer", "pointed": "Timeline.csv"},
+        {"op": "pointer"},
+        {"op": "expect", "label": "the pointer leaves: no tint", "pointed": ""},
+        {"op": "reduceMotion", "value": True},
+        {"op": "pointer", "name": "Timeline.csv", "from": "still", "label": "Reduce Motion: the tint, without the fade"},
+        {"op": "pointer"},
+        {"op": "reduceMotion", "value": False},
+        {"op": "pointer", "sidebar": "B", "from": "fading", "label": "the pointer on a favourite"},
+        {"op": "expect", "label": "the sidebar's row has the tint", "pointedSidebar": "B"},
+        {"op": "shots", "name": "rows-05-pointer-sidebar"},
+        {"op": "pointer", "sidebar": "Favourites", "label": "on a sidebar heading"},
+        {"op": "expect", "label": "a heading takes none", "pointedSidebar": ""},
+        {"op": "key", "keys": "cmd+4"},
+        {"op": "wait", "ms": 400},
+        {"op": "pointer", "name": "Mood.png", "from": "fading", "label": "columns: the pointer on a file"},
+        {"op": "expect", "label": "columns: only that row has the tint", "pointed": "Mood.png"},
+        {"op": "shots", "name": "rows-06-pointer-columns"},
+        {"op": "pointer"},
+        {"op": "key", "keys": "cmd+6"},
+        {"op": "waitSizeWalk", "label": "the sizes are in"},
+        {"op": "pointer", "name": "Hero loop.mp4", "from": "fading", "label": "Size Browser: the pointer on a file"},
+        {"op": "expect", "label": "Size Browser: only that row has the tint", "pointed": "Hero loop.mp4"},
+
+        # Item 11: on is the accent, off is plain.
+        {"op": "expect", "label": "the views and the panes' buttons are on in the same accent", "barOn": {"viewSizes": True, "viewList": False},
+         "barAccent": ["viewSizes", "toggleSidebar", "toggleDualPane"]},
+        {"op": "shots", "name": "rows-07-pointer-sizes"},
+        {"op": "closeUp", "target": "topBar", "name": "rows-08-bar-sizes"},
+        {"op": "pointer"},
+        {"op": "bar", "id": "viewList"},
+        {"op": "bar", "id": "viewList"},
+        {"op": "expect", "label": "a 2nd click on List leaves it on", "view": "list", "barOn": {"viewList": True, "viewSizes": False},
+         "barAccent": ["viewList"]},
+        {"op": "expect", "label": "All types, the pane's drive: the selected row's accent", "typeOn": "all", "driveOn": True},
+        {"op": "expect", "label": "the other pane's drive is grey, as its selection", "pane": 1, "typeOn": "all", "driveOn": False},
+        {"op": "click", "target": "type:images"},
+        {"op": "expect", "label": "Images on: the accent moves to it", "types": "images", "typeOn": "images"},
+        {"op": "shots", "name": "rows-09-on"},
+        {"op": "closeUp", "target": "topBar", "name": "rows-10-bar-list"},
+        {"op": "theme", "theme": "dark"},
+        {"op": "expect", "label": "the same in dark", "typeOn": "images", "driveOn": True, "barAccent": ["viewList", "toggleSidebar"]},
+        {"op": "theme", "theme": "light"},
+        {"op": "click", "target": "type:all"},
+        {"op": "keyWindow", "value": False},
+        {"op": "expect", "label": "another window has the keys: the drive goes grey with the selection", "driveOn": False, "selectionEmphasized": False},
+        {"op": "keyWindow"},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -2444,9 +2760,9 @@ def suites(fx: dict) -> dict:
             # sizeUnitBase1000: the selection status bar switches units live, no reopen needed.
             {"op": "navigate", "pane": 0, "path": B},
             {"op": "select", "names": ["sized.bin"]},
-            {"op": "expect", "label": "file size shows base-2 units by default", "statusBar": "1.4 MB"},
+            {"op": "expect", "label": "file size shows base-2 units by default", "statusBar": "1.43 MB"},
             {"op": "settings", "set": {"sizeUnitBase1000": True}},
-            {"op": "expect", "label": "sizeUnitBase1000: the status bar switches to base-10 units live", "statusBar": "1.5 MB"},
+            {"op": "expect", "label": "sizeUnitBase1000: the status bar switches to base-10 units live", "statusBar": "1.50 MB"},
             {"op": "settings", "set": {"sizeUnitBase1000": False}},
             # The CLI's own "filee reveal" (filee://reveal, the same route qa.py's "cli" suite exercises)
             # always uses the active pane, even with revealInNewTab on — it's explicitly exempted.
@@ -2822,6 +3138,7 @@ def suites(fx: dict) -> dict:
         "info": info_suite(fx),
         "select": select_suite(fx),
         "groups": groups_suite(fx),
+        "rows": rows_suite(fx),
         "compare": compare_suite(fx),
         "sorts": sorts_suite(fx),
         "recovery": recovery_suite(fx),
@@ -2833,6 +3150,9 @@ def suites(fx: dict) -> dict:
         "cloud": cloud_suite(fx),
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
+        "design": design_suite(fx),
+        "tabs": tabs_suite(fx),
+        "palette": palette_suite(fx),
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
     }
@@ -3628,7 +3948,8 @@ def recovery_suite(fx: dict) -> list:
         {"op": "quitAsk", "answer": "keep", "reply": "now", "label": "Ask before quitting off: Filee quits at once"},
         {"op": "waitTransfers"},
         {"op": "settings", "set": {"safeQuit": True, "transferRecovery": False}},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B, "pauseMs": 1000},
+        # 3 s: on GitHub's busy Macs a 1 s copy was over before the check, which needs it still running.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B, "pauseMs": 3000},
         {"op": "wait", "ms": 400},
         {"op": "safety", "label": "Recover copies off: no record is written", "running": 1, "journalFiles": 2},
         {"op": "waitTransfers"},
@@ -4368,7 +4689,7 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
-        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout=600 if name == "worst" else 180,
+        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "ux": 300}.get(name, 180),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}
@@ -4636,6 +4957,8 @@ def main():
                 fx["disk"] = attach_verify_disk(base)
                 Path(fx["A"], "note.txt").write_text("new note", encoding="utf-8")
                 Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
+            if name == "preview":
+                fx["D"] = build_preview_fixtures(base / "fixtures")
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
             if name == "workspaces":

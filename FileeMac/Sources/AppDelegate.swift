@@ -290,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
-        return NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 11),
+        return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),
                                                              .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para])
     }()
 
@@ -326,6 +326,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         for w in windows { w.sidebar.reload() }
+    }
+
+    /// Remembers the preview's Technical details, open or folded.
+    func setPreviewTechnical(_ open: Bool) {
+        state.previewTechnical = open
+        scheduleSave()
     }
 
     /// Remembers a favourite folded in the sidebar tree.

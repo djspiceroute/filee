@@ -78,7 +78,8 @@ enum RowProgress {
 
 /// Draws the selection in the accent colour when the pane is active, grey when not (Location colours: the pane's colour).
 /// With calm motion, the row of an item being copied fills with the copy's progress.
-final class FileRowView: NSTableRowView {
+final class FileRowView: NSTableRowView, PointedRow {
+    let hoverTint = HoverTint()
     var activePane = true
     /// The row's item: finds its copy progress.
     var path: String? { didSet { updateFill(animated: false) } }
@@ -107,17 +108,17 @@ final class FileRowView: NSTableRowView {
             fillEdge = e
             colourFill()
         }
-        let r = bounds.insetBy(dx: 4, dy: 1)
+        let r = bounds.insetBy(dx: Theme.Space.xs, dy: 1)
         let w = (r.width * CGFloat(f)).rounded()
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
-        CATransaction.setAnimationDuration(Theme.motionDuration)
+        CATransaction.setAnimationDuration(Theme.Motion.feedback.rawValue)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         let wasHidden = fill?.isHidden ?? true
         if wasHidden { CATransaction.setDisableActions(true) }
         fill?.isHidden = false
         fillEdge?.isHidden = f >= 1
-        fill?.cornerRadius = Theme.radius()
+        fill?.cornerRadius = Theme.radius(.small)
         fill?.frame = NSRect(x: r.minX, y: r.minY, width: w, height: r.height)
         fillEdge?.frame = NSRect(x: r.minX + max(0, w - 2), y: r.minY, width: 2, height: r.height)
         CATransaction.commit()
@@ -134,12 +135,16 @@ final class FileRowView: NSTableRowView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         colourFill()
+        hoverTint.colour(in: self)
     }
 
     override func layout() {
         super.layout()
         if fill != nil { updateFill(animated: false) }
+        hoverTint.place(in: self)
     }
+
+    override var isSelected: Bool { didSet { updateHover(animated: false) } }
 
     /// The fill's width now (QA), nil when no fill shows.
     var qaFillWidth: CGFloat? { fill.flatMap { $0.isHidden ? nil : $0.frame.width } }
@@ -152,7 +157,7 @@ final class FileRowView: NSTableRowView {
             return
         }
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = Theme.motionDuration
+            ctx.duration = Theme.Motion.feedback.rawValue
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             animator().alphaValue = target
         }
@@ -164,8 +169,8 @@ final class FileRowView: NSTableRowView {
         let tint = paneTint
         let color = activePane ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)
         color.setFill()
-        let r = bounds.insetBy(dx: 4, dy: 1)
-        NSBezierPath(roundedRect: r, xRadius: Theme.radius(), yRadius: Theme.radius()).fill()
+        let r = bounds.insetBy(dx: Theme.Space.xs, dy: 1)
+        NSBezierPath(roundedRect: r, xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
     }
 
     override var isEmphasized: Bool {
@@ -188,6 +193,8 @@ final class NameCellView: NSTableCellView {
     /// Compare Panes (SPEC 3.8): only here, newer, older or different, after the name (and the cloud badge).
     let compare = CompareBadgeView()
     var indent: CGFloat = 0
+    /// Where the icon starts (the new-today dot sits before it), and the gap to the name: the columns' widths count them too.
+    static let iconX = Theme.Space.m, iconGap = Theme.Space.xs
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -235,20 +242,20 @@ final class NameCellView: NSTableCellView {
         let h = bounds.height
         let iconSize = min(18, (Theme.listSize * 1.3).rounded())
         dot.frame = NSRect(x: 2, y: (h - 6) / 2, width: 6, height: 6)
-        icon.frame = NSRect(x: 11, y: (h - iconSize) / 2, width: iconSize, height: iconSize)
-        let x = icon.frame.maxX + 6
+        icon.frame = NSRect(x: Self.iconX, y: (h - iconSize) / 2, width: iconSize, height: iconSize)
+        let x = icon.frame.maxX + Self.iconGap
         let fh = name.intrinsicContentSize.height
         // The badge sits right after the name (a short name) or at the column's end (a long one, truncated before it).
         let s = Self.cloudSize
         let badges = [cloud, compare].filter { !$0.isHidden }
-        let b = badges.isEmpty ? 0 : CGFloat(badges.count) * (s + 4) + 1
+        let b = badges.isEmpty ? 0 : CGFloat(badges.count) * (s + Theme.Space.xs) + 1
         let room = max(0, bounds.width - x - 2 - b)
         let nameWidth = b > 0 ? min(room, ceil(name.intrinsicContentSize.width) + 2) : room
         name.frame = NSRect(x: x, y: (h - fh) / 2, width: nameWidth, height: fh)
-        var bx = name.frame.maxX + 4
+        var bx = name.frame.maxX + Theme.Space.xs
         for v in badges {
             v.frame = NSRect(x: bx, y: (h - s) / 2, width: s, height: s)
-            bx += s + 4
+            bx += s + Theme.Space.xs
         }
     }
 
@@ -305,22 +312,37 @@ final class TextCellView: NSTableCellView {
     /// The unit column's width for a font: its widest unit, measured once per font size.
     static func unitWidth(_ font: NSFont) -> CGFloat {
         if let w = unitWidths[font.pointSize] { return w }
-        let w = ["B", "KB", "MB", "GB", "TB", "PB"].map { textWidth($0, font: font) }.max() ?? 0
+        let w = ["B", "KB", "MB", "GB", "TB", "PB"].map { textWidth($0, font: font) }.max().map { $0 + labelInset } ?? 0
         unitWidths[font.pointSize] = w
         return w
     }
     private static var unitWidths: [CGFloat: CGFloat] = [:]
 
+    /// What a label keeps free around its text, left and right together (just over 4 pt), and 2 pt to spare: a frame as
+    /// wide as the text cuts its last letter.
+    private static let labelInset: CGFloat = 6
+
+    /// The Size column's width: the widest number and unit that `Format` writes, so no size is ever cut. The same with
+    /// `sizeThreeDigits` on or off: the column doesn't move when the setting changes.
+    static func sizeColumnWidth(_ font: NSFont) -> CGFloat {
+        let pad = Theme.Space.xs
+        let digits = Theme.tabular(font)
+        let number = ["0.00", "00.0", "000"].map { textWidth($0, font: digits) }.max() ?? 0
+        let apart = number + labelInset + unitWidth(font) + 3 * pad
+        let text = ["0000", "00.0", "0.00"].flatMap { n in ["B", "KB", "MB", "GB", "TB", "PB"].map { n + " " + $0 } }
+        return ceil(max(apart, (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad))
+    }
+
     override func layout() {
         super.layout()
         let fh = text.intrinsicContentSize.height
-        let y = (bounds.height - fh) / 2
+        let y = (bounds.height - fh) / 2, pad = Theme.Space.xs
         if unit.isHidden {
-            text.frame = NSRect(x: 4, y: y, width: max(0, bounds.width - 8), height: fh)
+            text.frame = NSRect(x: pad, y: y, width: max(0, bounds.width - 2 * pad), height: fh)
         } else {
             let uw = Self.unitWidth(unit.font ?? Theme.listFont())
-            unit.frame = NSRect(x: max(4, bounds.width - 4 - uw), y: y, width: uw, height: fh)
-            text.frame = NSRect(x: 4, y: y, width: max(0, unit.frame.minX - 4 - 4), height: fh)
+            unit.frame = NSRect(x: max(pad, bounds.width - pad - uw), y: y, width: uw, height: fh)
+            text.frame = NSRect(x: pad, y: y, width: max(0, unit.frame.minX - 2 * pad), height: fh)
             unit.alignment = .left
         }
         text.alignment = alignRight ? .right : .left
@@ -347,7 +369,7 @@ enum ListColumn: String, CaseIterable {
         case .size: return "Size"
         case .modified: return "Modified"
         case .kind: return "Kind"
-        case .added: return "Date Added"
+        case .added: return "Added"
         case .created: return "Created"
         case .ext: return "Extension"
         case .items: return "Items"
@@ -365,18 +387,19 @@ enum ListColumn: String, CaseIterable {
         return Format.sizeParts(bytes, base1000: Theme.settings.sizeUnitBase1000)
     }
 
-    func text(_ item: FileItem, size: Int64) -> String {
+    /// `scopes`: the folders a search looked in, for its Where column.
+    func text(_ item: FileItem, size: Int64, scopes: [String] = []) -> String {
         if let p = sizeParts(item, size: size) { return p.unit.isEmpty ? p.number : p.number + " " + p.unit }
         switch self {
         case .name: return item.name
         case .size: return item.isFolder || item.kind == .directory ? (size >= 0 ? Format.size(size, base1000: Theme.settings.sizeUnitBase1000) : "--") : Format.size(item.size, base1000: Theme.settings.sizeUnitBase1000)
         case .modified: return Format.date(item.modified)
-        case .kind: return Format.kind(item)
+        case .kind: return Format.shortKind(item)
         case .added: return Format.date(item.addedOrCreated)
         case .created: return Format.date(item.created)
         case .ext: return item.ext
         case .items: return item.entryCount >= 0 ? item.entryCount.formatted() : ""
-        case .folder: return item.parent.abbreviatingHome.singleLine
+        case .folder: return ResultPath.shown(item.parent, scopes: scopes).singleLine
         }
     }
 }
@@ -402,7 +425,7 @@ final class SpringCue {
         let appearing = ring.superview !== view || ring.isHidden
         if ring.superview !== view { view.addSubview(ring) }
         ring.frame = rect.insetBy(dx: 2, dy: 0)
-        ring.layer?.cornerRadius = Theme.radius(6)
+        ring.layer?.cornerRadius = Theme.radius(.medium)
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
             ring.layer?.borderColor = Theme.accent.cgColor
             ring.layer?.backgroundColor = (highlight == .emphasized ? Theme.accent.withAlphaComponent(0.25) : .clear).cgColor
@@ -414,14 +437,14 @@ final class SpringCue {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
             fade.toValue = 1
-            fade.duration = Theme.motionDuration
+            fade.duration = Theme.Motion.feedback.rawValue
             layer.add(fade, forKey: "fade")
         }
         if highlight == .emphasized {
             let pulse = CABasicAnimation(keyPath: "borderWidth")
             pulse.fromValue = 2
             pulse.toValue = 4
-            pulse.duration = Theme.motionDuration
+            pulse.duration = Theme.Motion.feedback.rawValue
             pulse.autoreverses = true
             pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             layer.add(pulse, forKey: "pulse")

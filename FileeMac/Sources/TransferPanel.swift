@@ -11,8 +11,8 @@ final class TransferPanel: FlippedView {
     enum End { case done, failed, cancelled }
 
     final class Row: FlippedView {
-        let title = label("", size: 12.5, weight: .bold, color: Theme.fg)
-        let detail = label("", size: 11.5, color: Theme.muted)
+        let title = label("", size: .control, weight: .bold, color: Theme.fg)
+        let detail = label("", size: .body, color: Theme.muted)
         let track = ColorView(Theme.line)
         let fill = ColorView(Theme.accent)
         let cancel: NSButton
@@ -40,7 +40,7 @@ final class TransferPanel: FlippedView {
             if let title, let run {
                 let b = TitleButton(title: title, handler: run)
                 b.controlSize = .small
-                b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+                b.font = Theme.system(.caption)
                 b.bezelStyle = .rounded
                 b.sizeToFit()
                 addSubview(b)
@@ -87,7 +87,7 @@ final class TransferPanel: FlippedView {
             detail.alignment = .right
             for bar in [track, fill] {
                 bar.wantsLayer = true
-                bar.layer?.cornerRadius = Theme.radius()
+                bar.layer?.cornerRadius = Theme.radius(.small)
                 bar.layer?.masksToBounds = true
             }
             warning.image = Icons.symbol("exclamationmark.triangle", size: 14)
@@ -101,39 +101,42 @@ final class TransferPanel: FlippedView {
 
         override func layout() {
             super.layout()
-            let w = bounds.width
+            let w = bounds.width, edge = Theme.Space.m, gap = Theme.Space.s
             let failed = end == .failed
+            // The ✕ at the right edge; everything else ends a gap before it.
+            let closeX = w - edge - 18, right = closeX - gap
             if !failed {
                 let detailW = min(w * 0.45, textWidth(detail.stringValue, font: detail.font!) + 8)
-                title.frame = NSRect(x: 14, y: 9, width: w - detailW - 60, height: 17)
-                detail.frame = NSRect(x: w - detailW - 40, y: 10, width: detailW, height: 15)
+                title.frame = NSRect(x: edge, y: 8, width: right - detailW - gap - edge, height: 17)
+                detail.frame = NSRect(x: right - detailW, y: 9, width: detailW, height: 16)
             }
-            var barW = w - 54
+            var barW = right - edge
             if let a = action {
                 let size = a.fittingSize
-                a.frame = NSRect(x: w - 40 - size.width, y: (36 - size.height / 2).rounded(), width: size.width, height: size.height)
-                barW -= size.width + 10
+                a.frame = NSRect(x: right - size.width, y: (36 - size.height / 2).rounded(), width: size.width, height: size.height)
+                barW -= size.width + gap
             }
             if failed {
                 // 3 lines: what failed and where it was going, the empty track, why.
-                title.frame = NSRect(x: 14, y: 6, width: max(20, barW), height: 17)
-                track.frame = NSRect(x: 14, y: 26, width: max(20, barW), height: 6)
-                warning.frame = NSRect(x: 14, y: 36, width: 14, height: 14)
-                detail.frame = NSRect(x: 32, y: 36, width: max(20, barW - 18), height: 15)
-                cancel.frame = NSRect(x: w - 32, y: 27, width: 18, height: 18)
+                title.frame = NSRect(x: edge, y: 6, width: max(20, barW), height: 17)
+                track.frame = NSRect(x: edge, y: 26, width: max(20, barW), height: 6)
+                warning.frame = NSRect(x: edge, y: 36, width: 14, height: 14)
+                let textX = edge + 14 + Theme.Space.xs
+                detail.frame = NSRect(x: textX, y: 35, width: max(20, barW + edge - textX), height: 16)
+                cancel.frame = NSRect(x: closeX, y: 27, width: 18, height: 18)
                 return
             }
-            track.frame = NSRect(x: 14, y: 32, width: max(20, barW), height: 8)
-            fill.frame = NSRect(x: 14, y: 32, width: max(8, max(20, barW) * CGFloat(fraction)), height: 8)
-            cancel.frame = NSRect(x: w - 32, y: 27, width: 18, height: 18)
+            track.frame = NSRect(x: edge, y: 32, width: max(20, barW), height: 8)
+            fill.frame = NSRect(x: edge, y: 32, width: max(8, max(20, barW) * CGFloat(fraction)), height: 8)
+            cancel.frame = NSRect(x: closeX, y: 27, width: 18, height: 18)
         }
     }
 
     /// A transfer an earlier launch didn't finish (SPEC 5.6): what happened, and buttons for what to do.
     /// Its ✕ is Later: the row goes, the record stays for the next launch.
     final class RecoveryRow: FlippedView {
-        let title = label("", size: 12.5, weight: .bold, color: Theme.fg)
-        let detail = label("", size: 11.5, color: Theme.muted)
+        let title = label("", size: .control, weight: .bold, color: Theme.fg)
+        let detail = label("", size: .body, color: Theme.muted)
         private(set) var buttons: [NSButton] = []
         let later: NSButton
 
@@ -148,7 +151,7 @@ final class TransferPanel: FlippedView {
             for a in actions {
                 let b = TitleButton(title: a.title, handler: a.run)
                 b.controlSize = .small
-                b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+                b.font = Theme.system(.caption)
                 b.bezelStyle = .rounded
                 if a.primary { b.bezelColor = Theme.accent }
                 b.sizeToFit()
@@ -163,26 +166,26 @@ final class TransferPanel: FlippedView {
         override func layout() {
             super.layout()
             let w = bounds.width
-            var x = w - 32
+            var x = w - Theme.Space.m - 18
             later.frame = NSRect(x: x, y: (bounds.height - 18) / 2, width: 18, height: 18)
-            x -= 8
+            x -= Theme.Space.s
             for b in buttons.reversed() {
                 let bw = b.fittingSize.width
                 x -= bw
                 b.frame = NSRect(x: x, y: ((bounds.height - b.fittingSize.height) / 2).rounded(), width: bw, height: b.fittingSize.height)
-                x -= 6
+                x -= Theme.Space.s
             }
-            let textW = max(40, x - 14 - 8)
-            title.frame = NSRect(x: 14, y: 9, width: textW, height: 17)
-            detail.frame = NSRect(x: 14, y: 30, width: textW, height: 15)
+            let textW = max(40, x - Theme.Space.m)
+            title.frame = NSRect(x: Theme.Space.m, y: 8, width: textW, height: 17)
+            detail.frame = NSRect(x: Theme.Space.m, y: 29, width: textW, height: 16)
         }
     }
 
     /// 1 finished transfer in History: what happened, when, why it failed, and Retry.
     final class HistoryRow: FlippedView {
         static let height: CGFloat = 44
-        let title = label("", size: 12.5, weight: .bold, color: Theme.fg)
-        let detail = label("", size: 11.5, color: Theme.muted)
+        let title = label("", size: .control, weight: .bold, color: Theme.fg)
+        let detail = label("", size: .body, color: Theme.muted)
         let id: String
         private(set) var retry: TitleButton?
         var menuProvider: (() -> NSMenu?)?
@@ -201,7 +204,7 @@ final class TransferPanel: FlippedView {
             if let onRetry {
                 let b = TitleButton(title: "Retry", handler: onRetry)
                 b.controlSize = .small
-                b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+                b.font = Theme.system(.caption)
                 b.bezelStyle = .rounded
                 b.bezelColor = Theme.accent
                 b.sizeToFit()
@@ -217,15 +220,16 @@ final class TransferPanel: FlippedView {
 
         override func layout() {
             super.layout()
-            var right = bounds.width - 14
+            let edge = Theme.Space.m
+            var right = bounds.width - edge
             if let b = retry {
                 let size = b.fittingSize
                 right -= size.width
                 b.frame = NSRect(x: right, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
-                right -= 8
+                right -= Theme.Space.s
             }
-            title.frame = NSRect(x: 14, y: 6, width: max(40, right - 14), height: 17)
-            detail.frame = NSRect(x: 14, y: 24, width: max(40, right - 14), height: 15)
+            title.frame = NSRect(x: edge, y: 6, width: max(40, right - edge), height: 17)
+            detail.frame = NSRect(x: edge, y: 24, width: max(40, right - edge), height: 16)
         }
     }
 
@@ -273,8 +277,9 @@ final class TransferPanel: FlippedView {
     private lazy var tabs: NSSegmentedControl = {
         let c = NSSegmentedControl(labels: ["Queue", "History"], trackingMode: .selectOne, target: self, action: #selector(tabPicked(_:)))
         c.controlSize = .small
-        c.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        c.font = Theme.system(.caption)
         c.selectedSegment = 0
+        c.selectedSegmentBezelColor = Theme.accentFill
         c.setToolTip("The copies and moves running or waiting, 1 per disk at a time", forSegment: 0)
         c.setToolTip("The last 100 copies and moves, with what failed and why", forSegment: 1)
         return c
@@ -294,12 +299,12 @@ final class TransferPanel: FlippedView {
         return s
     }()
     private(set) var historyRows: [HistoryRow] = []
-    private let historyEmpty = label("No copies or moves yet", size: 12, color: Theme.muted)
+    private let historyEmpty = label("No copies or moves yet", size: .body, color: Theme.muted)
 
     private func smallButton(_ title: String, _ run: @escaping () -> Void) -> TitleButton {
         let b = TitleButton(title: title, handler: run)
         b.controlSize = .small
-        b.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        b.font = Theme.system(.caption)
         b.bezelStyle = .rounded
         b.sizeToFit()
         return b
@@ -416,7 +421,7 @@ final class TransferPanel: FlippedView {
     var qaEmptyText: String { emptyLabel.isHidden ? "" : emptyLabel.stringValue }
 
     private let topLine = ColorView(Theme.line)
-    private let emptyLabel = label("No copies or moves running", size: 12, color: Theme.muted)
+    private let emptyLabel = label("No copies or moves running", size: .body, color: Theme.muted)
     private lazy var closeButton = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers (⌥⌘L)") { [weak self] in
         self?.onClose?()
     }
@@ -446,34 +451,34 @@ final class TransferPanel: FlippedView {
 
     override func layout() {
         super.layout()
-        let w = bounds.width
+        let w = bounds.width, edge = Theme.Space.m, closeX = w - edge - 18
         topLine.frame = NSRect(x: 0, y: 0, width: w, height: 1)
         var y: CGFloat = 1
         if headerShown {
             let mid = y + Self.headerHeight / 2
-            tabs.frame.origin = NSPoint(x: 14, y: (mid - tabs.frame.height / 2).rounded())
-            var right = w - 14
+            tabs.frame.origin = NSPoint(x: edge, y: (mid - tabs.frame.height / 2).rounded())
+            var right = w - edge
             if pinned {
-                headerClose.frame = NSRect(x: w - 32, y: (mid - 9).rounded(), width: 18, height: 18)
-                right = w - 40
+                headerClose.frame = NSRect(x: closeX, y: (mid - 9).rounded(), width: 18, height: 18)
+                right = closeX - Theme.Space.s
             }
             for b in [pauseAllButton, resumeAllButton, clearHistoryButton] where !b.isHidden {
                 let size = b.fittingSize
                 right -= size.width
                 b.frame = NSRect(x: right, y: (mid - size.height / 2).rounded(), width: size.width, height: size.height)
-                right -= 6
+                right -= Theme.Space.s
             }
             y += Self.headerHeight
         }
-        emptyLabel.frame = NSRect(x: 14, y: y + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, w - 60), height: 16)
-        closeButton.frame = NSRect(x: w - 32, y: y + ((Self.emptyHeight - 18) / 2).rounded(), width: 18, height: 18)
+        emptyLabel.frame = NSRect(x: edge, y: y + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, closeX - Theme.Space.s - edge), height: 16)
+        closeButton.frame = NSRect(x: closeX, y: y + ((Self.emptyHeight - 18) / 2).rounded(), width: 18, height: 18)
         for (i, id) in recoveryOrder.enumerated() {
             recoveries[id]?.frame = NSRect(x: 0, y: y + CGFloat(i) * Self.rowHeight, width: w, height: Self.rowHeight)
         }
         y += CGFloat(recoveryOrder.count) * Self.rowHeight
         if showingHistory {
             historyScroll.frame = NSRect(x: 0, y: y, width: w, height: historyHeight)
-            historyEmpty.frame = NSRect(x: 14, y: y + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, w - 60), height: 16)
+            historyEmpty.frame = NSRect(x: edge, y: y + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, closeX - Theme.Space.s - edge), height: 16)
             let rowW = historyScroll.contentSize.width
             historyScroll.documentView?.frame = NSRect(x: 0, y: 0, width: rowW, height: CGFloat(historyRows.count) * HistoryRow.height)
             for (i, r) in historyRows.enumerated() {

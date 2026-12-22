@@ -136,6 +136,8 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
             return
         }
         onCommand?(id, nil)
+        // The click turned the button over by itself: a click on the view that already shows must leave it lit.
+        onCommand?("refreshTopBar", nil)
     }
 
     /// The » menu's entries, by button id: greyed and checked with the capsules (`update`).
@@ -230,7 +232,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
                 let enabled = item.id.hasSuffix("Menu") || canRun(item.id)
                 if seg.isEnabled(forSegment: i) != enabled { seg.setEnabled(enabled, forSegment: i) }
                 let on = item.toggle && isOn(item.id) || seg.highlightedItems.contains(item.id)
-                if seg.trackingMode != .momentary, seg.isSelected(forSegment: i) != on { seg.setSelected(on, forSegment: i) }
+                if seg.trackingMode != .momentary { seg.setOn(on, segment: i) }
             }
         }
         // The » menu: the same greying and check marks, for groups that don't fit.
@@ -250,7 +252,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         guard let seg = segments.values.first(where: { $0.index(of: id) != nil }) else { return }
         if highlighted { seg.highlightedItems.insert(id) } else { seg.highlightedItems.remove(id) }
         seg.setWord(text, for: id)
-        if let i = seg.index(of: id), seg.trackingMode != .momentary { seg.setSelected(highlighted, forSegment: i) }
+        if let i = seg.index(of: id), seg.trackingMode != .momentary { seg.setOn(highlighted, segment: i) }
     }
 
     /// Tooltips that name where the files go: the paste target, the other pane's folder.
@@ -303,7 +305,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         guard let hit = qaSegments(id), hit.0.isEnabled(forSegment: hit.1) else { return nil }
         let (seg, i) = hit
         if qaShown(id) {
-            if seg.trackingMode == .selectAny { seg.setSelected(!seg.isSelected(forSegment: i), forSegment: i) }
+            // The button isn't turned over first, as a real click does: done from code, it left icons undrawn in the shots.
             seg.selectedSegment = i
             run(seg.group.items[i].id, in: seg, segment: i)
             return "bar"
@@ -364,13 +366,16 @@ final class TopBarSegments: NSSegmentedControl {
         super.init(frame: .zero)
         segmentCount = group.items.count
         switch group.style {
-        case .selectOne: trackingMode = .selectOne
+        // Not AppKit's .selectOne: it marks the view in grey, and on is the accent everywhere. `update` keeps 1 lit.
+        case .selectOne: trackingMode = .selectAny
         // A menu button stays lit while its menu narrows the listing; toggles show their on state.
         case .menu: trackingMode = .selectAny
         case .momentary: trackingMode = group.items.contains(where: \.toggle) ? .selectAny : .momentary
         }
         segmentStyle = .automatic
         controlSize = .large
+        // On: the same accent as a selected row.
+        selectedSegmentBezelColor = Theme.accentFill
         // A click leaves the keyboard in the files (Tab switches panes there).
         refusesFirstResponder = true
         for (i, item) in group.items.enumerated() {
@@ -386,6 +391,18 @@ final class TopBarSegments: NSSegmentedControl {
     required init?(coder: NSCoder) { fatalError() }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var plainIcons = Set<Int>()
+
+    /// Lights a button. A feature's 2-colour icon would lose its accent on the accent: it's plain while on.
+    func setOn(_ on: Bool, segment i: Int) {
+        if isSelected(forSegment: i) != on { setSelected(on, forSegment: i) }
+        let item = group.items[i]
+        // Kept apart from the selection: a click lights the button before this runs.
+        guard Self.features.contains(item.id), plainIcons.contains(i) != on else { return }
+        if on { plainIcons.insert(i) } else { plainIcons.remove(i) }
+        setImage(on ? Icons.symbol(item.symbol) : Self.image(for: item), forSegment: i)
+    }
 
     func index(of id: String) -> Int? { group.items.firstIndex { $0.id == id } }
 
@@ -420,8 +437,8 @@ final class TopBarSegments: NSSegmentedControl {
 /// (no glass); a drag on it moves the window. The copy button copies the full path.
 final class TopBarTitle: NSView {
     let logo = NSImageView()
-    let name = label("", size: 13, weight: .bold, color: Theme.fg)
-    let path = label("", size: 11, color: Theme.muted)
+    let name = label("", size: .control, weight: .bold, color: Theme.fg)
+    let path = label("", size: .caption, color: Theme.muted)
     let copyButton = TopBarTitleButton(symbol: "doc.on.doc", tip: "Copy the full path")
     static let width: CGFloat = 240
 
@@ -438,8 +455,8 @@ final class TopBarTitle: NSView {
             l.lineBreakMode = .byTruncatingMiddle
             l.cell?.truncatesLastVisibleLine = true
         }
-        name.font = Theme.ui(13, weight: .bold)
-        path.font = Theme.ui(11)
+        name.font = Theme.ui(.control, weight: .bold)
+        path.font = Theme.ui(.caption)
         copyButton.contentTintColor = .secondaryLabelColor
         for v in [logo, name, path, copyButton] as [NSView] { addSubview(v) }
         translatesAutoresizingMaskIntoConstraints = false
@@ -469,9 +486,9 @@ final class TopBarTitle: NSView {
         super.layout()
         let h = bounds.height
         logo.frame = NSRect(x: 0, y: ((h - 22) / 2).rounded(), width: 22, height: 22)
-        let x = logo.frame.maxX + 8
+        let x = logo.frame.maxX + Theme.Space.s
         copyButton.frame = NSRect(x: bounds.width - 20, y: ((h - 18) / 2).rounded(), width: 18, height: 18)
-        let tw = copyButton.frame.minX - 4 - x
+        let tw = copyButton.frame.minX - Theme.Space.xs - x
         // Flipped: false. Name on top, path under it.
         name.frame = NSRect(x: x, y: h / 2, width: tw, height: 17)
         path.frame = NSRect(x: x, y: h / 2 - 15, width: tw, height: 14)

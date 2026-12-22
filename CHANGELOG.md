@@ -8,6 +8,34 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Names get their space first**: in a narrow pane the Kind column gives way
+  before the name does. Kind uses short words (Excel, Movie, Word), with the
+  whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).
+- **Rows answer the pointer**: a soft tint shows the row a click will hit, in
+  the list, the columns, the Size Browser and the sidebar.
+- **One look for on and selected**: every button that is on has the accent of
+  the selected row. The view buttons, the type filter and the drive bar each
+  had their own.
+- **One date style, one size style**: the list, Get Info, the preview, search
+  results, the clash sheet, the transfer history and every message say a date
+  and a size the same way ("3 days ago", "1.43 MB"). Get Info adds the exact
+  time. Settings > Panes > "Sizes: always 3 digits" now covers them all. The
+  words match too: "invisible files" and "Added" everywhere.
+- **Search results show the useful part of the path**: Where starts at the
+  folder you searched ("Projects/2026/Q4"), with the whole path in its
+  tooltip. "(folder walk)" is now "Including subfolders".
+- **Preview details in tidy rows**: labels and values line up, and the type
+  ID, permissions, exact dates and inode fold away under Technical details.
+- **A tab's close button has its own space**: the name ends before the ×, at
+  every zoom level. A long name is cut with "…" instead of running under it.
+- **Command palette**: a plain **Copy** command, and a height that fits the
+  results instead of a half-empty box.
+- **One small set of design rules**: every view now takes its spacing (4, 8,
+  12, 16, 24), text (11, 12, 13, 14, 16), corners (4, 6, 10) and animation
+  times from `Design.swift`, so text sizes and margins line up across the
+  window, sheets and Settings. Messages follow Reduce motion too. Your font
+  size, corner and motion settings work as before. `design_test.py` fails a
+  size typed by hand.
 - **Name clashes: the sheet says what happens to folders**: what Merge does,
   and, when "Do this for the other clashes" would also answer folders, that
   Keep Newer merges them and Replace swaps them whole.

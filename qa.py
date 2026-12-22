@@ -510,7 +510,7 @@ def a11y_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         *both("01-list", "the list, 2 panes", atLeast={"file rows": 8, "buttons": 8, "texts": 30},
-              names=["Files", "Sidebar"]),
+              names=["Files", "Sidebar", "Folder contents"]),
         {"op": "command", "id": "viewColumns"},
         *both("02-columns", "columns", atLeast={"file rows": 8}),
         {"op": "command", "id": "viewThumbnails"},
@@ -3044,8 +3044,12 @@ def duplicates_suite(fx: dict) -> list:
          "label": "menu bar command has no default key"},
         {"op": "duplicates", "path": root, "sets": 1, "kept": [a], "ticked": 0, "button": "Move 0 Copies to Trash",
          "shot": "duplicates-initial", "label": "3 copies, links/packages/hidden excluded, nothing ticked"},
+        *audited("Find Duplicates", names=["Duplicate sets and copies", "Select All Sets", "Close", "Move 0 Copies to Trash", f"Keep {a}",
+                                           f"Select set 1 for Trash, keeping {a}"], atLeast={"buttons": 6}),
         {"op": "duplicates", "keys": "cmd+backspace", "stays": True,
          "label": "⌘⌫ here never reaches Move to Trash, which would act on the folder selected in the window behind"},
+        {"op": "duplicates", "menuBlocked": [["File", "Move to Trash"], ["Edit", "Copy to"]], "menuAllowed": [["View", "Zoom In"]],
+         "label": "whatever their keys, the menus' file commands are off here; Zoom stays on"},
         {"op": "duplicates", "keys": "cmd+z", "stays": False, "label": "⌘Z still goes to Undo"},
         {"op": "duplicates", "keepSet": 0, "keep": b, "kept": [b], "ticked": 0, "label": "changing Keep does not tick"},
         {"op": "duplicates", "tick": 0, "ticked": 2, "button": "Move 2 Copies to Trash", "shot": "duplicates-selected",
@@ -3749,7 +3753,6 @@ def shortcuts_suite(fx: dict) -> list:
     back to default, Undo, Restore Defaults, comments kept, disk reload, and Light/Dark screenshots."""
     A, B = fx["A"], fx["B"]
     comment = "// keep this hand-written comment"
-    rows = {"insideRows": "Keyboard Shortcuts"}
     move_to_trash, copy_to_other = ["File", "Move to Trash"], ["Edit", "Copy to"]
     no_undo = '[\n  { "key": "cmd+z", "command": "-undo" }\n]\n'
     trash_on_free_key = '[\n  { "key": "alt+cmd+y", "command": "trash" }\n]\n'
@@ -3869,15 +3872,14 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsList", "label": "a key a custom action has isn't shown in the menu", "text": "rename",
          "menuPath": ["File", "Rename…"], "menuKey": "", "screenshot": "shortcuts-shadowed"},
         # Accessibility (SPEC 3.11): a changed key with its reset button, a command without one, a key being recorded.
-        # The keys are in table rows, read inside for this window only: the other views aren't checked inside rows yet.
         {"op": "shortcutsList", "text": ""},
-        *audited("Keyboard Shortcuts", **rows, names=["Search keyboard shortcuts", "Keyboard shortcuts", "Key for Open"], atLeast={"buttons": 20}),
+        *audited("Keyboard Shortcuts", names=["Search keyboard shortcuts", "Keyboard shortcuts", "Key for Open"], atLeast={"buttons": 20}),
         {"op": "shortcutsList", "text": "rename"},
-        *audited("a changed key", **rows, names=["Key for Rename…", "Rename…: back to ⌘R"]),
+        *audited("a changed key", names=["Key for Rename…", "Rename…: back to ⌘R"]),
         {"op": "shortcutsList", "text": "new word"},
-        *audited("a command without a key", **rows, names=["Key for New Word Document"]),
+        *audited("a command without a key", names=["Key for New Word Document"]),
         {"op": "shortcutsRecord", "id": "newWordDoc", "recording": True, "screenshot": "shortcuts-recording"},
-        *audited("a key being recorded", **rows, names=["Key for New Word Document"]),
+        *audited("a key being recorded", names=["Key for New Word Document"]),
         {"op": "shortcutsRecord", "keys": "escape", "recording": False},
         {"op": "shortcutsList", "label": "the new file commands are in Files", "text": "files", "id": "newWordDoc", "keys": [], "countAtLeast": 20},
         {"op": "shortcutsClose"},

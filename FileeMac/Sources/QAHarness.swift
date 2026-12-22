@@ -2363,6 +2363,15 @@ final class QAHarness {
                 if let keys = step["keys"] as? String, let window = d.window, let ev = self.keyEvent(keys, window: window) {
                     ok = ok && window.performKeyEquivalent(with: ev) == (step["stays"] as? Bool ?? true)
                 }
+                // Menu items while this window has the keyboard: these are off, those stay on.
+                for (key, want) in [("menuBlocked", false), ("menuAllowed", true)] {
+                    for path in step[key] as? [[String]] ?? [] {
+                        var items = NSApp.mainMenu?.items ?? []
+                        for title in path.dropLast() { items = items.first { $0.title == title }?.submenu?.items ?? [] }
+                        let item = items.first { $0.title.hasPrefix(path.last ?? "") }
+                        ok = ok && DuplicatesWindow.qaWithKeyboard { item.map { AppDelegate.shared.validateMenuItem($0) } } == want
+                    }
+                }
                 if let name = step["shot"] as? String, let view = d.window?.contentView {
                     let appearance = d.window?.appearance
                     for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -2605,11 +2614,9 @@ final class QAHarness {
         case "a11y":
             // The accessibility check (AccessibilityAudit) over every Filee window on screen, in the theme that shows.
             // "names": controls that must be there by name; "atLeast": counts ({"file rows": 5}); "wait" ms first.
-            // "insideRows": the title of the window whose table rows are read inside too (their buttons).
             DispatchQueue.main.asyncAfter(deadline: .now() + (step["wait"] as? Double ?? 300) / 1000) {
                 let windows = NSApp.windows.filter { $0.isVisible && ($0 is FileeWindow || $0 is FileePanel || $0 === self.wc.palette?.qaPanel) }
-                let audit = AccessibilityAudit(windows: windows, items: self.wc.panes.flatMap(\.folderModel.visible),
-                                               insideRows: step["insideRows"] as? String)
+                let audit = AccessibilityAudit(windows: windows, items: self.wc.panes.flatMap(\.folderModel.visible))
                 var problems = audit.problems
                 for n in step["names"] as? [String] ?? [] where !audit.names.contains(n) { problems.append("no control named “\(n)”") }
                 for (k, n) in step["atLeast"] as? [String: Int] ?? [:] where audit.counts[k, default: 0] < n {

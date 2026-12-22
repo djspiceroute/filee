@@ -191,6 +191,21 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     var statusText: String { status.stringValue }
     var buttonTitle: String { applyButton.title }
 
+    /// While this window has the keyboard, the menus are held to commands that never touch the files selected behind it,
+    /// whatever their keys are by now (Keyboard Shortcuts can put Move to Trash on any key).
+    private static let menuCommands = AppDelegate.commandsWhileEditing.subtracting(["switchPane"]).union(["zoomIn", "zoomOut", "zoomReset"])
+    private static var qaHasKeyboard = false
+    static func blocks(_ command: String) -> Bool {
+        guard let window = current?.window, window.isVisible, QAHarness.isRunning ? qaHasKeyboard : NSApp.keyWindow === window else { return false }
+        return !menuCommands.contains(command)
+    }
+    /// Runs `body` as if this window had the keyboard: QA never takes it.
+    static func qaWithKeyboard<T>(_ body: () -> T) -> T {
+        qaHasKeyboard = true
+        defer { qaHasKeyboard = false }
+        return body()
+    }
+
     @objc func stopSearch() {
         if let token { token.cancel(); updateControls() } else if !applying { close() }
     }
@@ -389,7 +404,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
 }
 
 /// Menu keys act on the browser window behind. ⌘⌫ here would trash a file the user isn't looking at, so only keys that
-/// don't depend on a selection go through to the menu bar.
+/// don't depend on a selection go through to the menu bar, where `DuplicatesWindow.blocks` checks the command itself.
 final class DuplicatesRootView: NSView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if super.performKeyEquivalent(with: event) { return true }
@@ -398,7 +413,7 @@ final class DuplicatesRootView: NSView {
         case "w":
             window?.performClose(nil)
             return true
-        case "z", "q", ",", "m", "`", "+", "=", "-", "0": return false
+        case "z", "q", ",", "/", "m", "`", "+", "=", "-", "0": return false
         default:
             NSSound.beep()
             return true
@@ -425,7 +440,7 @@ private final class DuplicateCell: NSTableCellView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        icon.setAccessibilityElement(false)
+        icon.skippedByVoiceOver()
         name.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingMiddle
         date.setContentCompressionResistancePriority(.required, for: .horizontal)

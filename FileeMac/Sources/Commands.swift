@@ -232,7 +232,7 @@ enum CommandCatalog {
              "togglePathBar", "sort", "sortReset", "sortUseAsDefault", "groupBy",
              "collapseGroups", "expandGroups", "typeFilter", "toggleTheme", "systemTheme",
              "toggleHidden", "reload", "focusFilter", "toggleFilter", "zoomIn", "zoomOut",
-             "zoomReset", "quickLook", "info", "folderSizes", "comparePanes",
+             "zoomReset", "quickLook", "info", "folderSizes", "findDuplicates", "comparePanes",
              "compareSelectDifferences", "compareDifferencesOnly", "saveWorkspace",
              "updateWorkspace", "manageWorkspaces":
             return "View"

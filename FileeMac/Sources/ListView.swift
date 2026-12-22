@@ -63,6 +63,13 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
         super.selectRowIndexes(indexes.filteredIndexSet { !isHeader($0) }, byExtendingSelection: extend)
     }
 
+    /// AppKit makes the ▸ of a folder itself, without a name. VoiceOver adds what it is and whether it's open.
+    override func makeView(withIdentifier identifier: NSUserInterfaceItemIdentifier, owner: Any?) -> NSView? {
+        let view = super.makeView(withIdentifier: identifier, owner: owner)
+        if identifier == NSOutlineView.disclosureButtonIdentifier { view?.setAccessibilityLabel("Folder contents") }
+        return view
+    }
+
     private func handleKey(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.isDisjoint(with: [.command, .control]) {

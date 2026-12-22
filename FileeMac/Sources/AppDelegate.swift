@@ -1009,7 +1009,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
         }
-        if KeyboardShortcutsWindowController.blocks(info[0]) { return false }
+        if KeyboardShortcutsWindowController.blocks(info[0]) || DuplicatesWindow.blocks(info[0]) { return false }
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
@@ -1051,7 +1051,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func menuCommand(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String], let w = activeWindow,
-              !KeyboardShortcutsWindowController.blocks(info[0]) else { return }
+              !KeyboardShortcutsWindowController.blocks(info[0]), !DuplicatesWindow.blocks(info[0]) else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
     }
 }

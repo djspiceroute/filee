@@ -4,7 +4,7 @@ import FileeCore
 /// Help > Keyboard Shortcuts (⌘/, SPEC 4.1): every command and its keys, searchable. Click a key and press another one.
 /// Each change edits the text of keybindings.json (`KeybindingEditor`), so comments and hand-written entries stay.
 /// Recording on the button and asking before a key moves are Strata Files' ideas (github.com/cristipufu/strata-files).
-final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     static let shared = KeyboardShortcutsWindowController()
     private(set) static var created = false
 
@@ -695,7 +695,7 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
         }
     }
 
-    // MARK: NSTextFieldDelegate
+    // MARK: NSSearchFieldDelegate
 
     func controlTextDidChange(_ obj: Notification) {
         stopRecording()

@@ -72,6 +72,8 @@ final class QAHarness {
 
     /// The clash sheets' answers, for sheets a `clash` step put up itself.
     private var qaClashAnswers: [[String: Any]] = []
+    /// The menu of a transfer row, opened by the "rowMenu" step.
+    private var qaRowMenu: NSMenu?
 
     private func record(_ step: [String: Any], ok: Bool = true, _ extra: [String: Any] = [:]) {
         var r: [String: Any] = ["op": step["op"] ?? "", "label": step["label"] ?? "", "ok": ok]

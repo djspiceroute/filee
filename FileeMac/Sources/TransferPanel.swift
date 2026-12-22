@@ -581,7 +581,7 @@ final class TransferPanel: FlippedView {
             // The row goes first: "Copied 3 items" is no longer true once they're undone. Asked again at the click: a
             // right-click menu already open keeps its Undo after another copy ends, and would undo that one.
             let run = {
-                guard OperationCenter.shared.undoStack.isNext(undo.step) else { return NSSound.beep() }
+                guard OperationCenter.shared.undoStack.isNext(undo.step) else { return }
                 remove()
                 undo.run()
             }

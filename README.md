@@ -214,7 +214,7 @@ Every one of these is also a button, a menu item or a right-click.
 | ⌘B              | Show or hide the sidebar             | ⌘+ / ⌘- / ⌘0  | Bigger / smaller / default    |
 | ⌃⌘L             | Switch light or dark theme           | ⌘E            | Eject the volume              |
 
-The full list is in **Filee > Keyboard Shortcuts…**, in the palette and in `SPEC.md` section 4.2.
+The full list is in **Help > Keyboard Shortcuts…** (`⌘/`), in the palette and in `SPEC.md` section 4.2.
 
 ## Configuration
 

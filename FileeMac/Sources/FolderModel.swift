@@ -166,7 +166,7 @@ final class FolderModel {
                 refusal = FolderAccess.refusal(errno: e.code.rawValue)
                 switch refusal ?? .other {
                 case .privacy: error = "Filee can't see this folder yet"
-                case .permissions: error = "You don't have permission to open this folder. Its permissions block your user: Get Info (⌘I) shows them."
+                case .permissions: error = "You don't have permission to open this folder. Its permissions block your user: Get Info shows them."
                 case .missing: error = "This folder no longer exists."
                 default: error = e.localizedDescription
                 }

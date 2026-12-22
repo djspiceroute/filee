@@ -186,7 +186,8 @@ enum CommandCatalog {
         .init(id: "cancelOperation", title: "Cancel Running Operation", key: nil, args: nil),
         .init(id: "openSettings", title: "Settings…", key: "cmd+,", args: nil),
         .init(id: "editSettingsFile", title: "Edit settings.json…", key: nil, args: nil),
-        .init(id: "openKeybindings", title: "Open Keyboard Shortcuts (keybindings.json)", key: nil, args: nil),
+        .init(id: "keyboardShortcuts", title: "Keyboard Shortcuts…", key: "cmd+/", args: nil),
+        .init(id: "openKeybindings", title: "Edit Keyboard Shortcuts File (keybindings.json)", key: nil, args: nil),
         .init(id: "openActions", title: "Open Custom Actions (actions.json)", key: nil, args: nil),
         .init(id: "showMemory", title: "Show Memory Use", key: nil, args: nil),
         .init(id: "newWindow", title: "New Window", key: "cmd+n", args: nil),
@@ -209,6 +210,54 @@ enum CommandCatalog {
 
     static func title(_ id: String, args: String?) -> String {
         all.first { $0.id == id && $0.args == args }?.title ?? all.first { $0.id == id }?.title ?? id
+    }
+
+    static let groupOrder = [
+        "Navigation", "View", "Tabs", "Files", "Selection", "Drop Stack", "Transfers", "App", "Other",
+        "Set in settings.json and actions.json",
+    ]
+
+    /// The section heading a command appears under in the Keyboard Shortcuts window.
+    static func group(of id: String) -> String {
+        switch id {
+        case "open", "openWith", "up", "selectLast", "back", "forward", "switchPane", "editPath",
+             "palette", "searchDisk", "searchHere", "showInFolder", "go", "toggleFavourite",
+             "focusFavourites", "focusVolumes", "syncPanes", "parentInOtherPane", "openInNewTab",
+             "openInOtherPane", "swapPanes", "sendToDialog", "connectServer", "expandAll",
+             "collapseAll", "revealInFinder", "terminalHere":
+            return "Navigation"
+        case "singlePane", "dualPane", "toggleDualPane", "equalPanes", "viewThumbnails",
+             "viewColumns", "viewList", "viewSizes", "toggleSidebar", "toggleToolbar",
+             "toggleToolbarLabels", "customizeToolbar", "togglePreview", "togglePreviewTechnical",
+             "togglePathBar", "sort", "sortReset", "sortUseAsDefault", "groupBy",
+             "collapseGroups", "expandGroups", "typeFilter", "toggleTheme", "systemTheme",
+             "toggleHidden", "reload", "focusFilter", "toggleFilter", "zoomIn", "zoomOut",
+             "zoomReset", "quickLook", "info", "folderSizes", "comparePanes",
+             "compareSelectDifferences", "compareDifferencesOnly", "saveWorkspace",
+             "updateWorkspace", "manageWorkspaces":
+            return "View"
+        case "newTab", "closeTab", "nextTab", "previousTab":
+            return "Tabs"
+        case "copy", "copyToOther", "moveToOther", "rename", "batchRename", "prefixToday",
+             "slugifyNames", "newFolder", "newFolderWithSelection", "newFile", "duplicate",
+             "newWordDoc", "newExcelDoc", "newPowerPointDoc", "newOther", "templatesFolder", "hideItems",
+             "showItems", "editTags", "editComment", "editDefaultApp", "editPermissions",
+             "trash", "emptyTrash", "deleteNow", "share", "cloudDownload", "cloudRemoveDownload",
+             "undo", "redo", "eject", "compress", "extract", "copyPath", "copyTildePath",
+             "copyName", "copyMarkdownLink", "makeSymlink":
+            return "Files"
+        case "selectAll", "selectPattern", "invertSelection":
+            return "Selection"
+        case "stackAdd", "stackCopyHere", "stackMoveHere", "stackClear":
+            return "Drop Stack"
+        case "toggleTransfers", "transferHistory", "pauseAllTransfers", "resumeAllTransfers":
+            return "Transfers"
+        case "cancelCut", "cancelOperation", "openSettings", "editSettingsFile",
+             "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow":
+            return "App"
+        default:
+            return "Other"
+        }
     }
 
     static var defaultBindings: [KeyBinding] {
@@ -253,6 +302,7 @@ final class Keymap {
     static let shared = Keymap()
 
     private(set) var bindings: [KeyBinding] = []
+    private var defaults: Set<[KeyChord]> = []
     private(set) var errors: [String] = []
     private var pending: [KeyChord] = []
     private var pendingTime: TimeInterval = 0
@@ -264,8 +314,10 @@ final class Keymap {
 
     func load(_ url: URL) {
         let defaults = CommandCatalog.defaultBindings
+        self.defaults = Set(defaults.map(\.chords))
         guard let data = try? Data(contentsOf: url) else {
             bindings = defaults
+            errors = []
             return
         }
         let parsed = KeybindingParser.parse(data, defaults: defaults)
@@ -273,8 +325,24 @@ final class Keymap {
         errors = parsed.errors
     }
 
+    /// The key menus and the palette show: one the person chose before a default (Get Info has 2 of those).
     func binding(for command: String, args: String? = nil) -> KeyBinding? {
-        bindings.first { $0.command == command && $0.args == args } ?? bindings.first { $0.command == command && args == nil }
+        let bindings = self.bindings.filter { action(on: $0.chords) == nil }
+        if let own = bindings.last(where: { $0.command == command && $0.args == args && !defaults.contains($0.chords) }) { return own }
+        return bindings.first { $0.command == command && $0.args == args } ?? bindings.first { $0.command == command && args == nil }
+    }
+
+    /// The custom action (actions.json) on these keys: `handle` runs it before any command there.
+    func action(on chords: [KeyChord]) -> KeyBinding? {
+        actionBindings.last { $0.chords == chords }
+    }
+
+    /// A tooltip that names its command's key, with the key as it is now.
+    func tip(_ text: String, _ command: String) -> String {
+        // The Edit menu's own keys (⌘D and ⌘F are its App Shortcuts) aren't in the key map and never change.
+        if bindings.isEmpty || ["copy", "cut", "pasteHere", "undo", "redo"].contains(command) { return text }
+        let bound = bindings.filter { $0.command == command && action(on: $0.chords) == nil }.map(\.symbols)
+        return KeybindingRules.tip(text, bound: bound, shown: binding(for: command)?.symbols)
     }
 
     static func chord(from event: NSEvent) -> KeyChord? {
@@ -319,17 +387,23 @@ final class Keymap {
                         alt: flags.contains(.option), ctrl: flags.contains(.control))
     }
 
+    /// Normalises shifted punctuation so recorded shortcuts match what `Keymap.handle` sees.
+    static func normalise(_ chord: KeyChord) -> KeyChord {
+        var c = chord
+        if c.shift, c.key == "}" { c.key = "]" }
+        if c.shift, c.key == "{" { c.key = "[" }
+        if c.shift, c.key == "+" { c.key = "=" }
+        return c
+    }
+
     /// True when the key press ran a command or started a chord.
-    func handle(_ event: NSEvent) -> Bool {
+    func handle(_ event: NSEvent, in target: NSWindow? = nil) -> Bool {
         guard event.type == .keyDown,
-              let window = NSApp.keyWindow ?? Self.qaWindow,
+              let window = target ?? NSApp.keyWindow ?? Self.qaWindow,
               let wc = window.windowController as? BrowserWindowController,
               window.attachedSheet == nil,
-              var chord = Self.chord(from: event) else { return false }
-        // Shifted symbols: "shift+cmd+]" arrives as "}" on some layouts.
-        if chord.shift, chord.key == "}" { chord.key = "]" }
-        if chord.shift, chord.key == "{" { chord.key = "[" }
-        if chord.shift, chord.key == "+" { chord.key = "=" }
+              let raw = Self.chord(from: event) else { return false }
+        let chord = Self.normalise(raw)
 
         let editingText = window.firstResponder is NSTextView
         // In the sidebar, plain keys move, fold and open there (SidebarOutline): ↩ must not open the pane's selection.
@@ -371,6 +445,35 @@ final class Keymap {
             return true
         }
         return false
+    }
+}
+
+/// Tooltips that name a key ("New Tab (⌘T)") and follow it when it changes. Views are held weakly.
+enum KeyTips {
+    private final class Tip: NSObject {
+        let text: String
+        let command: String
+        init(_ text: String, _ command: String) { self.text = text; self.command = command }
+    }
+
+    private static let views = NSMapTable<NSView, Tip>.weakToStrongObjects()
+
+    static func set(_ view: NSView, _ text: String, _ command: String) {
+        views.setObject(Tip(text, command), forKey: view)
+        show(view, Tip(text, command))
+    }
+
+    static func refresh() {
+        for case let view as NSView in views.keyEnumerator().allObjects {
+            if let tip = views.object(forKey: view) { show(view, tip) }
+        }
+    }
+
+    private static func show(_ view: NSView, _ tip: Tip) {
+        let old = view.toolTip
+        view.toolTip = Keymap.shared.tip(tip.text, tip.command)
+        // VoiceOver reads the name without its key (SPEC 3.11).
+        if let old, view.accessibilityLabel() == old { view.setAccessibilityLabel(tip.text.withoutKey) }
     }
 }
 

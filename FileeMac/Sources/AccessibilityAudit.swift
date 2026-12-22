@@ -21,10 +21,12 @@ struct AccessibilityAudit {
 
     static let leastContrast = 4.5
 
-    init(windows: [NSWindow], items: [FileItem]) {
+    /// `insideRows`: the title of the window whose table rows are read inside too. The other windows' aren't yet: there, the
+    /// file list's ▸ (AppKit's own `NSOutlineButtonCell`) has no name.
+    init(windows: [NSWindow], items: [FileItem], insideRows: String? = nil) {
         for w in windows {
             w.contentView?.layoutSubtreeIfNeeded()
-            tree(w)
+            tree(w, insideRows: w.title == insideRows)
             guard let root = w.contentView?.superview ?? w.contentView else { continue }
             let byPath = Dictionary(items.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
             views(root, byPath: byPath)
@@ -44,6 +46,14 @@ struct AccessibilityAudit {
     private static func ask(_ o: NSObject, _ name: String) -> Any? {
         let s = NSSelectorFromString(name)
         return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil
+    }
+
+    /// What is inside an element. A table's rows and their cells are AppKit's own, which answer only the older call.
+    private static func children(_ o: NSObject, insideRows: Bool) -> [NSObject] {
+        if let c = ask(o, "accessibilityChildren") as? [NSObject], !c.isEmpty { return c }
+        let old = NSSelectorFromString("accessibilityAttributeValue:")
+        guard insideRows, o.responds(to: old) else { return [] }
+        return o.perform(old, with: NSAccessibility.Attribute.children.rawValue)?.takeUnretainedValue() as? [NSObject] ?? []
     }
 
     private static func role(_ o: NSObject) -> String { ask(o, "accessibilityRole") as? String ?? "" }
@@ -68,7 +78,7 @@ struct AccessibilityAudit {
         role(o) == "AXRow" || ["NSTableRow", "NSOutlineRow"].contains(NSStringFromClass(type(of: o)))
     }
 
-    private mutating func tree(_ window: NSWindow) {
+    private mutating func tree(_ window: NSWindow, insideRows: Bool) {
         var seen = Set<ObjectIdentifier>()
         func walk(_ o: NSObject, _ path: String, _ depth: Int) {
             guard depth < 40, !seen.contains(ObjectIdentifier(o)) else { return }
@@ -93,7 +103,7 @@ struct AccessibilityAudit {
             if role == "AXRow" { count("rows") }
             // The first rows of a long list stand for the rest: 10,000 of them would leave no room for the other views.
             var listed = 0
-            for c in Self.ask(o, "accessibilityChildren") as? [NSObject] ?? [] {
+            for c in Self.children(o, insideRows: insideRows) {
                 if Self.isRow(c) {
                     listed += 1
                     if listed > 100 { continue }

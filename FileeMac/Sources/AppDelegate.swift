@@ -241,9 +241,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let (actions, aerr) = config.loadActions()
         ActionRunner.shared.load(actions)
         guard !initial else { return }
+        keysChanged()
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
         if changed { applySettingsRefresh() }
+    }
+
+    /// Reloads `keybindings.json`, updates menu key equivalents, and refreshes an open Keyboard Shortcuts window.
+    func reloadKeybindings() {
+        Keymap.shared.load(config.keybindingsURL)
+        keysChanged()
+    }
+
+    private func keysChanged() {
+        refreshMenuKeys()
+        KeyTips.refresh()
+        for w in windows {
+            w.topBar.keysChanged()
+            w.refreshCommandBar()
+        }
+        if KeyboardShortcutsWindowController.created { KeyboardShortcutsWindowController.shared.refreshIfVisible() }
     }
 
     /// Refreshes every open window after a settings change — from the file watcher (above) or from a
@@ -696,7 +713,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sep(),
             cmd("Settings…", "openSettings"),
             cmd("Edit settings.json…", "editSettingsFile"),
-            cmd("Keyboard Shortcuts…", "openKeybindings"),
+            cmd("Keyboard Shortcuts…", "keyboardShortcuts"),
             cmd("Custom Actions…", "openActions"),
             sep(),
             // ⌘H goes to the home folder (key map).
@@ -812,7 +829,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let wTop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
         wTop.submenu = windowMenu
         main.addItem(wTop)
+        let helpMenu = NSMenu(title: "Help")
+        helpMenu.addItem(cmd("Keyboard Shortcuts…", "keyboardShortcuts"))
+        let hTop = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        hTop.submenu = helpMenu
+        main.addItem(hTop)
         NSApp.windowsMenu = windowMenu
+        NSApp.helpMenu = helpMenu
         NSApp.mainMenu = main
         WorkspacesMenu.shared.refresh()
         // Text only in the menu bar (macOS 27 rule, roadmap item 6); submenus added later follow MenuImages' observer.
@@ -874,9 +897,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
+    /// Updates every command item's key equivalent across the menu bar and all submenus.
+    func refreshMenuKeys() {
+        guard let main = NSApp.mainMenu else { return }
+        func update(_ menu: NSMenu) {
+            for it in menu.items {
+                if let sub = it.submenu { update(sub) }
+                guard it.action == #selector(menuCommand(_:)),
+                      let info = it.representedObject as? [String], let id = info.first else { continue }
+                let args = info.count > 1 ? info[1] : nil
+                if let b = Keymap.shared.binding(for: id, args: args) {
+                    Self.showKey(b, on: it)
+                } else {
+                    it.keyEquivalent = ""
+                    it.keyEquivalentModifierMask = []
+                }
+            }
+        }
+        update(main)
+    }
+
     /// Shows a binding's key on a menu item (1-chord bindings only).
     static func showKey(_ b: KeyBinding, on it: NSMenuItem) {
-        guard b.chords.count == 1, let key = keyEquivalent(b.chords[0].key) else { return }
+        guard b.chords.count == 1, let key = keyEquivalent(b.chords[0].key) else {
+            it.keyEquivalent = ""
+            it.keyEquivalentModifierMask = []
+            return
+        }
         let c = b.chords[0]
         it.keyEquivalent = key
         var mods: NSEvent.ModifierFlags = []
@@ -891,18 +938,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch key {
         case "enter": return "\r"
         case "backspace": return "\u{8}"
+        case "delete": return String(Character(UnicodeScalar(NSDeleteFunctionKey)!))
         case "up": return String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
         case "down": return String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        case "left": return String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        case "right": return String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+        case "home": return String(Character(UnicodeScalar(NSHomeFunctionKey)!))
+        case "end": return String(Character(UnicodeScalar(NSEndFunctionKey)!))
+        case "pageup": return String(Character(UnicodeScalar(NSPageUpFunctionKey)!))
+        case "pagedown": return String(Character(UnicodeScalar(NSPageDownFunctionKey)!))
         case "tab", "space", "escape": return nil
-        case "f1": return String(Character(UnicodeScalar(NSF1FunctionKey)!))
-        case "f5": return String(Character(UnicodeScalar(NSF5FunctionKey)!))
-        case "f6": return String(Character(UnicodeScalar(NSF6FunctionKey)!))
+        case let f where f.count > 1 && f.hasPrefix("f"):
+            guard let n = Int(f.dropFirst()), (1...15).contains(n) else { return nil }
+            return String(Character(UnicodeScalar(NSF1FunctionKey + n - 1)!))
         default: return key.count == 1 ? key : nil
         }
     }
 
     /// While text is edited (path field, rename), menu keys must not act on files: ⌘⌫ deletes text there.
-    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "openKeybindings", "openActions", "newWindow", "switchPane"]
+    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "newWindow", "switchPane"]
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(menuUndo(_:)) || item.action == #selector(menuRedo(_:)) {
@@ -911,6 +965,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let m = text.undoManager
                 item.title = (isUndo ? m?.undoMenuItemTitle : m?.redoMenuItemTitle) ?? (isUndo ? "Undo" : "Redo")
                 return (isUndo ? m?.canUndo : m?.canRedo) ?? false
+            }
+            // In Keyboard Shortcuts, Undo is that window's: never the last file operation behind it.
+            if KeyboardShortcutsWindowController.hasKeyboard {
+                item.title = isUndo ? "Undo Shortcut Change" : "Redo"
+                return isUndo && KeyboardShortcutsWindowController.shared.canUndo
             }
             // "Undo Create 3 Items": the step it reverts, as Finder says "Undo Copy". Redo stays plain: its record holds
             // the undo's inverse ("Move to Trash" for an undone copy), not the step it brings back.
@@ -950,6 +1009,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
         }
+        if KeyboardShortcutsWindowController.blocks(info[0]) { return false }
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
@@ -972,6 +1032,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !text.tryToPerform(Selector(("undo:")), with: sender) { text.undoManager?.undo() }
             return
         }
+        if KeyboardShortcutsWindowController.hasKeyboard {
+            KeyboardShortcutsWindowController.shared.undoFromMenu()
+            return
+        }
         activeWindow?.perform("undo")
     }
 
@@ -981,11 +1045,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !text.tryToPerform(Selector(("redo:")), with: sender) { text.undoManager?.redo() }
             return
         }
+        if KeyboardShortcutsWindowController.hasKeyboard { return }
         activeWindow?.perform("redo")
     }
 
     @objc func menuCommand(_ sender: NSMenuItem) {
-        guard let info = sender.representedObject as? [String], let w = activeWindow else { return }
+        guard let info = sender.representedObject as? [String], let w = activeWindow,
+              !KeyboardShortcutsWindowController.blocks(info[0]) else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
     }
 }

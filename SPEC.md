@@ -252,7 +252,7 @@ No setting: it is how Filee works.
 - A click on a button leaves the keyboard in the files. The keyboard itself reaches every button (⌃F5 for the top bar, then Tab), with macOS's focus ring; Esc goes back to the files.
 - Text has a contrast of 4.5:1 or more (WCAG AA) in Light and Dark, in the other pane (`Theme.otherPane`), on a selection and in faded rows (`Theme.fade`). An accent colour too light for white text is darkened under it. The palette's chosen result is white on the accent, as a selected file is. What macOS dims by itself (the sidebar while the window is inactive) is macOS's own. So are the colours of the top bar's search field, which the check doesn't measure.
 - Nothing is said by colour alone: each compare mark and cloud badge has its own symbol, and a failed copy has an icon and its reason.
-- `qa.py --only a11y` checks all of this in every view, sheet and Settings pane, light and dark (`AccessibilityAudit`). It reads the same tree VoiceOver does, but can't hear VoiceOver speak.
+- `qa.py --only a11y` checks all of this in every view, sheet and Settings pane, light and dark (`AccessibilityAudit`); the Keyboard Shortcuts window is checked the same way in `--only shortcuts`. It reads the same tree VoiceOver does, but can't hear VoiceOver speak.
 
 ---
 
@@ -269,6 +269,7 @@ No setting: it is how Filee works.
 - **Typing filters** (decision 17): a letter or digit starts a fuzzy filter on the current folder. Esc clears it. ↑↓ move in the filtered list. Enter opens. A bar at the top of the list shows the typed text in large bold type with a blinking accent caret, the match count and the keys (Esc, ⌫). Spaces show as `·`.
 - Copy (⌘D) and Paste (⌘F) come from Nic's global App Shortcuts, which act on the **Edit > Copy** and **Edit > Paste** menu items. Filee keeps those 2 menu titles and binds nothing else to ⌘D or ⌘F. Hammerspoon's `editKeysTap` presses the same menu items.
 - `~/.filee/keybindings.json` applies on top of the defaults, in VS Code's format. `"-command"` removes a default key.
+- **Keyboard Shortcuts** (⌘/, Help and Filee menus, Settings > Features, item 40): every command and its keys, searchable by name or key. Click a key, press another one; right-click a row to add, remove or reset. A key another command has is asked about first. It writes `keybindings.json` and keeps its comments and hand-written entries; the last change can be undone. Refused: ⌘D, ⌘F, the Edit menu's own keys, macOS's own, ⌘J (it starts the jumps) and plain letters. Jumps and custom actions' keys show there, but change in their own files. Menus and tooltips show a changed key at once, and a key a custom action has is greyed. While the window or one of its sheets has the keyboard, the menu bar runs only commands about the app itself, never one on the files behind it; Edit > Undo undoes the last shortcut change.
 - Folder jumps use the ⌘J prefix: `⌘J K`, `⌘J A`. A plain `g` prefix can't work, because letters start the filter.
 
 ### 4.2 Default keymap
@@ -290,6 +291,7 @@ Path Finder keys are kept wherever Nic set one (decision 15).
 | ⌘⌫         | Move to Trash                          | ⇧⌘⌫        | Empty Trash (confirm)                 |
 | ⌥⌘⌫        | Delete immediately (confirm, Cancel default) | ⌘K    | Connect to Server (as in Finder)      |
 | ⌘Z / ⇧⌘Z   | Undo / redo                            | ⌘E         | Eject volume                          |
+| ⌘/         | Keyboard Shortcuts (change any key)    |            |                                       |
 | Space      | Quick Look                             | ⌘I         | Get Info (⌃⌘I also works)             |
 | ⇧⌘I        | Show invisible files                   | ⇧⌘R        | Reload                                |
 | ⌥⌘F / ⇧⌥⌘F | Keyboard to Favourites / Volumes       | ⌥⌘R        | Reveal in Finder                      |

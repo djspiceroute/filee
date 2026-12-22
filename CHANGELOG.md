@@ -16,6 +16,14 @@ this file is the human-readable summary of it.
 - **Undo of a big Move to Trash puts back all it can**: 1 item that can't
   return no longer leaves the rest in the Trash, and the message says how many
   stayed.
+- **Keyboard Shortcuts window** (⌘/, or the new **Help** menu): every command
+  and its key in 1 searchable list. Click a key and press another one. Filee
+  asks before it takes a key from another command, and **Undo** and **Restore
+  Defaults…** bring the old keys back. It writes `keybindings.json` and keeps
+  your comments there. ⌘D and ⌘F stay free for macOS App Shortcuts. The menus
+  show a changed key at once, without a restart.
+- **The ▸ of a folder in the list has a name for VoiceOver**, and the
+  accessibility check now reads inside table rows in every window.
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with
   Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.

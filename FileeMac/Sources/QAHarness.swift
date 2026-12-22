@@ -1235,12 +1235,17 @@ final class QAHarness {
 
         case "waitLoaded":
             // Until the pane's folder is listed. "sawPlaceholders": grey rows showed on the way, or never did.
+            // "arrived": only until this file shows, while the rest may still be on its way.
             let p = pane(step)
+            let arrived = step["arrived"] as? String
             let start = Date()
             var most = 0
             func poll() {
                 most = max(most, Self.placeholders(p))
-                if p.folderModel.loaded || Date().timeIntervalSince(start) > 20 {
+                if let arrived, p.folderModel.visible.contains(where: { $0.name == arrived }) {
+                    record(step, ok: true, ["loading": !p.folderModel.loaded])
+                    done()
+                } else if p.folderModel.loaded || Date().timeIntervalSince(start) > 20 {
                     var ok = p.folderModel.loaded && Self.placeholders(p) == 0
                     if let saw = step["sawPlaceholders"] as? Bool { ok = ok && saw == (most > 0) }
                     record(step, ok: ok, ["placeholders": most, "ms": Int(Date().timeIntervalSince(start) * 1000)])
@@ -2543,8 +2548,10 @@ final class QAHarness {
 
         case "a11y":
             // The accessibility check (AccessibilityAudit) over every Filee window on screen, in the theme that shows.
-            // "names": controls that must be there by name; "atLeast": counts ({"file rows": 5}); "wait" ms first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (step["wait"] as? Double ?? 300) / 1000) {
+            // "names": controls that must be there by name; "atLeast": counts ({"file rows": 5}); "wait" ms first (0: what shows now, once).
+            // A slow Mac draws the top bar's search field late, still in the last theme: a problem counts when it is there 3 times, 1 s apart.
+            let wait = step["wait"] as? Double ?? 300
+            func check(_ tries: Int) {
                 let windows = NSApp.windows.filter { $0.isVisible && ($0 is FileeWindow || $0 is FileePanel || $0 === self.wc.palette?.qaPanel) }
                 let audit = AccessibilityAudit(windows: windows, items: self.wc.panes.flatMap(\.folderModel.visible))
                 var problems = audit.problems
@@ -2552,10 +2559,15 @@ final class QAHarness {
                 for (k, n) in step["atLeast"] as? [String: Int] ?? [:] where audit.counts[k, default: 0] < n {
                     problems.append("only \(audit.counts[k, default: 0]) \(k), not \(n)")
                 }
-                self.record(step, ok: problems.isEmpty, ["problems": problems, "counts": audit.counts, "windows": windows.count,
+                if !problems.isEmpty, wait > 0, tries < 3 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { check(tries + 1) }
+                    return
+                }
+                self.record(step, ok: problems.isEmpty, ["problems": problems, "counts": audit.counts, "windows": windows.count, "tries": tries,
                                                          "lowestContrast": String(format: "%.2f", audit.lowest.ratio) + " " + audit.lowest.text])
                 done()
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait / 1000) { check(1) }
 
         case "namesWhole":
             // Every name on screen shows whole: its label has the room its text needs (a badge after it took letters).

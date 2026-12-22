@@ -242,6 +242,9 @@ struct AccessibilityAudit {
         guard !v.isHidden, Self.shown(v).width > 6, Self.shown(v).height > 6 else { return }
         // A message on its way in or out: measured when it's there.
         if v is Toast, v.alphaValue < 1 { return }
+        // The top bar's search field: macOS picks its text colour and the glass behind it, and the drawn window leaves glass out
+        // (on macOS 26 its white text was measured on nothing). Its name and keyboard are still checked.
+        if NSStringFromClass(type(of: v)) == "NSSearchToolbarItemView" { return }
         var inks: [(NSColor, String)] = []
         if let f = v as? NSTextField, f.isEnabled, !f.stringValue.isEmpty {
             inks = Self.inks(f.attributedStringValue, plain: f.textColor)

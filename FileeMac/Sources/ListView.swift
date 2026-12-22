@@ -297,7 +297,7 @@ final class SortHeaderCell: NSTableHeaderCell {
         let size = max(9, (font?.pointSize ?? Theme.TextSize.caption.rawValue) - 1)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: Theme.muted,
         ]
         let digit = "\(mark.rank)" as NSString
         let ts = digit.size(withAttributes: attrs)

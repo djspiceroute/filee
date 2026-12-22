@@ -221,7 +221,7 @@ final class PreviewPane: FlippedView {
 
     /// The Change Tags…, Edit Comment…, Change Default App… and Change Permissions… commands: the row's own click.
     func edit(_ id: String) {
-        if let path = shown?.item?.path, ArchiveCache.shared.isInside(path) { return }
+        if let path = wanted, ArchiveCache.shared.isInside(path) { return }
         if details.path == wanted { details.edit(id) } else { pendingEdit = id }
     }
 

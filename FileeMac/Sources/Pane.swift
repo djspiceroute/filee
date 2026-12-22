@@ -201,7 +201,7 @@ final class TabStrip: FlippedView {
     override func layout() {
         super.layout()
         // A margin around each tab and its name: 8 px from the pane's edge, 4 px above and below, and what `TabButton` keeps
-        // around its name (the × has its own room there, shown or not, so a tab never changes width under the mouse).
+        // around its name (a whole name leaves the × its room, shown or not, so a tab never changes width under the mouse).
         let h = bounds.height
         let p = (h * 0.7).rounded(), edge = Theme.Space.s, gap = Theme.Space.xs
         // Tabs shrink to share the room before any hides behind the chevron: the room is what's left after the 8 px
@@ -210,7 +210,7 @@ final class TabStrip: FlippedView {
         let n = CGFloat(max(1, buttons.count))
         let reserve = edge + edge + p + gap + gap * (n - 1)
         // At the least, 2 letters' width of the name shows, at any zoom.
-        let minW = (buttons.first?.margins ?? 0) + 2 * Theme.listSize
+        let minW = TabButton.tightMargins + 2 * Theme.listSize
         let maxW = max(minW, min(Theme.listSize * 15, ((bounds.width - reserve) / n).rounded(.down)))
         let widths = buttons.map { min(maxW, $0.fullWidth) }
         let total = widths.reduce(0, +) + gap * CGFloat(max(0, widths.count - 1))
@@ -252,9 +252,10 @@ final class TabStrip: FlippedView {
 /// a right-click opens its menu, and files dropped on it go into its folder (hovering a moment shows the tab).
 final class TabButton: NSButton {
     weak var strip: TabStrip?
-    var closable = false { didSet { updateClose(); needsDisplay = true } }
+    var closable = false { didSet { updateClose() } }
     var isActiveTab = false { didSet { updateClose() } }
     private var hovering = false { didSet { updateClose() } }
+    private var showsClose: Bool { closable && (isActiveTab || hovering) }
     /// Made the first time the × shows (a strip rebuilds every tab's button on each change).
     private var closeButton: NSButton?
     private var springTimer: Timer?
@@ -268,16 +269,18 @@ final class TabButton: NSButton {
     /// The width that shows the whole name.
     var fullWidth: CGFloat { attributedTitle.size().width.rounded(.up) + margins }
     /// What the tab keeps on both sides of its name.
-    var margins: CGFloat { Theme.Space.l + nameTrailing }
+    private var margins: CGFloat { Theme.Space.l + (closable ? Theme.Space.s + Self.closeSize + Theme.Space.xs : Theme.Space.l) }
+    /// The same in a tab too narrow for its whole name, with the × showing.
+    static let tightMargins = Theme.Space.s + Theme.Space.xs + closeSize + Theme.Space.xs
 
-    /// Right of the name: the ×'s own room when the tab can close, else the same margin as on the left.
-    private var nameTrailing: CGFloat { closable ? Theme.Space.s + Self.closeSize + Theme.Space.xs : Theme.Space.l }
-
-    /// Where the name is drawn: cut with "…" before the ×, never under it.
+    /// Where the name is drawn: cut with "…" before the ×, never under it. A tab too narrow for its whole name has smaller
+    /// margins, and gives the ×'s room to the name while the × is hidden (else 4 tabs in 2 panes show 1 or 2 letters each).
     fileprivate func nameRect(in b: NSRect) -> NSRect {
         let h = min(b.height, attributedTitle.size().height.rounded(.up))
-        return NSRect(x: b.minX + Theme.Space.l, y: b.minY + ((b.height - h) / 2).rounded(),
-                      width: max(0, b.width - Theme.Space.l - nameTrailing), height: h)
+        let tight = b.width < fullWidth
+        let left = tight ? Theme.Space.s : Theme.Space.l
+        let both = !tight ? margins : showsClose ? Self.tightMargins : 2 * Theme.Space.s
+        return NSRect(x: b.minX + left, y: b.minY + ((b.height - h) / 2).rounded(), width: max(0, b.width - both), height: h)
     }
 
     private var closeRect: NSRect {
@@ -295,7 +298,8 @@ final class TabButton: NSButton {
     }
 
     private func updateClose() {
-        let show = closable && (isActiveTab || hovering)
+        let show = showsClose
+        needsDisplay = true
         if show, closeButton == nil {
             let b = NSButton()
             b.image = Icons.symbol("xmark", size: 10)

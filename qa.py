@@ -2066,7 +2066,7 @@ def navigation_suite(fx: dict) -> list:
         {"op": "drive", "pane": 0, "name": "Backup", "action": "drop", "paths": [backup + "/alpha.txt"], "refused": True},
         {"op": "expect", "label": "a drop onto the folder that already holds the file is refused", "exists": backup + "/alpha.txt"},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu",
-         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder"]},
+         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "", "Drive Bar Settings…"]},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "pick": "Open in Other Pane"},
         {"op": "expect", "label": "a drive's right-click Open in Other Pane", "pane": 1, "path": backup, "driveCurrent": "Backup"},
         {"op": "shots", "name": "nav-02-drive-bar"},
@@ -2086,7 +2086,7 @@ def navigation_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
 
         # Tags: a click lists the files with that tag, from Spotlight, on the whole Mac.
-        {"op": "sidebarMenu", "section": "Tags", "row": "Red", "items": ["Show Files Tagged “Red”", "Show Them in the Other Pane", "Tags Settings…"]},
+        {"op": "sidebarMenu", "section": "Tags", "row": "Red", "items": ["Show Files Tagged “Red”", "Show Them in the Other Pane", "", "Tags Settings…"]},
         {"op": "sidebarOpen", "section": "Tags", "row": "Red"},
         {"op": "expect", "label": "a click on Red: a Spotlight search for tag:Red on the whole Mac", "isSearch": True,
          "searchText": "tag:Red", "searchEngine": "spotlight", "searchScopeTitle": "Whole Mac"},

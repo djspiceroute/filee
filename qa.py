@@ -3123,7 +3123,8 @@ def access_suite(fx: dict) -> list:
         # The narrowest window: the 2 buttons stack inside the pane instead of running past its edges.
         {"op": "window", "width": 640, "height": 900},
         {"op": "wait", "ms": 200},
-        {"op": "expect", "label": "in a narrow pane both buttons stay inside it", "pane": 0, "messageButtonsInside": True},
+        {"op": "expect", "label": "in a narrow pane the message is whole and both buttons stay inside it", "pane": 0,
+         "messageFits": True, "messageButtonsInside": True},
         {"op": "shots", "name": "access-01-refused-narrow"},
         {"op": "window", "width": 1400, "height": 900},
         {"op": "wait", "ms": 200},

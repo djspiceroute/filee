@@ -587,12 +587,34 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// whether the empty folder's icon shows, and the history menus.
     var qaMessageAction: String { qaMessageActions.first ?? "" }
     var qaMessageActions: [String] { messageButtons.filter { !$0.isHidden }.map(\.title) }
-    /// The message's text whole in its label, the buttons below it.
+    /// The message drawn whole in its label, the buttons below it. It compares pixels: the text drawn at the label's own size
+    /// and with room to spare must put down the same ink. Measuring again would only repeat the layout's own mistake.
     var qaMessageFits: Bool {
-        guard !messageLabel.isHidden, let cell = messageLabel.cell else { return false }
-        let need = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: messageLabel.frame.width, height: 10_000)).height
-        return need <= messageLabel.frame.height + 0.5
+        guard !messageLabel.isHidden, messageLabel.frame.width > 0 else { return false }
+        let size = messageLabel.frame.size
+        guard let shown = messageInk(size, maxLines: messageLabel.maximumNumberOfLines),
+              let whole = messageInk(NSSize(width: size.width, height: size.height + 400), maxLines: 0) else { return false }
+        return shown > 0 && shown == whole
             && messageButtons.filter { !$0.isHidden }.allSatisfy { $0.frame.minY >= messageLabel.frame.maxY - 0.5 }
+    }
+    /// The pixels the message's text covers, drawn off screen in a label of this size.
+    private func messageInk(_ size: NSSize, maxLines: Int) -> Int? {
+        let copy = label("", size: 13, color: Theme.muted)
+        copy.alignment = messageLabel.alignment
+        copy.maximumNumberOfLines = maxLines
+        copy.lineBreakMode = messageLabel.lineBreakMode
+        copy.attributedStringValue = messageLabel.attributedStringValue
+        copy.frame = NSRect(origin: .zero, size: size)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width.rounded(.up)), pixelsHigh: Int(size.height.rounded(.up)),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        copy.cacheDisplay(in: copy.bounds, to: rep)
+        guard let data = rep.bitmapData else { return nil }
+        var ink = 0
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide where data[y * rep.bytesPerRow + x * 4 + 3] > 64 { ink += 1 }
+        }
+        return ink
     }
     var qaMessageIcon: Bool { !messageIcon.isHidden }
     /// QA: every shown message button lies inside the pane (a narrow pane stacks them).

@@ -45,8 +45,8 @@ public enum KeybindingEditor {
             guard let obj = el.object,
                   let keyStr = obj["key"] as? String,
                   let cmd = obj["command"] as? String,
-                  let chords = parseChords(keyStr) else { continue }
-            let entryArgs = extractArgs(from: obj)
+                  let chords = KeybindingParser.chords(keyStr) else { continue }
+            let entryArgs = KeybindingParser.args(of: obj)
             if chords == newChords {
                 if !cmd.hasPrefix("-") || cmd == "-\(id)" {
                     removeIndices.append(index)
@@ -57,8 +57,7 @@ public enum KeybindingEditor {
         }
 
         for index in removeIndices.sorted(by: >) {
-            let scanned = try scanTopLevelArray(text)
-            text = removeElement(at: index, in: text, scanned: scanned)
+            text = try removeElement(at: index, in: text)
         }
 
         // Check whether adding "-id" for old or adding positive entry for newChords is needed.
@@ -71,17 +70,15 @@ public enum KeybindingEditor {
         }
 
         if needNegativeOld, let old {
-            let scanned = try scanTopLevelArray(text)
             let entryText = formatEntry(key: chordString(old), command: "-\(id)", args: nil)
-            text = appendElement(entryText, to: text, scanned: scanned)
+            text = try appendElement(entryText, to: text)
             afterRemove = KeybindingParser.parse(Data(text.utf8), defaults: defaults).bindings
         }
 
         let newAlreadyMatches = afterRemove.filter { $0.chords == newChords } == [KeyBinding(chords: newChords, command: id, args: args)]
         if !newAlreadyMatches {
-            let scanned = try scanTopLevelArray(text)
             let entryText = formatEntry(key: chordString(newChords), command: id, args: args)
-            text = appendElement(entryText, to: text, scanned: scanned)
+            text = try appendElement(entryText, to: text)
         }
 
         let parsed = try validateAndParseBindings(text, defaults: defaults)
@@ -120,22 +117,20 @@ public enum KeybindingEditor {
             guard let obj = el.object,
                   let keyStr = obj["key"] as? String,
                   let cmd = obj["command"] as? String,
-                  let parsedChords = parseChords(keyStr) else { continue }
-            if parsedChords == chords, cmd == id, extractArgs(from: obj) == args {
+                  let parsedChords = KeybindingParser.chords(keyStr) else { continue }
+            if parsedChords == chords, cmd == id, KeybindingParser.args(of: obj) == args {
                 removeIndices.append(index)
             }
         }
 
         for index in removeIndices.sorted(by: >) {
-            let scanned = try scanTopLevelArray(text)
-            text = removeElement(at: index, in: text, scanned: scanned)
+            text = try removeElement(at: index, in: text)
         }
 
         let afterRemove = KeybindingParser.parse(Data(text.utf8), defaults: defaults).bindings
         if afterRemove.contains(where: { $0.chords == chords && $0.command == id && $0.args == args }) {
-            let scanned = try scanTopLevelArray(text)
             let entryText = formatEntry(key: chordString(chords), command: "-\(id)", args: nil)
-            text = appendElement(entryText, to: text, scanned: scanned)
+            text = try appendElement(entryText, to: text)
         }
 
         let parsed = try validateAndParseBindings(text, defaults: defaults)
@@ -170,8 +165,8 @@ public enum KeybindingEditor {
             guard let obj = el.object,
                   let keyStr = obj["key"] as? String,
                   let cmd = obj["command"] as? String,
-                  let parsedChords = parseChords(keyStr) else { continue }
-            let entryArgs = extractArgs(from: obj)
+                  let parsedChords = KeybindingParser.chords(keyStr) else { continue }
+            let entryArgs = KeybindingParser.args(of: obj)
             let isMine = (cmd == id && entryArgs == args)
             let isMyNegative = (cmd == "-\(id)" && myDefaultChords.contains(parsedChords))
             let stealsMyDefault = (!cmd.hasPrefix("-") && myDefaultChords.contains(parsedChords))
@@ -181,8 +176,7 @@ public enum KeybindingEditor {
         }
 
         for index in removeIndices.sorted(by: >) {
-            let scanned = try scanTopLevelArray(text)
-            text = removeElement(at: index, in: text, scanned: scanned)
+            text = try removeElement(at: index, in: text)
         }
 
         let parsed = try validateAndParseBindings(text, defaults: defaults)
@@ -206,8 +200,7 @@ public enum KeybindingEditor {
         var text = base
         let count = try scanTopLevelArray(text).elements.count
         for index in stride(from: count - 1, through: 0, by: -1) {
-            let scanned = try scanTopLevelArray(text)
-            text = removeElement(at: index, in: text, scanned: scanned)
+            text = try removeElement(at: index, in: text)
         }
 
         let parsed = try validateAndParseBindings(text, defaults: defaults)
@@ -240,25 +233,8 @@ public enum KeybindingEditor {
         return KeybindingParser.parse(Data(text.utf8), defaults: defaults).bindings
     }
 
-    static func parseChords(_ key: String) -> [KeyChord]? {
-        let parts = key.split(separator: " ")
-        let chords = parts.compactMap { KeyChord(String($0)) }
-        guard !chords.isEmpty, chords.count == parts.count else { return nil }
-        return chords
-    }
-
     static func chordString(_ chords: [KeyChord]) -> String {
         chords.map(\.description).joined(separator: " ")
-    }
-
-    /// Matches `KeybindingParser.parse`'s `args` extraction.
-    static func extractArgs(from entry: [String: Any]) -> String? {
-        guard let a = entry["args"] else { return nil }
-        if let s = a as? String { return s }
-        if let d = a as? [String: Any], let snip = d["snippet"] as? String { return snip }
-        if let d = a as? [String: Any], let text = d["text"] as? String { return text }
-        if let d = a as? [String: Any], let path = d["path"] as? String { return path }
-        return nil
     }
 
     static func formatEntry(key: String, command: String, args: String?) -> String {
@@ -290,292 +266,129 @@ public enum KeybindingEditor {
         return out
     }
 
-    // MARK: JSONC Array Scanner
+    // MARK: Scanner
 
+    /// Works on UTF-8 bytes, not Characters: Swift reads "\r\n" as 1 Character, and a quote with an accent after it as another.
     struct Element {
-        let range: Range<String.Index>
-        let trailingComma: String.Index?
-        let hasCommentBeforeTrailingComma: Bool
+        let range: Range<Int>
+        /// The comma after it, if any, and whether only blanks stand between them.
+        let comma: Int?
+        let commaIsNext: Bool
         let object: [String: Any]?
     }
 
     struct ScannedArray {
-        let openBracket: String.Index
-        let closeBracket: String.Index
+        let closeBracket: Int
         let elements: [Element]
     }
 
+    private static func isBlank(_ c: UInt8) -> Bool { c == 0x20 || c == 0x09 || c == 0x0D || c == 0x0A }
+
+    /// Where the comment starting at `i` ends (its line break not included), or nil when no comment starts there.
+    private static func commentEnd(_ b: [UInt8], _ i: Int) -> Int? {
+        guard i + 1 < b.count, b[i] == UInt8(ascii: "/") else { return nil }
+        if b[i + 1] == UInt8(ascii: "/") { return b[i...].firstIndex(of: 0x0A) ?? b.count }
+        guard b[i + 1] == UInt8(ascii: "*") else { return nil }
+        var j = i + 2
+        while j + 1 < b.count, !(b[j] == UInt8(ascii: "*") && b[j + 1] == UInt8(ascii: "/")) { j += 1 }
+        return min(j + 2, b.count)
+    }
+
+    private static func skipBlanksAndComments(_ b: [UInt8], _ start: Int) -> Int {
+        var i = start
+        while i < b.count {
+            if isBlank(b[i]) { i += 1 } else if let end = commentEnd(b, i) { i = end } else { break }
+        }
+        return i
+    }
+
+    /// The top-level array's elements. The text has passed JSONC's own check already (`validateAndParseBindings`).
     static func scanTopLevelArray(_ text: String) throws -> ScannedArray {
-        var i = text.startIndex
-        func skipWSAndComments(_ idx: inout String.Index, sawComment: inout Bool) {
-            while idx < text.endIndex {
-                let c = text[idx]
-                if c == " " || c == "\t" || c == "\r" || c == "\n" {
-                    idx = text.index(after: idx)
-                    continue
-                }
-                if c == "/", let next = text.index(idx, offsetBy: 1, limitedBy: text.endIndex), next < text.endIndex {
-                    if text[next] == "/" {
-                        sawComment = true
-                        idx = text.index(after: next)
-                        while idx < text.endIndex && text[idx] != "\n" && text[idx] != "\r" {
-                            idx = text.index(after: idx)
-                        }
-                        continue
-                    }
-                    if text[next] == "*" {
-                        sawComment = true
-                        idx = text.index(after: next)
-                        while idx < text.endIndex {
-                            if text[idx] == "*",
-                               let after = text.index(idx, offsetBy: 1, limitedBy: text.endIndex),
-                               after < text.endIndex,
-                               text[after] == "/" {
-                                idx = text.index(after: after)
-                                break
-                            }
-                            idx = text.index(after: idx)
-                        }
-                        continue
-                    }
-                }
-                break
-            }
-        }
-
-        var dummy = false
-        skipWSAndComments(&i, sawComment: &dummy)
-        guard i < text.endIndex, text[i] == "[" else {
-            throw KeybindingEditorError.invalidArray
-        }
-        let openBracket = i
-        i = text.index(after: i)
-
+        let b = Array(text.utf8)
+        var i = skipBlanksAndComments(b, b.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0)
+        guard i < b.count, b[i] == UInt8(ascii: "[") else { throw KeybindingEditorError.invalidArray }
+        i += 1
         var elements: [Element] = []
-        while i < text.endIndex {
-            skipWSAndComments(&i, sawComment: &dummy)
-            guard i < text.endIndex else { throw KeybindingEditorError.invalidArray }
-            if text[i] == "]" {
-                return ScannedArray(openBracket: openBracket, closeBracket: i, elements: elements)
-            }
-
-            let elemStart = i
+        while true {
+            i = skipBlanksAndComments(b, i)
+            guard i < b.count else { throw KeybindingEditorError.invalidArray }
+            if b[i] == UInt8(ascii: "]") { return ScannedArray(closeBracket: i, elements: elements) }
+            // Every element is an object: it ends where its braces close.
+            let start = i
             var depth = 0
-            var inString = false
-            var elemEnd: String.Index?
+            repeat {
+                guard i < b.count else { throw KeybindingEditorError.invalidArray }
+                if let end = commentEnd(b, i) { i = end; continue }
+                switch b[i] {
+                case UInt8(ascii: "\""):
+                    i += 1
+                    while i < b.count, b[i] != UInt8(ascii: "\"") { i += b[i] == UInt8(ascii: "\\") ? 2 : 1 }
+                case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+                case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
+                default: break
+                }
+                i += 1
+            } while depth > 0
+            guard i <= b.count else { throw KeybindingEditorError.invalidArray }
+            let end = i
+            let next = skipBlanksAndComments(b, end)
+            let comma = next < b.count && b[next] == UInt8(ascii: ",") ? next : nil
+            elements.append(Element(range: start..<end, comma: comma, commaIsNext: b[end..<next].allSatisfy(isBlank),
+                                    object: (try? JSONC.object(from: Data(b[start..<end]))) as? [String: Any]))
+            i = comma.map { $0 + 1 } ?? next
+        }
+    }
 
-            while i < text.endIndex {
-                let c = text[i]
-                if inString {
-                    if c == "\\" {
-                        i = text.index(after: i)
-                        if i < text.endIndex { i = text.index(after: i) }
-                        continue
-                    }
-                    if c == "\"" { inString = false }
-                    i = text.index(after: i)
-                    continue
-                }
-                if c == "/" , let next = text.index(i, offsetBy: 1, limitedBy: text.endIndex), next < text.endIndex {
-                    if text[next] == "/" {
-                        i = text.index(after: next)
-                        while i < text.endIndex && text[i] != "\n" && text[i] != "\r" {
-                            i = text.index(after: i)
-                        }
-                        continue
-                    }
-                    if text[next] == "*" {
-                        i = text.index(after: next)
-                        while i < text.endIndex {
-                            if text[i] == "*",
-                               let after = text.index(i, offsetBy: 1, limitedBy: text.endIndex),
-                               after < text.endIndex,
-                               text[after] == "/" {
-                                i = text.index(after: after)
-                                break
-                            }
-                            i = text.index(after: i)
-                        }
-                        continue
-                    }
-                }
-                if c == "\"" {
-                    inString = true
-                    i = text.index(after: i)
-                    continue
-                }
-                if c == "{" || c == "[" {
-                    depth += 1
-                    i = text.index(after: i)
-                    continue
-                }
-                if c == "}" || c == "]" {
-                    if depth == 0 && c == "]" {
-                        elemEnd = trimTrailingWS(in: text, from: elemStart, to: i)
-                        break
-                    }
-                    depth -= 1
-                    i = text.index(after: i)
-                    if depth == 0 {
-                        elemEnd = i
-                        break
-                    }
-                    continue
-                }
-                if depth == 0 && c == "," {
-                    elemEnd = trimTrailingWS(in: text, from: elemStart, to: i)
-                    break
-                }
-                i = text.index(after: i)
-            }
+    // MARK: Text edits
 
-            guard let end = elemEnd else { throw KeybindingEditorError.invalidArray }
-            var afterElem = end
-            var sawComment = false
-            skipWSAndComments(&afterElem, sawComment: &sawComment)
-            var trailingComma: String.Index?
-            if afterElem < text.endIndex && text[afterElem] == "," {
-                trailingComma = afterElem
-                i = text.index(after: afterElem)
+    /// Takes 1 element out with its comma, and its line when nothing else is left on it. Comments stay.
+    private static func removeElement(at index: Int, in text: String) throws -> String {
+        let elements = try scanTopLevelArray(text).elements
+        let el = elements[index]
+        var b = Array(text.utf8)
+        var at = el.range.lowerBound
+        // From the end of the text to its start, so the offsets stay right.
+        if let comma = el.comma {
+            if el.commaIsNext {
+                b.removeSubrange(at...comma)
             } else {
-                i = afterElem
-            }
-
-            let slice = String(text[elemStart..<end])
-            let obj = (try? JSONC.object(from: Data(slice.utf8))) as? [String: Any]
-            elements.append(Element(range: elemStart..<end,
-                                    trailingComma: trailingComma,
-                                    hasCommentBeforeTrailingComma: sawComment,
-                                    object: obj))
-        }
-        throw KeybindingEditorError.invalidArray
-    }
-
-    private static func trimTrailingWS(in text: String, from start: String.Index, to end: String.Index) -> String.Index {
-        var idx = end
-        while idx > start {
-            let prev = text.index(before: idx)
-            let c = text[prev]
-            if c == " " || c == "\t" || c == "\r" || c == "\n" {
-                idx = prev
-            } else {
-                break
-            }
-        }
-        return idx
-    }
-
-    // MARK: Text Edits
-
-    private static func lineEnding(in text: String) -> String {
-        text.contains("\r\n") ? "\r\n" : "\n"
-    }
-
-    private static func lineStart(of index: String.Index, in text: String) -> String.Index {
-        var idx = index
-        while idx > text.startIndex {
-            let prev = text.index(before: idx)
-            if text[prev] == "\n" || text[prev] == "\r" {
-                return idx
-            }
-            idx = prev
-        }
-        return text.startIndex
-    }
-
-    private static func lineEndIncludingNewline(of index: String.Index, in text: String) -> (contentEnd: String.Index, lineEnd: String.Index) {
-        var idx = index
-        while idx < text.endIndex {
-            let c = text[idx]
-            if c == "\r" {
-                let next = text.index(after: idx)
-                if next < text.endIndex && text[next] == "\n" {
-                    return (idx, text.index(after: next))
-                }
-                return (idx, next)
-            }
-            if c == "\n" {
-                return (idx, text.index(after: idx))
-            }
-            idx = text.index(after: idx)
-        }
-        return (text.endIndex, text.endIndex)
-    }
-
-    private static func isHorizontalWhitespaceOnly(_ slice: Substring) -> Bool {
-        slice.allSatisfy { $0 == " " || $0 == "\t" }
-    }
-
-    private static func removeElement(at index: Int, in text: String, scanned: ScannedArray) -> String {
-        let el = scanned.elements[index]
-        var s = text
-
-        let prevCommaOffset: Int? = (el.trailingComma == nil && index > 0)
-            ? scanned.elements[index - 1].trailingComma.map { text.utf8.distance(from: text.startIndex, to: $0) }
-            : nil
-        let cutStartOffset = text.utf8.distance(from: text.startIndex, to: el.range.lowerBound)
-        let cutEndOffset: Int
-        let separateTrailingCommaOffset: Int?
-        if let comma = el.trailingComma {
-            if el.hasCommentBeforeTrailingComma {
-                cutEndOffset = text.utf8.distance(from: text.startIndex, to: el.range.upperBound)
-                separateTrailingCommaOffset = text.utf8.distance(from: text.startIndex, to: comma)
-            } else {
-                cutEndOffset = text.utf8.distance(from: text.startIndex, to: text.index(after: comma))
-                separateTrailingCommaOffset = nil
+                b.remove(at: comma)
+                b.removeSubrange(el.range)
             }
         } else {
-            cutEndOffset = text.utf8.distance(from: text.startIndex, to: el.range.upperBound)
-            separateTrailingCommaOffset = nil
+            b.removeSubrange(el.range)
+            // It was the last one: the comma before it has nothing to separate any more.
+            if index > 0, let comma = elements[index - 1].comma {
+                b.remove(at: comma)
+                at -= 1
+            }
         }
-
-        // Edit strictly right-to-left using UTF-8 offsets so indices are never invalidated.
-        if let commaOff = separateTrailingCommaOffset {
-            let idx = s.utf8.index(s.startIndex, offsetBy: commaOff)
-            s.remove(at: idx)
-        }
-        let startIdx = s.utf8.index(s.startIndex, offsetBy: cutStartOffset)
-        let endIdx = s.utf8.index(s.startIndex, offsetBy: cutEndOffset)
-        s.removeSubrange(startIdx..<endIdx)
-
-        // If the line where the element sat is now only horizontal whitespace, remove that whole line.
-        let ls = lineStart(of: s.utf8.index(s.startIndex, offsetBy: cutStartOffset), in: s)
-        let (contentEnd, le) = lineEndIncludingNewline(of: ls, in: s)
-        if ls < le, isHorizontalWhitespaceOnly(s[ls..<contentEnd]) {
-            s.removeSubrange(ls..<le)
-        }
-
-        if let prevOff = prevCommaOffset {
-            let idx = s.utf8.index(s.startIndex, offsetBy: prevOff)
-            s.remove(at: idx)
-        }
-        return s
+        let lineStart = b[..<at].lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
+        let lineEnd = b[at...].firstIndex(of: 0x0A).map { $0 + 1 } ?? b.count
+        if b[lineStart..<lineEnd].allSatisfy(isBlank) { b.removeSubrange(lineStart..<lineEnd) }
+        return String(decoding: b, as: UTF8.self)
     }
 
-    private static func appendElement(_ entryText: String, to text: String, scanned: ScannedArray) -> String {
-        var s = text
-        let eol = lineEnding(in: s)
-        let line = "  " + entryText + eol
-
-        // Insert right-to-left so the earlier insertion index stays valid.
-        let closeIdx = scanned.closeBracket
-        let closeLineStart = lineStart(of: closeIdx, in: s)
-        let beforeClose = s[closeLineStart..<closeIdx]
-        if isHorizontalWhitespaceOnly(beforeClose) {
-            s.insert(contentsOf: line, at: closeLineStart)
+    /// Adds an entry on its own line before the closing bracket.
+    private static func appendElement(_ entry: String, to text: String) throws -> String {
+        let scanned = try scanTopLevelArray(text)
+        var b = Array(text.utf8)
+        let crlf = b.firstIndex(of: 0x0A).map { $0 > 0 && b[$0 - 1] == 0x0D } ?? false
+        let eol = crlf ? "\r\n" : "\n"
+        let close = scanned.closeBracket
+        let lineStart = b[..<close].lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
+        if b[lineStart..<close].allSatisfy(isBlank) {
+            b.insert(contentsOf: Array(("  " + entry + eol).utf8), at: lineStart)
         } else {
-            s.insert(contentsOf: eol + line, at: closeIdx)
+            b.insert(contentsOf: Array((eol + "  " + entry + eol).utf8), at: close)
         }
-
-        if let last = scanned.elements.last, last.trailingComma == nil {
-            s.insert(",", at: last.range.upperBound)
-        }
-        return s
+        // Right after the last element, before any comment that follows it.
+        if let last = scanned.elements.last, last.comma == nil { b.insert(UInt8(ascii: ","), at: last.range.upperBound) }
+        return String(decoding: b, as: UTF8.self)
     }
 }
 
-/// Pure rules for recording and checking keyboard shortcuts.
-/// Clash rules adapted from Strata Files (MIT, © 2026 Cristian Pufu).
+/// Which keys can be recorded, and who has a key already. Moving a key after a question is Strata Files' idea.
 public enum KeybindingRules {
     public enum Clash: Equatable, Sendable {
         case command(KeyBinding)
@@ -584,68 +397,37 @@ public enum KeybindingRules {
 
     private static let functionKeys: Set<String> = Set((1...15).map { "f\($0)" })
 
-    /// Returns a human-readable reason when a chord can never be recorded, or `nil` if allowed.
+    /// Keys the Edit menu itself answers, for files and for text being edited: they always work, so they never move.
+    public static let menuKeys: [String: KeyChord] = [
+        "copy": KeyChord(key: "c", cmd: true), "undo": KeyChord(key: "z", cmd: true),
+        "redo": KeyChord(key: "z", cmd: true, shift: true), "selectAll": KeyChord(key: "a", cmd: true),
+    ]
+
+    private static let reservedKeys: [(key: String, reason: String)] = [
+        ("cmd+d", "is kept for the macOS App Shortcut on Edit > Copy"),
+        ("cmd+f", "is kept for the macOS App Shortcut on Edit > Paste"),
+        ("cmd+c", "is kept for Edit > Copy"), ("cmd+x", "is kept for Edit > Cut"), ("cmd+v", "is kept for Edit > Paste"),
+        ("cmd+z", "is kept for Edit > Undo"), ("shift+cmd+z", "is kept for Edit > Redo"),
+        ("cmd+a", "is kept for Edit > Select All"),
+        ("cmd+q", "is kept for Quit Filee"), ("cmd+m", "is kept for Minimize"),
+        ("cmd+space", "belongs to macOS (Spotlight)"), ("ctrl+cmd+space", "belongs to macOS (Emoji & Symbols)"),
+        ("cmd+tab", "belongs to macOS (switching apps)"), ("shift+cmd+tab", "belongs to macOS (switching apps)"),
+        ("cmd+`", "belongs to macOS (switching windows)"),
+        ("shift+cmd+3", "belongs to macOS (screenshots)"), ("shift+cmd+4", "belongs to macOS (screenshots)"),
+        ("shift+cmd+5", "belongs to macOS (screenshots)"),
+        ("ctrl+cmd+q", "belongs to macOS (Lock Screen)"), ("alt+cmd+escape", "belongs to macOS (Force Quit)"),
+    ]
+
+    /// Why a key can never be recorded, or nil when it can.
     public static func reserved(_ chord: KeyChord) -> String? {
-        if chord == KeyChord(key: "d", cmd: true) {
-            return "⌘D is kept for the macOS App Shortcut on Edit > Copy."
-        }
-        if chord == KeyChord(key: "f", cmd: true) {
-            return "⌘F is kept for the macOS App Shortcut on Edit > Paste."
-        }
-        if chord == KeyChord(key: "c", cmd: true) {
-            return "⌘C is kept for Edit > Copy."
-        }
-        if chord == KeyChord(key: "x", cmd: true) {
-            return "⌘X is kept for Edit > Cut."
-        }
-        if chord == KeyChord(key: "v", cmd: true) {
-            return "⌘V is kept for Edit > Paste."
-        }
-        if chord == KeyChord(key: "q", cmd: true) {
-            return "⌘Q is kept for Quit Filee."
-        }
-        if chord == KeyChord(key: "m", cmd: true) {
-            return "⌘M is kept for Minimize."
-        }
-        if chord == KeyChord(key: "space", cmd: true) {
-            return "⌘Space is used by macOS (Spotlight)."
-        }
-        if chord == KeyChord(key: "space", cmd: true, ctrl: true) {
-            return "⌃⌘Space is used by macOS (Emoji & Symbols)."
-        }
-        if chord == KeyChord(key: "tab", cmd: true) {
-            return "⌘Tab is used by macOS (App Switcher)."
-        }
-        if chord == KeyChord(key: "tab", cmd: true, shift: true) {
-            return "⇧⌘Tab is used by macOS (App Switcher)."
-        }
-        if chord == KeyChord(key: "`", cmd: true) {
-            return "⌘` is used by macOS (Switch Windows)."
-        }
-        if chord == KeyChord(key: "3", cmd: true, shift: true) {
-            return "⇧⌘3 is used by macOS (Screenshot)."
-        }
-        if chord == KeyChord(key: "4", cmd: true, shift: true) {
-            return "⇧⌘4 is used by macOS (Screenshot)."
-        }
-        if chord == KeyChord(key: "5", cmd: true, shift: true) {
-            return "⇧⌘5 is used by macOS (Screenshot)."
-        }
-        if chord == KeyChord(key: "q", cmd: true, ctrl: true) {
-            return "⌃⌘Q is used by macOS (Lock Screen)."
-        }
-        if chord == KeyChord(key: "escape", cmd: true, alt: true) {
-            return "⌥⌘Esc is used by macOS (Force Quit)."
-        }
-        return nil
+        reservedKeys.first { KeyChord($0.key) == chord }.map { "\(chord.symbols) \($0.reason)." }
     }
 
-    /// True when the chord is safe to bind as a shortcut (⌘/⌃ modifier, F1–F15, or a chord already used by a default).
+    /// ⌘ or ⌃ in it, F1 to F15, or a key a default uses alone (↩, ⇥, Space): a plain letter would break typing in the list.
     public static func usable(_ chord: KeyChord, defaults: [KeyBinding]) -> Bool {
-        guard !chord.key.isEmpty else { return false }
-        if chord.cmd || chord.ctrl { return true }
-        if functionKeys.contains(chord.key) { return true }
-        return defaults.contains { $0.chords == [chord] }
+        // Keys without a name here (F16, Help) arrive as private characters no file should hold.
+        guard let c = chord.key.unicodeScalars.first, c.value >= 0x20, !(0xE000...0xF8FF).contains(c.value) else { return false }
+        return chord.cmd || chord.ctrl || functionKeys.contains(chord.key) || defaults.contains { $0.chords == [chord] }
     }
 
     /// Detects whether `chord` clashes with an existing binding or starts a multi-chord sequence.

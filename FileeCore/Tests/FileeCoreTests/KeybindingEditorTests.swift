@@ -228,6 +228,48 @@ final class KeybindingEditorTests: XCTestCase {
         XCTAssertEqual(KeybindingParser.parse(Data(cleared.utf8), defaults: defaults).bindings, defaults)
     }
 
+    /// Whole results, so a comment, a blank or a comma out of place shows.
+    func testExactTextAfterRemoving() throws {
+        let cases: [(String, String)] = [
+            // The last entry, its neighbour's comma followed by a comment.
+            ("[\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" }, // k\n  { \"key\": \"cmd+e\", \"command\": \"rename\" }, // e\n]\n",
+             "[\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" }, // k\n   // e\n]\n"),
+            ("[\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" }, // k\n  { \"key\": \"cmd+e\", \"command\": \"rename\" }\n]",
+             "[\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" } // k\n]"),
+            // A comment between the entry and its comma.
+            ("[\n  { \"key\": \"cmd+e\", \"command\": \"rename\" } /* é] */,\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" }\n]",
+             "[\n   /* é] */\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" }\n]"),
+            // Commas at the start of the lines, and CRLF.
+            ("[\r\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" } // a, b\r\n  , { \"key\": \"cmd+e\", \"command\": \"rename\" }\r\n]",
+             "[\r\n  { \"key\": \"alt+cmd+k\", \"command\": \"x\" } // a, b\r\n]"),
+        ]
+        for (before, after) in cases {
+            XCTAssertEqual(try KeybindingEditor.remove(fileText: before, defaults: defaults, chords: [KeyChord("cmd+e")!], id: "rename"), after)
+        }
+    }
+
+    /// A key that starts with a combining accent joins the quote before it into 1 Character.
+    func testScannerReadsBytesNotCharacters() throws {
+        let file = "[\n  { \"key\": \"cmd+e\", \"command\": \"go\", \"args\": \"\u{301}]}\" }\n]\n"
+        let added = try KeybindingEditor.replace(fileText: file, defaults: defaults, old: nil, with: KeyChord("cmd+u")!, id: "rename")
+        XCTAssertEqual(try KeybindingEditor.reset(fileText: added, defaults: defaults, id: "rename"), file)
+    }
+
+    func testTrailingCommaBeforeAComment() throws {
+        let file = "[\n  { \"key\": \"cmd+e\", \"command\": \"rename\" }, // last\n  /* end */\n]\n"
+        XCTAssertTrue(KeybindingEditor.isValidArray(file))
+        XCTAssertTrue(KeybindingParser.parse(Data(file.utf8), defaults: defaults).errors.isEmpty)
+    }
+
+    /// A key moved twice, then back: no "-command" is left behind and the other command has its key again.
+    func testTakenKeyGoesBackWhenTheTakerMovesOn() throws {
+        let taken = try KeybindingEditor.replace(fileText: defaultFile, defaults: defaults, old: [KeyChord("shift+cmd+r")!],
+                                                 with: KeyChord("cmd+r")!, id: "reload")
+        let back = try KeybindingEditor.reset(fileText: taken, defaults: defaults, id: "reload")
+        XCTAssertEqual(back, defaultFile)
+        XCTAssertEqual(KeybindingParser.parse(Data(back.utf8), defaults: defaults).bindings, defaults)
+    }
+
     func testInvalidFilesThrowAndStayUntouched() {
         for bad in ["{}", "\"hello\"", "[{unquoted}]", "42", "// just a comment"] {
             XCTAssertThrowsError(try KeybindingEditor.replace(fileText: bad, defaults: defaults, old: nil, with: KeyChord("cmd+e")!, id: "rename"))
@@ -240,7 +282,7 @@ final class KeybindingEditorTests: XCTestCase {
 
     func testRulesReservedUsableAndClash() {
         let reservedKeys = [
-            "cmd+d", "cmd+f", "cmd+c", "cmd+x", "cmd+v", "cmd+q", "cmd+m",
+            "cmd+d", "cmd+f", "cmd+c", "cmd+x", "cmd+v", "cmd+q", "cmd+m", "cmd+z", "shift+cmd+z", "cmd+a",
             "cmd+space", "ctrl+cmd+space", "cmd+tab", "shift+cmd+tab", "cmd+`",
             "shift+cmd+3", "shift+cmd+4", "shift+cmd+5", "ctrl+cmd+q", "alt+cmd+escape",
         ]
@@ -259,6 +301,7 @@ final class KeybindingEditorTests: XCTestCase {
         XCTAssertTrue(KeybindingRules.usable(KeyChord("enter")!, defaults: defaults))
         XCTAssertTrue(KeybindingRules.usable(KeyChord("tab")!, defaults: defaults))
         XCTAssertTrue(KeybindingRules.usable(KeyChord("space")!, defaults: defaults))
+        XCTAssertFalse(KeybindingRules.usable(KeyChord(key: "\u{F713}", cmd: true), defaults: defaults), "F16 has no name")
         XCTAssertFalse(KeybindingRules.usable(KeyChord("a")!, defaults: defaults))
         XCTAssertFalse(KeybindingRules.usable(KeyChord("shift+a")!, defaults: defaults))
 

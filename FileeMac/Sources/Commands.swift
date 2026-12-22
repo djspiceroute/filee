@@ -285,6 +285,7 @@ final class Keymap {
     static let shared = Keymap()
 
     private(set) var bindings: [KeyBinding] = []
+    private var defaults: Set<[KeyChord]> = []
     private(set) var errors: [String] = []
     private var pending: [KeyChord] = []
     private var pendingTime: TimeInterval = 0
@@ -296,6 +297,7 @@ final class Keymap {
 
     func load(_ url: URL) {
         let defaults = CommandCatalog.defaultBindings
+        self.defaults = Set(defaults.map(\.chords))
         guard let data = try? Data(contentsOf: url) else {
             bindings = defaults
             errors = []
@@ -306,7 +308,13 @@ final class Keymap {
         errors = parsed.errors
     }
 
+    /// The key menus and the palette show: one the person chose before a default (Get Info has 2 of those).
     func binding(for command: String, args: String? = nil) -> KeyBinding? {
+        if let own = bindings.last(where: { $0.command == command && $0.args == args && !defaults.contains($0.chords) }) { return own }
+        return defaultFirst(command, args)
+    }
+
+    private func defaultFirst(_ command: String, _ args: String?) -> KeyBinding? {
         bindings.first { $0.command == command && $0.args == args } ?? bindings.first { $0.command == command && args == nil }
     }
 

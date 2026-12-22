@@ -236,7 +236,8 @@ The 2 panes' folders side by side, by name, presence, size and date. Metadata on
 - **History**: Back and Forward return to the selection the folder had. Mouse buttons 4 and 5 and a swipe go back and forward in the pane under the mouse.
 - **Typing filters** (decision 17): a letter or digit starts a fuzzy filter on the current folder. Esc clears it. ↑↓ move in the filtered list. Enter opens. A bar at the top of the list shows the typed text in large bold type with a blinking accent caret, the match count and the keys (Esc, ⌫). Spaces show as `·`.
 - Copy (⌘D) and Paste (⌘F) come from Nic's global App Shortcuts, which act on the **Edit > Copy** and **Edit > Paste** menu items. Filee keeps those 2 menu titles and binds nothing else to ⌘D or ⌘F. Hammerspoon's `editKeysTap` presses the same menu items.
-- `~/.filee/keybindings.json` applies on top of the defaults, in VS Code's format. `"-command"` removes a default key. **Help > Keyboard Shortcuts…** (`⌘/`, also in **Filee** and **Settings > Features**) opens a searchable window to view, record, remove, reset, and restore shortcuts; it edits `keybindings.json` in place while keeping comments and formatting byte for byte, asks before replacing a clashing key, refuses reserved keys (`⌘D`, `⌘F`, fixed menu keys, macOS shortcuts) and `⌘J`-sequence prefixes, offers Undo, and refreshes live when `keybindings.json`, `settings.json`, or `actions.json` changes on disk. Menu bar shortcuts refresh after every reload.
+- `~/.filee/keybindings.json` applies on top of the defaults, in VS Code's format. `"-command"` removes a default key.
+- **Keyboard Shortcuts** (⌘/, Help and Filee menus, Settings > Features, item 40): every command and its keys, searchable by name or key. Click a key, press another one; right-click a row to add, remove or reset. A key another command has is asked about first. It writes `keybindings.json` and keeps its comments and hand-written entries; the last change can be undone. Refused: ⌘D, ⌘F, the Edit menu's own keys, macOS's own, ⌘J (it starts the jumps) and plain letters. Jumps and custom actions' keys show there, but change in their own files. Menus show a changed key at once.
 - Folder jumps use the ⌘J prefix: `⌘J K`, `⌘J A`. A plain `g` prefix can't work, because letters start the filter.
 
 ### 4.2 Default keymap
@@ -258,6 +259,7 @@ Path Finder keys are kept wherever Nic set one (decision 15).
 | ⌘⌫         | Move to Trash                          | ⇧⌘⌫        | Empty Trash (confirm)                 |
 | ⌥⌘⌫        | Delete immediately (confirm, Cancel default) | ⌘K    | Connect to Server (as in Finder)      |
 | ⌘Z / ⇧⌘Z   | Undo / redo                            | ⌘E         | Eject volume                          |
+| ⌘/         | Keyboard Shortcuts (change any key)    |            |                                       |
 | Space      | Quick Look                             | ⌘I         | Get Info (⌃⌘I also works)             |
 | ⇧⌘I        | Show invisible files                   | ⇧⌘R        | Reload                                |
 | ⌥⌘F / ⇧⌥⌘F | Keyboard to Favourites / Volumes       | ⌥⌘R        | Reveal in Finder                      |

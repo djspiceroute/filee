@@ -32,9 +32,6 @@ targets:
       - path: FileeMac/Resources/Icons
         type: folder
         buildPhase: resources
-      - path: FileeMac/Resources/Licenses
-        type: folder
-        buildPhase: resources
       - path: FileeMac/Resources/Templates
         type: folder
         buildPhase: resources

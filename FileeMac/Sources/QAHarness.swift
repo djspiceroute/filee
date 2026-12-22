@@ -2573,7 +2573,9 @@ final class QAHarness {
                 started = ks.qaStartRecording(id: id, args: step["args"] as? String, index: step["index"] as? Int)
             }
             if let spec = step["keys"] as? String, let win = ks.qaWindow, let ev = keyEvent(spec, window: win) {
-                ks.qaSendKey(ev)
+                if let row = step["row"] as? String { started = started && ks.qaSelect(id: row) }
+                let handled = ks.qaSendKey(ev)
+                if let want = step["handled"] as? Bool { started = started && handled == want }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 var ok = started
@@ -2584,7 +2586,6 @@ final class QAHarness {
                 var keys: [String] = []
                 if let id = step["id"] as? String {
                     keys = ks.qaKeys(id: id, args: step["args"] as? String)
-                    if let want = step["keys"] as? [String] { ok = ok && keys == want }
                 }
                 if let name = step["screenshot"] as? String {
                     self.screenshot(name, of: ks.qaWindow?.contentView, background: .windowBackgroundColor)

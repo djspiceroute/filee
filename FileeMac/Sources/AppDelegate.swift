@@ -240,10 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let (actions, aerr) = config.loadActions()
         ActionRunner.shared.load(actions)
         guard !initial else { return }
-        refreshMenuKeys()
-        if KeyboardShortcutsWindowController.created {
-            KeyboardShortcutsWindowController.shared.refreshIfVisible()
-        }
+        keysChanged()
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
         if changed { applySettingsRefresh() }
@@ -252,10 +249,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Reloads `keybindings.json`, updates menu key equivalents, and refreshes an open Keyboard Shortcuts window.
     func reloadKeybindings() {
         Keymap.shared.load(config.keybindingsURL)
+        keysChanged()
+    }
+
+    private func keysChanged() {
         refreshMenuKeys()
-        if KeyboardShortcutsWindowController.created {
-            KeyboardShortcutsWindowController.shared.refreshIfVisible()
-        }
+        if KeyboardShortcutsWindowController.created { KeyboardShortcutsWindowController.shared.refreshIfVisible() }
     }
 
     /// Refreshes every open window after a settings change — from the file watcher (above) or from a
@@ -300,9 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The credits under the version in About Filee: the icon set's licence (MIT asks for the notice to travel with it).
     static let aboutCredits: NSAttributedString = {
         let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
-            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt.\n"
-            + "Shortcut recorder and clash handling: adapted from Strata Files, MIT licence, © 2026 Cristian Pufu.\n"
-            + "The licence ships inside the app: Contents/Resources/Licenses/Strata-MIT.txt."
+            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),
@@ -936,21 +933,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "pageup": return String(Character(UnicodeScalar(NSPageUpFunctionKey)!))
         case "pagedown": return String(Character(UnicodeScalar(NSPageDownFunctionKey)!))
         case "tab", "space", "escape": return nil
-        case "f1": return String(Character(UnicodeScalar(NSF1FunctionKey)!))
-        case "f2": return String(Character(UnicodeScalar(NSF2FunctionKey)!))
-        case "f3": return String(Character(UnicodeScalar(NSF3FunctionKey)!))
-        case "f4": return String(Character(UnicodeScalar(NSF4FunctionKey)!))
-        case "f5": return String(Character(UnicodeScalar(NSF5FunctionKey)!))
-        case "f6": return String(Character(UnicodeScalar(NSF6FunctionKey)!))
-        case "f7": return String(Character(UnicodeScalar(NSF7FunctionKey)!))
-        case "f8": return String(Character(UnicodeScalar(NSF8FunctionKey)!))
-        case "f9": return String(Character(UnicodeScalar(NSF9FunctionKey)!))
-        case "f10": return String(Character(UnicodeScalar(NSF10FunctionKey)!))
-        case "f11": return String(Character(UnicodeScalar(NSF11FunctionKey)!))
-        case "f12": return String(Character(UnicodeScalar(NSF12FunctionKey)!))
-        case "f13": return String(Character(UnicodeScalar(NSF13FunctionKey)!))
-        case "f14": return String(Character(UnicodeScalar(NSF14FunctionKey)!))
-        case "f15": return String(Character(UnicodeScalar(NSF15FunctionKey)!))
+        case let f where f.count > 1 && f.hasPrefix("f"):
+            guard let n = Int(f.dropFirst()), (1...15).contains(n) else { return nil }
+            return String(Character(UnicodeScalar(NSF1FunctionKey + n - 1)!))
         default: return key.count == 1 ? key : nil
         }
     }

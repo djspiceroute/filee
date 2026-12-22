@@ -22,7 +22,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   TransferTitle (the menus' "Copy to <folder>" words for F5 and F6),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
-                  KeybindingEditor (text-preserving edits to keybindings.json and shortcut recording/clash rules).
+                  KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes).
                   Unit tests in FileeCore/Tests.
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Design (SPEC 3, Design rules: Theme.Space, TextSize, Corner, Motion; every fixed size in a view comes from here),
@@ -62,7 +62,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Make Video Smaller's estimates, the video job in the transfer queue; rules and work in FileeCore's
                   QuickActions and QuickActionWork, with QuickFixtures for tests and QA),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms),
-                  KeyboardShortcuts (⌘/, Help > Keyboard Shortcuts…: searchable shortcut table, click-to-record, clash sheet, Undo, Restore Defaults).
+                  KeyboardShortcuts (⌘/, SPEC 4.1: the window with every command's keys, click to record, clash sheet, Undo; keeps menu keys away from the files behind it).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
                   chevrons, now only the README header icon (screenshots.py, benchmark.py).

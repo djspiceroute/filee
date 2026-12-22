@@ -8,13 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
-- **Keyboard Shortcuts window** (**Help > Keyboard Shortcuts…**, `⌘/`): browse
-  and search every command by name, group, or key (`⌘R` or `cmd+r`), click a
-  key to record a new one, remove or reset it, Undo the last change, or restore
-  defaults. Clashes show a sheet before anything changes; reserved keys (`⌘D`,
-  `⌘F`, menu and macOS shortcuts) are refused with a reason. Edits keep
-  comments and formatting in `keybindings.json` byte for byte, and menu bar
-  shortcuts update live.
+- **Keyboard Shortcuts window** (⌘/, or the new **Help** menu): every command
+  and its key in 1 searchable list. Click a key and press another one. Filee
+  asks before it takes a key from another command, and **Undo** and **Restore
+  Defaults…** bring the old keys back. It writes `keybindings.json` and keeps
+  your comments there. ⌘D and ⌘F stay free for macOS App Shortcuts. The menus
+  show a changed key at once, without a restart.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

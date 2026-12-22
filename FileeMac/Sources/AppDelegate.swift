@@ -328,6 +328,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for w in windows { w.sidebar.reload() }
     }
 
+    /// Remembers the preview's Technical details, open or folded.
+    func setPreviewTechnical(_ open: Bool) {
+        state.previewTechnical = open
+        scheduleSave()
+    }
+
     /// Remembers a favourite folded in the sidebar tree.
     func setFavouriteFolded(_ path: String, _ folded: Bool) {
         state.collapsedFavourites.removeAll { $0 == path }

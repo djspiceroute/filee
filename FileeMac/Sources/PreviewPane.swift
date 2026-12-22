@@ -279,8 +279,7 @@ final class PreviewDetailsView: FlippedView {
 
     @objc func toggle() {
         technicalShown.toggle()
-        AppDelegate.shared.state.previewTechnical = technicalShown
-        AppDelegate.shared.scheduleSave()
+        AppDelegate.shared.setPreviewTechnical(technicalShown)
         foldChanged()
         onFold?()
     }

@@ -66,7 +66,7 @@ final class SidebarPanel: FlippedView {
     private weak var outline: NSOutlineView?
     private var glass: NSGlassEffectView?
     /// Between the glass and the text: enough of the sidebar's own neutral colour for 4.5:1 on any desktop picture.
-    private let veil = ColorView(.clear)
+    private let veil = LayerColorView(.clear)
     private let holder = FlippedView()
     /// The glass came or went: the window is clear behind it, or opaque.
     var onChange: (() -> Void)?

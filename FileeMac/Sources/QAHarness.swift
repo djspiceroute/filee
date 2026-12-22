@@ -1882,6 +1882,7 @@ final class QAHarness {
             }
             ok = ok && outside.isEmpty && overlaps.isEmpty
             record(step, ok: ok, ["items": items, "overflow": overflow, "outside": outside, "overlaps": overlaps,
+                                  "filter": wc.topBar.searchItem.map { NSStringFromRect($0.searchField.convert($0.searchField.bounds, to: nil)) } ?? "",
                                   "frames": frames.mapValues { NSStringFromRect($0) }, "height": wc.titleBarHeight])
             done()
 
@@ -3744,7 +3745,7 @@ final class QAHarness {
                 && t.window != nil && t.logo.image != nil && t.path.stringValue == path
                 && t.name.stringValue == (wc.activePane.path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent)
             ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.minY >= top }
-                && wc.sidebar.scroll.frame.minY >= top
+                && wc.sidebarPanel.frame.minY >= top
             ok = ok && wc.window?.titleVisibility == .hidden
         }
         if step["volumeIcons"] as? Bool == true {

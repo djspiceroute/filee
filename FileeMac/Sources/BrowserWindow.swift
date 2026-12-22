@@ -238,8 +238,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) lazy var sidebarPanel = SidebarPanel(sidebar.scroll, outline: sidebar.outline)
     /// The sidebar's stand-in in a narrow window.
     let sidebarStrip = SidebarStrip()
-    /// Solid behind the panes: with a glass sidebar the window itself is clear.
-    private let backdrop = ColorView(Theme.bg)
+    /// Solid behind the panes while the sidebar is glass: the window itself is clear then.
+    private let backdrop = LayerColorView(Theme.bg)
     private(set) lazy var slides = PanelSlides(view: root)
     /// The sidebar's width when it isn't open: the strip's, or 0. Kept while it slides open.
     private var sidebarClosedWidth: CGFloat = 0
@@ -437,7 +437,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         backdrop.frame = NSRect(x: sideW, y: top, width: b.width - sideW, height: b.height - top)
         let previewW = (previewFull * slides.preview).rounded()
         if previewVisible || previewPane != nil {
+            let wasHidden = preview.isHidden
             preview.setShown(previewFull > 0 && (previewVisible || slides.previewMoving))
+            if wasHidden && !preview.isHidden { preview.show(activePane.selectedItems) }
             preview.frame = NSRect(x: b.width - previewW, y: top, width: previewFull, height: h)
         }
         let w = b.width - x0 - previewW
@@ -495,6 +497,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func sidebarGlassChanged() {
         window?.isOpaque = !sidebarPanel.isGlass
         window?.backgroundColor = sidebarPanel.isGlass ? .clear : Theme.bg
+        backdrop.isHidden = !sidebarPanel.isGlass
         window?.invalidateShadow()
     }
 
@@ -703,7 +706,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "togglePreview":
             previewVisible.toggle()
             layoutAll(animated: true)
-            if previewVisible { preview.show(activePane.selectedItems) }
             stateChanged()
         case "togglePreviewTechnical":
             // With the preview hidden: shows it, with the details open.

@@ -267,6 +267,32 @@ final class ColorView: NSView {
     }
 }
 
+/// A plain colour over a large area: the layer's own colour, no bitmap. A `ColorView` as large as the window keeps 16 MB or
+/// more of pixels (the memory budget, 22nd December 2026). AppKit calls `updateLayer` again when the theme changes.
+final class LayerColorView: NSView {
+    var color: NSColor { didSet { needsDisplay = true } }
+
+    init(_ color: NSColor) {
+        self.color = color
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = color.cgColor }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
 /// A flipped plain view, for manual layout from the top.
 class FlippedView: NSView {
     override var isFlipped: Bool { true }

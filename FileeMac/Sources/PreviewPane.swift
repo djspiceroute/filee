@@ -32,6 +32,8 @@ final class PreviewPane: FlippedView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        // Until `setShown`: its first slide in is like every other.
+        isHidden = true
         wantsLayer = true
         paint()
         placeholder.alignment = .center

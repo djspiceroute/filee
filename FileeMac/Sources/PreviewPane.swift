@@ -381,7 +381,9 @@ final class PreviewDetailsView: FlippedView, NSTextFieldDelegate {
         case .comment:
             value = Self.text(.body, color: valueColor)
             value.isEditable = true
-            value.placeholderString = "Add a comment"
+            // Muted: in the values' own colour it read as a comment someone wrote.
+            value.placeholderAttributedString = NSAttributedString(string: "Add a comment", attributes: [
+                .font: Theme.ui(.body), .foregroundColor: Theme.muted])
             value.toolTip = "Click to change it. ↩ saves, ⌥↩ starts a new line, Esc cancels"
             value.delegate = self
         }

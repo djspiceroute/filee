@@ -61,7 +61,7 @@ class ChooseTest(unittest.TestCase):
 
     def test_one_feature(self):
         r = pick(edit(CLASH), edit("CHANGELOG.md"))
-        self.assertEqual(r["suites"], ["filter", "budgets", "clash"])
+        self.assertEqual(r["suites"], ["filter", "budgets", "clash", "a11y"])
 
     def test_shared_code_runs_everything(self):
         self.assertEqual(pick(edit(CLASH), edit("FileeMac/Sources/Pane.swift"))["suites"], MAP["full"])

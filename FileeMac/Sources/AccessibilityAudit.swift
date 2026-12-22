@@ -275,10 +275,17 @@ struct AccessibilityAudit {
                 }
                 guard let (rgb, own) = c else { continue }
                 let drawn = shot.base.mixed(with: behind.mixed(with: rgb, own), group)
-                measured(drawn.contrast(with: behind), "“\(words.prefix(40))” in \(type(of: v.superview ?? v))")
+                measured(drawn.contrast(with: behind), "“\(words.prefix(40))” in \(type(of: v.superview ?? v))" + Self.titleBarWords(v))
             }
         }
         for s in v.subviews { contrast(s, shot) }
+    }
+
+    /// For text in a window's title bar, which macOS fills itself: what it is and in which window, to tell whose it is.
+    private static func titleBarWords(_ v: NSView) -> String {
+        guard let bar = v.superview, NSStringFromClass(type(of: bar)) == "NSTitlebarView" else { return "" }
+        let act = (v as? NSControl)?.action.map(NSStringFromSelector) ?? "none", id = v.identifier?.rawValue ?? "none"
+        return ", \(type(of: v)) at \(NSStringFromRect(v.frame)), action \(act), id \(id), window “\(v.window?.title ?? "")”"
     }
 
     private mutating func measured(_ ratio: Double, _ what: String) {

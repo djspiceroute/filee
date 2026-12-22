@@ -300,8 +300,9 @@ def tabs_suite(fx: dict) -> list:
     ]
 
 
-def build_pathbar_fixtures(root: Path) -> None:
-    """Folders to suggest, and a Git repository with 1 file of each kind of change (a git of the Mac's own, no network)."""
+def build_pathbar_fixtures(root: Path) -> str:
+    """Folders to suggest, and a Git repository with 1 file of each kind of change (a git of the Mac's own, no network).
+    1 commit is still to push. Returns the last commit."""
     shutil.rmtree(root, ignore_errors=True)
     for d in ("Albatross", "Alpha", "Beta", "Malta", ".archive", "Alpha/Inside", "Plain"):
         (root / d).mkdir(parents=True)
@@ -310,15 +311,21 @@ def build_pathbar_fixtures(root: Path) -> None:
     (repo / "src" / "deep").mkdir(parents=True)
     (repo / "clean").mkdir()
 
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(repo), "-c", "user.name=QA", "-c", "user.email=qa@example.com", "-c", "commit.gpgsign=false", *args],
-                       check=True, capture_output=True)
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=QA", "-c", "user.email=qa@example.com", "-c", "commit.gpgsign=false", *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
 
     for name in ("index.html", "style.css", "old name.txt", "gone.txt", "src/deep/app.js", "clean/readme.md"):
         (repo / name).write_text(f"{name}, the first version\n" * 5, encoding="utf-8")
     git("init", "-b", "feature/path-bar")
     git("add", "-A")
     git("commit", "-m", "First")
+    git("config", "remote.origin.url", str(root / "no-such-remote"))
+    git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+    git("config", "branch.feature/path-bar.remote", "origin")
+    git("config", "branch.feature/path-bar.merge", "refs/heads/feature/path-bar")
+    git("update-ref", "refs/remotes/origin/feature/path-bar", "HEAD")
+    git("commit", "--allow-empty", "-m", "Second")
     (repo / "index.html").write_text("changed", encoding="utf-8")
     (repo / "src" / "deep" / "app.js").write_text("changed", encoding="utf-8")
     git("mv", "old name.txt", "new name.txt")
@@ -327,6 +334,9 @@ def build_pathbar_fixtures(root: Path) -> None:
     (repo / "notes.txt").write_text("new", encoding="utf-8")
     (repo / "Drafts").mkdir()
     (repo / "Drafts" / "draft.txt").write_text("new", encoding="utf-8")
+    (repo / "Drafts" / "build.log").write_text("ignored", encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    return git("rev-parse", "HEAD")
 
 
 def pathbar_suite(fx: dict) -> list:
@@ -336,7 +346,7 @@ def pathbar_suite(fx: dict) -> list:
     if not A:
         return []  # listing the suite names only: no fixtures to build
     root = Path(A).parent.parent / "pathbar-fixture" / "Projects"
-    build_pathbar_fixtures(root)
+    last_commit = build_pathbar_fixtures(root)
     P, repo = str(root), str(root / "Website")
     marks = {"index.html": "M", "style.css": "", "new name.txt": "R", "added.txt": "A", "notes.txt": "U", "Drafts": "U", "src": "•", "clean": ""}
     return [
@@ -373,6 +383,10 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "pathKey", "key": "down"},
         {"op": "pathKey", "key": "tab"},
         {"op": "expect", "label": "⇥ on a chosen folder fills it in and lists what's inside", "pathText": P + "/Alpha/", "suggestions": ["Inside"]},
+        {"op": "typePath", "text": P + "/al"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "typePath", "label": "typing on forgets the chosen folder at once", "text": P + "/Alpha/"},
+        {"op": "expect", "label": "and only what is typed counts", "suggestionChosen": "", "suggestions": ["Inside"]},
         {"op": "pathKey", "key": "escape"},
         {"op": "expect", "label": "Esc closes the list, the edit stays", "suggestionsShown": False, "pathEditing": True},
         {"op": "pathKey", "key": "escape"},
@@ -398,6 +412,9 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "gitExpect", "label": "the branch, and a tag on each changed file", "gitBranch": "feature/path-bar", "gitMarks": marks,
          "pathNameWhole": True, "taggedNamesWhole": True},
         {"op": "gitExpect", "label": "the tooltip counts the changes", "gitTip": "4 changed · 2 new"},
+        {"op": "gitExpect", "label": "and what is left to push", "gitTip": "1 commit to push"},
+        {"op": "touch", "path": repo + "/.git/refs/remotes/origin/feature/path-bar", "text": last_commit + "\n"},
+        {"op": "gitExpect", "label": "a push that changes only the remote branch: nothing left to push", "gitTipWithout": "to push"},
         {"op": "select", "pane": 0, "names": ["index.html"]},
         {"op": "shots", "name": "pathbar-02-git"},
         {"op": "gitMenu", "label": "the branch's menu", "contains": ["feature/path-bar", "4 changed · 2 new", "Copy Branch Name", "Go to “Website”"],
@@ -415,6 +432,8 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "command", "id": "viewList"},
         {"op": "navigate", "pane": 0, "path": repo + "/src/deep"},
         {"op": "gitExpect", "label": "inside the repository", "gitBranch": "feature/path-bar", "gitMarks": {"app.js": "M"}},
+        {"op": "navigate", "pane": 0, "path": repo + "/Drafts"},
+        {"op": "gitExpect", "label": "in a new folder: a tag on the new file, none on the ignored one", "gitMarks": {"draft.txt": "U", "build.log": ""}},
         {"op": "gitMenu", "label": "back to the repository's top", "pick": "Go to “Website”"},
         {"op": "expect", "label": "the top folder shows", "path": repo},
         {"op": "settingsShots", "pane": "panes", "name": "pathbar-08-settings"},

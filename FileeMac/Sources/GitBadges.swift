@@ -19,16 +19,19 @@ final class GitCenter {
         /// Git runs here: a local disk, not in the cloud.
         fileprivate let local: Bool
         fileprivate let canonicalGit: String
+        /// Where its branches live, elsewhere for a linked worktree.
+        fileprivate let canonicalCommon: String
         fileprivate var watches: [UUID] = []
         fileprivate var running = false
         fileprivate var again = false
         fileprivate var earliest: TimeInterval = 0
 
-        fileprivate init(repo: GitRepository, head: GitHead?, local: Bool, canonicalGit: String) {
+        fileprivate init(repo: GitRepository, head: GitHead?, local: Bool, canonicalGit: String, canonicalCommon: String) {
             self.repo = repo
             self.head = head
             self.local = local
             self.canonicalGit = canonicalGit
+            self.canonicalCommon = canonicalCommon
         }
     }
 
@@ -63,6 +66,7 @@ final class GitCenter {
                     && !CloudFolders.contains(canonicalPath(r.root), roots: roots)
             } ?? false
             let git = repo.map { canonicalPath($0.gitDirectory) } ?? ""
+            let common = repo.map { canonicalPath($0.commonDirectory) } ?? ""
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lookups -= 1
@@ -77,7 +81,7 @@ final class GitCenter {
                 let known = self.entries[repo.root] != nil
                 if known, self.panes[id]?.root == repo.root { return }
                 self.panes[id]?.root = repo.root
-                if !known { self.start(Entry(repo: repo, head: head, local: local, canonicalGit: git)) }
+                if !known { self.start(Entry(repo: repo, head: head, local: local, canonicalGit: git, canonicalCommon: common)) }
                 self.settle()
             }
         }
@@ -106,9 +110,15 @@ final class GitCenter {
         if e.local {
             e.watches.append(FolderWatch.shared.subscribeTree(e.repo.root) { [weak self, weak e] folders, all in
                 guard let self, let e else { return }
-                // Inside .git only its top counts (HEAD, the index): objects and logs come with them.
-                if all || folders.contains(where: { $0 == e.canonicalGit || !$0.hasPrefix(e.canonicalGit + "/") }) { self.refresh(e) }
+                if all || folders.contains(where: { GitRepository.concernsStatus($0, git: e.canonicalGit) }) { self.refresh(e) }
             })
+            // A Git folder kept elsewhere (a linked worktree, a submodule): its branches change there.
+            if !e.canonicalCommon.hasPrefix(canonicalPath(e.repo.root) + "/") {
+                e.watches.append(FolderWatch.shared.subscribeTree(e.canonicalCommon) { [weak self, weak e] folders, all in
+                    guard let self, let e else { return }
+                    if all || folders.contains(where: { GitRepository.concernsStatus($0, git: e.canonicalCommon) }) { self.refresh(e) }
+                })
+            }
         }
         // The network, a cloud folder, or a .git kept elsewhere (a linked worktree): HEAD's own folder.
         if !e.local || e.repo.gitDirectory != DirectoryLister.join(e.repo.root, ".git") {

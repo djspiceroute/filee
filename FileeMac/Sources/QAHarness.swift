@@ -1513,9 +1513,9 @@ final class QAHarness {
 
         case "touch":
             // A file that appears in the folder from outside Filee (Dropbox, a script): FSEvents reloads the pane.
-            // "bytes" gives it a size (zeros), as the Size Browser's FSEvents test needs.
+            // "text" fills it; "bytes" gives it a size (zeros), as the Size Browser's FSEvents test needs.
             let path = (step["path"] as? String ?? "").expandingHome
-            let ok = FileManager.default.createFile(atPath: path, contents: Data(count: step["bytes"] as? Int ?? 0))
+            let ok = FileManager.default.createFile(atPath: path, contents: (step["text"] as? String).map { Data($0.utf8) } ?? Data(count: step["bytes"] as? Int ?? 0))
             record(step, ok: ok)
             done()
 
@@ -1702,8 +1702,10 @@ final class QAHarness {
             if !p.pathField.isEditable { p.editPath() }
             guard let editor = p.pathField.currentEditor() as? NSTextView else { record(step, ok: false, ["error": "no editor"]); done(); return }
             editor.insertText(step["text"] as? String ?? "", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+            // Whatever ↓ chose before, new text starts with nothing chosen, before its folders are in.
+            let stale = p.suggestions.chosen?.name
             waitSuggestions(p) { ok in
-                self.record(step, ok: ok, ["suggestions": p.suggestions.items.map(\.name)])
+                self.record(step, ok: ok && stale == nil, ["staleChoice": stale ?? "", "suggestions": p.suggestions.items.map(\.name)])
                 done()
             }
 
@@ -2835,6 +2837,7 @@ final class QAHarness {
         }
         if let want = step["gitCompact"] as? Bool { ok = ok && p.gitBranch.compact == want }
         if let want = step["gitTip"] as? String { ok = ok && p.gitBranch.toolTip?.contains(want) == true }
+        if let gone = step["gitTipWithout"] as? String { ok = ok && p.gitBranch.toolTip.map { !$0.isEmpty && !$0.contains(gone) } == true }
         if let want = step["gitMarks"] as? [String: String] {
             let have = gitMarksShown(p)
             ok = ok && want.allSatisfy { have[$0.key] == $0.value }

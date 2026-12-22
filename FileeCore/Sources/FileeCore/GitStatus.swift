@@ -46,6 +46,21 @@ public struct GitRepository: Hashable, Sendable {
         return text(DirectoryLister.join(dir, "HEAD")) == nil ? nil : dir
     }
 
+    /// Where the branches live: `gitDirectory`, or the main repository's `.git` for a linked worktree, which names it in `commondir`.
+    public var commonDirectory: String {
+        guard let line = Self.text(DirectoryLister.join(gitDirectory, "commondir"))?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !line.isEmpty else { return gitDirectory }
+        return DirectoryLister.resolvingDots(line.hasPrefix("/") ? line : DirectoryLister.join(gitDirectory, line))
+    }
+
+    /// A change of the content of `folder` can change the status. Inside the Git folder `git` only its top (HEAD, the index,
+    /// packed-refs) and the branches count: a push or a fetch may touch nothing but a remote branch. Objects and logs come with them.
+    public static func concernsStatus(_ folder: String, git: String) -> Bool {
+        guard folder.hasPrefix(git + "/") else { return true }
+        let top = folder.dropFirst(git.count + 1).split(separator: "/").first
+        return top == "refs" || top == "reftable"
+    }
+
     /// The branch HEAD names, or the commit's first 7 letters when no branch is checked out. Read from the file, without
     /// git, so the path bar shows it at once.
     public func readHead() -> GitHead? {
@@ -134,6 +149,8 @@ public struct GitStatus: Equatable, Sendable {
     public private(set) var changes: [String: GitChange] = [:]
     /// New folders git names as a whole: everything inside them is new too.
     public private(set) var newFolders: Set<String> = []
+    /// What `.gitignore` leaves out inside those: no tag.
+    public private(set) var ignored: Set<String> = []
     /// The most notable change inside each folder.
     public private(set) var folders: [String: GitChange] = [:]
     public private(set) var ahead = 0
@@ -176,6 +193,24 @@ public struct GitStatus: Equatable, Sendable {
         }
     }
 
+    /// Takes `git ls-files -z --others --ignored --directory`'s answer: only what is inside a new folder matters.
+    mutating func leaveOut(ignored data: Data) {
+        for field in data.split(separator: 0) {
+            var p = String(decoding: field, as: UTF8.self)
+            if p.hasSuffix("/") { p.removeLast() }
+            if isInNewFolder(p) { ignored.insert(p) }
+        }
+    }
+
+    private func isInNewFolder(_ path: String) -> Bool {
+        var p = path
+        while let slash = p.lastIndex(of: "/") {
+            p = String(p[..<slash])
+            if newFolders.contains(p) { return true }
+        }
+        return false
+    }
+
     /// XY: the change in the index, then in the work tree.
     private static func change(_ record: ArraySlice<UInt8>) -> GitChange {
         let xy = record.dropFirst(2).prefix(2)
@@ -200,8 +235,10 @@ public struct GitStatus: Equatable, Sendable {
         if let own = changes[path] { return GitMark(own) }
         if !newFolders.isEmpty {
             var p = path
+            if ignored.contains(p) { return nil }
             while let slash = p.lastIndex(of: "/") {
                 p = String(p[..<slash])
+                if ignored.contains(p) { return nil }
                 if newFolders.contains(p) { return GitMark(.untracked) }
             }
         }
@@ -255,7 +292,14 @@ public enum GitRunner {
         // A submodule's own changes would run git with the submodule's settings: only its commit is compared.
         guard let out = run(off + ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal", "--ignore-submodules=dirty"],
                             in: repo, timeout: timeout), out.code == 0 else { return nil }
-        return GitStatus(porcelain: out.output)
+        var status = GitStatus(porcelain: out.output)
+        // Git names a new folder as a whole: which files in it are ignored takes a 2nd question, asked only then.
+        if !status.newFolders.isEmpty,
+           let left = run(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], in: repo, timeout: timeout),
+           left.code == 0 {
+            status.leaveOut(ignored: left.output)
+        }
+        return status
     }
 
     /// The `-c` settings that switch off every filter in `git config --name-only -z`'s answer. Nil when a name can't be

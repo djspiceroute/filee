@@ -68,6 +68,8 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
     /// The text changed: asks for its folders.
     func update(_ text: String) {
         guard editing else { return }
+        // A row chosen for the text before this one no longer counts: ↩ and ⇥ go by what is typed, however slow the folder.
+        table.deselectAll(nil)
         ask += 1
         let asked = ask
         let q = PathSuggest.query(text, current: current)

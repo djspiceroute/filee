@@ -58,8 +58,20 @@ final class PathBarTests: XCTestCase {
         let repo = try XCTUnwrap(GitRepository.find(from: dir + "/w"))
         XCTAssertEqual(repo.gitDirectory, dir + "/main/.git/worktrees/w")
         XCTAssertEqual(repo.readHead()?.name, "side")
+        XCTAssertEqual(repo.commonDirectory, repo.gitDirectory, "no commondir file")
+        try write("main/.git/worktrees/w/commondir", "../..\n")
+        XCTAssertEqual(repo.commonDirectory, dir + "/main/.git")
         try write("broken/.git", "gitdir: ../nowhere\n")
         XCTAssertNil(GitRepository.find(from: dir + "/broken"))
+    }
+
+    func testWhichChangesConcernTheStatus() {
+        for f in ["/r", "/r/src", "/r/.git", "/r/.git/refs", "/r/.git/refs/remotes/origin", "/r/.git/reftable", "/r/.github/refs"] {
+            XCTAssertTrue(GitRepository.concernsStatus(f, git: "/r/.git"), f)
+        }
+        for f in ["/r/.git/objects/ab", "/r/.git/logs", "/r/.git/logs/refs/heads", "/r/.git/refsx"] {
+            XCTAssertFalse(GitRepository.concernsStatus(f, git: "/r/.git"), f)
+        }
     }
 
     // MARK: Reading the status
@@ -108,6 +120,21 @@ final class PathBarTests: XCTestCase {
         let s = try XCTUnwrap(GitRunner.status(of: repo))
         XCTAssertEqual(s.changes, ["a.txt": .modified, "new.txt": .untracked])
         XCTAssertEqual(repo.readHead()?.name, "main")
+    }
+
+    /// Git names a new folder as a whole; the ignored files in it still get no tag.
+    func testIgnoredFilesInANewFolder() throws {
+        try XCTSkipIf(GitRunner.executable == nil, "no git here")
+        let r = dir + "/r"
+        try write("r/.gitignore", "*.log\nbuild/\n")
+        try git("init", "-b", "main", at: r)
+        try git("add", "-A", at: r)
+        try git("commit", "-m", "1", at: r)
+        for f in ["new/a.txt", "new/a.log", "new/build/out.txt", "new/deep/b.txt", "new/deep/b.log", "top.log"] { try write("r/" + f, "x") }
+        let s = try XCTUnwrap(GitRunner.status(of: try XCTUnwrap(GitRepository.find(from: r))))
+        XCTAssertEqual(s.changes, ["new": .untracked])
+        for f in ["new/a.txt", "new/deep", "new/deep/b.txt"] { XCTAssertEqual(s.mark(f, isFolder: f == "new/deep"), GitMark(.untracked), f) }
+        for f in ["new/a.log", "new/build", "new/build/out.txt", "new/deep/b.log", "top.log"] { XCTAssertNil(s.mark(f, isFolder: f == "new/build"), f) }
     }
 
     /// A repository can name commands for git to run. Looking at a folder must never run them.

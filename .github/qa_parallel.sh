@@ -1,5 +1,5 @@
 #!/bin/bash
-# CI's QA run: the suites given, 3 at a time on 1 Mac (each has its own home, fixtures and Filee; most of a suite is
+# CI's QA run: the suites given, 3 at a time on 1 Mac (each has its own home, fixtures, pasteboard and Filee; most of a suite is
 # waiting for the window to settle). budgets measures, so it runs alone first. Every suite runs, then the failures count.
 #   .github/qa_parallel.sh browse clash …      QA_JOBS=1 runs them one by one
 set -uo pipefail

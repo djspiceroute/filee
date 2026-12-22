@@ -346,6 +346,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.setAccessibilityLabel("Files")
         outline.delegate = self
         outline.headerView = sortHeader
+        // VoiceOver: a named group around the headings, which AppKit makes itself. Its class handles clicks, so it must say what it is.
+        sortHeader.setAccessibilityElement(true)
+        sortHeader.setAccessibilityLabel("Column headings")
         sortHeader.onShiftClick = { [weak self] key in
             guard let self, let model = self.model else { return }
             self.delegate?.fileView(sort: model.sort.shiftClicking(key))

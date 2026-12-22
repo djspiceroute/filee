@@ -83,6 +83,22 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
 
     var isRecording: Bool { recording != nil }
 
+    /// This window or one of its sheets has the keyboard. The menus act on the browser window behind it, so meanwhile
+    /// they are held to the commands about the app itself (`blocks`): ⌘⌫ on a sheet must not trash the files there.
+    static var hasKeyboard: Bool {
+        guard created, let window = shared.window, window.isVisible else { return false }
+        if QAHarness.isRunning { return qaHasKeyboard }
+        return NSApp.keyWindow === window || NSApp.keyWindow?.sheetParent === window
+    }
+
+    static func blocks(_ command: String) -> Bool {
+        guard hasKeyboard else { return false }
+        return shared.window?.attachedSheet != nil || command == "switchPane" || !AppDelegate.commandsWhileEditing.contains(command)
+    }
+
+    var canUndo: Bool { lastUndo != nil && window?.attachedSheet == nil }
+    func undoFromMenu() { if canUndo { performUndo() } }
+
     private init() {
         let win = KeyboardShortcutsWindow(
             contentRect: NSRect(origin: .zero, size: Self.defaultSize),
@@ -462,13 +478,11 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
             return true
         }
         if let reason = KeybindingRules.reserved(chord) {
-            setStatus(reason, error: true)
-            NSSound.beep()
+            refuse(reason)
             return true
         }
         if !KeybindingRules.usable(chord, defaults: CommandCatalog.defaultBindings) {
-            setStatus("Add ⌘ or ⌃, or use a function key: a plain key is for typing in the file list.", error: true)
-            NSSound.beep()
+            refuse("Add ⌘ or ⌃, or use a function key: a plain key is for typing in the file list.")
             return true
         }
         if target.old == [chord] {
@@ -477,47 +491,64 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
             return true
         }
 
-        // Custom actions first: their key wins in the key map, and it can't be taken here.
-        let allBindings = Keymap.shared.actionBindings + Keymap.shared.bindings
-        if let clash = KeybindingRules.clash(chord, bindings: allBindings, for: target.id, args: target.args) {
-            switch clash {
-            case .sequence(let seq):
-                setStatus("\(chord.symbols) starts \(seq.symbols) (\(displayTitle(of: seq))). It can't be used alone.", error: true)
-                NSSound.beep()
-                return true
-            case .command(let other):
-                if other.command.hasPrefix("action:") {
-                    let name = other.args ?? String(other.command.dropFirst(7))
-                    setStatus("\(chord.symbols) is used by “\(name)” (set in actions.json).", error: true)
-                    NSSound.beep()
-                    return true
-                }
-                stopRecording()
-                presentClashSheet(target: target, chord: chord, other: other)
-                return true
-            }
+        switch owner(of: chord, for: target) {
+        case .free:
+            stopRecording()
+            performReplace(old: target.old, with: chord, id: target.id, args: target.args, title: target.title)
+        case .fixed(let reason):
+            refuse(reason)
+        case .command(let other):
+            stopRecording()
+            presentClashSheet(target: target, chord: chord, other: other)
         }
-
-        stopRecording()
-        performReplace(old: target.old, with: chord, id: target.id, args: target.args, title: target.title)
         return true
     }
 
-    /// The menus act on the browser window behind this one: ⌘⌫ meant for a key here must not trash the files selected
-    /// there, nor ⌘Z undo a file copy. Only commands about the app itself get through; ⌘Z undoes the last change here.
+    private func refuse(_ reason: String) {
+        setStatus(reason, error: true)
+        NSSound.beep()
+    }
+
+    private enum Owner {
+        case free
+        /// Another command has it and can give it up.
+        case command(KeyBinding)
+        /// It can't be taken, and why.
+        case fixed(String)
+    }
+
+    /// Who has a key now, in the file as it is on disk: another app may have saved it a moment ago.
+    private func owner(of chord: KeyChord, for target: RecordingTarget) -> Owner {
+        AppDelegate.shared.reloadKeybindings()
+        // Custom actions first: their key wins in the key map, and it can't be taken here.
+        let all = Keymap.shared.actionBindings + Keymap.shared.bindings
+        switch KeybindingRules.clash(chord, bindings: all, for: target.id, args: target.args) {
+        case nil: return .free
+        case .sequence(let seq):
+            return .fixed("\(chord.symbols) starts \(seq.symbols) (\(displayTitle(of: seq))). It can't be used alone.")
+        case .command(let other) where other.command.hasPrefix("action:"):
+            return .fixed("\(chord.symbols) is used by “\(displayTitle(of: other))” (set in actions.json).")
+        case .command(let other): return .command(other)
+        }
+    }
+
+    /// Keys the menus would answer for the browser window behind this one (`blocks` stops the commands themselves): a
+    /// beep says they do nothing here, and ⌘Z undoes the last change in this window.
     func keepsFromMenus(_ event: NSEvent) -> Bool {
         guard let raw = Keymap.chord(from: event) else { return false }
         let chord = Keymap.normalise(raw)
+        // Edit > Undo and Redo keep their keys whatever keybindings.json says.
+        let isUndo = chord == KeybindingRules.menuKeys["undo"]
+        if isUndo || chord == KeybindingRules.menuKeys["redo"] {
+            if window?.firstResponder is NSTextView { return false }
+            if isUndo, canUndo { performUndo() } else { NSSound.beep() }
+            return true
+        }
         guard let b = Keymap.shared.bindings.last(where: { $0.chords == [chord] }) else { return false }
         if CommandCatalog.textCommands.contains(b.command), window?.firstResponder is NSTextView { return false }
-        if AppDelegate.commandsWhileEditing.contains(b.command) { return false }
-        if b.command == "undo", lastUndo != nil {
-            _ = performUndo()
-        } else if chord.cmd || chord.ctrl || chord.key.hasPrefix("f") && chord.key.count > 1 {
-            NSSound.beep()
-        } else {
-            return false
-        }
+        guard Self.blocks(b.command) else { return false }
+        guard chord.cmd || chord.ctrl || chord.key.hasPrefix("f") && chord.key.count > 1 else { return false }
+        NSSound.beep()
         return true
     }
 
@@ -569,7 +600,15 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
             guard let self else { return }
             self.pendingClash = nil
             if response == .alertFirstButtonReturn {
-                self.performReplace(old: target.old, with: chord, id: target.id, args: target.args, title: target.title)
+                // The file may have changed while the sheet was open: the answer was about `other` only.
+                switch self.owner(of: chord, for: target) {
+                case .command(let now) where now != other:
+                    // Once this sheet has gone.
+                    DispatchQueue.main.async { self.presentClashSheet(target: target, chord: chord, other: now) }
+                case .fixed(let reason): self.refuse(reason)
+                case .free, .command:
+                    self.performReplace(old: target.old, with: chord, id: target.id, args: target.args, title: target.title)
+                }
             } else {
                 self.setStatus("Cancelled. “\(otherTitle)” kept \(chord.symbols).")
             }
@@ -636,9 +675,13 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
     @discardableResult
     private func performReset(id: String, args: String?, title: String, defaultSummary: String) -> Bool {
         // Its default key may have gone to another command: say who gives it back.
+        AppDelegate.shared.reloadKeybindings()
         let defaults = CommandCatalog.defaultBindings.filter { $0.command == id && $0.args == args }.map(\.chords)
         let losers = Keymap.shared.bindings.filter { defaults.contains($0.chords) && !($0.command == id && $0.args == args) }
-        let note = losers.isEmpty ? "" : ", taken from " + losers.map { "“\(displayTitle(of: $0))”" }.joined(separator: " and ")
+        var note = losers.isEmpty ? "" : ", taken from " + losers.map { "“\(displayTitle(of: $0))”" }.joined(separator: " and ")
+        if let action = defaults.compactMap({ Keymap.shared.action(on: $0) }).first {
+            note += ", but “\(displayTitle(of: action))” (actions.json) uses \(action.symbols)"
+        }
         return applyFileEdit(successMessage: "\(title) is back to \(defaultSummary)\(note)") { text, defaults in
             try KeybindingEditor.reset(fileText: text, defaults: defaults, id: id, args: args)
         }
@@ -657,13 +700,17 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
         }
         guard let u = lastUndo else { return false }
         let url = AppDelegate.shared.config.keybindingsURL.resolvingSymlinksInPath()
-        let current = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        guard current == u.writtenText else {
+        guard (try? String(contentsOf: url, encoding: .utf8)) == u.writtenText else {
             lastUndo = nil
             setStatus("Can't undo: keybindings.json changed outside this window.", error: true)
             return false
         }
         AppDelegate.shared.config.write(u.previousText, to: url)
+        // Not saved: the change can still be undone once the folder can be written again.
+        guard (try? String(contentsOf: url, encoding: .utf8)) == u.previousText else {
+            refuse("keybindings.json couldn't be saved: nothing was undone")
+            return false
+        }
         lastUndo = nil
         AppDelegate.shared.reloadKeybindings()
         setStatus("Undid the last shortcut change.")
@@ -761,12 +808,15 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
                                                 toolTip: "The Edit menu's own key, for text too: it can't be changed", onClick: {})
                     }
                     let isRec = recording == RecordingTarget(id: cmd.id, args: cmd.args, title: cmd.title, old: b.chords)
+                    // A custom action on the same key wins: this one does nothing until either moves.
+                    let action = Keymap.shared.action(on: b.chords).map { "“\(displayTitle(of: $0))” in actions.json uses this key" }
                     return KeyCapDescriptor(
                         title: isRec ? "Type a key…" : b.symbols,
-                        muted: false,
+                        muted: action != nil && !isRec,
                         isRecording: isRec,
                         accessibilityLabel: "Key for \(cmd.title)",
-                        accessibilityValue: isRec ? "Type a key…" : b.symbols,
+                        accessibilityValue: isRec ? "Type a key…" : b.symbols + (action.map { ", " + $0 } ?? ""),
+                        toolTip: action,
                         onClick: { [weak self] in
                             self?.startRecording(RecordingTarget(id: cmd.id, args: cmd.args, title: cmd.title, old: b.chords))
                         }
@@ -935,13 +985,31 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
         return true
     }
 
-    /// As NSApplication does: key equivalents first, then the first responder. True when the menus never see the key.
-    @discardableResult
-    func qaSendKey(_ event: NSEvent) -> Bool {
-        guard let window else { return false }
-        if window.performKeyEquivalent(with: event) { return true }
-        window.sendEvent(event)
-        return false
+    /// QA's window never has the real keyboard: set while a test key is on its way.
+    private static var qaHasKeyboard = false
+
+    /// The way FileeApplication sends a key, to the sheet when one is open: the key map, the window, the menu bar, then the
+    /// view with the keyboard. Says which of them took it.
+    func qaSendKey(_ event: NSEvent) -> String {
+        guard let window else { return "" }
+        let target = window.attachedSheet ?? window
+        Self.qaHasKeyboard = true
+        defer { Self.qaHasKeyboard = false }
+        if Keymap.shared.handle(event, in: target) { return "keymap" }
+        if target.performKeyEquivalent(with: event) { return "window" }
+        if NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return "menu" }
+        target.sendEvent(event)
+        return "view"
+    }
+
+    /// A click on a command's key, on the button itself.
+    func qaClickKey(id: String, args: String? = nil, index: Int) -> Bool {
+        guard let i = rows.firstIndex(where: { if case .command(let c) = $0 { return c.id == id && c.args == args } else { return false } }) else { return false }
+        table.scrollRowToVisible(i)
+        guard let cell = table.view(atColumn: 0, row: i, makeIfNecessary: true) as? ShortcutCommandCell,
+              cell.keyCaps.indices.contains(index) else { return false }
+        cell.keyCaps[index].performClick(nil)
+        return true
     }
 
     /// The keyboard in the list, on a command's row.
@@ -999,8 +1067,14 @@ private final class KeyboardShortcutsWindow: FileeWindow {
             performClose(nil)
             return true
         }
+        // ↩ before the menus, where it is Open.
+        if Self.isReturn(event), owner.recordSelectedRow() { return true }
         if super.performKeyEquivalent(with: event) { return true }
         return owner.keepsFromMenus(event)
+    }
+
+    private static func isReturn(_ event: NSEvent) -> Bool {
+        event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty && [36, 76].contains(event.keyCode)
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -1016,7 +1090,7 @@ private final class KeyboardShortcutsWindow: FileeWindow {
                     if !owner.clearSearch() { performClose(nil) }
                     return
                 }
-                if flags.subtracting(.numericPad).isEmpty, [36, 76].contains(event.keyCode), owner.recordSelectedRow() { return }
+                if Self.isReturn(event), owner.recordSelectedRow() { return }
             } else if owner.isRecording && (event.type == .leftMouseDown || event.type == .rightMouseDown || event.type == .otherMouseDown) {
                 owner.handleMouseDown(in: self, at: event.locationInWindow)
             }
@@ -1087,6 +1161,7 @@ private final class ShortcutCommandCell: NSTableCellView {
     private let titleLabel = label("", size: .body, color: Theme.fg)
     private let rightStack = NSStackView()
     private var resetAction: (() -> Void)?
+    var keyCaps: [KeyCapButton] { rightStack.arrangedSubviews.compactMap { $0 as? KeyCapButton } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)

@@ -3162,8 +3162,14 @@ def suites(fx: dict) -> dict:
 def shortcuts_suite(fx: dict) -> list:
     """Keyboard Shortcuts window (Help > Keyboard Shortcuts, ⌘/): search, record, clash confirmation, remove,
     back to default, Undo, Restore Defaults, comments kept, disk reload, and Light/Dark screenshots."""
-    A = fx["A"]
+    A, B = fx["A"], fx["B"]
     comment = "// keep this hand-written comment"
+    no_undo = '[\n  { "key": "cmd+z", "command": "-undo" }\n]\n'
+    trash_on_free_key = '[\n  { "key": "alt+cmd+y", "command": "trash" }\n]\n'
+    # ⌃⌘M is the custom action "Mark done" in actions.json: it wins over a command there.
+    shadowed = '[\n  { "key": "cmd+r", "command": "-rename" },\n  { "key": "ctrl+cmd+m", "command": "rename" }\n]\n'
+    detailed = ('[\n  {\n    // why this key\n    "key": "alt+cmd+y",\n    "command": "go",\n'
+                '    "args": { "path": "~/Work", "note": "mine" },\n    "when": "always"\n  }\n]\n')
     seeded = f"{comment}\n[\n]\n"
     disk_edit = "// disk comment\n[\n  { \"key\": \"alt+cmd+z\", \"command\": \"reload\" }\n]\n"
     return [
@@ -3183,10 +3189,15 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsList", "label": "search by key text", "text": "cmd+r", "countAtLeast": 3,
          "id": "rename", "keys": ["⌘R"]},
         {"op": "shortcutsList", "label": "clear search shows all rows", "text": "", "countAtLeast": 50},
-        {"op": "shortcutsRecord", "label": "change Rename to a free key (alt+cmd+k)", "id": "rename", "index": 0,
+        {"op": "shortcutsRecord", "label": "a click on Rename's key, then a free key (alt+cmd+k)", "id": "rename", "index": 0, "click": True,
          "keys": "alt+cmd+k", "recording": False, "statusContains": "Rename… is now ⌥⌘K"},
         {"op": "shortcutsList", "label": "Rename row shows new key and File menu updated", "id": "rename", "keys": ["⌥⌘K"],
          "menuPath": ["File", "Rename…"], "menuKey": "alt+cmd+k"},
+        {"op": "shortcutsRecord", "label": "Move to Trash on another key", "id": "trash", "index": 0, "click": True,
+         "keys": "ctrl+cmd+y", "recording": False, "statusContains": "⌃⌘Y"},
+        {"op": "expect", "label": "the Trash button's tooltip follows", "barTips": {"trash": "(⌃⌘Y)"}},
+        {"op": "shortcutsUndo", "label": "Undo gives Trash its key back"},
+        {"op": "expect", "label": "and its tooltip", "barTips": {"trash": "(⌘⌫)"}},
         {"op": "shortcutsFile", "label": "hand-written comment preserved", "contains": [comment, "alt+cmd+k"]},
         {"op": "shortcutsClose"},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
@@ -3210,11 +3221,19 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsRecord", "label": "⌘⌫ on a row never reaches Move to Trash", "row": "rename", "keys": "cmd+backspace",
          "handled": True, "recording": False},
         {"op": "shortcutsRecord", "label": "F5 never reaches Copy to Other Pane", "row": "rename", "keys": "f5", "handled": True},
+        {"op": "shortcutsRecord", "label": "⌃⌘M never runs the custom action", "row": "rename", "keys": "ctrl+cmd+m"},
         {"op": "shortcutsRecord", "label": "Enter on a row records its key", "row": "rename", "keys": "enter", "recording": True},
         {"op": "shortcutsRecord", "keys": "escape", "recording": False},
-        {"op": "expect", "label": "the files behind are untouched", "exists": [A + "/alpha.txt"]},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "the files behind are untouched", "exists": [A + "/alpha.txt"],
+         "missing": [B + "/alpha.txt", A + "/alpha.txt.done"]},
         {"op": "shortcutsRecord", "label": "clash with Reload shows sheet", "id": "rename", "index": 0,
          "keys": "shift+cmd+r", "clash": True, "clashContains": "Reload"},
+        {"op": "shortcutsRecord", "label": "⌘⌫ on the clash sheet", "keys": "cmd+backspace", "clash": True},
+        {"op": "shortcutsRecord", "label": "F5 on the clash sheet", "keys": "f5", "clash": True},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "the sheet lets no key through to the files", "exists": [A + "/alpha.txt"],
+         "missing": [B + "/alpha.txt"]},
         {"op": "shortcutsClash", "useHere": False, "label": "cancel clash keeps both keys"},
         {"op": "shortcutsList", "id": "rename", "keys": ["⌥⌘K"]},
         {"op": "shortcutsList", "id": "reload", "keys": ["⇧⌘R"]},
@@ -3232,6 +3251,37 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsList", "id": "rename", "keys": ["⌘R"]},
         {"op": "shortcutsList", "id": "reload", "keys": ["⇧⌘R"]},
         {"op": "shortcutsFile", "label": "comment still kept after Restore Defaults", "contains": [comment]},
+        {"op": "shortcutsFile", "write": disk_edit, "contains": ["// disk comment"]},
+        {"op": "shortcutsFile", "write": "[\n]\n"},
+        {"op": "shortcutsRecord", "label": "a clash, and then the key's owner changes on disk", "id": "rename", "index": 0,
+         "keys": "shift+cmd+r", "clash": True, "clashContains": "Reload"},
+        {"op": "shortcutsFile", "write": trash_on_free_key.replace("alt+cmd+y", "shift+cmd+r")},
+        {"op": "shortcutsClash", "useHere": True, "label": "Use Here asks again about the new owner", "clash": True,
+         "clashContains": "Move to Trash"},
+        {"op": "shortcutsClash", "useHere": False, "clash": False},
+        {"op": "shortcutsFile", "label": "the new owner's entry is kept", "contains": ['"shift+cmd+r", "command": "trash"']},
+        {"op": "shortcutsFile", "write": detailed},
+        {"op": "shortcutsRecord", "label": "another key for a detailed entry", "id": "go", "args": "~/Work", "index": 0,
+         "keys": "alt+cmd+u", "recording": False},
+        {"op": "shortcutsFile", "label": "its comment, args and other fields stay",
+         "contains": ["// why this key", '"key": "alt+cmd+u"', '"note": "mine"', '"when": "always"'], "lacks": ["alt+cmd+y"]},
+        {"op": "shortcutsUndo", "label": "an Undo that can't be saved says so and stays available", "locked": True},
+        {"op": "shortcutsList", "statusContains": "nothing was undone", "canUndo": True},
+        {"op": "shortcutsUndo", "label": "then it works"},
+        {"op": "shortcutsFile", "label": "the old key is back", "contains": ["alt+cmd+y"], "lacks": ["alt+cmd+u"]},
+        {"op": "shortcutsFile", "write": shadowed},
+        {"op": "shortcutsList", "label": "a key a custom action has isn't shown in the menu", "text": "rename",
+         "menuPath": ["File", "Rename…"], "menuKey": "", "screenshot": "shortcuts-shadowed"},
+        {"op": "shortcutsClose"},
+        {"op": "shortcutsFile", "write": no_undo},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "command", "id": "copyToOther"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a copy to undo", "exists": [B + "/beta.md"]},
+        {"op": "shortcutsOpen"},
+        {"op": "shortcutsRecord", "label": "⌘Z in this window, without an Undo binding", "row": "rename", "keys": "cmd+z", "handled": True},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "the last file operation isn't undone", "exists": [B + "/beta.md"]},
         {"op": "shortcutsFile", "write": disk_edit, "contains": ["// disk comment"]},
         {"op": "shortcutsList", "text": "zzqxj", "label": "nothing found says so", "count": 0, "statusContains": "No command"},
         {"op": "shortcutsList", "text": "", "label": "the whole list", "screenshot": "shortcuts-full"},

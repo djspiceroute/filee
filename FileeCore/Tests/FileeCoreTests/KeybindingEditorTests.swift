@@ -248,6 +248,47 @@ final class KeybindingEditorTests: XCTestCase {
         }
     }
 
+    /// The entry itself gets the new key: its comments, `when` and whole `args` stay.
+    func testChangingAKeyKeepsTheRestOfTheEntry() throws {
+        let entry = { (key: String) in
+            "[\n  {\n    // \"key\": why\n    \"args\": { \"key\": \"no\", \"path\": \"~/Work\" },\n    \"key\": /* old */ \"\(key)\",\n"
+                + "    \"command\": \"go\", \"when\": 17\n  }, // after\n]\n"
+        }
+        let changed = try KeybindingEditor.replace(fileText: entry("alt+cmd+k"), defaults: defaults, old: [KeyChord("alt+cmd+k")!],
+                                                   with: KeyChord("alt+cmd+u")!, id: "go", args: "~/Work")
+        XCTAssertEqual(changed, entry("alt+cmd+u"))
+        // Back on a default key too: the entry says more than the key.
+        let home = "[{ \"key\": \"alt+cmd+k\", \"command\": \"go\", \"args\": \"~\", \"when\": 1 }]"
+        XCTAssertEqual(try KeybindingEditor.replace(fileText: home, defaults: defaults, old: [KeyChord("alt+cmd+k")!],
+                                                    with: KeyChord("cmd+h")!, id: "go", args: "~"),
+                       home.replacingOccurrences(of: "alt+cmd+k", with: "cmd+h"))
+    }
+
+    func testRemovedEntryLeavesItsComments() throws {
+        let cases: [(String, String)] = [
+            ("[\r\n  {\r\n    // why\r\n    \"key\": \"cmd+e\", /* b */\r\n    \"command\": \"rename\"\r\n  }\r\n]\r\n",
+             "[\r\n  // why\r\n  /* b */\r\n]\r\n"),
+            // Not in front of what follows on the line.
+            ("[{ // why\n \"key\": \"cmd+e\", \"command\": \"rename\" }, { \"key\": \"alt+cmd+k\", \"command\": \"x//y\" }]",
+             "[// why\n { \"key\": \"alt+cmd+k\", \"command\": \"x//y\" }]"),
+            ("[{ \"key\": \"cmd+e\", \"command\": \"rename\" // why\n}]", "[// why\n]"),
+        ]
+        for (before, after) in cases {
+            XCTAssertEqual(try KeybindingEditor.remove(fileText: before, defaults: defaults, chords: [KeyChord("cmd+e")!], id: "rename"), after)
+            XCTAssertTrue(KeybindingEditor.isValidArray(after))
+        }
+    }
+
+    func testTooltipNamesTheKeyAsItIs() {
+        let tip = KeybindingRules.tip
+        XCTAssertEqual(tip("New Tab (⌘T)", ["⌘T", "⌃T"], "⌃T"), "New Tab (⌘T)", "still works")
+        XCTAssertEqual(tip("Back (⌘[). Right-click for the history", ["⌥⌘B"], "⌥⌘B"), "Back (⌥⌘B). Right-click for the history")
+        XCTAssertEqual(tip("Copy to a folder… (F5)", [], nil), "Copy to a folder…")
+        XCTAssertEqual(tip("Quick Look (Space)", ["⌘Y"], "⌘Y"), "Quick Look (⌘Y)")
+        XCTAssertEqual(tip("Drop files here (⌥ copies)", [], nil), "Drop files here (⌥ copies)")
+        XCTAssertEqual(tip("Dual pane (⌘1, ⌘2)", [], nil), "Dual pane (⌘1, ⌘2)")
+    }
+
     /// A key that starts with a combining accent joins the quote before it into 1 Character.
     func testScannerReadsBytesNotCharacters() throws {
         let file = "[\n  { \"key\": \"cmd+e\", \"command\": \"go\", \"args\": \"\u{301}]}\" }\n]\n"

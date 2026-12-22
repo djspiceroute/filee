@@ -282,8 +282,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged),
                                                name: NSColor.systemColorsDidChangeNotification, object: nil)
         statusBar.themeButton.target = self
+        KeyTips.set(statusBar.themeButton, "Switch light or dark theme (⌃⌘L)", "toggleTheme")
         statusBar.cutCancel.target = self
-        statusBar.left.toolTip = "Click for Get Info (⌘I)"
+        KeyTips.set(statusBar.left, "Click for Get Info (⌘I)", "info")
         statusBar.onClickSelection = { [weak self] in _ = self?.perform("info") }
         var t = Profile.now
         sidebar = SidebarController(window: self)
@@ -1367,8 +1368,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let here = activePane.targetFolder, there = otherPane.targetFolder
         func name(_ p: String) -> String { p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine }
         topBar.setTip("pasteHere", "Paste into “\(name(here))” (⌘F)")
-        topBar.setTip("copyToOther", dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)")
-        topBar.setTip("moveToOther", dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)")
+        topBar.setTip("copyToOther", Keymap.shared.tip(dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)", "copyToOther"))
+        topBar.setTip("moveToOther", Keymap.shared.tip(dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)", "moveToOther"))
         let types = activePane.folderModel.types
         topBar.setMenuTitle("typeMenu", types == .all ? "Type" : types.title, highlighted: types != .all)
         topBar.setTip("newMenu", "New folder or file in “\(name(here))”")

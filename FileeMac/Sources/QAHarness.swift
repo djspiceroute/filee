@@ -2569,13 +2569,17 @@ final class QAHarness {
         case "shortcutsRecord":
             let ks = KeyboardShortcutsWindowController.shared
             var started = true
+            var route = ""
             if let id = step["id"] as? String {
-                started = ks.qaStartRecording(id: id, args: step["args"] as? String, index: step["index"] as? Int)
+                started = step["click"] as? Bool == true
+                    ? ks.qaClickKey(id: id, args: step["args"] as? String, index: step["index"] as? Int ?? 0)
+                    : ks.qaStartRecording(id: id, args: step["args"] as? String, index: step["index"] as? Int)
             }
             if let spec = step["keys"] as? String, let win = ks.qaWindow, let ev = keyEvent(spec, window: win) {
                 if let row = step["row"] as? String { started = started && ks.qaSelect(id: row) }
-                let handled = ks.qaSendKey(ev)
-                if let want = step["handled"] as? Bool { started = started && handled == want }
+                route = ks.qaSendKey(ev)
+                // True when neither the key map nor the menus saw the key.
+                if let want = step["handled"] as? Bool { started = started && (route == "window") == want }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 var ok = started
@@ -2590,16 +2594,18 @@ final class QAHarness {
                 if let name = step["screenshot"] as? String {
                     self.screenshot(name, of: ks.qaWindow?.contentView, background: .windowBackgroundColor)
                 }
-                self.record(step, ok: ok, ["recording": ks.isRecording, "status": ks.qaStatus,
+                self.record(step, ok: ok, ["recording": ks.isRecording, "status": ks.qaStatus, "route": route,
                                            "clash": ks.qaClashMessage ?? "", "keys": keys])
                 done()
             }
 
         case "shortcutsClash":
             let ks = KeyboardShortcutsWindowController.shared
-            let ok = ks.qaAnswerClash(useHere: step["useHere"] as? Bool ?? false)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+            var ok = ks.qaAnswerClash(useHere: step["useHere"] as? Bool ?? false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if let want = step["clashContains"] as? String { ok = ok && (ks.qaClashMessage ?? "").contains(want) }
+                if let want = step["clash"] as? Bool { ok = ok && (ks.qaClashMessage != nil) == want }
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo, "clash": ks.qaClashMessage ?? ""])
                 done()
             }
 
@@ -2621,7 +2627,13 @@ final class QAHarness {
 
         case "shortcutsUndo":
             let ks = KeyboardShortcutsWindowController.shared
-            let ok = ks.qaUndo()
+            // "locked": the config folder can't be written meanwhile, so the undo must fail and stay available.
+            let folder = AppDelegate.shared.config.keybindingsURL.resolvingSymlinksInPath().deletingLastPathComponent().path
+            let locked = step["locked"] as? Bool ?? false
+            if locked { chmod(folder, 0o500) }
+            let undone = ks.qaUndo()
+            if locked { chmod(folder, 0o700) }
+            let ok = undone != locked && ks.qaCanUndo == locked
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
                 done()

@@ -254,6 +254,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func keysChanged() {
         refreshMenuKeys()
+        KeyTips.refresh()
+        for w in windows {
+            w.topBar.keysChanged()
+            w.refreshCommandBar()
+        }
         if KeyboardShortcutsWindowController.created { KeyboardShortcutsWindowController.shared.refreshIfVisible() }
     }
 
@@ -951,6 +956,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.title = (isUndo ? m?.undoMenuItemTitle : m?.redoMenuItemTitle) ?? (isUndo ? "Undo" : "Redo")
                 return (isUndo ? m?.canUndo : m?.canRedo) ?? false
             }
+            // In Keyboard Shortcuts, Undo is that window's: never the last file operation behind it.
+            if KeyboardShortcutsWindowController.hasKeyboard {
+                item.title = isUndo ? "Undo Shortcut Change" : "Redo"
+                return isUndo && KeyboardShortcutsWindowController.shared.canUndo
+            }
             // "Undo Create 3 Items": the step it reverts, as Finder says "Undo Copy". Redo stays plain: its record holds
             // the undo's inverse ("Move to Trash" for an undone copy), not the step it brings back.
             let stack = OperationCenter.shared.undoStack
@@ -983,6 +993,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
         }
+        if KeyboardShortcutsWindowController.blocks(info[0]) { return false }
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
@@ -1005,6 +1016,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !text.tryToPerform(Selector(("undo:")), with: sender) { text.undoManager?.undo() }
             return
         }
+        if KeyboardShortcutsWindowController.hasKeyboard {
+            KeyboardShortcutsWindowController.shared.undoFromMenu()
+            return
+        }
         activeWindow?.perform("undo")
     }
 
@@ -1014,11 +1029,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !text.tryToPerform(Selector(("redo:")), with: sender) { text.undoManager?.redo() }
             return
         }
+        if KeyboardShortcutsWindowController.hasKeyboard { return }
         activeWindow?.perform("redo")
     }
 
     @objc func menuCommand(_ sender: NSMenuItem) {
-        guard let info = sender.representedObject as? [String], let w = activeWindow else { return }
+        guard let info = sender.representedObject as? [String], let w = activeWindow,
+              !KeyboardShortcutsWindowController.blocks(info[0]) else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
     }
 }

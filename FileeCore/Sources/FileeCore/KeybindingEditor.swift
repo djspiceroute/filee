@@ -38,9 +38,11 @@ public enum KeybindingEditor {
         var text = base
         let elements = try scanTopLevelArray(text).elements
 
-        // Decide which existing entries to remove (positive entries of newChords for any command,
-        // negative entries of "-id" for newChords, and positive entries of (id, args) for old).
+        // Which entries go (any command's on newChords, and "-id" for them), and which get the new key in place (this
+        // command's on old, so their comments, `when` and whole `args` stay).
+        let backToDefault = defaults.contains(KeyBinding(chords: newChords, command: id, args: args))
         var removeIndices: [Int] = []
+        var changeIndices = Set<Int>()
         for (index, el) in elements.enumerated() {
             guard let obj = el.object,
                   let keyStr = obj["key"] as? String,
@@ -52,12 +54,16 @@ public enum KeybindingEditor {
                     removeIndices.append(index)
                 }
             } else if let old, chords == old, cmd == id, entryArgs == args {
-                removeIndices.append(index)
+                // Back on its default key, an entry that says nothing else has no reason to stay.
+                if backToDefault, isPlain(obj) { removeIndices.append(index) } else { changeIndices.insert(index) }
             }
         }
 
-        for index in removeIndices.sorted(by: >) {
-            text = try removeElement(at: index, in: text)
+        // From the last to the first, so the indices stay right.
+        for index in (removeIndices + changeIndices).sorted(by: >) {
+            text = changeIndices.contains(index)
+                ? try changeKey(at: index, to: chordString(newChords), in: text)
+                : try removeElement(at: index, in: text)
         }
 
         // Check whether adding "-id" for old or adding positive entry for newChords is needed.
@@ -339,14 +345,91 @@ public enum KeybindingEditor {
         }
     }
 
+    /// Only what this editor writes itself: a key, a command and plain-text args.
+    private static func isPlain(_ object: [String: Any]) -> Bool {
+        Set(object.keys).isSubset(of: ["key", "command", "args"]) && (object["args"] == nil || object["args"] is String)
+    }
+
+    /// Where the value of the entry's own "key" stands, quotes included (not one inside `args`).
+    private static func keyValueRange(_ b: [UInt8], in range: Range<Int>) -> Range<Int>? {
+        let quote = UInt8(ascii: "\"")
+        func stringEnd(_ start: Int) -> Int {
+            var i = start + 1
+            while i < range.upperBound, b[i] != quote { i += b[i] == UInt8(ascii: "\\") ? 2 : 1 }
+            return min(i + 1, range.upperBound)
+        }
+        var found: Range<Int>?
+        var depth = 0
+        var i = range.lowerBound
+        while i < range.upperBound {
+            if let end = commentEnd(b, i) { i = end; continue }
+            switch b[i] {
+            case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+            case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
+            case quote:
+                let end = stringEnd(i)
+                let next = skipBlanksAndComments(b, end)
+                if depth == 1, next < range.upperBound, b[next] == UInt8(ascii: ":"), b[i..<end].elementsEqual("\"key\"".utf8) {
+                    let value = skipBlanksAndComments(b, next + 1)
+                    guard value < range.upperBound, b[value] == quote else { return nil }
+                    found = value..<stringEnd(value)
+                    i = stringEnd(value)
+                } else {
+                    i = end
+                }
+                continue
+            default: break
+            }
+            i += 1
+        }
+        return found
+    }
+
+    /// The comments in a range, without their line breaks.
+    private static func comments(_ b: [UInt8], in range: Range<Int>) -> [[UInt8]] {
+        var out: [[UInt8]] = []
+        var i = range.lowerBound
+        while i < range.upperBound {
+            if let end = commentEnd(b, i) {
+                var c = Array(b[i..<min(end, range.upperBound)])
+                while c.last == 0x0D { c.removeLast() }
+                out.append(c)
+                i = end
+            } else if b[i] == UInt8(ascii: "\"") {
+                i += 1
+                while i < range.upperBound, b[i] != UInt8(ascii: "\"") { i += b[i] == UInt8(ascii: "\\") ? 2 : 1 }
+                i += 1
+            } else {
+                i += 1
+            }
+        }
+        return out
+    }
+
+    private static func usesCRLF(_ b: [UInt8]) -> Bool {
+        b.firstIndex(of: 0x0A).map { $0 > 0 && b[$0 - 1] == 0x0D } ?? false
+    }
+
     // MARK: Text edits
 
-    /// Takes 1 element out with its comma, and its line when nothing else is left on it. Comments stay.
+    /// Writes another key into an entry and leaves the rest of it as it is.
+    private static func changeKey(at index: Int, to key: String, in text: String) throws -> String {
+        let el = try scanTopLevelArray(text).elements[index]
+        var b = Array(text.utf8)
+        guard let value = keyValueRange(b, in: el.range) else {
+            throw KeybindingEditorError.verificationFailed("The entry's key wasn't found.")
+        }
+        b.replaceSubrange(value, with: Array("\"\(jsonEscape(key))\"".utf8))
+        return String(decoding: b, as: UTF8.self)
+    }
+
+    /// Takes 1 element out with its comma, and its line when nothing else is left on it. Comments stay, its own too.
     private static func removeElement(at index: Int, in text: String) throws -> String {
         let elements = try scanTopLevelArray(text).elements
         let el = elements[index]
         var b = Array(text.utf8)
         var at = el.range.lowerBound
+        let kept = comments(b, in: el.range)
         // From the end of the text to its start, so the offsets stay right.
         if let comma = el.comma {
             if el.commaIsNext {
@@ -364,6 +447,17 @@ public enum KeybindingEditor {
             }
         }
         let lineStart = b[..<at].lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
+        if !kept.isEmpty {
+            // Each on its own line, where the entry stood.
+            let eol = Array((usesCRLF(b) ? "\r\n" : "\n").utf8)
+            let indent = Array(b[lineStart..<at].prefix { $0 == 0x20 || $0 == 0x09 })
+            var insert = Array(kept.joined(separator: eol + indent))
+            let rest = b[at...].prefix { $0 != 0x0A }
+            // What follows on the line (another entry, the bracket) must not end up inside a // comment.
+            if !rest.allSatisfy(isBlank) { insert += eol + indent }
+            b.insert(contentsOf: insert, at: at)
+            return String(decoding: b, as: UTF8.self)
+        }
         let lineEnd = b[at...].firstIndex(of: 0x0A).map { $0 + 1 } ?? b.count
         if b[lineStart..<lineEnd].allSatisfy(isBlank) { b.removeSubrange(lineStart..<lineEnd) }
         return String(decoding: b, as: UTF8.self)
@@ -373,8 +467,7 @@ public enum KeybindingEditor {
     private static func appendElement(_ entry: String, to text: String) throws -> String {
         let scanned = try scanTopLevelArray(text)
         var b = Array(text.utf8)
-        let crlf = b.firstIndex(of: 0x0A).map { $0 > 0 && b[$0 - 1] == 0x0D } ?? false
-        let eol = crlf ? "\r\n" : "\n"
+        let eol = usesCRLF(b) ? "\r\n" : "\n"
         let close = scanned.closeBracket
         let lineStart = b[..<close].lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
         if b[lineStart..<close].allSatisfy(isBlank) {
@@ -428,6 +521,14 @@ public enum KeybindingRules {
         // Keys without a name here (F16, Help) arrive as private characters no file should hold.
         guard let c = chord.key.unicodeScalars.first, c.value >= 0x20, !(0xE000...0xF8FF).contains(c.value) else { return false }
         return chord.cmd || chord.ctrl || functionKeys.contains(chord.key) || defaults.contains { $0.chords == [chord] }
+    }
+
+    /// A tooltip's key, "New Tab (⌘T)", as the key map has it: `bound` holds the command's keys, `shown` the one to name.
+    /// The words stay as written while their key still works; without any key the brackets go.
+    public static func tip(_ text: String, bound: [String], shown: String?) -> String {
+        guard let r = text.range(of: #" \((?:[⌃⌥⇧⌘]+[^⌃⌥⇧⌘ )]+|F[0-9]+|Space)\)"#, options: .regularExpression) else { return text }
+        if bound.contains(String(text[r].dropFirst(2).dropLast())) { return text }
+        return text.replacingCharacters(in: r, with: shown.map { " (\($0))" } ?? "")
     }
 
     /// Detects whether `chord` clashes with an existing binding or starts a multi-chord sequence.

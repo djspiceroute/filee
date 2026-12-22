@@ -310,12 +310,22 @@ final class Keymap {
 
     /// The key menus and the palette show: one the person chose before a default (Get Info has 2 of those).
     func binding(for command: String, args: String? = nil) -> KeyBinding? {
+        let bindings = self.bindings.filter { action(on: $0.chords) == nil }
         if let own = bindings.last(where: { $0.command == command && $0.args == args && !defaults.contains($0.chords) }) { return own }
-        return defaultFirst(command, args)
+        return bindings.first { $0.command == command && $0.args == args } ?? bindings.first { $0.command == command && args == nil }
     }
 
-    private func defaultFirst(_ command: String, _ args: String?) -> KeyBinding? {
-        bindings.first { $0.command == command && $0.args == args } ?? bindings.first { $0.command == command && args == nil }
+    /// The custom action (actions.json) on these keys: `handle` runs it before any command there.
+    func action(on chords: [KeyChord]) -> KeyBinding? {
+        actionBindings.last { $0.chords == chords }
+    }
+
+    /// A tooltip that names its command's key, with the key as it is now.
+    func tip(_ text: String, _ command: String) -> String {
+        // The Edit menu's own keys (⌘D and ⌘F are its App Shortcuts) aren't in the key map and never change.
+        if bindings.isEmpty || ["copy", "cut", "pasteHere", "undo", "redo"].contains(command) { return text }
+        let bound = bindings.filter { $0.command == command && action(on: $0.chords) == nil }.map(\.symbols)
+        return KeybindingRules.tip(text, bound: bound, shown: binding(for: command)?.symbols)
     }
 
     static func chord(from event: NSEvent) -> KeyChord? {
@@ -370,9 +380,9 @@ final class Keymap {
     }
 
     /// True when the key press ran a command or started a chord.
-    func handle(_ event: NSEvent) -> Bool {
+    func handle(_ event: NSEvent, in target: NSWindow? = nil) -> Bool {
         guard event.type == .keyDown,
-              let window = NSApp.keyWindow ?? Self.qaWindow,
+              let window = target ?? NSApp.keyWindow ?? Self.qaWindow,
               let wc = window.windowController as? BrowserWindowController,
               window.attachedSheet == nil,
               let raw = Self.chord(from: event) else { return false }
@@ -411,6 +421,35 @@ final class Keymap {
             return true
         }
         return false
+    }
+}
+
+/// Tooltips that name a key ("New Tab (⌘T)") and follow it when it changes. Views are held weakly.
+enum KeyTips {
+    private final class Tip: NSObject {
+        let text: String
+        let command: String
+        init(_ text: String, _ command: String) { self.text = text; self.command = command }
+    }
+
+    private static let views = NSMapTable<NSView, Tip>.weakToStrongObjects()
+
+    static func set(_ view: NSView, _ text: String, _ command: String) {
+        views.setObject(Tip(text, command), forKey: view)
+        show(view, Tip(text, command))
+    }
+
+    static func refresh() {
+        for case let view as NSView in views.keyEnumerator().allObjects {
+            if let tip = views.object(forKey: view) { show(view, tip) }
+        }
+    }
+
+    private static func show(_ view: NSView, _ tip: Tip) {
+        let old = view.toolTip
+        view.toolTip = Keymap.shared.tip(tip.text, tip.command)
+        // Icon buttons say their tooltip to VoiceOver too.
+        if let old, view.accessibilityLabel() == old { view.setAccessibilityLabel(view.toolTip) }
     }
 }
 

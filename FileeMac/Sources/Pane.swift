@@ -62,6 +62,7 @@ final class TabStrip: FlippedView {
         clip.clipsToBounds = true
         addSubview(clip)
         plus.target = self
+        KeyTips.set(plus, "New Tab (⌘T)", "newTab")
         addSubview(plus)
         overflow.target = self
         // Respond on press, as a pop-up button does: the menu opens on mouse down.
@@ -306,7 +307,7 @@ final class TabButton: NSButton {
             b.isBordered = false
             b.bezelStyle = .regularSquare
             b.contentTintColor = Theme.muted
-            b.toolTip = "Close Tab (⌘W)"
+            KeyTips.set(b, "Close Tab (⌘W)", "closeTab")
             b.target = self
             b.action = #selector(closeClicked)
             addSubview(b)
@@ -543,7 +544,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             m.identifier = NSUserInterfaceItemIdentifier(back ? "back" : "forward")
             m.delegate = self
             b.menu = m
-            b.toolTip = (back ? "Back (⌘[)" : "Forward (⌘])") + "\nRight-click: the history"
+            KeyTips.set(b, (back ? "Back (⌘[)" : "Forward (⌘])") + "\nRight-click: the history", back ? "back" : "forward")
         }
         forwardButton.target = self
         forwardButton.action = #selector(clickForward)

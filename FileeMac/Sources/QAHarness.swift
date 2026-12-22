@@ -1781,6 +1781,13 @@ final class QAHarness {
             record(step, ok: ok, ["action": title])
             done()
 
+        case "previewFold":
+            // A click on the preview's Technical details row.
+            let was = wc.qaPreviewTechnical
+            wc.qaClickPreviewFold()
+            record(step, ok: wc.qaPreviewTechnical != was, ["open": wc.qaPreviewTechnical])
+            done()
+
         case "previewRemake":
             // The preview made while AppKit draws in the other theme: Filee Light on a Dark Mac, whatever this Mac uses.
             let other: NSAppearance.Name = AppDelegate.shared.isDark ? .aqua : .darkAqua
@@ -2652,6 +2659,24 @@ final class QAHarness {
             }
             ok = ok && numberEnds.count <= 1 && unitStarts.count <= 1
         }
+        if let v = step["cellText"] as? [String: [String: String]] {
+            // {"inner.txt": {"folder": "A/sub"}}: the list's cells as shown, by column id. A size is its number and unit.
+            for (name, cells) in v {
+                for (column, text) in cells {
+                    guard let r = listRow(p, name),
+                          let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == column }),
+                          let cell = r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true) as? TextCellView else { ok = false; continue }
+                    ok = ok && cell.text.stringValue + (cell.unit.isHidden ? "" : " " + cell.unit.stringValue) == text
+                }
+            }
+        }
+        if let v = step["whereTip"] as? [String: String] {
+            for (name, text) in v {
+                guard let r = listRow(p, name),
+                      let col = r.list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == "folder" }) else { ok = false; continue }
+                ok = ok && r.list.outline.view(atColumn: col, row: r.index, makeIfNecessary: true)?.toolTip == text.abbreviatingHome
+            }
+        }
         if let v = step["sizeText"] as? [String: String] {
             // The option off: 1 label, the old short form.
             for (name, text) in v {
@@ -2730,6 +2755,7 @@ final class QAHarness {
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "previewText": wc.qaPreviewText, "previewAligned": wc.qaPreviewAligned,
                 "previewContrast": (wc.qaPreviewContrast * 10).rounded() / 10,
                 "sidebarSections": wc.sidebar.qaSections,
                 "cloudReads": CloudStatusCache.shared.readCount,
@@ -3110,6 +3136,9 @@ final class QAHarness {
         if let f = step["favourites"] as? [String] { ok = ok && Theme.settings.favourites.map(\.name) == f }
         if let j = step["jumps"] as? [String: String] { ok = ok && Theme.settings.jumps == j }
         if let n = step["recent"] as? Int { ok = ok && AppDelegate.shared.state.recent.count == n }
+        if let v = step["previewTechnical"] as? Bool { ok = ok && wc.qaPreviewTechnical == v }
+        if let v = step["previewAligned"] as? Bool { ok = ok && wc.qaPreviewAligned == v }
+        if let lacks = step["previewLacks"] as? [String] { ok = ok && lacks.allSatisfy { !wc.qaPreviewText.contains($0) } }
         if let want = step["previewContains"] as? [String] { ok = ok && want.allSatisfy { wc.qaPreviewText.contains($0) } }
         if let v = step["editing"] as? Bool { ok = ok && ((wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true) == v }
         if let want = step["tabOrder"] as? [String] { ok = ok && p.tabs.map { ($0.path as NSString).lastPathComponent } == want }

@@ -28,7 +28,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files), RenameSheet, InfoPanel,
                   TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
                   TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
-                  PreviewPane (the side preview: QLPreviewView and the file's details), 
+                  PreviewPane (the side preview: QLPreviewView and PreviewDetailsView, the label and value rows with Technical details folded),
                   Corners (FileeWindow and FileePanel: square window corners from settings.json, gated by macOS version),
                   MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus; `decorate` gives
                   every right-click menu item its icon from FileeCore's MenuIcons: by command, else by title),
@@ -116,7 +116,7 @@ python3 qa.py --only verify # copy verification: each mode, copies made to diffe
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
 python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
 python3 qa.py --only design # design rules: labels at the shared sizes, motion under Reduce motion, the main views in light and dark
-python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse
+python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse; its rows, Technical details; 1 date and size style
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on

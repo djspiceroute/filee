@@ -21,7 +21,7 @@ import threading
 import time
 import unicodedata
 import zlib
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -161,7 +161,65 @@ def preview_suite(fx: dict) -> list:
             {"op": "theme", "theme": other, "quiet": True},
             {"op": "expect", "label": f"and after a switch to {other}", "previewContrast": 7.0},
         ]
+    if not fx.get("D"):
+        return steps
+    # The details (item 16): label and value rows, technical ones folded. Dates and sizes (item 12): the same words in the
+    # list, the preview, Get Info and the status bar.
+    three = datetime.fromtimestamp(os.stat(fx["D"] + "/budget.bin").st_mtime).strftime("%Y-%m-%d %H:%M")
+
+    def info(label: str, *want: str) -> list:
+        return [{"op": "command", "id": "info"}, {"op": "wait", "ms": 400}, {"op": "expect", "label": label, "infoContains": list(want)}]
+
+    steps += [
+        {"op": "navigate", "pane": 0, "path": fx["D"]},
+        {"op": "select", "pane": 0, "names": ["budget.bin"]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "rows line up, technical details folded", "previewAligned": True, "previewTechnical": False,
+         "previewContains": ["budget.bin", "Kind: ", "Size: 1.43 MB", "Modified: 3 days ago", "Where: "],
+         "previewLacks": ["Type ID", "Inode", "Permissions", three]},
+        {"op": "expect", "label": "the list says the same", "cellText": {"budget.bin": {"size": "1.43 MB", "modified": "3 days ago"}}},
+        {"op": "expect", "label": "and the status bar", "statusBar": "1.43 MB"},
+        *info("and Get Info, with the exact time after it", "Size\t1.43 MB\n", f"Modified\t3 days ago ({three})\n"),
+        {"op": "shots", "name": "preview-01-rows"},
+        {"op": "screenshot", "target": "info", "name": "preview-02-info"},
+        {"op": "previewFold", "label": "a click on Technical details"},
+        {"op": "expect", "label": "the technical rows open under it, lined up", "previewAligned": True, "previewTechnical": True,
+         "previewContains": ["Type ID: ", "Permissions: -rw-r--r-- (644)", f"Modified at: {three}:", "Inode: "]},
+        {"op": "shots", "name": "preview-03-technical"},
+        {"op": "select", "pane": 0, "names": ["poster with a long name that needs more than 1 line in the preview.png"]},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "they stay open for the next file; an image has its dimensions, an old date is a date",
+         "previewAligned": True, "previewTechnical": True,
+         "previewContains": ["Dimensions: 64 × 48 px", "Modified: 2025-03-04 10:20", "Type ID: public.png"]},
+        {"op": "expect", "label": "the list has the same date", "cellText": {
+            "poster with a long name that needs more than 1 line in the preview.png": {"modified": "2025-03-04 10:20"}}},
+        {"op": "shots", "name": "preview-04-image"},
+        {"op": "command", "id": "togglePreviewTechnical"},
+        {"op": "expect", "label": "the command folds them (the command palette, or a key of your own)", "previewTechnical": False,
+         "previewAligned": True, "previewLacks": ["Type ID"]},
+        {"op": "select", "pane": 0, "names": ["budget.bin"]},
+        {"op": "settings", "set": {"sizeThreeDigits": False}},
+        {"op": "wait", "ms": 700},
+        {"op": "expect", "label": "Sizes: always 3 digits, off: the short form in every place", "previewContains": ["Size: 1.4 MB"],
+         "statusBar": "1.4 MB", "cellText": {"budget.bin": {"size": "1.4 MB"}}},
+        *info("Get Info too", "Size\t1.4 MB\n"),
+        {"op": "settings", "set": {"sizeThreeDigits": True}},
+    ]
     return steps
+
+
+def build_preview_fixtures(base: Path) -> str:
+    """Folder D for the preview suite: a file changed 3 days ago and an image from 2025, so both kinds of date show."""
+    d = base / "D"
+    d.mkdir(parents=True, exist_ok=True)
+    bin_, png = d / "budget.bin", d / "poster with a long name that needs more than 1 line in the preview.png"
+    bin_.write_bytes(b"\0" * 1_500_000)
+    png.write_bytes(png_bytes(64, 48, (11, 107, 203)))
+    noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=3)
+    for f, when in ((bin_, noon), (png, datetime(2025, 3, 4, 10, 20))):
+        f.chmod(0o644)
+        os.utime(f, (when.timestamp(), when.timestamp()))
+    return str(d)
 
 
 def design_suite(fx: dict) -> list:
@@ -567,6 +625,10 @@ def search_suite(fx: dict) -> list:
          "searchLacks": ["beta.md"], "countContains": ["3 results"], "fieldContains": "txt"},
         {"op": "expect", "label": "results list: a Where column after the name",
          "listColumns": ["name", "folder", "size", "modified", "kind"]},
+        {"op": "expect", "label": "Where starts at the folder searched, the whole path in its tooltip",
+         "cellText": {"alpha.txt": {"folder": "A"}, "inner.txt": {"folder": "A/sub"}, "deep.txt": {"folder": "A/sub/deeper"}},
+         "whereTip": {"deep.txt": A + "/sub/deeper"}},
+        {"op": "expect", "label": "the path row says where it looked", "fieldContains": "in A · Including subfolders"},
         shots("search-02-results"),
 
         # A result in its folder, then Back to the results.
@@ -1680,8 +1742,10 @@ def macos27_suite(fx: dict, fallback: bool = False) -> list:
         {"op": "command", "id": "togglePreview"},
         {"op": "select", "pane": 0, "names": ["release-notes.md"]},
         {"op": "wait", "ms": 1500},
+        {"op": "command", "id": "togglePreviewTechnical"},
         {"op": "expect", "label": "the preview shows the Markdown file's details", "preview": True,
-         "previewContains": ["release-notes.md", "Kind:", "Type: net.daringfireball.markdown"]},
+         "previewContains": ["release-notes.md", "Kind:", "Type ID: net.daringfireball.markdown"]},
+        {"op": "command", "id": "togglePreviewTechnical"},
         {"op": "quickLookMarkdown", "path": md, "previewPath": md, "name": "macos27-" + pre + "06-quicklook",
          "label": "Quick Look renders Markdown (27.3+): the .md draws unlike the same text as .txt; the preview shows it"},
         shots("07-preview-markdown"),
@@ -2475,9 +2539,9 @@ def suites(fx: dict) -> dict:
             # sizeUnitBase1000: the selection status bar switches units live, no reopen needed.
             {"op": "navigate", "pane": 0, "path": B},
             {"op": "select", "names": ["sized.bin"]},
-            {"op": "expect", "label": "file size shows base-2 units by default", "statusBar": "1.4 MB"},
+            {"op": "expect", "label": "file size shows base-2 units by default", "statusBar": "1.43 MB"},
             {"op": "settings", "set": {"sizeUnitBase1000": True}},
-            {"op": "expect", "label": "sizeUnitBase1000: the status bar switches to base-10 units live", "statusBar": "1.5 MB"},
+            {"op": "expect", "label": "sizeUnitBase1000: the status bar switches to base-10 units live", "statusBar": "1.50 MB"},
             {"op": "settings", "set": {"sizeUnitBase1000": False}},
             # The CLI's own "filee reveal" (filee://reveal, the same route qa.py's "cli" suite exercises)
             # always uses the active pane, even with revealInNewTab on — it's explicitly exempted.
@@ -4668,6 +4732,8 @@ def main():
                 fx["disk"] = attach_verify_disk(base)
                 Path(fx["A"], "note.txt").write_text("new note", encoding="utf-8")
                 Path(fx["pics"], "note.txt").write_text("old note", encoding="utf-8")
+            if name == "preview":
+                fx["D"] = build_preview_fixtures(base / "fixtures")
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
             if name == "workspaces":

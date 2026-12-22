@@ -58,6 +58,7 @@ enum CommandCatalog {
         .init(id: "toggleToolbarLabels", title: "Show or Hide Toolbar Labels", key: nil, args: nil),
         .init(id: "customizeToolbar", title: "Customize Toolbar…", key: nil, args: nil),
         .init(id: "togglePreview", title: "Show or Hide Preview", key: nil, args: nil),
+        .init(id: "togglePreviewTechnical", title: "Show or Hide Technical Details in the Preview", key: nil, args: nil),
         .init(id: "togglePathBar", title: "Show or Hide Path Bar", key: "alt+cmd+p", args: nil),
         .init(id: "toggleTransfers", title: "Show or Hide Transfers", key: "alt+cmd+l", args: nil),
         .init(id: "transferHistory", title: "Transfer History", key: nil, args: nil),

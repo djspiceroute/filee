@@ -170,6 +170,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var previewPane: PreviewPane?
     /// QA: the preview's metadata ("" while it shows none).
     var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
+    var qaPreviewTechnical: Bool { previewVisible && previewPane?.qaTechnical == true }
+    func qaClickPreviewFold() { previewPane?.qaClickFold() }
+    var qaPreviewAligned: Bool { previewVisible && previewPane?.qaAligned == true }
     var qaPreviewPath: String? { previewVisible ? previewPane?.qaPreviewPath : nil }
     /// QA: the preview's text against its background (contrast ratio), 0 while it's hidden.
     var qaPreviewContrast: Double { previewVisible ? (previewPane?.qaContrast ?? 0) : 0 }
@@ -588,6 +591,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             layoutAll()
             preview.show(activePane.selectedItems)
             stateChanged()
+        case "togglePreviewTechnical":
+            // With the preview hidden: shows it, with the details open.
+            if previewVisible {
+                preview.toggleTechnical()
+            } else {
+                _ = perform("togglePreview")
+                if !preview.qaTechnical { preview.toggleTechnical() }
+            }
         case "toggleToolbarLabels":
             AppDelegate.shared.updateSettings { $0.toolbarLabels.toggle() }
         case "customizeToolbar":

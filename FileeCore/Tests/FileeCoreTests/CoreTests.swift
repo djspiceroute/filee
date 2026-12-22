@@ -218,17 +218,35 @@ final class CoreTests: XCTestCase {
 
     func testFormatSize() {
         XCTAssertEqual(Format.size(512), "512 B")
-        XCTAssertEqual(Format.size(1536), "1.5 KB")
+        XCTAssertEqual(Format.size(1536), "1.50 KB")
+        XCTAssertEqual(Format.size(1536, threeDigits: false), "1.5 KB")
         XCTAssertEqual(Format.size(10 * 1024 * 1024), "10.0 MB")
         XCTAssertEqual(Format.size(-1), "--")
+        XCTAssertEqual(Format.size(-1, threeDigits: false), "--")
+    }
+
+    func testOneSizeStyleEverywhere() {
+        // The list's number and unit, joined, are what every other place says (item 12).
+        for bytes: Int64 in [0, 512, 1000, 1023, 1024, 86_016, 1_500_000, 8_808_038, 1_023_590, 5_000_000_000] {
+            let p = Format.sizeParts(bytes)
+            XCTAssertEqual(Format.size(bytes), p.number + " " + p.unit)
+        }
+        let before = Format.sizeStyle
+        defer { Format.sizeStyle = before }
+        Format.sizeStyle = SizeStyle(base1000: true, threeDigits: false)
+        XCTAssertEqual(Format.size(1_500_000), "1.5 MB")
+        XCTAssertTrue(Format.sizeParts(1_500_000) == ("1.50", "MB"))
+        XCTAssertEqual(ZipProblem.tooLarge(needed: 1_500_000, free: 1_000).errorDescription, "Needs 1.5 MB, only 1.0 KB free")
+        Format.sizeStyle = SizeStyle()
+        XCTAssertEqual(ZipProblem.tooLarge(needed: 1_500_000, free: 512).errorDescription, "Needs 1.43 MB, only 512 B free")
     }
 
     func testFormatSizeBase1000() {
-        // 1536 formats to "1.5 KB" in BOTH modes (1536/1024 = 1536/1000 rounds the same) — it doesn't
-        // actually distinguish them. 1_500_000 does: 1.5 MB at /1000 vs 1.4 MB at /1024, no rounding
+        // 1536 formats to "1.50 KB" in BOTH modes (1536/1024 = 1536/1000 rounds the same) — it doesn't
+        // actually distinguish them. 1_500_000 does: 1.50 MB at /1000 vs 1.43 MB at /1024, no rounding
         // boundary ambiguity either way.
-        XCTAssertEqual(Format.size(1_500_000, base1000: true), "1.5 MB")
-        XCTAssertEqual(Format.size(1_500_000, base1000: false), "1.4 MB")
+        XCTAssertEqual(Format.size(1_500_000, base1000: true), "1.50 MB")
+        XCTAssertEqual(Format.size(1_500_000, base1000: false), "1.43 MB")
     }
 
     func testFormatSizeBase1000NegativeStaysPlaceholder() {
@@ -237,7 +255,7 @@ final class CoreTests: XCTestCase {
 
     func testFormatSizeDefaultParameterUnchanged() {
         // existing call style, no base1000 argument, must still compile and pass
-        XCTAssertEqual(Format.size(1536), "1.5 KB")
+        XCTAssertEqual(Format.size(1536), "1.50 KB")
     }
 
     func testFormatSizePartsThreeDigits() {
@@ -323,6 +341,16 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(Format.date(yesterday.timeIntervalSince1970, now: now).hasPrefix("yesterday "))
         let old = Calendar.current.date(byAdding: .day, value: -30, to: now)!
         XCTAssertEqual(Format.date(old.timeIntervalSince1970, now: now).count, 16)
+        // Get Info: the same words, with the exact date where they leave the time out.
+        let days = Calendar.current.date(byAdding: .day, value: -3, to: now)!.timeIntervalSince1970
+        XCTAssertEqual(Format.date(days, now: now), "3 days ago")
+        XCTAssertEqual(Format.dateAndTime(days, now: now), "3 days ago (\(Format.fullDate(days)))")
+        for s in [now, yesterday, old].map(\.timeIntervalSince1970) {
+            XCTAssertEqual(Format.dateAndTime(s, now: now), Format.date(s, now: now))
+        }
+        XCTAssertEqual(Format.exactDate(days).count, 19)
+        XCTAssertTrue(Format.exactDate(days).hasPrefix(Format.fullDate(days)))
+        XCTAssertEqual(Format.exactDate(0), "--")
     }
 
     // MARK: Fuzzy

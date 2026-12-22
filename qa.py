@@ -4316,7 +4316,7 @@ def menubar_suite(fx: dict) -> list:
         {"op": "menuBar", "label": "nor after it ended", "shown": False},
 
         # 1 transfer: its commands sit right under it.
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md", A + "/IMG01.png"], "into": B, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": ms},
         {"op": "wait", "ms": 1700},
         {"op": "menuBar", "open": True, "label": "a longer copy shows it, with its commands", "shown": True, "paused": False,
          "words": "Filee: 1 transfer, 0% done", "titles": ["Copy 2 items to B", "Pause", "Cancel", "Show in Filee"],
@@ -4328,6 +4328,10 @@ def menubar_suite(fx: dict) -> list:
         {"op": "menuBar", "label": "the icon says so", "words": "Filee: 1 transfer paused at 0%", "shot": "menubar-02-paused"},
         {"op": "menuBar", "press": ["Resume"], "label": "Resume", "paused": False},
         {"op": "queue", "states": ["running"], "label": "it runs again"},
+        # 2 files of the same size: the ring is half full once the 1st is there.
+        {"op": "wait", "ms": 4800},
+        {"op": "menuBar", "label": "half way: the ring and the line say 50%", "words": "Filee: 1 transfer, 50% done",
+         "details": ["50% · 156 B of 312 B"], "shot": "menubar-02b-half"},
 
         # Several: a submenu each, then Pause All.
         {"op": "startTransfer", "mode": "copy", "paths": [str(long)], "into": B, "pauseMs": ms},
@@ -4347,7 +4351,7 @@ def menubar_suite(fx: dict) -> list:
         {"op": "waitTransfers", "ms": 60000},
         {"op": "menuBar", "close": True, "label": "all done: the icon goes", "shown": False},
         {"op": "expect", "label": "the others landed, the cancelled one didn't",
-         "exists": [B + "/beta.md", B + "/IMG01.png", C + "/photo-0.png", C + "/photo-1.png"], "missing": [B + "/" + long.name]},
+         "exists": [B + "/IMG02.png", B + "/IMG03.png", C + "/photo-0.png", C + "/photo-1.png"], "missing": [B + "/" + long.name]},
 
         # The window a copy started from is closed: Show in Filee puts its row in the one that's open.
         {"op": "wait", "ms": 5600},

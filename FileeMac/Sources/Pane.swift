@@ -1317,7 +1317,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             let model = TabModel(path: p, view: t.view ?? AppDelegate.shared.view(for: p))
             if let key = t.sort {
                 let then = t.then.flatMap { FileSortOrder.Then(parsing: $0) }
-                model.sortOverride = (path: p, order: FileSortOrder(key, ascending: t.ascending ?? FileSortOrder.defaultAscending(key), then: then))
+                model.sortOverride = (path: p, order: FileSortOrder(key, ascending: t.ascending ?? true, then: then))
             }
             // The saved view stays: image folders don't switch to thumbnails on their own (autoThumbnails).
             if t.view != nil { model.viewPinnedPath = p }

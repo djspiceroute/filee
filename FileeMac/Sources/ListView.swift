@@ -276,23 +276,10 @@ final class SortHeaderView: NSTableHeaderView {
             guard let mark = marks[col.identifier.rawValue] else { continue }
             let cellRect = headerRect(ofColumn: i)
             guard cellRect.intersects(dirtyRect) else { continue }
-            let indicatorRect = col.headerCell.sortIndicatorRect(forBounds: cellRect)
-            let arrowRect: NSRect
-            if indicatorRect.width > 0 && indicatorRect.height > 0 {
-                arrowRect = indicatorRect
-            } else {
-                arrowRect = NSRect(x: cellRect.maxX - 13, y: (cellRect.midY - 4.5).rounded(), width: 9, height: 9)
-            }
-            // On the first column AppKit's own arrow stays; on the second, draw a small chevron in that rect.
-            if mark.rank == 2, let img = Icons.symbol(mark.ascending ? "chevron.up" : "chevron.down", size: 9) {
-                let tinted = NSImage(size: arrowRect.size, flipped: false) { r in
-                    img.draw(in: r)
-                    NSColor.secondaryLabelColor.set()
-                    r.fill(using: .sourceIn)
-                    return true
-                }
-                tinted.draw(in: arrowRect)
-            }
+            let indicator = col.headerCell.sortIndicatorRect(forBounds: cellRect)
+            let arrowRect = indicator.isEmpty ? NSRect(x: cellRect.maxX - 13, y: (cellRect.midY - 4.5).rounded(), width: 9, height: 9) : indicator
+            // The first column keeps AppKit's own arrow; AppKit draws none on the second.
+            if mark.rank == 2 { drawArrow(up: mark.ascending, in: arrowRect) }
             let size = max(9, floor((col.headerCell.font?.pointSize ?? Theme.TextSize.caption.rawValue) - 1))
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
@@ -306,6 +293,22 @@ final class SortHeaderView: NSTableHeaderView {
                 digit.draw(at: NSPoint(x: dx, y: dy), withAttributes: attrs)
             }
         }
+    }
+
+    /// A chevron like AppKit's, as a path: tinting an image here would paint over the heading under it.
+    private func drawArrow(up: Bool, in rect: NSRect) {
+        let half: CGFloat = 3.5, rise: CGFloat = 1.75
+        // The header is flipped: up is the smaller y.
+        let tip = up == isFlipped ? -rise : rise
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: rect.midX - half, y: rect.midY - tip))
+        path.line(to: NSPoint(x: rect.midX, y: rect.midY + tip))
+        path.line(to: NSPoint(x: rect.midX + half, y: rect.midY - tip))
+        path.lineWidth = 1.5
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        NSColor.secondaryLabelColor.setStroke()
+        path.stroke()
     }
 }
 
@@ -410,7 +413,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             col.minWidth = 40
             col.maxWidth = 4000
             col.resizingMask = .userResizingMask
-            col.sortDescriptorPrototype = c == .folder ? nil : NSSortDescriptor(key: c.rawValue, ascending: c == .name)
+            col.sortDescriptorPrototype = c == .folder ? nil : NSSortDescriptor(key: c.rawValue, ascending: FileSortOrder.defaultAscending(c.sortKey))
             if c.alignRight { col.headerCell.alignment = .right }
             outline.addTableColumn(col)
             if c == .name { outline.outlineTableColumn = col }
@@ -478,6 +481,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cancelInlineRename()
         }
         deferredReload = false
+        let marks = sortHeader.marks
         syncSortIndicator(model)
         var t0 = Profile.now
         // Another folder: the old selection can't be in it (a 50,000-row selection cost 130 ms to carry over).
@@ -521,8 +525,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         restoringExpansion = true
         restoreExpansion(headers.isEmpty ? roots : top.compactMap { $0 as? ListNode })
         restoringExpansion = false
-        // Columns fit when the folder loads or changes on disk; a filter keystroke keeps them.
-        if reloaded || model.query.isEmpty { autosize() }
+        // Columns fit when the folder loads or changes on disk; a filter keystroke keeps them. New 1 and 2 marks need room.
+        if reloaded || model.query.isEmpty || sortHeader.marks != marks { autosize() }
         t = Profile.mark("autosize", t)
         t0 = t
         if !model.query.isEmpty, let best = model.bestMatch {
@@ -867,9 +871,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             outline.sortDescriptors = want
             syncingSort = false
         }
-        let marksChanged = sortHeader.marks != newMarks
         sortHeader.marks = newMarks
-        if marksChanged, !columns.isEmpty { autosize() }
     }
 
     func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
@@ -904,9 +906,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let sample = Swift.stride(from: 0, to: rows.count, by: stride).map { rows[$0].0 }
         var widths: [ListColumn: CGFloat] = [:]
         let headerFont = Theme.system(.caption)
+        func headingWidth(_ c: ListColumn) -> CGFloat {
+            textWidth(c.title, font: headerFont) + 24 + (sortHeader.marks[c.rawValue] == nil ? 0 : SortHeaderView.markExtraWidth)
+        }
         for c in columns {
-            let markSpace = sortHeader.marks[c.rawValue] != nil ? SortHeaderView.markExtraWidth : 0
-            var w = textWidth(c.title, font: headerFont) + 24 + markSpace
+            var w = headingWidth(c)
             switch c {
             case .name:
                 let iconSpace = NameCellView.iconX + min(18, (Theme.listSize * 1.3).rounded()) + NameCellView.iconGap + 10
@@ -936,7 +940,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let available = scroll.contentSize.width - gaps
         let others = columns.filter { $0 != .name && $0 != .kind }.reduce(CGFloat(0)) { $0 + (widths[$1] ?? 60) }
         let fit = ColumnFit.widths(name: Double(widths[.name] ?? 0), kind: widths[.kind].map { Double($0) },
-                                   minKind: Double(Self.leastKind(small)), others: Double(others), available: Double(available))
+                                   minKind: Double(max(Self.leastKind(small), sortHeader.marks[ListColumn.kind.rawValue] == nil ? 0 : ceil(headingWidth(.kind)))),
+                                   others: Double(others), available: Double(available))
         widths[.name] = CGFloat(fit.name)
         widths[.kind] = fit.kind.map { CGFloat($0) }
         for col in outline.tableColumns {

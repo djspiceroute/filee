@@ -8,8 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
-- **Sort by 2 columns**: Shift-click a second column heading to sort within the first sort (for example Kind, then newest Modified first). Small `1` and `2` marks sit beside the arrows while 2 sorts are active, with tooltips explaining each heading. Also in **View > Then Sort By**, the Sort ▾ button and the empty area's right-click menu. Remembered per folder, in workspaces, and accepted in `settings.json` (`sortBy` and `folderSorts`, e.g. `"kind ascending, modified descending"`).
-
+- **Sort by 2 columns**: Shift-click a second column heading to sort within
+  the first, for example by kind, then newest. A small 1 and 2 show the order.
+  View > Then Sort By, the Sort button and the empty area's right-click do the
+  same. Each folder and workspace remembers both, and `sortBy` and
+  `folderSorts` in `settings.json` take them ("kind ascending, modified
+  descending"). A first click on the Kind or Extension heading now sorts A to
+  Z, as Sort By does.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

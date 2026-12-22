@@ -103,18 +103,11 @@ public enum KeybindingParser {
         }
         for entry in arr {
             guard let key = entry["key"] as? String, let command = entry["command"] as? String else { continue }
-            let chords = key.split(separator: " ").compactMap { KeyChord(String($0)) }
-            guard !chords.isEmpty, chords.count == key.split(separator: " ").count else {
+            guard let chords = Self.chords(key) else {
                 errors.append("Unknown key: \(key)")
                 continue
             }
-            var args: String?
-            if let a = entry["args"] {
-                if let s = a as? String { args = s }
-                else if let d = a as? [String: Any], let snip = d["snippet"] as? String { args = snip }
-                else if let d = a as? [String: Any], let text = d["text"] as? String { args = text }
-                else if let d = a as? [String: Any], let path = d["path"] as? String { args = path }
-            }
+            let args = Self.args(of: entry)
             if command.hasPrefix("-") {
                 let name = String(command.dropFirst())
                 result.removeAll { $0.command == name && $0.chords == chords }
@@ -124,5 +117,18 @@ public enum KeybindingParser {
             }
         }
         return (result, errors)
+    }
+
+    /// "cmd+j k" as its key presses, or nil when a part isn't a key.
+    static func chords(_ key: String) -> [KeyChord]? {
+        let parts = key.split(separator: " ")
+        let chords = parts.compactMap { KeyChord(String($0)) }
+        return chords.isEmpty || chords.count != parts.count ? nil : chords
+    }
+
+    static func args(of entry: [String: Any]) -> String? {
+        if let s = entry["args"] as? String { return s }
+        guard let d = entry["args"] as? [String: Any] else { return nil }
+        return d["snippet"] as? String ?? d["text"] as? String ?? d["path"] as? String
     }
 }

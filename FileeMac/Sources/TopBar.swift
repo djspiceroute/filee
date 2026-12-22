@@ -157,7 +157,7 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
                 }
             }
             m.image = image(for: item)
-            m.toolTip = item.tip
+            m.toolTip = Keymap.shared.tip(item.tip, item.id)
             menu.addItem(m)
             overflowEntries[item.id, default: []].append(m)
         }
@@ -259,6 +259,17 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     func setTip(_ id: String, _ tip: String) {
         for seg in segments.values {
             if let i = seg.index(of: id), seg.toolTip(forSegment: i) != tip { seg.setToolTip(tip, forSegment: i) }
+        }
+    }
+
+    /// Another key in the key map: the tooltips that name one follow (the window sets its own through `setTip`).
+    func keysChanged() {
+        for seg in segments.values {
+            for item in seg.group.items {
+                let tip = Keymap.shared.tip(item.tip, item.id)
+                setTip(item.id, tip)
+                for m in overflowEntries[item.id] ?? [] { m.toolTip = tip }
+            }
         }
     }
 
@@ -380,7 +391,7 @@ final class TopBarSegments: QuietSegments {
         for (i, item) in group.items.enumerated() {
             setImage(Self.image(for: item), forSegment: i)
             setImageScaling(.scaleProportionallyDown, forSegment: i)
-            setToolTip(item.tip, forSegment: i)
+            setToolTip(Keymap.shared.tip(item.tip, item.id), forSegment: i)
             if item.id.hasSuffix("Menu") { setShowsMenuIndicator(true, forSegment: i) }
         }
         setAccessibilityLabel(group.label)

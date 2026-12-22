@@ -280,9 +280,11 @@ final class TransferPanel: FlippedView {
     private lazy var pauseAllButton = smallButton("Pause All") { [weak self] in self?.onPauseAll?() }
     private lazy var resumeAllButton = smallButton("Resume All") { [weak self] in self?.onResumeAll?() }
     private lazy var clearHistoryButton = smallButton("Clear History") { [weak self] in self?.onClearHistory?() }
-    private lazy var headerClose = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers (⌥⌘L)") { [weak self] in
-        self?.onClose?()
-    }
+    private lazy var headerClose: ClosureButton = {
+        let b = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers") { [weak self] in self?.onClose?() }
+        KeyTips.set(b, "Close Transfers (⌥⌘L)", "toggleTransfers")
+        return b
+    }()
     private let historyScroll: NSScrollView = {
         let s = NSScrollView()
         s.hasVerticalScroller = true
@@ -480,9 +482,11 @@ final class TransferPanel: FlippedView {
 
     private let topLine = ColorView(Theme.line)
     private let emptyLabel = label("No copies or moves running", size: .body, color: Theme.muted)
-    private lazy var closeButton = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers (⌥⌘L)") { [weak self] in
-        self?.onClose?()
-    }
+    private lazy var closeButton: ClosureButton = {
+        let b = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers") { [weak self] in self?.onClose?() }
+        KeyTips.set(b, "Close Transfers (⌥⌘L)", "toggleTransfers")
+        return b
+    }()
 
     override init(frame: NSRect) {
         super.init(frame: frame)

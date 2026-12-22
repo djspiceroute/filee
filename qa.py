@@ -510,7 +510,7 @@ def a11y_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         *both("01-list", "the list, 2 panes", atLeast={"file rows": 8, "buttons": 8, "texts": 30},
-              names=["Files", "Sidebar"]),
+              names=["Files", "Sidebar", "Folder contents"]),
         {"op": "command", "id": "viewColumns"},
         *both("02-columns", "columns", atLeast={"file rows": 8}),
         {"op": "command", "id": "viewThumbnails"},
@@ -2647,7 +2647,9 @@ def compare_suite(fx: dict) -> list:
 
 
 def build_sort_fixtures(base: Path) -> str:
-    """Folder S for the sorts suite: names in 1 order, dates in the other, and Inbox (a folderSorts rule) the same."""
+    """Folder S for the sorts suite: names in 1 order, dates in the other, and Inbox (a folderSorts rule) the same.
+    Folder S2 beside S tests 2-column sorting: 2 kinds (Image and PDF), dates and names in different orders, and
+    2 images sharing the exact same date so name breaks the tie."""
     s = base / "S"
     if s.exists():
         shutil.rmtree(s)
@@ -2662,6 +2664,24 @@ def build_sort_fixtures(base: Path) -> str:
             os.utime(f, (t, t))
     t = now - 10 * 86400
     os.utime(s / "Inbox", (t, t))
+    s2 = base / "S2"
+    if s2.exists():
+        shutil.rmtree(s2)
+    s2.mkdir(parents=True)
+    t0 = int(now) - 5 * 86400
+    # (name, size, modified): a_img.png and m_img.png share t0 + 1*86400 so name breaks the tie.
+    two_files = [
+        ("z_img.png", 100, t0 + 4 * 86400),
+        ("a_img.png", 500, t0 + 1 * 86400),
+        ("m_img.png", 300, t0 + 1 * 86400),
+        ("c_doc.pdf", 200, t0 + 3 * 86400),
+        ("b_doc.pdf", 600, t0 + 2 * 86400),
+        ("d_doc.pdf", 400, t0),
+    ]
+    for name, size, mtime in two_files:
+        f = s2 / name
+        f.write_bytes(b"x" * size)
+        os.utime(f, (mtime, mtime))
     return str(s)
 
 
@@ -2678,7 +2698,7 @@ def sorts_suite(fx: dict) -> list:
     def shots(name: str) -> dict:
         return {"op": "shots", "name": name}
 
-    return [
+    steps = [
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": S},
         {"op": "command", "id": "viewList"},
@@ -2756,6 +2776,156 @@ def sorts_suite(fx: dict) -> list:
         {"op": "settings", "set": {"sortBy": "name"}},
         {"op": "expect", "label": "a key alone takes its own direction", "settingsAre": {"sortBy": "name ascending"}},
     ]
+    if not S:
+        return steps
+    S2 = str(Path(S).parent / "S2")
+    kind_only = ["a_img.png", "m_img.png", "z_img.png", "b_doc.pdf", "c_doc.pdf", "d_doc.pdf"]
+    kind_mod_desc = ["z_img.png", "a_img.png", "m_img.png", "c_doc.pdf", "b_doc.pdf", "d_doc.pdf"]
+    kind_mod_asc = ["a_img.png", "m_img.png", "z_img.png", "d_doc.pdf", "b_doc.pdf", "c_doc.pdf"]
+    kind_desc_mod_asc = ["d_doc.pdf", "b_doc.pdf", "c_doc.pdf", "a_img.png", "m_img.png", "z_img.png"]
+    kind_size_desc = ["a_img.png", "m_img.png", "z_img.png", "b_doc.pdf", "d_doc.pdf", "c_doc.pdf"]
+    kind_size_asc = ["z_img.png", "m_img.png", "a_img.png", "c_doc.pdf", "d_doc.pdf", "b_doc.pdf"]
+    size_desc = ["b_doc.pdf", "a_img.png", "d_doc.pdf", "m_img.png", "c_doc.pdf", "z_img.png"]
+    steps += [
+        # Sort by 2 columns (issue #92): Kind, then Shift-click Modified.
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "command", "id": "viewList"},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind", "label": "S2: Sort ▾ > Kind"},
+        {"op": "expect", "label": "S2: 1 sort shows no rank marks", "sort": "kind", "ascending": True,
+         "thenSort": "none", "sortMarks": {}, "visibleNames": kind_only},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S2: Shift-click Modified heading"},
+        {"op": "expect", "label": "Kind asc, then Modified desc (tied date broken by name)",
+         "sort": "kind", "ascending": True, "thenSort": "modified descending",
+         "sortMarks": {"kind": "1", "modified": "2"}, "savedSort": "kind ascending, modified descending",
+         "visibleNames": kind_mod_desc},
+        shots("sorts-05-two-columns"),
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "Shift-click Modified again flips it"},
+        {"op": "expect", "label": "Modified flipped to ascending", "sort": "kind", "ascending": True,
+         "thenSort": "modified ascending", "sortMarks": {"kind": "1", "modified": "2"},
+         "savedSort": "kind ascending, modified ascending", "visibleNames": kind_mod_asc},
+        {"op": "headerClick", "column": "kind", "shift": True, "label": "Shift-click first heading flips first, keeps second"},
+        {"op": "expect", "label": "Kind desc, Modified asc kept", "sort": "kind", "ascending": False,
+         "thenSort": "modified ascending", "sortMarks": {"kind": "1", "modified": "2"},
+         "visibleNames": kind_desc_mod_asc},
+        {"op": "headerClick", "column": "kind", "shift": True, "label": "Shift-click Kind back to ascending"},
+        # Another folder and back: remembered per folder.
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B has no second sort", "sort": "name", "thenSort": "none", "sortMarks": {}},
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "expect", "label": "back in S2: both keys and marks restored", "sort": "kind", "ascending": True,
+         "thenSort": "modified ascending", "sortMarks": {"kind": "1", "modified": "2"}, "visibleNames": kind_mod_asc},
+        # View > Then Sort By: greyed first key, Size, Ascending, None, greyed directions.
+        {"op": "menu", "path": ["View", "Then Sort By", "Kind"], "enabled": False,
+         "label": "View > Then Sort By: first key is greyed"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Date Modified"], "checked": True, "enabled": True,
+         "label": "View > Then Sort By: Date Modified checked"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Size"], "press": True, "label": "View > Then Sort By > Size"},
+        {"op": "expect", "label": "second sort is now Size descending", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "visibleNames": kind_size_desc},
+        {"op": "menu", "path": ["View", "Then Sort By", "Ascending"], "press": True,
+         "label": "View > Then Sort By > Ascending"},
+        {"op": "expect", "label": "second sort flipped to Size ascending", "thenSort": "size ascending",
+         "visibleNames": kind_size_asc},
+        {"op": "menu", "path": ["View", "Then Sort By", "None"], "press": True, "label": "View > Then Sort By > None"},
+        {"op": "expect", "label": "second sort cleared, marks gone", "thenSort": "none",
+         "sortMarks": {}, "visibleNames": kind_only},
+        {"op": "menu", "path": ["View", "Then Sort By", "None"], "checked": True,
+         "label": "None checked with no second sort"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Ascending"], "enabled": False, "checked": False,
+         "label": "Ascending greyed and unchecked with no second sort"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Descending"], "enabled": False, "checked": False,
+         "label": "Descending greyed and unchecked with no second sort"},
+        # Sort button menu and empty-area right-click menu.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Then Sort By > Date Modified",
+         "label": "Sort ▾ > Then Sort By > Date Modified"},
+        {"op": "expect", "label": "Sort button set second sort to Date Modified", "thenSort": "modified descending",
+         "sortMarks": {"kind": "1", "modified": "2"}, "visibleNames": kind_mod_desc},
+        {"op": "contextPick", "empty": True, "has": ["Sort By", "Then Sort By", "Group By"],
+         "pick": "Then Sort By > Size", "label": "right-click empty area > Then Sort By > Size"},
+        {"op": "expect", "label": "right-click set second sort to Size", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "visibleNames": kind_size_desc},
+        # Plain click on another heading drops the second sort.
+        {"op": "headerClick", "column": "size", "shift": False, "label": "plain click on Size heading drops second sort"},
+        {"op": "expect", "label": "plain click started over with Size descending", "sort": "size", "ascending": False,
+         "thenSort": "none", "sortMarks": {}, "visibleNames": size_desc},
+        # Reset to Default Sort and Use as Default for All Folders with 2 keys.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "headerClick", "column": "modified", "shift": True},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "press": True,
+         "label": "Reset to Default Sort clears both keys"},
+        {"op": "expect", "label": "S2 reset to Name alone", "sort": "name", "ascending": True,
+         "thenSort": "none", "sortMarks": {}, "savedSort": "none"},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "headerClick", "column": "modified", "shift": True},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Use as Default for All Folders",
+         "label": "Use as Default for All Folders with 2 keys"},
+        {"op": "expect", "label": "settings.json sortBy holds both keys",
+         "settingsAre": {"sortBy": "kind ascending, modified descending"}},
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B follows the 2-key default", "sort": "kind", "ascending": True,
+         "thenSort": "modified descending", "sortSource": "default"},
+        {"op": "settings", "set": {"sortBy": "name ascending"}},
+        # A folderSorts rule with 2 keys.
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "press": True},
+        {"op": "settings", "set": {"folderSorts": {S2: "kind ascending, modified descending", "~/Downloads": "added descending"}}},
+        {"op": "expect", "label": "S2 follows its 2-key folderSorts rule", "sort": "kind", "ascending": True,
+         "thenSort": "modified descending", "sortSource": "rule", "sortMarks": {"kind": "1", "modified": "2"},
+         "visibleNames": kind_mod_desc},
+        # Group By Kind keeps the second sort inside each group.
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "Group By Kind with 2-key sort"},
+        {"op": "expect", "label": "Documents and Images keep second sort order inside",
+         "groups": ["Documents · 3", "Images · 3"], "rowNames": kind_mod_desc[3:] + kind_mod_desc[:3]},
+        shots("sorts-06-two-grouped"),
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True},
+        # Columns view respects the 2-key sort.
+        {"op": "command", "id": "viewColumns"},
+        {"op": "expect", "label": "Columns view shows S2 sorted by both keys", "columnNames": [kind_mod_desc]},
+        {"op": "command", "id": "viewList"},
+        # Workspace saved and opened with 2 keys.
+        {"op": "workspace", "action": "save", "name": "TwoSort", "label": "save workspace with 2-key sort"},
+        {"op": "settings", "set": {"folderSorts": {"~/Downloads": "added descending"}}},
+        {"op": "expect", "label": "S2 back to Name alone before opening workspace", "sort": "name", "thenSort": "none"},
+        {"op": "workspace", "action": "open", "name": "TwoSort", "label": "open workspace TwoSort"},
+        {"op": "expect", "label": "workspace restored both keys and marks", "sort": "kind", "ascending": True,
+         "thenSort": "modified descending", "sortMarks": {"kind": "1", "modified": "2"}, "visibleNames": kind_mod_desc},
+        # The workspace's sort stays through a settings change, though the folder's own is Name.
+        {"op": "settings", "set": {"sortBy": "size descending"}},
+        {"op": "expect", "label": "a settings change leaves the workspace's sort", "sort": "kind",
+         "thenSort": "modified descending", "visibleNames": kind_mod_desc},
+        {"op": "settings", "set": {"sortBy": "name ascending"}},
+        {"op": "workspace", "action": "delete", "name": "TwoSort"},
+        # The same folder in both panes: 1 sort, shown in both.
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "navigate", "pane": 1, "path": S2},
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "headerClick", "column": "size", "shift": True, "label": "S2 in both panes: Shift-click Size in one"},
+        {"op": "expect", "pane": 0, "label": "this pane: Kind, then Size", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "rowNames": kind_size_desc,
+         "sortSpoken": {"kind": "Kind, sorted first", "size": "Size, sorted second, descending"}},
+        {"op": "expect", "pane": 1, "label": "the other pane too, with its marks", "sort": "kind", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "rowNames": kind_size_desc},
+        shots("sorts-07-size-second"),
+        # Columns shown again, in another order: each heading keeps its own mark, a hidden one takes its mark along.
+        {"op": "settings", "set": {"columns": ["name", "modified", "kind"]}},
+        {"op": "expect", "label": "Size hidden: only Kind has a mark", "sortMarks": {"kind": "1"}},
+        {"op": "settings", "set": {"columns": ["name", "kind", "size", "modified"]}},
+        {"op": "expect", "label": "Size back, columns in another order", "sortMarks": {"kind": "1", "size": "2"}},
+        {"op": "settings", "set": {"columns": ["name", "size", "modified", "kind"]}},
+        {"op": "navigate", "pane": 1, "path": B},
+        # A folder opened in place: its files follow the second sort, both ways.
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "select", "pane": 0, "names": ["Inbox"]},
+        {"op": "command", "id": "expand"},
+        {"op": "expect", "label": "Inbox opened in place: names A to Z", "rowNames": ["Inbox"] + by_name + by_name},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S: Shift-click Modified"},
+        {"op": "expect", "label": "newest first inside Inbox too", "rowNames": ["Inbox"] + by_date + by_date},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S: Shift-click Modified again"},
+        {"op": "expect", "label": "oldest first inside Inbox too", "rowNames": ["Inbox"] + by_name + by_name},
+    ]
+    return steps
 
 
 def groups_suite(fx: dict) -> list:
@@ -3015,6 +3185,65 @@ def rows_suite(fx: dict) -> list:
         {"op": "keyWindow", "value": False},
         {"op": "expect", "label": "another window has the keys: the drive goes grey with the selection", "driveOn": False, "selectionEmphasized": False},
         {"op": "keyWindow"},
+    ]
+
+
+def build_duplicate_fixtures(base: Path) -> str:
+    """Only the duplicates suite owns these files; links and packages must never add copies."""
+    root = base / "duplicates"
+    for folder in (root / "left", root / "right", root / "Test.app", root / "empty"):
+        folder.mkdir(parents=True, exist_ok=True)
+    data = b"same" * 1024
+    for name in ("left/a.txt", "right/b.txt", "right/c.txt", "Test.app/copy.txt", ".hidden"):
+        (root / name).write_bytes(data)
+    (root / "left/different.txt").write_bytes(b"diff" * 1024)
+    os.link(root / "left/a.txt", root / "left/z-hard.txt")
+    (root / "symlink").symlink_to(root / "left/a.txt")
+    return str(root)
+
+
+def duplicates_suite(fx: dict) -> list:
+    root = fx.get("duplicates", "")
+    a, b, c = (root + name for name in ("/left/a.txt", "/right/b.txt", "/right/c.txt"))
+    return [
+        {"op": "navigate", "pane": 0, "path": root},
+        {"op": "contextPick", "empty": True, "has": ["Calculate Folder Sizes", "Find Duplicates…"],
+         "label": "empty-space menu offers Find Duplicates"},
+        {"op": "select", "names": ["left"]},
+        {"op": "contextPick", "has": ["Tools", "Find Duplicates…"], "label": "1 folder offers Tools > Find Duplicates"},
+        {"op": "mainMenu", "menu": "View", "has": ["Find Duplicates…"], "keys": {"Find Duplicates…": ""},
+         "label": "menu bar command has no default key"},
+        {"op": "duplicates", "path": root, "sets": 1, "kept": [a], "ticked": 0, "button": "Move 0 Copies to Trash",
+         "shot": "duplicates-initial", "label": "3 copies, links/packages/hidden excluded, nothing ticked"},
+        *audited("Find Duplicates", names=["Duplicate sets and copies", "Select All Sets", "Close", "Move 0 Copies to Trash", f"Keep {a}",
+                                           f"Select set 1 for Trash, keeping {a}"], atLeast={"buttons": 6}),
+        {"op": "duplicates", "keys": "cmd+backspace", "stays": True,
+         "label": "⌘⌫ here never reaches Move to Trash, which would act on the folder selected in the window behind"},
+        {"op": "duplicates", "menuBlocked": [["File", "Move to Trash"], ["Edit", "Copy to"], ["View", "Then Sort By", "Kind"]], "menuAllowed": [["View", "Zoom In"]],
+         "label": "whatever their keys, the menus' file commands are off here; Zoom stays on"},
+        {"op": "duplicates", "keys": "cmd+z", "stays": False, "label": "⌘Z still goes to Undo"},
+        {"op": "duplicates", "keepSet": 0, "keep": b, "kept": [b], "ticked": 0, "label": "changing Keep does not tick"},
+        {"op": "duplicates", "tick": 0, "ticked": 2, "button": "Move 2 Copies to Trash", "shot": "duplicates-selected",
+         "apply": True, "label": "only the 2 other copies go to Trash"},
+        {"op": "expect", "exists": b, "missing": [a, c], "label": "kept copy survives"},
+        {"op": "command", "id": "undo"},
+        {"op": "expect", "exists": [a, b, c], "label": "1 Undo restores every trashed copy"},
+        {"op": "duplicates", "path": root, "sets": 1, "keepSet": 0, "keep": b, "tick": 0, "ticked": 2},
+        {"op": "touch", "path": a, "bytes": 4096},
+        {"op": "duplicates", "apply": True, "label": "changed copy is skipped"},
+        {"op": "expect", "exists": [a, b], "missing": c, "statusContains": "skipped because they changed",
+         "label": "changed file stays in place and the message explains why"},
+        {"op": "command", "id": "undo"},
+        {"op": "duplicates", "path": root, "sets": 1, "keepSet": 0, "keep": b, "tick": 0},
+        {"op": "noTrash", "folder": root + "/right", "confirm": True},
+        {"op": "duplicates", "apply": True},
+        {"op": "expect", "exists": [b, c], "statusContains": "no Trash", "label": "no Trash never deletes permanently"},
+        {"op": "noTrash"},
+        {"op": "duplicates", "path": root + "/empty", "sets": 0, "ticked": 0, "statusContains": "No duplicates found"},
+        {"op": "duplicates", "path": fx["big"], "stop": True, "statusContains": "Stopped", "ticked": 0,
+         "label": "Stop cancels a new search"},
+        {"op": "duplicates", "close": True},
+        {"op": "duplicates", "closed": True, "label": "closing releases the results"},
     ]
 
 
@@ -3659,6 +3888,7 @@ def suites(fx: dict) -> dict:
         "macos27-fallback": macos27_suite(fx, fallback=True),
         "navigation": navigation_suite(fx),
         "info": info_suite(fx),
+        "duplicates": duplicates_suite(fx),
         "select": select_suite(fx),
         "groups": groups_suite(fx),
         "rows": rows_suite(fx),
@@ -3683,10 +3913,169 @@ def suites(fx: dict) -> dict:
         "pathbar": pathbar_suite(fx),
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
+        "shortcuts": shortcuts_suite(fx),
         "details": details_suite(fx),
         "newfiles": newfiles_suite(fx),
         "hide": hide_suite(fx),
     }
+
+
+def shortcuts_suite(fx: dict) -> list:
+    """Keyboard Shortcuts window (Help > Keyboard Shortcuts, ⌘/): search, record, clash confirmation, remove,
+    back to default, Undo, Restore Defaults, comments kept, disk reload, and Light/Dark screenshots."""
+    A, B = fx["A"], fx["B"]
+    comment = "// keep this hand-written comment"
+    move_to_trash, copy_to_other = ["File", "Move to Trash"], ["Edit", "Copy to"]
+    no_undo = '[\n  { "key": "cmd+z", "command": "-undo" }\n]\n'
+    trash_on_free_key = '[\n  { "key": "alt+cmd+y", "command": "trash" }\n]\n'
+    # ⌃⌘M is the custom action "Mark done" in actions.json: it wins over a command there.
+    shadowed = '[\n  { "key": "cmd+r", "command": "-rename" },\n  { "key": "ctrl+cmd+m", "command": "rename" }\n]\n'
+    detailed = ('[\n  {\n    // why this key\n    "key": "alt+cmd+y",\n    "command": "go",\n'
+                '    "args": { "path": "~/Work", "note": "mine" },\n    "when": "always"\n  }\n]\n')
+    seeded = f"{comment}\n[\n]\n"
+    disk_edit = "// disk comment\n[\n  { \"key\": \"alt+cmd+z\", \"command\": \"reload\" }\n]\n"
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "shortcutsFile", "write": seeded, "contains": [comment]},
+        {"op": "key", "keys": "cmd+/"},
+        {"op": "wait", "ms": 200},
+        {"op": "shortcutsList", "label": "cmd+/ opens Keyboard Shortcuts", "visible": True, "countAtLeast": 50},
+        {"op": "shortcutsClose", "label": "closes cleanly"},
+        {"op": "menu", "path": ["Help", "Keyboard Shortcuts"], "enabled": True, "press": True,
+         "label": "Help > Keyboard Shortcuts… opens it"},
+        {"op": "shortcutsList", "label": "search by title", "visible": True, "text": "rename", "first": "Rename…",
+         "id": "rename", "keys": ["⌘R"]},
+        {"op": "shortcutsList", "label": "search by key symbol", "text": "⌘R", "countAtLeast": 1,
+         "id": "rename", "keys": ["⌘R"]},
+        {"op": "shortcutsList", "label": "search by key text", "text": "cmd+r", "countAtLeast": 3,
+         "id": "rename", "keys": ["⌘R"]},
+        {"op": "shortcutsList", "label": "clear search shows all rows", "text": "", "countAtLeast": 50},
+        {"op": "shortcutsRecord", "label": "a click on Rename's key, then a free key (alt+cmd+k)", "id": "rename", "index": 0, "click": True,
+         "keys": "alt+cmd+k", "recording": False, "statusContains": "Rename… is now ⌥⌘K"},
+        {"op": "shortcutsList", "label": "Rename row shows new key and File menu updated", "id": "rename", "keys": ["⌥⌘K"],
+         "menuPath": ["File", "Rename…"], "menuKey": "alt+cmd+k", "screenshot": "shortcuts-changed"},
+        {"op": "shortcutsRecord", "label": "Move to Trash on another key", "id": "trash", "index": 0, "click": True,
+         "keys": "ctrl+cmd+y", "recording": False, "statusContains": "⌃⌘Y"},
+        {"op": "expect", "label": "the Trash button's tooltip follows", "barTips": {"trash": "(⌃⌘Y)"}},
+        {"op": "shortcutsUndo", "label": "Undo gives Trash its key back"},
+        {"op": "expect", "label": "and its tooltip", "barTips": {"trash": "(⌘⌫)"}},
+        {"op": "shortcutsFile", "label": "hand-written comment preserved", "contains": [comment, "alt+cmd+k"]},
+        {"op": "shortcutsClose"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "key", "keys": "cmd+r"},
+        {"op": "expect", "label": "old key cmd+r no longer renames", "renaming": False},
+        {"op": "key", "keys": "alt+cmd+k"},
+        {"op": "expect", "label": "new key alt+cmd+k opens inline rename", "renaming": True},
+        {"op": "key", "keys": "escape"},
+        {"op": "shortcutsOpen"},
+        {"op": "shortcutsRecord", "label": "⌘D is refused and keeps recording", "id": "rename", "index": 0,
+         "keys": "cmd+d", "recording": True, "statusContains": "Edit > Copy"},
+        {"op": "shortcutsRecord", "label": "⌘F is refused and keeps recording", "keys": "cmd+f",
+         "recording": True, "statusContains": "Edit > Paste"},
+        {"op": "shortcutsRecord", "label": "⌘J is refused: it starts the jumps", "keys": "cmd+j", "recording": True,
+         "statusContains": "starts ⌘J"},
+        {"op": "shortcutsRecord", "label": "a plain letter is refused", "keys": "e", "recording": True, "statusContains": "Add ⌘ or ⌃",
+         "screenshot": "shortcuts-refused"},
+        {"op": "shortcutsRecord", "label": "Esc cancels recording", "keys": "escape", "recording": False},
+        {"op": "shortcutsList", "label": "Copy shows the Edit menu's ⌘C", "id": "copy", "keys": ["⌘C"]},
+        {"op": "shortcutsList", "label": "Undo shows ⌘Z", "id": "undo", "keys": ["⌘Z"]},
+        # Each of these 4 keys has a file of its own, so 1 leak never hides (or fakes) another.
+        {"op": "shortcutsRecord", "label": "⌘⌫ on a row never reaches Move to Trash", "row": "rename", "keys": "cmd+backspace",
+         "handled": True, "recording": False, "menuBlocked": [move_to_trash]},
+        {"op": "shortcutsRecord", "label": "⌃⌘M never runs the custom action", "row": "rename", "keys": "ctrl+cmd+m"},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "⌘⌫ on a row leaves the file behind", "exists": [A + "/alpha.txt"], "missing": [A + "/alpha.txt.done"]},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "shortcutsRecord", "label": "F5 on a row never reaches Copy to Other Pane", "row": "rename", "keys": "f5", "handled": True,
+         "menuBlocked": [copy_to_other]},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "F5 on a row copies nothing", "missing": [B + "/IMG01.png"]},
+        {"op": "shortcutsRecord", "label": "Enter on a row records its key", "row": "rename", "keys": "enter", "recording": True},
+        {"op": "shortcutsRecord", "keys": "escape", "recording": False},
+        {"op": "select", "pane": 0, "names": ["IMG02.png"]},
+        {"op": "shortcutsRecord", "label": "clash with Reload shows sheet", "id": "rename", "index": 0,
+         "keys": "shift+cmd+r", "clash": True, "clashContains": "Reload"},
+        {"op": "shortcutsRecord", "label": "⌘⌫ on the clash sheet: Move to Trash is off", "keys": "cmd+backspace", "clash": True,
+         "menuBlocked": [move_to_trash]},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "⌘⌫ on the clash sheet leaves the file behind", "exists": [A + "/IMG02.png"]},
+        {"op": "select", "pane": 0, "names": ["IMG03.png"]},
+        {"op": "shortcutsRecord", "label": "F5 on the clash sheet: Copy to Other Pane is off", "keys": "f5", "clash": True,
+         "menuBlocked": [copy_to_other]},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "F5 on the clash sheet copies nothing", "missing": [B + "/IMG03.png"]},
+        {"op": "shortcutsClash", "useHere": False, "label": "cancel clash keeps both keys"},
+        {"op": "shortcutsList", "id": "rename", "keys": ["⌥⌘K"]},
+        {"op": "shortcutsList", "id": "reload", "keys": ["⇧⌘R"]},
+        {"op": "shortcutsRecord", "id": "rename", "index": 0, "keys": "shift+cmd+r", "clash": True},
+        {"op": "shortcutsClash", "useHere": True, "label": "accept clash moves key to Rename"},
+        {"op": "shortcutsList", "id": "rename", "keys": ["⇧⌘R"]},
+        {"op": "shortcutsList", "id": "reload", "keys": []},
+        {"op": "shortcutsRemove", "id": "rename", "index": 0, "label": "remove Rename key"},
+        {"op": "shortcutsList", "id": "rename", "keys": []},
+        {"op": "shortcutsReset", "id": "rename", "label": "back to default restores ⌘R"},
+        {"op": "shortcutsList", "id": "rename", "keys": ["⌘R"]},
+        {"op": "shortcutsUndo", "label": "Undo reverts back to empty"},
+        {"op": "shortcutsList", "id": "rename", "keys": []},
+        {"op": "shortcutsRestore", "confirm": True, "label": "Restore Defaults restores all keys"},
+        {"op": "shortcutsList", "id": "rename", "keys": ["⌘R"]},
+        {"op": "shortcutsList", "id": "reload", "keys": ["⇧⌘R"]},
+        {"op": "shortcutsFile", "label": "comment still kept after Restore Defaults", "contains": [comment]},
+        {"op": "shortcutsFile", "write": disk_edit, "contains": ["// disk comment"]},
+        {"op": "shortcutsFile", "write": "[\n]\n"},
+        {"op": "shortcutsRecord", "label": "a clash, and then the key's owner changes on disk", "id": "rename", "index": 0,
+         "keys": "shift+cmd+r", "clash": True, "clashContains": "Reload"},
+        {"op": "shortcutsFile", "write": trash_on_free_key.replace("alt+cmd+y", "shift+cmd+r")},
+        {"op": "shortcutsClash", "useHere": True, "label": "Use Here asks again about the new owner", "clash": True,
+         "clashContains": "Move to Trash"},
+        {"op": "shortcutsClash", "useHere": False, "clash": False},
+        {"op": "shortcutsFile", "label": "the new owner's entry is kept", "contains": ['"shift+cmd+r", "command": "trash"']},
+        {"op": "shortcutsFile", "write": detailed},
+        {"op": "shortcutsRecord", "label": "another key for a detailed entry", "id": "go", "args": "~/Work", "index": 0,
+         "keys": "alt+cmd+u", "recording": False},
+        {"op": "shortcutsFile", "label": "its comment, args and other fields stay",
+         "contains": ["// why this key", '"key": "alt+cmd+u"', '"note": "mine"', '"when": "always"'], "lacks": ["alt+cmd+y"]},
+        {"op": "shortcutsUndo", "label": "an Undo that can't be saved says so and stays available", "locked": True},
+        {"op": "shortcutsList", "statusContains": "nothing was undone", "canUndo": True},
+        {"op": "shortcutsUndo", "label": "then it works"},
+        {"op": "shortcutsFile", "label": "the old key is back", "contains": ["alt+cmd+y"], "lacks": ["alt+cmd+u"]},
+        {"op": "shortcutsFile", "write": shadowed},
+        {"op": "shortcutsList", "label": "a key a custom action has isn't shown in the menu", "text": "rename",
+         "menuPath": ["File", "Rename…"], "menuKey": "", "screenshot": "shortcuts-shadowed"},
+        # Accessibility (SPEC 3.11): a changed key with its reset button, a command without one, a key being recorded.
+        {"op": "shortcutsList", "text": ""},
+        *audited("Keyboard Shortcuts", names=["Search keyboard shortcuts", "Keyboard shortcuts", "Key for Open"], atLeast={"buttons": 20}),
+        {"op": "shortcutsList", "text": "rename"},
+        *audited("a changed key", names=["Key for Rename…", "Rename…: back to ⌘R"]),
+        {"op": "shortcutsList", "text": "new word"},
+        *audited("a command without a key", names=["Key for New Word Document"]),
+        {"op": "shortcutsRecord", "id": "newWordDoc", "recording": True, "screenshot": "shortcuts-recording"},
+        *audited("a key being recorded", names=["Key for New Word Document"]),
+        {"op": "shortcutsRecord", "keys": "escape", "recording": False},
+        {"op": "shortcutsList", "label": "the new file commands are in Files", "text": "files", "id": "newWordDoc", "keys": [], "countAtLeast": 20},
+        {"op": "shortcutsClose"},
+        {"op": "shortcutsFile", "write": no_undo},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "command", "id": "copyToOther"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a copy to undo", "exists": [B + "/beta.md"]},
+        {"op": "shortcutsOpen"},
+        {"op": "shortcutsRecord", "label": "⌘Z in this window, without an Undo binding", "row": "rename", "keys": "cmd+z", "handled": True,
+         "menuBlocked": [["Edit", "Undo"]]},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "the last file operation isn't undone", "exists": [B + "/beta.md"]},
+        {"op": "shortcutsFile", "write": disk_edit, "contains": ["// disk comment"]},
+        {"op": "shortcutsList", "text": "zzqxj", "label": "nothing found says so", "count": 0, "statusContains": "No command"},
+        {"op": "shortcutsList", "text": "", "label": "the whole list", "screenshot": "shortcuts-full"},
+        {"op": "shortcutsList", "label": "disk edit shows in open window", "id": "reload", "keys": ["⇧⌘R", "⌥⌘Z"]},
+        {"op": "shortcutsList", "text": "rename", "screenshot": "shortcuts-light", "label": "Light screenshot"},
+        {"op": "theme", "theme": "dark", "quiet": True},
+        {"op": "shortcutsList", "text": "rename", "screenshot": "shortcuts-dark", "label": "Dark screenshot"},
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "shortcutsRestore", "confirm": True},
+        {"op": "shortcutsClose"},
+    ]
 
 
 ABSENT_DISK = "/Volumes/Filee QA Absent Disk"
@@ -5728,6 +6117,8 @@ def main():
                 write_workspace_state(home, fx)
             if name in ("compare", "a11y"):
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+            if name == "duplicates":
+                fx["duplicates"] = build_duplicate_fixtures(base / "fixtures")
             if name == "sorts":
                 fx["S"] = build_sort_fixtures(base / "fixtures")
             steps = suites(fx)[name]

@@ -1063,6 +1063,10 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(FileTypeFilter.all.matches(file("README")))
         // Every family but "all" has a sample extension of its own.
         for f in FileTypeFilter.allCases where f != .all { XCTAssertTrue(f.extensions.contains(f.sampleExtension ?? "")) }
+        // The words under the buttons: short, in capitals (they have no room for a descender), none twice.
+        let words = FileTypeFilter.allCases.map(\.shortLabel)
+        XCTAssertEqual(Set(words).count, words.count)
+        for w in words { XCTAssertTrue((2...3).contains(w.count) && w == w.uppercased(), w) }
     }
 
     func testFileTypeFilterRecognizedApps() {

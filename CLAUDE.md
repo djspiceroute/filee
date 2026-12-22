@@ -44,6 +44,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   every right-click menu item its icon from FileeCore's MenuIcons: by command, else by title),
                   Operations, ActionRunner, QuickLook, HotKey,
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
+                  ProgressBar (roadmap item 25: a copy's bar, gliding, never ahead of the last report; ProgressQA measures it and the panel's slide),
                   Toast (messages), TransferPanel (copy and move progress, and the recovery rows after a crash),
                   ClashSheet (SPEC 5.8: the name-clash sheet, both items side by side; Keep Newer, Merge; Transfer's resolveClash),
                   TransferSafety (SPEC 5.6: recovery at launch, Wait/Cancel Copies before quit and eject, unmounts stop transfers),
@@ -77,7 +78,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Accessibility (SPEC 3.11: RowWords, what VoiceOver says for a row, words in FileeCore's RowText; DrawnControls, the
                   elements of views that draw their own buttons; QuietSegments), AccessibilityAudit (QA's check: names, rows,
                   keyboard, contrast on the drawn window),
-                  TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
+                  TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app over its short word, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
                   chevrons, now only the README header icon (screenshots.py, benchmark.py).
@@ -128,6 +129,7 @@ python3 design_test.py    # the design rules in the code (1 s, no Mac needed)
 python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
+python3 qa.py --only progress # the copy bar's glide and the panel's slide, sampled on screen, with and without Reduce motion
 python3 qa.py --only menubar # the menu bar icon of copies and moves: when it shows, its menu, Show in Filee, the switch
 python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
 python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
@@ -143,7 +145,7 @@ python3 qa.py --only a11y   # accessibility: names, row words, keyboard and focu
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
 python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
-python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = the accent
+python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = a light tint of the accent
 python3 qa.py --only slow   # slow folders and network drives: placeholder rows, previews off, Show Preview
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks

@@ -193,6 +193,8 @@ final class PathCrumbs: NSView {
         return i
     }
 
+    var currentFill: NSColor { active ? (paneTint?.soft ?? Theme.accentOn) : Theme.selectionInactive }
+
     override func draw(_ dirtyRect: NSRect) {
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
@@ -201,9 +203,8 @@ final class PathCrumbs: NSView {
             let current = i == shown.count - 1
             let box = c.rect.insetBy(dx: 0, dy: 1)
             if current, i != dropIndex {
-                // The current folder, as a selected row: the accent in the active pane, grey in the other.
-                let tint = paneTint
-                (active ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)).setFill()
+                // The current folder: the light accent in the active pane, grey in the other.
+                currentFill.setFill()
                 NSBezierPath(roundedRect: box, xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
             } else if i == dropIndex {
                 Theme.accentSoft.setFill()
@@ -222,7 +223,7 @@ final class PathCrumbs: NSView {
                                     width: size.width, height: size.height))
                 x += iconWidth + Theme.Space.xs
             }
-            let color = current && i != dropIndex ? (active ? Theme.accentFillText : Theme.fg) : (i == hover || i == dropIndex ? Theme.fg : Theme.muted)
+            let color = current && i != dropIndex ? Theme.fg : (i == hover || i == dropIndex ? Theme.fg : Theme.muted)
             let text = NSAttributedString(string: c.title, attributes: [.font: current ? currentFont : font, .foregroundColor: color, .paragraphStyle: para])
             text.draw(with: NSRect(x: x, y: ((bounds.height - lineH) / 2).rounded(), width: max(0, c.rect.maxX - pad - x), height: lineH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])

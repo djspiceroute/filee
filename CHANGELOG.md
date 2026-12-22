@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Copy progress moves smoothly**: the bar glides between real reports and
+  never runs ahead of them. A paused or failed copy stops it at once. When the
+  last copy is done, the panel slides away.
+- **Type filters have short labels**: PDF, PPT, DOC, XLS, MD, VID and IMG under
+  the app icons. Buttons that are off keep their full colours.
+- **The accent colour is for the selected row**: lit buttons, the drive, the
+  current folder and the active pane's edge take a light tint of it.
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with
   Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.

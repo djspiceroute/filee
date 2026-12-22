@@ -13,12 +13,10 @@ final class TransferPanel: FlippedView {
     final class Row: FlippedView {
         let title = label("", size: .control, weight: .bold, color: Theme.fg)
         let detail = label("", size: .body, color: Theme.muted)
-        let track = ColorView(Theme.line)
-        let fill = ColorView(Theme.accent)
+        let bar = ProgressBar(Theme.accent)
         let cancel: NSButton
         /// A failed row's warning, beside the reason.
         let warning = NSImageView()
-        var fraction: Double = 0 { didSet { needsLayout = true } }
         let started = ProcessInfo.processInfo.systemUptime
         /// How the transfer ended, nil while it runs or waits.
         private(set) var end: End?
@@ -60,9 +58,10 @@ final class TransferPanel: FlippedView {
             title.toolTip = text
             detail.stringValue = reason
             detail.toolTip = tip.isEmpty ? nil : tip
-            fraction = end == .done ? 1 : 0
-            fill.color = Theme.success
-            fill.isHidden = end != .done
+            // Done: the last stretch glides to the end, then the full bar holds. Anything else stops at once.
+            bar.color = Theme.success
+            bar.isFilled = end == .done
+            bar.report(end == .done ? 1 : 0, gliding: end == .done)
             warning.isHidden = end != .failed
             if end == .failed {
                 detail.alignment = .left
@@ -85,16 +84,11 @@ final class TransferPanel: FlippedView {
             isFinished = { [weak self] in self?.finished ?? false }
             title.lineBreakMode = .byTruncatingMiddle
             detail.alignment = .right
-            for bar in [track, fill] {
-                bar.wantsLayer = true
-                bar.layer?.cornerRadius = Theme.radius(.small)
-                bar.layer?.masksToBounds = true
-            }
             warning.image = Icons.symbol("exclamationmark.triangle", size: 14)
             warning.contentTintColor = Theme.danger
             warning.setAccessibilityLabel("Failed")
             warning.isHidden = true
-            for v in [title, detail, track, fill, warning, cancel] as [NSView] { addSubview(v) }
+            for v in [title, detail, bar, warning, cancel] as [NSView] { addSubview(v) }
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -119,15 +113,14 @@ final class TransferPanel: FlippedView {
             if failed {
                 // 3 lines: what failed and where it was going, the empty track, why.
                 title.frame = NSRect(x: edge, y: 6, width: max(20, barW), height: 17)
-                track.frame = NSRect(x: edge, y: 26, width: max(20, barW), height: 6)
+                bar.frame = NSRect(x: edge, y: 26, width: max(20, barW), height: 6)
                 warning.frame = NSRect(x: edge, y: 36, width: 14, height: 14)
                 let textX = edge + 14 + Theme.Space.xs
                 detail.frame = NSRect(x: textX, y: 35, width: max(20, barW + edge - textX), height: 16)
                 cancel.frame = NSRect(x: closeX, y: 27, width: 18, height: 18)
                 return
             }
-            track.frame = NSRect(x: edge, y: 32, width: max(20, barW), height: 8)
-            fill.frame = NSRect(x: edge, y: 32, width: max(8, max(20, barW) * CGFloat(fraction)), height: 8)
+            bar.frame = NSRect(x: edge, y: 32, width: max(20, barW), height: 8)
             cancel.frame = NSRect(x: closeX, y: 27, width: 18, height: 18)
         }
     }
@@ -247,7 +240,7 @@ final class TransferPanel: FlippedView {
             guard pinned != oldValue else { return }
             if !pinned && order.count < 2 { showingHistory = false }
             headerChanged()
-            onHeightChange?()
+            heightChanged()
         }
     }
 
@@ -279,7 +272,7 @@ final class TransferPanel: FlippedView {
         c.controlSize = .small
         c.font = Theme.system(.caption)
         c.selectedSegment = 0
-        c.selectedSegmentBezelColor = Theme.accentFill
+        c.selectedSegmentBezelColor = Theme.accentOn
         c.setToolTip("The copies and moves running or waiting, 1 per disk at a time", forSegment: 0)
         c.setToolTip("The last 100 copies and moves, with what failed and why", forSegment: 1)
         return c
@@ -321,7 +314,7 @@ final class TransferPanel: FlippedView {
         showingHistory = want
         if want { historyChanged() }
         headerChanged()
-        onHeightChange?()
+        heightChanged()
     }
 
     /// The history changed (a transfer ended, Clear History, a setting): rows made again.
@@ -340,12 +333,13 @@ final class TransferPanel: FlippedView {
         let doc = historyScroll.documentView!
         for r in historyRows { doc.addSubview(r) }
         headerChanged()
-        onHeightChange?()
+        heightChanged()
     }
 
     /// The header's words and buttons as things stand.
     func headerChanged() {
         if showingHistory && !historyEnabled() { showingHistory = false }
+        if closing { return }
         let shown = headerShown
         let counts = queueCounts()
         tabs.segmentCount = historyEnabled() ? 2 : 1
@@ -369,7 +363,11 @@ final class TransferPanel: FlippedView {
         return n == 0 ? Self.emptyHeight : CGFloat(min(n, Self.historyRowsShown)) * HistoryRow.height
     }
 
-    var height: CGFloat {
+    /// The height on screen now: on its way while the panel slides.
+    var height: CGFloat { slideTimer == nil ? targetHeight : slideHeight.rounded() }
+
+    /// The height its rows ask for.
+    var targetHeight: CGFloat {
         let header = headerShown ? Self.headerHeight : 0
         let recovery = CGFloat(recoveryOrder.count) * Self.rowHeight
         if showingHistory { return 1 + header + recovery + historyHeight }
@@ -387,15 +385,75 @@ final class TransferPanel: FlippedView {
         if !recoveryOrder.contains(id) { recoveryOrder.append(id) }
         addSubview(row)
         emptyChanged()
+        heightChanged()
+    }
+
+    // MARK: Opening and closing (roadmap item 25)
+
+    /// The panel slides out of the status bar and back into it (`Theme.Motion.panel`), from where it is: a change half
+    /// way turns it round. A timer, not a display link: a covered window gets no frames, and the slide has to end.
+    private var slideTimer: Timer?
+    private var slideHeight: CGFloat = 0
+    private var slideTo: CGFloat = 0
+    /// What still shows while the panel closes: the finished row goes down with it.
+    private var leaving: [NSView] = []
+
+    /// Nothing left to show, and the panel is still on screen: it keeps its last look until it's gone.
+    private var closing: Bool { targetHeight == 0 && slideHeight > 0 && onHeightChange != nil && Theme.duration(.panel) > 0 }
+
+    /// A row that is over: gone at once, or with the panel when it was the last one.
+    private func retire(_ row: NSView) {
+        if closing { leaving.append(row) } else { row.removeFromSuperview() }
+    }
+
+    private func heightChanged() {
+        let to = targetHeight, time = Theme.duration(.panel)
+        if to > 0 { dropLeaving() }
+        if slideTimer != nil, to == slideTo { return needsLayout = true }
+        slideTimer?.invalidate()
+        slideTimer = nil
+        guard time > 0, onHeightChange != nil, to != slideHeight else { return endSlide(at: to) }
+        let from = slideHeight, start = ProcessInfo.processInfo.systemUptime
+        slideTo = to
+        let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] t in
+            guard let self else { return t.invalidate() }
+            let k = min(1, (ProcessInfo.processInfo.systemUptime - start) / time)
+            if k >= 1 { return self.endSlide(at: to) }
+            // Eases out, as every other panel does.
+            self.slideHeight = from + (to - from) * CGFloat(1 - pow(1 - k, 3))
+            self.onHeightChange?()
+        }
+        slideTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        needsLayout = true
         onHeightChange?()
     }
 
+    private func endSlide(at to: CGFloat) {
+        slideTimer?.invalidate()
+        slideTimer = nil
+        slideHeight = to
+        dropLeaving()
+        headerChanged()
+        needsLayout = true
+        onHeightChange?()
+    }
+
+    private func dropLeaving() {
+        leaving.forEach { $0.removeFromSuperview() }
+        leaving = []
+    }
+
+    /// QA: the panel is on its way.
+    var isSliding: Bool { slideTimer != nil }
+
     func removeRecovery(id: String) {
-        recoveries[id]?.removeFromSuperview()
+        let row = recoveries[id]
         recoveries[id] = nil
         recoveryOrder.removeAll { $0 == id }
+        if let row { retire(row) }
         emptyChanged()
-        onHeightChange?()
+        heightChanged()
     }
 
     /// QA: the recovery rows as shown, top first.
@@ -418,7 +476,7 @@ final class TransferPanel: FlippedView {
     }
 
     /// QA: what the empty panel says ("" when it doesn't show).
-    var qaEmptyText: String { emptyLabel.isHidden ? "" : emptyLabel.stringValue }
+    var qaEmptyText: String { emptyLabel.isHidden || closing ? "" : emptyLabel.stringValue }
 
     private let topLine = ColorView(Theme.line)
     private let emptyLabel = label("No copies or moves running", size: .body, color: Theme.muted)
@@ -429,6 +487,8 @@ final class TransferPanel: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        // Half open, its rows end at the status bar.
+        clipsToBounds = true
         for v in [topLine, emptyLabel, closeButton, tabs, pauseAllButton, resumeAllButton, clearHistoryButton, headerClose,
                   historyScroll, historyEmpty] as [NSView] { addSubview(v) }
         headerChanged()
@@ -436,6 +496,7 @@ final class TransferPanel: FlippedView {
     }
 
     private func emptyChanged() {
+        if closing { return }
         let shown = pinned && !showingHistory && order.isEmpty && recoveryOrder.isEmpty
         emptyLabel.isHidden = !shown
         // The header has its own ✕ while it shows.
@@ -447,10 +508,12 @@ final class TransferPanel: FlippedView {
 
     func appearanceChanged() {
         layer?.backgroundColor = Theme.surface2.cgColor
+        for r in rows.values { r.bar.recolour() }
     }
 
     override func layout() {
         super.layout()
+        if closing { return }
         let w = bounds.width, edge = Theme.Space.m, closeX = w - edge - 18
         topLine.frame = NSRect(x: 0, y: 0, width: w, height: 1)
         var y: CGFloat = 1
@@ -499,8 +562,9 @@ final class TransferPanel: FlippedView {
         row.held = true
         row.title.stringValue = title
         row.detail.stringValue = detail
-        if let fraction { row.fraction = fraction }
-        row.fill.color = Theme.muted
+        // Waiting or paused: the bar stands still at once, at what was copied.
+        row.bar.report(fraction ?? row.bar.fraction, gliding: false)
+        row.bar.color = Theme.muted
         row.needsLayout = true
     }
 
@@ -508,7 +572,7 @@ final class TransferPanel: FlippedView {
     func release(_ key: AnyObject) {
         guard let row = rows[ObjectIdentifier(key)] else { return }
         row.held = false
-        row.fill.color = Theme.accent
+        row.bar.color = Theme.accent
     }
 
     func setAction(_ key: AnyObject, _ title: String?, _ run: (() -> Void)?) { rows[ObjectIdentifier(key)]?.setAction(title, run) }
@@ -534,9 +598,9 @@ final class TransferPanel: FlippedView {
         layoutSubtreeIfNeeded()
         return order.compactMap { rows[$0] }.map { r in
             r.layoutSubtreeIfNeeded()
-            if !r.fill.isHidden { return "filled" }
+            if r.bar.isFilled { return "filled" }
             guard !r.warning.isHidden else { return "empty" }
-            return r.detail.frame.minY >= r.track.frame.maxY && !r.detail.stringValue.isEmpty ? "failed" : "broken"
+            return r.detail.frame.minY >= r.bar.frame.maxY && !r.detail.stringValue.isEmpty ? "failed" : "broken"
         }
     }
 
@@ -589,7 +653,7 @@ final class TransferPanel: FlippedView {
         row.isHidden = showingHistory
         addSubview(row)
         headerChanged()
-        onHeightChange?()
+        heightChanged()
         return row
     }
 
@@ -598,7 +662,7 @@ final class TransferPanel: FlippedView {
     func update(_ key: AnyObject, _ p: OperationProgress, place: String? = nil, onCancel: @escaping () -> Void) {
         let row = ensureRow(key, onCancel: onCancel)
         guard !row.finished, !row.held else { return }
-        row.fraction = p.fraction
+        row.bar.report(p.fraction)
         var title = "\(p.title) \(min(p.itemsDone + 1, p.itemsTotal).formatted()) of \(p.itemsTotal.formatted())"
         if let place { title += " \(p.title == "Verifying" ? "in" : "to") \(place.singleLine)" }
         if !p.currentName.isEmpty { title += " · \(p.currentName)" }
@@ -629,11 +693,11 @@ final class TransferPanel: FlippedView {
         let remove = { [weak self, weak row] in
             guard let self, let row, self.rows[id] === row else { return }
             row.onDismiss = nil
-            row.removeFromSuperview()
             self.rows[id] = nil
             self.order.removeAll { $0 == id }
+            self.retire(row)
             self.headerChanged()
-            self.onHeightChange?()
+            self.heightChanged()
         }
         if let undo, OperationCenter.shared.undoStack.isNext(undo.step) {
             // The row goes first: "Copied 3 items" is no longer true once they're undone. Asked again at the click: a

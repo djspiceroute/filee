@@ -913,12 +913,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The type filter sits right of the tabs; a narrow pane keeps the room for its tabs.
         // It also steps aside when it would leave the tabs too little room: at the largest zoom it covered every tab but 1.
         typeBar.isHidden = b.width < 420 || b.width - typeBar.width - Theme.Space.s < max(200, Theme.listSize * 12)
+        // The type buttons have a word under their icon: their row is taller than the tabs, which sit in its middle.
+        let tabRowFull = typeBar.isHidden ? tabH : max(tabH, typeBar.rowHeight)
         let typeW = typeBar.isHidden ? 0 : typeBar.width + Theme.Space.s
-        typeBar.frame = NSRect(x: b.width - typeW, y: tabTop, width: typeBar.width, height: tabH)
-        tabStrip.frame = NSRect(x: 0, y: tabTop, width: b.width - typeW, height: tabH)
+        typeBar.frame = NSRect(x: b.width - typeW, y: tabTop, width: typeBar.width, height: tabRowFull)
+        // A gap after the tabs: the + isn't one of the type buttons.
+        tabStrip.frame = NSRect(x: 0, y: tabTop + ((tabRowFull - tabH) / 2).rounded(), width: b.width - typeW - (typeBar.isHidden ? 0 : Theme.Space.s), height: tabH)
         // The row tabStrip and typeBar share only fully collapses when both are hidden — typeBar can be
         // showing its type-filter buttons even with a single (hidden) tab, and still needs the row.
-        let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabH
+        let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabRowFull
         // Editing a search: the Names / Contents switch takes the count's place.
         let switchShown = rowShown && editingSearch && Theme.settings.searchContentsSwitch
         searchSwitch.isHidden = !switchShown
@@ -1686,7 +1689,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     let searchSwitch: NSSegmentedControl = {
         let c = QuietSegments(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
         c.selectedSegment = 0
-        c.selectedSegmentBezelColor = Theme.accentFill
+        c.selectedSegmentBezelColor = Theme.accentOn
         c.controlSize = .small
         c.segmentStyle = .rounded
         c.setToolTip("Match the words against file names", forSegment: 0)

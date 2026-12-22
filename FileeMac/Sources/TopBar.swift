@@ -375,8 +375,8 @@ final class TopBarSegments: QuietSegments {
         }
         segmentStyle = .automatic
         controlSize = .large
-        // On: the same accent as a selected row.
-        selectedSegmentBezelColor = Theme.accentFill
+        // On: a light tint of the accent. The accent itself is the selected row's.
+        selectedSegmentBezelColor = Theme.accentOn
         for (i, item) in group.items.enumerated() {
             setImage(Self.image(for: item), forSegment: i)
             setImageScaling(.scaleProportionallyDown, forSegment: i)

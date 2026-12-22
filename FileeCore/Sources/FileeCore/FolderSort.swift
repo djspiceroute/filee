@@ -136,7 +136,9 @@ public enum FolderSort {
     public static func resolve(path: String, own: FolderView?, rules: [String: String], fallback: FileSortOrder)
         -> (order: FileSortOrder, source: FolderSortSource) {
         if let key = own?.sort {
-            return (FileSortOrder(key, ascending: own?.ascending ?? FileSortOrder.defaultAscending(key)), .own)
+            // A second sort this build doesn't know is left out.
+            let then = own?.then.flatMap { FileSortOrder.Then(parsing: $0) }
+            return (FileSortOrder(key, ascending: own?.ascending ?? FileSortOrder.defaultAscending(key), then: then), .own)
         }
         let want = normalised(path)
         for (folder, text) in rules where normalised(folder) == want {

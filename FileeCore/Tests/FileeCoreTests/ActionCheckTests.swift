@@ -137,7 +137,11 @@ final class ActionCheckTests: XCTestCase {
         let bad = run(ActionCheck.Draft(name: "B", commandText: "/bin/echo {path}", key: "ctrl+x bogus"))
         XCTAssertNotNil(bad.action)
         XCTAssertTrue(bad.findings.contains { $0.field == .key && $0.level == .warning })
-        XCTAssertNil(KeybindingParser.chords("ctrl+x bogus"))
+        // Not `KeybindingParser.chords`: it takes any word as a key's name, and keybindings.json relies on it.
+        XCTAssertNil(CustomAction.keyPresses("ctrl+x bogus"))
+        XCTAssertNil(CustomAction.keyPresses("ctrl+x hyper+k"))
+        XCTAssertEqual(CustomAction.keyPresses("ctrl+x f5")?.count, 2)
+        XCTAssertEqual(CustomAction.keyPresses("cmd++")?.first?.key, "+")
     }
 
     func testShellActionPreservesOriginalArrayWhenUnchanged() {

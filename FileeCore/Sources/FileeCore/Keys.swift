@@ -55,6 +55,14 @@ public struct KeyChord: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
+    private static let namedKeys: Set<String> = Set([
+        "enter", "tab", "escape", "backspace", "delete", "space", "left", "right", "down", "up",
+        "home", "end", "pageup", "pagedown",
+    ] + (1...15).map { "f\($0)" })
+
+    /// A key a keyboard can send: 1 character, or a name `Keymap.chord` gives. "bogus" parses as a chord too, but never comes.
+    var isRealKey: Bool { key.count == 1 || Self.namedKeys.contains(key) }
+
     public var description: String {
         var s = ""
         if ctrl { s += "ctrl+" }

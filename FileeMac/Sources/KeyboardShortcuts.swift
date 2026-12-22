@@ -300,7 +300,7 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
             readOnly.append(ReadOnlyRow(title: "Jump: \(path.abbreviatingHome)", binding: kb, sourceFile: "settings.json"))
         }
         for action in ActionRunner.shared.actions {
-            guard let key = action.key, let chords = KeybindingParser.chords(key) else { continue }
+            guard let chords = action.keyPresses else { continue }
             let kb = KeyBinding(chords: chords, command: "action:" + action.name, args: action.name)
             readOnly.append(ReadOnlyRow(title: action.name, binding: kb, sourceFile: "actions.json"))
         }

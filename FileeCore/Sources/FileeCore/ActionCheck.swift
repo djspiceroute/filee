@@ -352,7 +352,7 @@ public enum ActionCheck {
         let trimmedKey = draft.key?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedKey: String? = (trimmedKey?.isEmpty == false) ? trimmedKey : nil
         if let keyStr = resolvedKey {
-            if let chords = KeybindingParser.chords(keyStr) {
+            if let chords = CustomAction.keyPresses(keyStr) {
                 if chords.count == 1 {
                     let chord = chords[0]
                     if let reason = KeybindingRules.reserved(chord) {
@@ -364,7 +364,7 @@ public enum ActionCheck {
                             text: "Add ⌘ or ⌃, or use a function key: a plain key is for typing in the file list."
                         ))
                     } else {
-                        if let other = otherActions.first(where: { $0.key.flatMap(KeybindingParser.chords) == [chord] }) {
+                        if let other = otherActions.first(where: { $0.keyPresses == [chord] }) {
                             findings.append(Finding(
                                 field: .key,
                                 level: .error,
@@ -377,7 +377,7 @@ public enum ActionCheck {
                                 text: "\(chord.symbols) starts \(seq.symbols) (\(commandTitle(seq))). It can't be used alone."
                             ))
                         } else if let otherSeq = otherActions.first(where: {
-                            guard let oc = $0.key.flatMap(KeybindingParser.chords) else { return false }
+                            guard let oc = $0.keyPresses else { return false }
                             return oc.count > 1 && oc.first == chord
                         }) {
                             findings.append(Finding(
@@ -395,7 +395,7 @@ public enum ActionCheck {
                     }
                 } else {
                     // Multi-chord keys written by hand are kept and allowed unless another action or command shares them.
-                    if let other = otherActions.first(where: { $0.key.flatMap(KeybindingParser.chords) == chords }) {
+                    if let other = otherActions.first(where: { $0.keyPresses == chords }) {
                         findings.append(Finding(
                             field: .key,
                             level: .error,

@@ -11,7 +11,7 @@ final class ActionRunner {
     func load(_ actions: [CustomAction]) {
         self.actions = actions
         Keymap.shared.actionBindings = actions.compactMap { a in
-            guard let key = a.key, let chords = KeybindingParser.chords(key) else { return nil }
+            guard let chords = a.keyPresses else { return nil }
             return KeyBinding(chords: chords, command: "action:" + a.name, args: a.name)
         }
     }

@@ -40,12 +40,33 @@ public enum NetworkVolumes {
     }
 
     /// Whether `folder` is on a network drive, also through a link in a local folder (~/NAS -> /Volumes/NAS).
-    /// `resolve` follows links, and is asked only while a network drive is connected.
-    public static func contains(_ folder: String, in mounts: [Mount], resolve: (String) -> String?) -> Bool {
+    /// `link` gives a link's own text (readlink), nil for anything else. The path is followed a step at a time and stops at the
+    /// first one on a network drive, so the drive itself is never asked, and nothing is while none is connected.
+    public static func contains(_ folder: String, in mounts: [Mount], link: (String) -> String?) -> Bool {
         guard mounts.contains(where: \.isNetwork) else { return false }
-        if mount(of: folder, in: mounts)?.isNetwork == true { return true }
-        guard let real = resolve(folder), real != folder else { return false }
-        return mount(of: real, in: mounts)?.isNetwork == true
+        func steps(_ path: String) -> [Substring] { path.split(separator: "/").reversed() }
+        var left = steps(folder), at = "", links = 0
+        while let step = left.popLast() {
+            if step == "." { continue }
+            if step == ".." {
+                at = (at as NSString).deletingLastPathComponent
+                if at == "/" { at = "" }
+                continue
+            }
+            let next = at + "/" + step
+            if mount(of: next, in: mounts)?.isNetwork == true {
+                // A local disk can be mounted inside a share.
+                let whole = ([Substring(next)] + left.reversed()).joined(separator: "/")
+                if mount(of: whole, in: mounts)?.isNetwork == true { return true }
+            } else if links < 32, let target = link(next) {
+                links += 1
+                if target.hasPrefix("/") { at = "" }
+                left += steps(target)
+                continue
+            }
+            at = next
+        }
+        return mount(of: at.isEmpty ? "/" : at, in: mounts)?.isNetwork == true
     }
 }
 

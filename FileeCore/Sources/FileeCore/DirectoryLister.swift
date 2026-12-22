@@ -43,7 +43,7 @@ public enum DirectoryLister {
         do {
             return try bulk(fd: fd, parent: normalised(path), onBatch: onBatch)
         } catch let e as POSIXError where e.code == .ENOTSUP || e.code == .EINVAL {
-            return try fallback(path)
+            return try fallback(path, onBatch: onBatch)
         }
     }
 
@@ -154,12 +154,24 @@ public enum DirectoryLister {
     }
 
     /// FileManager listing, for file systems without getattrlistbulk.
-    static func fallback(_ path: String) throws -> [FileItem] {
+    static func fallback(_ path: String, onBatch: (([FileItem]) -> Bool)? = nil) throws -> [FileItem] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isHiddenKey, .isPackageKey, .totalFileSizeKey,
                                       .creationDateKey, .contentModificationDateKey, .addedToDirectoryDateKey]
-        let urls = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: keys)
+        // An enumerator reads as it goes, so a slow folder shows what has arrived and can be left. It doesn't follow a link.
+        var failed: Error?
+        guard let urls = FileManager.default.enumerator(
+            at: URL(fileURLWithPath: path).resolvingSymlinksInPath(), includingPropertiesForKeys: keys,
+            options: .skipsSubdirectoryDescendants, errorHandler: { failed = $1; return false }
+        ) else { throw POSIXError(.EIO) }
         let parent = normalised(path)
-        return urls.map { url in
+        var items: [FileItem] = []
+        var sent = 0
+        func send() throws {
+            guard let onBatch, sent < items.count else { return }
+            guard onBatch(Array(items[sent...])) else { throw POSIXError(.ECANCELED) }
+            sent = items.count
+        }
+        for case let url as URL in urls {
             let v = try? url.resourceValues(forKeys: Set(keys))
             let isDir = v?.isDirectory ?? false
             let isLink = v?.isSymbolicLink ?? false
@@ -177,8 +189,12 @@ public enum DirectoryLister {
                 var isDirTarget: ObjCBool = false
                 if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirTarget) { item.targetIsDirectory = isDirTarget.boolValue }
             }
-            return item
+            items.append(item)
+            if items.count - sent >= 100 { try send() }
         }
+        if let failed { throw failed }
+        try send()
+        return items
     }
 
     /// Total logical size of a folder, walking it with getattrlistbulk. `cancelled` is checked per folder.

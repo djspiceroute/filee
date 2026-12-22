@@ -5322,11 +5322,13 @@ def menubar_suite(fx: dict) -> list:
          "shot": "menubar-03-several"},
         {"op": "menuBar", "press": ["Pause All"], "label": "Pause All", "paused": True,
          "titles": ["Copy 2 items to B", "Copy “A very long name", "Copy 2 items to C", "Resume All", "Menu Bar Icon Settings…"]},
-        {"op": "menuBar", "press": ["Resume All"], "label": "Resume All", "paused": False},
+        # While all are paused, so that the 1st can't finish meanwhile on a slow Mac.
         {"op": "menuBar", "press": ["Copy “A very long name", "Cancel"], "label": "Cancel 1 of them, from its submenu"},
         # It had started (while the 1st was paused), so it stops on its own thread; the open menu follows.
         {"op": "wait", "ms": 1200},
-        {"op": "menuBar", "label": "its line goes from the open menu",
+        {"op": "menuBar", "label": "its line goes from the open menu", "paused": True,
+         "titles": ["Copy 2 items to B", "Copy 2 items to C", "Resume All", "Menu Bar Icon Settings…"]},
+        {"op": "menuBar", "press": ["Resume All"], "label": "Resume All", "paused": False,
          "titles": ["Copy 2 items to B", "Copy 2 items to C", "Pause All", "Menu Bar Icon Settings…"]},
         {"op": "waitTransfers", "ms": 60000},
         {"op": "menuBar", "close": True, "label": "all done: the icon goes", "shown": False},

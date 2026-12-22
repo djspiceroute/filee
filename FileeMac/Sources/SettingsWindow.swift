@@ -964,7 +964,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func placeholderPane() -> NSView {
         let label = NSTextField(labelWithString: "Nothing here yet.")
-        label.textColor = .secondaryLabelColor
+        label.textColor = Theme.muted
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 300))
         label.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(label)
@@ -980,6 +980,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func labeledSwitch(title: String, caption: String, initial: Bool,
                                 store: (NSSwitch) -> Void, action: Selector) -> NSView {
         let toggle = NSSwitch()
+        toggle.setAccessibilityLabel(title)
+        toggle.setAccessibilityHelp(caption)
         toggle.state = initial ? .on : .off
         toggle.target = self
         toggle.action = action
@@ -989,7 +991,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         row.orientation = .horizontal
         row.spacing = Theme.Space.s
         let captionLabel = NSTextField(wrappingLabelWithString: caption)
-        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.textColor = Theme.muted
         captionLabel.font = Theme.system(.caption)
         captionLabel.preferredMaxLayoutWidth = 408
         let column = NSStackView(views: [row, captionLabel])
@@ -1016,7 +1018,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         popup.toolTip = note
         let caption = NSTextField(wrappingLabelWithString: note)
         caption.font = Theme.system(.caption)
-        caption.textColor = .secondaryLabelColor
+        caption.textColor = Theme.muted
         caption.preferredMaxLayoutWidth = 360
         windowCornersNote = caption
         let stack = NSStackView(views: [row, caption])
@@ -1034,6 +1036,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         popup.target = self
         popup.action = action
         store(popup)
+        popup.setAccessibilityLabel(title.withoutColon)
         let titleLabel = NSTextField(labelWithString: title)
         let row = NSStackView(views: [titleLabel, popup])
         row.orientation = .horizontal
@@ -1052,6 +1055,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         slider.translatesAutoresizingMaskIntoConstraints = false
         slider.widthAnchor.constraint(equalToConstant: 180).isActive = true
         store(slider)
+        slider.setAccessibilityLabel(title.withoutColon)
         let valueLabel = NSTextField(labelWithString: "\(Int(initial.rounded()))")
         valueLabel.translatesAutoresizingMaskIntoConstraints = false
         valueLabel.widthAnchor.constraint(equalToConstant: 32).isActive = true
@@ -1076,6 +1080,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         field.target = self
         field.action = action
         store(field)
+        field.setAccessibilityLabel(title.withoutColon)
         let titleLabel = NSTextField(labelWithString: title)
         var views: [NSView] = [titleLabel, field]
         if let choose {
@@ -1084,6 +1089,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 self.choose(choose, for: field)
             }
             b.title = "Choose…"
+            b.setAccessibilityLabel("Choose " + title.withoutColon)
             b.imagePosition = .noImage
             b.isBordered = true
             b.bezelStyle = .rounded
@@ -1111,7 +1117,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// A control row with a small grey caption under it, like labeledSwitch's.
     private func captioned(_ view: NSView, caption: String) -> NSView {
         let captionLabel = NSTextField(wrappingLabelWithString: caption)
-        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.textColor = Theme.muted
         captionLabel.font = Theme.system(.caption)
         captionLabel.preferredMaxLayoutWidth = 408
         let column = NSStackView(views: [view, captionLabel])
@@ -1619,6 +1625,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         order.selectItem(at: sort.ascending ? 0 : 1)
         order.target = self
         order.action = #selector(changeSortOrder(_:))
+        key.setAccessibilityLabel("Sort folders by")
+        order.setAccessibilityLabel("Sort direction")
         sortByPopup = key
         sortOrderPopup = order
         let row = NSStackView(views: [NSTextField(labelWithString: "Sort folders by:"), key, order])
@@ -1697,7 +1705,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// A wrapping note under a pane's controls.
     private func captionRow(_ text: String) -> NSView {
         let label = NSTextField(wrappingLabelWithString: text)
-        label.textColor = .secondaryLabelColor
+        label.textColor = Theme.muted
         label.font = Theme.system(.caption)
         label.preferredMaxLayoutWidth = 432
         return label
@@ -1886,7 +1894,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let caption = NSTextField(wrappingLabelWithString: "Each pane takes the colour of the place it shows: the bar over it, "
             + "its tabs and path, its selection. A volume keeps its sidebar colour, your Mac is blue, and a folder you add "
             + "colours everything inside it. Click a colour to change it.")
-        caption.textColor = .secondaryLabelColor
+        caption.textColor = Theme.muted
         caption.font = Theme.system(.caption)
         caption.preferredMaxLayoutWidth = 408
         let add = NSButton(title: "Add Folder…", target: self, action: #selector(addLocationFolder(_:)))
@@ -2369,7 +2377,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .heading(let title):
             let label = NSTextField(labelWithString: title)
             label.font = Theme.system(.caption, weight: .semibold)
-            label.textColor = .secondaryLabelColor
+            label.textColor = Theme.muted
             let cell = NSView()
             label.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(label)
@@ -2383,6 +2391,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let cell = NSTableCellView()
             let icon = NSImageView(image: info.flatMap { Icons.feature($0.2, size: 16, line: .labelColor) ?? Icons.symbol($0.2, size: 16) } ?? NSImage())
             icon.contentTintColor = .controlAccentColor
+            icon.setAccessibilityElement(false)
             let label = NSTextField(labelWithString: info?.1 ?? id)
             label.lineBreakMode = .byTruncatingTail
             for v in [icon, label] as [NSView] {

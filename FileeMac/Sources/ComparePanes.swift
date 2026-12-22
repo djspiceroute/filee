@@ -35,6 +35,11 @@ enum CompareMarks {
         NotificationCenter.default.post(name: changed, object: nil, userInfo: ["paths": paths])
     }
 
+    /// The path's row draws a mark after its name (matching items don't).
+    static func hasBadge(_ path: String, owner: AnyObject?) -> Bool {
+        entry(for: path, owner: owner).map { symbol($0.mark) != nil } ?? false
+    }
+
     static func symbol(_ m: PaneCompare.Mark) -> String? {
         switch m {
         case .same: return nil
@@ -46,14 +51,14 @@ enum CompareMarks {
         }
     }
 
-    /// System colours: they follow Light and Dark by themselves.
+    /// Each mark has its own symbol: the colour only helps. Filee's text-strength colours, 3:1 or more in Light and Dark
+    /// (the system's green and orange are 2.2:1 on white).
     static func tint(_ m: PaneCompare.Mark) -> NSColor {
         switch m {
-        case .same, .notCompared: return .tertiaryLabelColor
-        case .onlyHere: return .systemGreen
-        case .newer: return .systemOrange
-        case .older: return .secondaryLabelColor
-        case .differs: return .systemRed
+        case .same, .notCompared, .older: return Theme.muted
+        case .onlyHere: return Theme.success
+        case .newer: return Theme.warning
+        case .differs: return Theme.danger
         }
     }
 }
@@ -118,6 +123,7 @@ final class CompareBar: NSView {
         super.init(frame: .zero)
         icon.image = Icons.symbol("arrow.left.arrow.right")
         icon.contentTintColor = Theme.accent
+        icon.setAccessibilityElement(false)
         text.lineBreakMode = .byTruncatingTail
         matches.lineBreakMode = .byTruncatingTail
         selectButton.bezelStyle = .rounded

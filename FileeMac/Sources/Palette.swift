@@ -62,6 +62,8 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         table.addTableColumn(col)
         table.headerView = nil
         table.dataSource = self
+        table.setAccessibilityLabel("Results")
+        field.setAccessibilityLabel("Command or folder")
         table.delegate = self
         table.rowHeight = Self.rowHeight
         table.intercellSpacing = .zero
@@ -364,6 +366,7 @@ private final class PaletteCell: NSTableCellView {
         detail.alignment = .right
         cap.wantsLayer = true
         cap.layer?.cornerRadius = Theme.radius(.small)
+        icon.setAccessibilityElement(false)
         for v in [icon, title, cap, detail] { addSubview(v) }
     }
 

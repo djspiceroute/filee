@@ -69,6 +69,9 @@ final class TabStrip: FlippedView {
         overflow.setAccessibilityLabel("Hidden tabs")
         overflow.isHidden = true
         addSubview(overflow)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.tabGroup)
+        setAccessibilityLabel("Tabs")
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -191,6 +194,10 @@ final class TabStrip: FlippedView {
                 .paragraphStyle: para,
             ])
             let where_ = paths.indices.contains(i) ? paths[i].abbreviatingHome : t
+            b.setAccessibilityRole(.radioButton)
+            b.setAccessibilityLabel(t)
+            b.setAccessibilityValue(isActive ? 1 : 0)
+            b.setAccessibilityHelp(where_)
             b.toolTip = "\(where_)\nClick: show. Drag: move the tab. Right-click: more. Drop files: move or copy them here."
             clip.addSubview(b)
             return b
@@ -307,6 +314,7 @@ final class TabButton: NSButton {
             b.bezelStyle = .regularSquare
             b.contentTintColor = Theme.muted
             b.toolTip = "Close Tab (⌘W)"
+            b.setAccessibilityLabel("Close the tab “\(title)”")
             b.target = self
             b.action = #selector(closeClicked)
             addSubview(b)
@@ -511,6 +519,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         container.wantsLayer = true
         container.layer?.backgroundColor = Theme.bg.cgColor
         pathField.isBordered = false
+        pathField.setAccessibilityLabel("Folder path")
         pathField.drawsBackground = false
         pathField.isEditable = false
         pathField.isSelectable = false
@@ -603,6 +612,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         headWash.isHidden = true
         for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, compareBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
+        for icon in [filterIcon, messageIcon] { icon.setAccessibilityElement(false) }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -617,6 +627,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         b.contentTintColor = Theme.muted
         b.imageScaling = .scaleProportionallyDown
         b.toolTip = tip
+        b.setAccessibilityLabel(tip.withoutKey)
         return b
     }
 
@@ -1005,7 +1016,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let active = isActivePane
         // Location colours: the bar keeps its colour on the inactive pane too, so both sides say where they are.
         accentBar.color = container.tint.map { $0.mark } ?? (active ? Theme.activeBar : Theme.line)
-        container.alphaValue = active || !window.dualPane ? 1 : 0.85
+        container.alphaValue = active || !window.dualPane ? 1 : Theme.otherPane
         tabStrip.activePane = active
         // The edge and the accent selection follow the keys: the active pane of the key window only (Codex: the
         // emphasis came from the active pane alone, so a window in the background still looked focused).
@@ -1108,7 +1119,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func searchTitle(_ spec: SearchSpec) -> NSAttributedString {
         let font = Theme.listFont()
         let out = NSMutableAttributedString()
-        if let img = Icons.symbol("magnifyingglass") {
+        // Tinted: a template image in a text is drawn black, in Dark too.
+        if let img = Icons.symbol("magnifyingglass", size: 16, style: .tinted(Theme.fg)) {
             let a = NSTextAttachment()
             a.image = img
             let h = font.capHeight + 2
@@ -1600,12 +1612,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// The search box's Names / Contents switch (roadmap item 5, settings.json `searchContentsSwitch`). Contents
     /// sends plain words as text: (inside the files, Spotlight's index). It never takes the keys: the box stays edited.
     let searchSwitch: NSSegmentedControl = {
-        let c = NSSegmentedControl(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
+        let c = QuietSegments(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
         c.selectedSegment = 0
         c.selectedSegmentBezelColor = Theme.accentFill
         c.controlSize = .small
         c.segmentStyle = .rounded
-        c.refusesFirstResponder = true
         c.setToolTip("Match the words against file names", forSegment: 0)
         c.setToolTip("Look for the words inside files (Spotlight's index): the same as typing text:word", forSegment: 1)
         c.setAccessibilityLabel("Search in names or contents")

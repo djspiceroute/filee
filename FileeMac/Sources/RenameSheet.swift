@@ -68,6 +68,8 @@ final class RenameSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate, N
         modePopup.frame = NSRect(x: edge, y: 48, width: 220, height: 26)
         field1.frame = NSRect(x: fieldX, y: 49, width: fieldW, height: 24)
         field2.frame = NSRect(x: fieldX + fieldW + gap, y: 49, width: fieldW, height: 24)
+        modePopup.setAccessibilityLabel("Rename by")
+        table.setAccessibilityLabel("Current and new names")
         for f in [field1, field2] {
             f.delegate = self
             f.font = Theme.ui(.control)

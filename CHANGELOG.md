@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Accessibility**: VoiceOver reads each row as name, kind, size and date,
+  and every button by name. The keyboard reaches every button, with a focus
+  ring (⌃F5 for the top bar; Esc goes back to the files). Grey text is darker,
+  so all text meets WCAG AA contrast in Light and Dark. `qa.py --only a11y`
+  checks every view, sheet and Settings pane.
+- **Compare shows whole names**: a name with room to spare is no longer cut to
+  make place for its mark. The search results' icon shows on Dark too.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

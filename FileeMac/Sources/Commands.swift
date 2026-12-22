@@ -319,6 +319,13 @@ final class Keymap {
         let editingText = window.firstResponder is NSTextView
         // In the sidebar, plain keys move, fold and open there (SidebarOutline): ↩ must not open the pane's selection.
         if window.firstResponder is SidebarOutline, !chord.cmd, !chord.ctrl, pending.isEmpty { return false }
+        // A button with the keyboard (⌃F5 to the toolbar, or Tab from there): Space, the arrows and Tab are its own, Esc
+        // goes back to the files.
+        if let c = window.firstResponder as? NSControl, !(c is NSTableView), !chord.cmd, !chord.ctrl, pending.isEmpty {
+            guard chord.key == "escape" else { return false }
+            wc.activePane.focusContent()
+            return true
+        }
         let now = ProcessInfo.processInfo.systemUptime
         if !pending.isEmpty, now - pendingTime > 1.5 { pending = [] }
         let sequence = pending + [chord]

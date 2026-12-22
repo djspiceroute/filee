@@ -224,6 +224,17 @@ The 2 panes' folders side by side, by name, presence, size and date. Metadata on
 
 ---
 
+### 3.9 Accessibility (issue #77, 22nd December 2026)
+
+No setting: it is how Filee works.
+
+- Every control and picture that means something has a name for VoiceOver. Decorative icons are left out. Drawn buttons (the drive bar, the path) are elements with a press (`DrawnControls`).
+- A row reads as name, kind, size and date, then what it shows only as a picture: a compare mark, a cloud badge, new today, cut (`RowText`, `RowWords`). A thumbnail reads the same. A folder nobody measured says no size.
+- A click on a button leaves the keyboard in the files. The keyboard itself reaches every button (⌃F5 for the top bar, then Tab), with macOS's focus ring; Esc goes back to the files.
+- Text has a contrast of 4.5:1 or more (WCAG AA) in Light and Dark, in the other pane (`Theme.otherPane`), on a selection and in faded rows (`Theme.fade`). An accent colour too light for white text is darkened under it.
+- Nothing is said by colour alone: each compare mark and cloud badge has its own symbol, and a failed copy has an icon and its reason.
+- `qa.py --only a11y` checks all of this in every view, sheet and Settings pane, light and dark (`AccessibilityAudit`). It reads the same tree VoiceOver does, but can't hear VoiceOver speak.
+
 ## 4. Keyboard
 
 ### 4.1 Rules

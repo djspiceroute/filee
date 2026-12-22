@@ -117,6 +117,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         outline.outlineTableColumn = col
         outline.headerView = nil
         outline.dataSource = self
+        outline.setAccessibilityLabel("Sidebar")
         outline.delegate = self
         outline.style = .sourceList
         outline.backgroundColor = Theme.surface
@@ -433,6 +434,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 // The drop stack is Filee's own: its symbol before the title (duotone with the accent while that's on).
                 let side = (f * 0.9).rounded()
                 let icon = NSImageView(image: img)
+                icon.setAccessibilityElement(false)
                 icon.contentTintColor = Theme.muted
                 icon.frame = NSRect(x: Theme.Space.m, y: l.frame.midY - side / 2, width: side, height: side)
                 v.addSubview(icon)
@@ -866,6 +868,7 @@ final class SidebarCell: NSTableCellView {
         super.init(frame: .zero)
         name.lineBreakMode = .byTruncatingTail
         icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.setAccessibilityElement(false)
         addSubview(icon)
         addSubview(name)
         textField = name

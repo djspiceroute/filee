@@ -253,6 +253,117 @@ def design_suite(fx: dict) -> list:
     return steps
 
 
+def a11y_suite(fx: dict) -> list:
+    """Accessibility (SPEC 3.9, issue #77): in each view, sheet and panel, light and dark, every control has a name, every
+    row says name, kind, size and date, every button takes the keyboard and shows its focus ring, and all text reads at
+    4.5:1. The audit walks what VoiceOver reads, in the app itself; it can't hear VoiceOver. Pictures: a11y-<n>-<theme>.png."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    CL, CR, pics = fx.get("CL", A), fx.get("CR", B), fx["pics"]
+    locked = Path(A).parent / "a11y locked.bin"
+    if not locked.exists():
+        locked.write_bytes(b"0" * 1000)
+        locked.chmod(0)
+
+    def both(n: str, what: str, target: str = "", **more) -> list:
+        """The audit and a picture in each theme. "target" is what is drawn: the window without it."""
+        shot = {"target": target} if target else {}
+        return [s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "a11y", "label": f"{what}, {theme}", **more},
+            {"op": "screenshot", "name": f"a11y-{n}-{theme}", **shot})]
+
+    steps = [
+        # Made-up drives and accounts: the pictures show no real ones.
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+                                          {"name": "Backup", "free": "1.2 TB"}]},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        *both("01-list", "the list, 2 panes", atLeast={"file rows": 8, "buttons": 8, "texts": 30},
+              names=["Files", "Sidebar", "Close Tab"]),
+        {"op": "command", "id": "viewColumns"},
+        *both("02-columns", "columns", atLeast={"file rows": 8}),
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 500},
+        *both("03-thumbnails", "thumbnails", atLeast={"tiles": 4}),
+        {"op": "command", "id": "viewSizes"},
+        {"op": "waitSizeWalk"},
+        *both("04-sizes", "the Size Browser", atLeast={"file rows": 4}, names=["Files by size"]),
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "wait", "ms": 500},
+        *both("05-preview", "the preview"),
+        {"op": "command", "id": "togglePreview"},
+
+        # Compare: names with room show whole beside their mark, in the list and in columns.
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "namesWhole", "label": "Compare, list: every name shows whole"},
+        *both("06-compare", "Compare Panes", atLeast={"file rows": 8}),
+        {"op": "command", "id": "viewColumns"},
+        {"op": "namesWhole", "label": "Compare, columns: every name shows whole"},
+        *both("07-compare-columns", "Compare Panes in columns"),
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # Filter, no match, search results.
+        {"op": "type", "text": "alp"},
+        *both("08-filter", "a filtered list"),
+        {"op": "type", "text": "zzz"},
+        *both("09-no-match", "no match: a message with its button", names=["Clear Filter"]),
+        {"op": "key", "keys": "esc"},
+        {"op": "search", "text": "png", "base": A},
+        *both("10-search", "search results", atLeast={"file rows": 2}),
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # Palette, sheets and panels.
+        {"op": "paletteOpen", "text": "copy"},
+        *both("11-palette", "the command palette", names=["Command or folder", "Results"]),
+        {"op": "paletteResign"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "command", "id": "info"},
+        {"op": "wait", "ms": 400},
+        *both("12-info", "Get Info", target="info"),
+        {"op": "infoClose"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "command", "id": "batchRename"},
+        {"op": "wait", "ms": 500},
+        *both("13-rename", "Batch Rename"),
+        {"op": "renameCancel"},
+        {"op": "wait", "ms": 400},
+        {"op": "selectPattern", "text": "*.png"},
+        *both("14-pattern", "Select by Pattern"),
+        {"op": "selectPattern", "cancel": True},
+        {"op": "clash", "source": A + "/alpha.txt", "target": A + "/beta.md", "remaining": 2, "label": "a clash sheet"},
+        *both("15-clash", "the name-clash sheet"),
+        {"op": "clash", "press": "Skip"},
+        {"op": "wait", "ms": 400},
+
+        # Transfers: one running, one failed (an icon and words, not only red).
+        {"op": "startTransfer", "mode": "copy", "paths": [str(locked)], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "queue", "label": "a failed copy says so in words", "looks": ["failed"], "actions": ["Retry"]},
+        *both("16-failed", "a failed copy", names=["Retry"]),
+
+        # Drawn buttons answer VoiceOver's press, where they are drawn.
+        {"op": "navigate", "pane": 0, "path": A + "/sub"},
+        {"op": "axPress", "pane": 0, "in": "path", "name": Path(A).name, "label": "VoiceOver's press on a folder in the path"},
+        {"op": "expect", "label": "opens it", "path": A},
+
+        # The keyboard on a top bar button: Space presses it, Esc goes back to the files.
+        {"op": "keyFocus", "focus": "newFolder", "keys": ["esc"], "inFiles": True, "label": "Esc in the top bar goes back to the files"},
+    ]
+    for pane in ("general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare", "navigation",
+                 "cloud", "search", "icons", "colours", "features", "actions", "finder"):
+        steps += [{"op": "settingsShow", "pane": pane}, *both(f"settings-{pane}", f"Settings > {pane}", target="settings", wait=700)]
+    return steps
+
+
 def tabs_suite(fx: dict) -> list:
     """A tab's × has its own room: at every zoom level the name ends before it, measured on the drawn tabs with the × showing
     on all of them, few tabs (whole names) and many (names cut with "…")."""
@@ -3151,6 +3262,7 @@ def suites(fx: dict) -> dict:
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
         "design": design_suite(fx),
+        "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
         "preview": preview_suite(fx),

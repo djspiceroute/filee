@@ -72,6 +72,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         text.isSelectable = true
         text.delegate = self
         text.isRichText = true
+        text.setAccessibilityLabel("Info")
         text.textContainerInset = NSSize(width: Theme.Space.m, height: Theme.Space.m)
         text.autoresizingMask = [.width]
         text.isVerticallyResizable = true
@@ -460,14 +461,14 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             case .running(let f):
                 return [name, dot, ("Calculating… \(Int((f * 100).rounded(.down)))%", nil, Theme.muted, nil), dot, ("Cancel", link("cancelChecksum"), nil, nil)]
             case .failed(let why):
-                return [name, dot, (why, nil, .systemOrange, nil), dot, ("Try Again", link("checksum"), nil, nil)]
+                return [name, dot, (why, nil, Theme.warning, nil), dot, ("Try Again", link("checksum"), nil, nil)]
             case .done(let digest):
                 var out: [(String, URL?, NSColor?, NSFont?)] = [name, ("\u{2028}", nil, nil, nil),
                     (digest, nil, nil, Theme.mono(.caption)), ("\u{2028}", nil, nil, nil),
                     ("Copy", link("copyChecksum"), nil, nil), dot, ("Compare with Clipboard", link("compare"), nil, nil)]
                 switch clipboardMatch {
-                case .some(.some(true)): out += [dot, ("✓ Matches the clipboard", nil, .systemGreen, Theme.ui(.body, weight: .semibold))]
-                case .some(.some(false)): out += [dot, ("✗ Doesn't match the clipboard", nil, .systemRed, Theme.ui(.body, weight: .semibold))]
+                case .some(.some(true)): out += [dot, ("✓ Matches the clipboard", nil, Theme.success, Theme.ui(.body, weight: .semibold))]
+                case .some(.some(false)): out += [dot, ("✗ Doesn't match the clipboard", nil, Theme.dangerText, Theme.ui(.body, weight: .semibold))]
                 case .some(.none): out += [dot, ("No \(checksumAlgorithm.title) on the clipboard", nil, Theme.muted, nil)]
                 case .none: break
                 }
@@ -544,7 +545,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             out.append(NSAttributedString(string: title, attributes: [.font: Theme.ui(.body, weight: .semibold), .link: URL(string: "filee-info:" + id)!]))
         }
         text.textStorage?.setAttributedString(out)
-        text.linkTextAttributes = [.foregroundColor: Theme.accent, .cursor: NSCursor.pointingHand]
+        text.linkTextAttributes = [.foregroundColor: Theme.accentText, .cursor: NSCursor.pointingHand]
     }
 
     /// QA: every link in the panel, and a click on one.

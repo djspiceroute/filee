@@ -39,7 +39,7 @@ final class RootView: FlippedView {
 final class StatusBar: FlippedView {
     let left = label("", size: .body, color: Theme.muted)
     /// Cut files waiting for a paste, and a button that cancels the cut.
-    let cutLabel = label("", size: .body, weight: .semibold, color: Theme.accent)
+    let cutLabel = label("", size: .body, weight: .semibold, color: Theme.accentText)
     let cutCancel = iconButton("xmark.circle.fill", tip: "Cancel the cut", target: nil, action: #selector(BrowserWindowController.cancelCutClicked(_:)))
     let themeButton = iconButton("circle.lefthalf.filled", tip: "Switch light or dark theme (⌃⌘L)", target: nil, action: #selector(BrowserWindowController.toggleThemeClicked(_:)))
 
@@ -47,6 +47,9 @@ final class StatusBar: FlippedView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = Theme.surface.cgColor
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Status bar")
         left.lineBreakMode = .byTruncatingTail
         left.allowsExpansionToolTips = true
         cutLabel.isHidden = true
@@ -118,6 +121,24 @@ final class ResizeHandle: NSView {
         onDrag?(superview.convert(event.locationInWindow, from: nil).x)
     }
     override func mouseUp(with event: NSEvent) { onEnd?() }
+
+    /// VoiceOver and Full Keyboard Access: a splitter with a name, moved 20 pt at a time.
+    init(says: String) {
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.splitter)
+        setAccessibilityLabel(says)
+        setAccessibilityOrientation(.vertical)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func move(by x: CGFloat) -> Bool {
+        onDrag?(frame.midX + x)
+        onEnd?()
+        return true
+    }
+    override func accessibilityPerformIncrement() -> Bool { move(by: 20) }
+    override func accessibilityPerformDecrement() -> Bool { move(by: -20) }
 }
 
 /// 3 dots in the middle of the line between the panes (settings.json `dividerGrip`): the line can be dragged. Clicks go
@@ -200,8 +221,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let toast = Toast()
     private let sidebarDivider = ColorView(Theme.line)
     private let paneDivider = ColorView(Theme.line)
-    private let sidebarHandle = ResizeHandle()
-    private let paneHandle = ResizeHandle()
+    private let sidebarHandle = ResizeHandle(says: "Sidebar width")
+    private let paneHandle = ResizeHandle(says: "Divider between the panes")
     private let paneGrip = DividerGrip()
     /// QA: whether the divider's grip shows, and its centre in the root view.
     var qaDividerGrip: NSRect? { paneGrip.isHidden ? nil : paneGrip.frame }
@@ -239,6 +260,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 640, height: 360)
         window.title = "Filee"
+        // Tab from a button goes to the next one, in the order they are on screen, also after a bar comes or goes.
+        window.autorecalculatesKeyViewLoop = true
         // The top bar is the window's own toolbar, over a flat strip (topStrip) under the transparent title bar.
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden

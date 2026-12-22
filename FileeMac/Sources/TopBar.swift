@@ -347,7 +347,7 @@ private extension NSMenu {
 }
 
 /// 1 capsule of the top bar: a group's buttons as segments. Works on the first click, also when Filee isn't active.
-final class TopBarSegments: NSSegmentedControl {
+final class TopBarSegments: QuietSegments {
     let group: TopBarLayout.Group
     /// Menu buttons shown on while they narrow the listing (Type).
     var highlightedItems: Set<String> = []
@@ -357,8 +357,9 @@ final class TopBarSegments: NSSegmentedControl {
     /// Filee's own features (Copy to Other, Size Browser, the drop stack) are duotone with the accent while that's on.
     static let features: Set<String> = ["copyToOther", "viewSizes", "stackMenu"]
 
+    /// The button's word goes with its icon: a segment has no other name for VoiceOver.
     static func image(for item: TopBarLayout.Item) -> NSImage? {
-        features.contains(item.id) ? Icons.feature(item.symbol) : Icons.symbol(item.symbol)
+        Icons.symbol(item.symbol, size: 16, style: features.contains(item.id) ? .feature(line: Theme.fg2) : .template, says: item.label)
     }
 
     init(group: TopBarLayout.Group, labels: Bool) {
@@ -376,8 +377,6 @@ final class TopBarSegments: NSSegmentedControl {
         controlSize = .large
         // On: the same accent as a selected row.
         selectedSegmentBezelColor = Theme.accentFill
-        // A click leaves the keyboard in the files (Tab switches panes there).
-        refusesFirstResponder = true
         for (i, item) in group.items.enumerated() {
             setImage(Self.image(for: item), forSegment: i)
             setImageScaling(.scaleProportionallyDown, forSegment: i)
@@ -401,7 +400,7 @@ final class TopBarSegments: NSSegmentedControl {
         // Kept apart from the selection: a click lights the button before this runs.
         guard Self.features.contains(item.id), plainIcons.contains(i) != on else { return }
         if on { plainIcons.insert(i) } else { plainIcons.remove(i) }
-        setImage(on ? Icons.symbol(item.symbol) : Self.image(for: item), forSegment: i)
+        setImage(on ? Icons.symbol(item.symbol, size: 16, style: .template, says: item.label) : Self.image(for: item), forSegment: i)
     }
 
     func index(of id: String) -> Int? { group.items.firstIndex { $0.id == id } }
@@ -448,16 +447,17 @@ final class TopBarTitle: NSView {
         // NSApp.applicationIconImage: it decodes 1024 px images and costs 35-65 MB.
         logo.image = Icons.titleBarSymbol
         logo.contentTintColor = .labelColor
+        logo.setAccessibilityElement(false)
         logo.imageScaling = .scaleProportionallyUpOrDown
         name.textColor = .labelColor
-        path.textColor = .secondaryLabelColor
+        path.textColor = Theme.muted
         for l in [name, path] {
             l.lineBreakMode = .byTruncatingMiddle
             l.cell?.truncatesLastVisibleLine = true
         }
         name.font = Theme.ui(.control, weight: .bold)
         path.font = Theme.ui(.caption)
-        copyButton.contentTintColor = .secondaryLabelColor
+        copyButton.contentTintColor = Theme.muted
         for v in [logo, name, path, copyButton] as [NSView] { addSubview(v) }
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: Self.width).isActive = true

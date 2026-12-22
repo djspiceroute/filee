@@ -2144,16 +2144,14 @@ final class QAHarness {
             // Quietly: setTheme would show "Dark theme" over the message pill the step is there to capture.
             let name = step["name"] as? String ?? "shot-\(index)"
             let before = AppDelegate.shared.state.theme
-            func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
-            quietTheme("light")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let frame = shotTarget(step) ?? wc.window?.contentView?.superview
+            themed("light", frame) { light in
                 self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
-                quietTheme("dark")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.themed("dark", frame) { dark in
                     self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
-                    quietTheme(before)
+                    AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step)
+                        self.record(step, ok: light && dark, ["themes": [light, dark]])
                         done()
                     }
                 }
@@ -2166,23 +2164,20 @@ final class QAHarness {
             let ctl = SettingsWindowController.shared
             guard ctl.qaShow(pane: step["pane"] as? String ?? "general") != nil else { record(step, ok: false); done(); return }
             let before = AppDelegate.shared.state.theme
-            func quietTheme(_ t: String) { AppDelegate.shared.setTheme(t, announce: false) }
             func shoot(_ suffix: String) {
                 if let v = ctl.window?.contentView {
                     v.layoutSubtreeIfNeeded()
                     screenshot(name + suffix, of: v, background: .windowBackgroundColor)
                 }
             }
-            quietTheme("light")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            themed("light", ctl.window?.contentView) { light in
                 shoot("-light")
-                quietTheme("dark")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.themed("dark", ctl.window?.contentView) { dark in
                     shoot("-dark")
-                    quietTheme(before)
+                    AppDelegate.shared.setTheme(before, announce: false)
                     if step["keepOpen"] as? Bool != true { ctl.window?.orderOut(nil) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step)
+                        self.record(step, ok: light && dark, ["themes": [light, dark]])
                         done()
                     }
                 }
@@ -2219,6 +2214,77 @@ final class QAHarness {
             NotificationCenter.default.post(name: RowProgress.changed, object: nil)
             record(step, ok: true, ["motion": Theme.motion])
             done()
+
+        case "a11y":
+            // The accessibility check (AccessibilityAudit) over every Filee window on screen, in the theme that shows.
+            // "names": controls that must be there by name; "atLeast": counts ({"file rows": 5}); "wait" ms first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (step["wait"] as? Double ?? 300) / 1000) {
+                let windows = NSApp.windows.filter { $0.isVisible && ($0 is FileeWindow || $0 is FilePanel || $0 === self.wc.palette?.qaPanel) }
+                let audit = AccessibilityAudit(windows: windows, items: self.wc.panes.flatMap(\.folderModel.visible))
+                var problems = audit.problems
+                for n in step["names"] as? [String] ?? [] where !audit.names.contains(n) { problems.append("no control named “\(n)”") }
+                for (k, n) in step["atLeast"] as? [String: Int] ?? [:] where audit.counts[k, default: 0] < n {
+                    problems.append("only \(audit.counts[k, default: 0]) \(k), not \(n)")
+                }
+                self.record(step, ok: problems.isEmpty, ["problems": problems, "counts": audit.counts, "windows": windows.count,
+                                                         "lowestContrast": String(format: "%.2f", audit.lowest.ratio) + " " + audit.lowest.text])
+                done()
+            }
+
+        case "namesWhole":
+            // Every name on screen shows whole: its label has the room its text needs (a badge after it took letters).
+            var cut: [String] = [], seen = 0
+            func names(_ v: NSView) {
+                guard !v.isHidden, v.visibleRect.height > 1 else { return }
+                if let c = v as? NameCellView, let need = c.name.cell?.cellSize.width {
+                    seen += 1
+                    c.layoutSubtreeIfNeeded()
+                    if c.name.frame.width + 0.5 < need { cut.append("\(c.name.stringValue): \(c.name.frame.width) of \(need)") }
+                }
+                v.subviews.forEach(names)
+            }
+            wc.panes.forEach { names($0.fileView.root) }
+            record(step, ok: cut.isEmpty && seen > 0, ["cut": cut, "names": seen])
+            done()
+
+        case "keyFocus":
+            // The keyboard on a top bar button ("focus": its id), as ⌃F5 puts it there; then "keys" pressed 1 by 1.
+            // "inFiles": where the keyboard ends up.
+            var ok = true
+            if let id = step["focus"] as? String {
+                guard let (seg, i) = wc.topBar.qaSegments(id) else { record(step, ok: false); done(); return }
+                ok = wc.window?.makeFirstResponder(seg) == true
+                seg.setAccessibilityFocused(true)
+                record(["op": "keyFocus", "label": "segment \(i)"], ok: ok)
+            }
+            let keys = step["keys"] as? [String] ?? []
+            func press(_ n: Int) {
+                guard n < keys.count else {
+                    let files = wc.window?.firstResponder === wc.activePane.fileView.focusTarget
+                    if let want = step["inFiles"] as? Bool { ok = ok && files == want }
+                    record(step, ok: ok, ["firstResponder": "\(type(of: wc.window?.firstResponder as Any))"])
+                    done()
+                    return
+                }
+                sendKey(keys[n])
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { press(n + 1) }
+            }
+            press(0)
+
+        case "axPress":
+            // VoiceOver's press on a drawn button ("in": path or drives, "name": its label) in a pane.
+            let p = pane(step)
+            let host: NSView = step["in"] as? String == "drives" ? p.driveBar : p.crumbs
+            let hit = (host.accessibilityChildren() as? [DrawnControls.Element] ?? []).first { $0.accessibilityLabel() == step["name"] as? String }
+            let there = hit.map { e in
+                let f = e.accessibilityFrame(), w = wc.window?.frame ?? .zero
+                return f.width > 4 && f.height > 4 && w.contains(f)
+            } ?? false
+            let ok = there && hit?.accessibilityPerformPress() == true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.record(step, ok: ok, ["frameInWindow": there])
+                done()
+            }
 
         case "design":
             // The design rules (SPEC 3): every label in Filee's windows is at one of the shared text sizes, or at a size that
@@ -2397,15 +2463,13 @@ final class QAHarness {
                     wrote += 1
                 }
             }
-            AppDelegate.shared.setTheme("light", announce: false)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            themed("light", view) { light in
                 shoot("light")
-                AppDelegate.shared.setTheme("dark", announce: false)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.themed("dark", view) { dark in
                     shoot("dark")
                     AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: wrote == 2)
+                        self.record(step, ok: wrote == 2 && light && dark, ["themes": [light, dark]])
                         done()
                     }
                 }
@@ -3370,6 +3434,26 @@ final class QAHarness {
             }
         }
         return ok
+    }
+
+    /// Switches the theme quietly, then waits until `view` and what is in it really have it (at least 0.35 s, at most 3 s):
+    /// the title bar can take it later than the content, and its light picture was drawn dark. False: it never did.
+    private func themed(_ theme: String, _ view: NSView?, then: @escaping (Bool) -> Void) {
+        AppDelegate.shared.setTheme(theme, announce: false)
+        let start = Date()
+        func ready(_ v: NSView) -> Bool {
+            v.isHidden || (v.effectiveAppearance.isDark == (theme == "dark") && v.subviews.allSatisfy(ready))
+        }
+        func look() {
+            let waited = Date().timeIntervalSince(start), ok = view.map(ready) ?? true
+            guard ok && waited >= 0.35 || waited > 3 else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look)
+                return
+            }
+            view?.displayIfNeeded()
+            then(ok)
+        }
+        look()
     }
 
     // MARK: Keys

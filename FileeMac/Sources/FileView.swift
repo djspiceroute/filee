@@ -263,13 +263,20 @@ final class NameCellView: NSTableCellView {
         let badges = ([cloud, compare, git] as [NSView?]).compactMap { $0 }.filter { !$0.isHidden }
         let b = badges.isEmpty ? 0 : CGFloat(badges.count) * (s + Theme.Space.xs) + 1
         let room = max(0, bounds.width - x - 2 - b)
-        let nameWidth = b > 0 ? min(room, ceil(name.intrinsicContentSize.width) + 2) : room
+        let nameWidth = b > 0 ? min(room, name.wholeWidth) : room
         name.frame = NSRect(x: x, y: (h - fh) / 2, width: nameWidth, height: fh)
         var bx = name.frame.maxX + Theme.Space.xs
         for v in badges {
             v.frame = NSRect(x: bx, y: (h - s) / 2, width: s, height: s)
             bx += s + Theme.Space.xs
         }
+    }
+
+    /// The name is cut to make room for the Git tag after it.
+    var gitCutsName: Bool {
+        guard git?.isHidden == false else { return false }
+        layoutSubtreeIfNeeded()
+        return name.frame.width < ceil(name.cell?.cellSize.width ?? 0)
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
@@ -421,6 +428,12 @@ enum ListColumn: String, CaseIterable {
 /// Text width with the list font, cached per string length bucket is not worth it: NSString sizing is ~1 µs.
 func textWidth(_ s: String, font: NSFont) -> CGFloat {
     ceil((s as NSString).size(withAttributes: [.font: font]).width)
+}
+
+extension NSTextField {
+    /// The width a 1-line label needs to show its text uncut. intrinsicContentSize leaves out the cell's own 4 points of
+    /// padding, so a label that wide cuts a short name to "A…a".
+    var wholeWidth: CGFloat { ceil(cell?.cellSize.width ?? intrinsicContentSize.width) + 1 }
 }
 
 /// The spring-loading cue: a red ring on the folder a drag hovers, filled for a moment just before it opens.

@@ -170,6 +170,15 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
             && table.rows(in: table.visibleRect).length >= min(items.count, 1)
     }
 
+    /// No name on screen is cut while its row has room for it.
+    var qaNamesWhole: Bool {
+        var ok = true
+        table.enumerateAvailableRowViews { rv, _ in
+            if let c = rv.view(atColumn: 0) as? PathSuggestionCell { ok = ok && c.nameWhole }
+        }
+        return ok
+    }
+
     /// The middle of a row, in the window.
     func qaPoint(of name: String) -> NSPoint? {
         guard isShown, let r = items.firstIndex(where: { $0.name == name }) else { return nil }
@@ -283,6 +292,12 @@ private final class PathSuggestionCell: NSTableCellView {
 
     override var backgroundStyle: NSView.BackgroundStyle { didSet { colour() } }
 
+    /// QA: the name shows uncut, or takes the whole row.
+    fileprivate var nameWhole: Bool {
+        layoutSubtreeIfNeeded()
+        return place.isHidden || name.frame.width >= ceil(name.cell?.cellSize.width ?? 0)
+    }
+
     private func colour() {
         let on = backgroundStyle == .emphasized
         name.textColor = on ? Theme.accentFillText : Theme.fg
@@ -297,7 +312,7 @@ private final class PathSuggestionCell: NSTableCellView {
         let x = icon.frame.maxX + Theme.Space.s
         let room = max(0, bounds.width - x - edge)
         // The name first; its folder takes what is left, and goes when that's too little to read.
-        let nameW = min(room, ceil(name.intrinsicContentSize.width) + 2)
+        let nameW = min(room, name.wholeWidth)
         let nh = name.intrinsicContentSize.height, ph = place.intrinsicContentSize.height
         name.frame = NSRect(x: x, y: ((h - nh) / 2).rounded(), width: nameW, height: nh)
         let left = room - nameW - Theme.Space.s

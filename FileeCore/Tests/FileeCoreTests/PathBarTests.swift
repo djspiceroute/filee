@@ -163,6 +163,8 @@ final class PathBarTests: XCTestCase {
         XCTAssertEqual(PathSuggest.query("../x", current: here), .init(folder: "/Users/me", prefix: "x", isPath: true))
         XCTAssertEqual(PathSuggest.query("~/Pro", current: here), .init(folder: NSHomeDirectory(), prefix: "Pro", isPath: true))
         XCTAssertTrue(PathSuggest.query("/usr/.h", current: here).wantsHidden)
+        // Spelled as the panes spell it, else no recent folder would match.
+        XCTAssertEqual(PathSuggest.query("/private/tmp/./x//../a", current: here), .init(folder: "/tmp", prefix: "a", isPath: true))
     }
 
     func testRecentFoldersComeFirst() {

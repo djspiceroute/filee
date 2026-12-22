@@ -2819,7 +2819,7 @@ final class QAHarness {
     /// The path field's suggestions (SPEC 4.4), Git in the path row and on the rows (SPEC 3.9), and the row's fit.
     private func checkPathBar(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
-        if let on = step["suggestionsShown"] as? Bool { ok = ok && p.suggestions.isShown == on && (!on || p.suggestions.qaPlaced) }
+        if let on = step["suggestionsShown"] as? Bool { ok = ok && p.suggestions.isShown == on && (!on || (p.suggestions.qaPlaced && p.suggestions.qaNamesWhole)) }
         if let want = step["suggestions"] as? [String] { ok = ok && p.suggestions.items.map(\.name) == want }
         if let n = step["suggestionsRecent"] as? Int { ok = ok && p.suggestions.items.prefix { $0.isRecent }.count == n }
         if let want = step["suggestionChosen"] as? String { ok = ok && (p.suggestions.chosen?.name ?? "") == want }
@@ -2838,6 +2838,16 @@ final class QAHarness {
         if let want = step["gitMarks"] as? [String: String] {
             let have = gitMarksShown(p)
             ok = ok && want.allSatisfy { have[$0.key] == $0.value }
+        }
+        if step["taggedNamesWhole"] as? Bool == true {
+            // A tag after a name never cuts it while the column has room.
+            let tables = (p.fileView as? ListView).map { [$0.outline as NSTableView] } ?? (p.fileView as? ColumnsView)?.qaTables ?? []
+            ok = ok && !tables.isEmpty
+            for t in tables {
+                t.enumerateAvailableRowViews { rv, _ in
+                    if let cell = rv.view(atColumn: 0) as? NameCellView { ok = ok && !cell.gitCutsName }
+                }
+            }
         }
         if let want = step["countShown"] as? Bool { ok = ok && p.countLabel.isHidden != want }
         return ok

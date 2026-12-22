@@ -222,8 +222,12 @@ final class GitTagView: NSView {
             NSBezierPath(ovalIn: NSRect(x: bounds.midX - d / 2, y: bounds.midY - d / 2, width: d, height: d)).fill()
             return
         }
+        // On its own ground first: a thumbnail can be white in Dark, and white under a selected tile's white letter.
+        let box = NSBezierPath(roundedRect: bounds, xRadius: Theme.radius(.small) * 0.75, yRadius: Theme.radius(.small) * 0.75)
+        (selected ? Theme.accentFill : Theme.bg).setFill()
+        box.fill()
         tint.withAlphaComponent(selected ? 0.3 : 0.28).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Theme.radius(.small) * 0.75, yRadius: Theme.radius(.small) * 0.75).fill()
+        box.fill()
         let text = NSAttributedString(string: mark.letter, attributes: [
             .font: NSFont.systemFont(ofSize: (bounds.height * 0.75).rounded(), weight: .bold),
             .foregroundColor: selected ? Theme.accentFillText : Theme.fg,

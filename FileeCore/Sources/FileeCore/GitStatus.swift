@@ -42,7 +42,7 @@ public struct GitRepository: Hashable, Sendable {
         let target = line.dropFirst(7).trimmingCharacters(in: .whitespaces)
         guard !target.isEmpty else { return nil }
         let full = target.hasPrefix("/") ? target : DirectoryLister.join(folder, target)
-        let dir = (full as NSString).standardizingPath
+        let dir = DirectoryLister.resolvingDots(full)
         return text(DirectoryLister.join(dir, "HEAD")) == nil ? nil : dir
     }
 

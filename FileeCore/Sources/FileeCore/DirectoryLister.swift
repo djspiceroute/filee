@@ -51,6 +51,16 @@ public enum DirectoryLister {
         return p
     }
 
+    /// An absolute path without its ".", ".." and double slashes. Unlike NSString's standardizingPath it keeps "/private",
+    /// so the answer is spelled as the folder it came from.
+    public static func resolvingDots(_ path: String) -> String {
+        var parts: [Substring] = []
+        for p in path.split(separator: "/") where p != "." {
+            if p == ".." { _ = parts.popLast() } else { parts.append(p) }
+        }
+        return "/" + parts.joined(separator: "/")
+    }
+
     private static func bulk(fd: Int32, parent: String) throws -> [FileItem] {
         var request = attrlist()
         request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)

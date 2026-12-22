@@ -930,7 +930,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         let pathX = edge + navTotal
         // The current folder's name stays whole: the free space, the branch's name and the count give way to it, in that order.
-        let room = b.width - pathX - pathEnd
+        let rowRoom = b.width - pathX - pathEnd
         var countW: CGFloat, branchW: CGFloat = 0
         if switchShown {
             countW = ceil(switchSize.width) + Theme.Space.m
@@ -942,7 +942,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             let counts = [wide(countForms.full), wide(countForms.short), 0]
             let editing = pathField.isEditable
             let branches = [gitBranch.fullWidth, gitBranch.compactWidth, 0].map { $0 > 0 && !editing ? $0 + Theme.Space.s : 0 }
-            let fit = PathRowFit.pick(room: room, least: editing ? Theme.listSize * 14 : crumbs.leastWidth, counts: counts, branches: branches)
+            let fit = PathRowFit.pick(room: rowRoom, least: editing ? Theme.listSize * 14 : crumbs.leastWidth,
+                                      counts: counts.map { Double($0) }, branches: branches.map { Double($0) })
             countW = counts[fit.count]
             branchW = branches[fit.branch]
             gitBranch.compact = fit.branch == 1
@@ -951,8 +952,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         countLabel.toolTip = countForms.full.string
         gitBranch.isHidden = !rowShown || branchW == 0
         gitBranch.frame = NSRect(x: b.width - pathEnd - countW - branchW + edge, y: tabTop + tabRowH + edge, width: max(0, branchW - Theme.Space.s), height: max(0, pathH - 2 * edge))
-        pathField.frame = NSRect(x: pathX + edge, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: room - countW - edge, height: fieldH)
-        crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: room - countW - branchW, height: pathH - 4)
+        pathField.frame = NSRect(x: pathX + edge, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: rowRoom - countW - edge, height: fieldH)
+        crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: rowRoom - countW - branchW, height: pathH - 4)
         countLabel.frame = NSRect(x: b.width - countW - edge, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
         countLabel.isHidden = !rowShown || switchShown || countW == 0

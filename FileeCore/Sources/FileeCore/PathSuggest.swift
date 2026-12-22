@@ -36,6 +36,7 @@ public enum PathSuggest {
         guard let slash = t.lastIndex(of: "/") else { return Query(folder: current, prefix: t, isPath: false) }
         let before = String(t[...slash]), prefix = String(t[t.index(after: slash)...])
         let full = before.hasPrefix("/") || before.hasPrefix("~") ? before.expandingHome : DirectoryLister.join(current, before)
+        // Spelled as the panes spell their folders (canonicalFolder: "/private/tmp" is "/tmp"), so the recent folders match.
         return Query(folder: DirectoryLister.normalised((full as NSString).standardizingPath), prefix: prefix, isPath: true)
     }
 

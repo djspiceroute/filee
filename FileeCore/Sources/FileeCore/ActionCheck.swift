@@ -156,6 +156,20 @@ public enum ActionCheck {
         return "/usr/bin/open -a \"\(escaped)\" {paths}"
     }
 
+    /// A chosen script as typed text that means the same with and without the shell: `~/bin/tool.sh`, or its whole path
+    /// in quotes when a character in it needs them (a `~` inside quotes is only a `~` to the shell).
+    public static func scriptText(path: String) -> String {
+        let plain = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "/._-+,:@%"))
+        if path.unicodeScalars.allSatisfy(plain.contains) { return path.abbreviatingHome }
+        return "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// The text once Shell is turned on: a `~/` right after a quote becomes the home folder, as it was without the shell.
+    public static func shellText(from commandText: String) -> String {
+        commandText.replacingOccurrences(of: #"(^|\s)(['"])~/"#, with: "$1$2" + NSRegularExpression.escapedTemplate(for: "~".expandingHome) + "/",
+                                         options: .regularExpression)
+    }
+
     /// Replaces the first argument (the program) of a non-shell command line, preserving the remaining arguments.
     public static func replacingProgram(in commandText: String, with program: String) -> String {
         if var args = try? CommandLineText.split(commandText), !args.isEmpty {

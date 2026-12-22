@@ -170,6 +170,25 @@ final class ActionCheckTests: XCTestCase {
         XCTAssertNil(run(draft, original: orig).action)
     }
 
+    func testChosenScriptRunsWithAndWithoutTheShell() throws {
+        let home = "~".expandingHome
+        XCTAssertEqual(ActionCheck.scriptText(path: home + "/bin/tool.sh"), "~/bin/tool.sh")
+        for path in [home + "/My Scripts/tool.sh", "/tmp/it's (new) $HOME & co/a.sh"] {
+            let text = ActionCheck.scriptText(path: path)
+            XCTAssertEqual(try CommandLineText.split(text), [path])
+            let p = Process()
+            let out = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "printf %s " + text]
+            p.standardOutput = out
+            try p.run()
+            p.waitUntilExit()
+            XCTAssertEqual(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self), path)
+        }
+        XCTAssertEqual(ActionCheck.shellText(from: "'~/My Scripts/a.sh' \"~/b c\" {path} x'~/y'"),
+                       "'\(home)/My Scripts/a.sh' \"\(home)/b c\" {path} x'~/y'")
+    }
+
     func testPreviewUsesRealInvocations() {
         let action = CustomAction(name: "Touch", command: ["/usr/bin/touch", "{path}.done"])
         XCTAssertEqual(

@@ -412,7 +412,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
 
         // Shell & Refresh
         shellCheck.target = self
-        shellCheck.action = #selector(controlClicked)
+        shellCheck.action = #selector(shellClicked)
         shellCheck.setAccessibilityLabel("Run through the shell (for | and >)")
         refreshCheck.target = self
         refreshCheck.action = #selector(controlClicked)
@@ -627,6 +627,11 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
         scheduleCheck(now: true)
     }
 
+    @objc private func shellClicked() {
+        if shellCheck.state == .on { commandField.stringValue = ActionCheck.shellText(from: commandField.stringValue) }
+        controlClicked()
+    }
+
     @objc private func chooseProgramClicked() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -648,7 +653,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
             shellCheck.state = .off
             runPopup.selectItem(at: 1)
         } else {
-            commandField.stringValue = CommandLineText.text(from: [path])
+            commandField.stringValue = ActionCheck.scriptText(path: url.path)
         }
         scheduleCheck(now: true)
     }
@@ -741,6 +746,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
             runPopup.selectItem(at: 1)
         case .enableShell:
             shellCheck.state = .on
+            commandField.stringValue = ActionCheck.shellText(from: commandField.stringValue)
         }
         scheduleCheck(now: true)
     }

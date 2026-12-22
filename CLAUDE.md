@@ -27,6 +27,8 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
                   SettingsCatalog (SPEC 8: every setting once, with its section, name, sentence and search words; `fileOnly`, `retired`),
                   KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),
+                  JSONArrayText (shared byte-based JSONC array scanner/editor for KeybindingEditor and ActionsEditor),
+                  ActionsEditor, CommandLineText, ActionCheck (item 41: text-preserving actions.json editor, command splitting and live check),
                   GitStatus (SPEC 3.9: GitRepository finds .git and reads HEAD; GitRunner runs `git status` with the
                   repository's own commands switched off; GitStatus parses it into tags),
                   PathSuggest (SPEC 4.4: the path field's suggestions; PathRowFit: what gives way to the folder's name).
@@ -83,7 +85,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   elements of views that draw their own buttons; QuietSegments), AccessibilityAudit (QA's check: names, rows,
                   keyboard, contrast on the drawn window),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms),
-                  KeyboardShortcuts (⌘/, SPEC 4.1: the window with every command's keys, click to record, clash sheet, Undo; keeps menu keys away from the files behind it).
+                  KeyboardShortcuts (⌘/, SPEC 4.1: the window with every command's keys, click to record, clash sheet, Undo; keeps menu keys away from the files behind it),
+                  ActionSheet (item 41, SPEC 5.4: sheet on Settings to create/edit custom actions with live check, fixes, key recording and preview).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
                   chevrons, now only the README header icon (screenshots.py, benchmark.py).
@@ -155,6 +158,7 @@ python3 qa.py --only slow   # slow folders and network drives: placeholder rows,
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only shortcuts # Keyboard Shortcuts window: search, record, clash sheet, undo, restore, live reload
+python3 qa.py --only customactions # custom actions editor: list, sheet, live checks, fixes, key recording, undo, conflicts, ⌘⌫ safety
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)

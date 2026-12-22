@@ -242,9 +242,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ActionRunner.shared.load(actions)
         guard !initial else { return }
         keysChanged()
+        if SettingsWindowController.created { SettingsWindowController.shared.actionsChanged() }
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
         if changed { applySettingsRefresh() }
+    }
+
+    /// Reloads `actions.json`, updates action bindings and refreshes Settings and Keyboard Shortcuts.
+    @discardableResult
+    func reloadActions() -> String? {
+        let (actions, aerr) = config.loadActions()
+        ActionRunner.shared.load(actions)
+        keysChanged()
+        if SettingsWindowController.created { SettingsWindowController.shared.actionsChanged() }
+        return aerr
     }
 
     /// Reloads `keybindings.json`, updates menu key equivalents, and refreshes an open Keyboard Shortcuts window.
@@ -717,7 +728,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Settings…", "openSettings"),
             cmd("Edit settings.json…", "editSettingsFile"),
             cmd("Keyboard Shortcuts…", "keyboardShortcuts"),
-            cmd("Custom Actions…", "openActions"),
+            cmd("Custom Actions…", "customActions"),
             sep(),
             // ⌘H goes to the home folder (key map).
             NSMenuItem(title: "Hide Filee", action: #selector(NSApplication.hide(_:)), keyEquivalent: ""),
@@ -967,7 +978,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// While text is edited (path field, rename), menu keys must not act on files: ⌘⌫ deletes text there.
-    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "newWindow", "switchPane"]
+    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "customActions", "openActions", "newWindow", "switchPane"]
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(menuUndo(_:)) || item.action == #selector(menuRedo(_:)) {
@@ -981,6 +992,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if KeyboardShortcutsWindowController.hasKeyboard {
                 item.title = isUndo ? "Undo Shortcut Change" : "Redo"
                 return isUndo && KeyboardShortcutsWindowController.shared.canUndo
+            }
+            if SettingsWindowController.hasKeyboard {
+                item.title = isUndo ? "Undo Action Change" : "Redo"
+                return isUndo && SettingsWindowController.shared.canUndoAction
             }
             // "Undo Create 3 Items": the step it reverts, as Finder says "Undo Copy". Redo stays plain: its record holds
             // the undo's inverse ("Move to Trash" for an undone copy), not the step it brings back.
@@ -1010,7 +1025,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     item.state = .off
                 }
-                let blocked = KeyboardShortcutsWindowController.blocks("thenSort") || DuplicatesWindow.blocks("thenSort")
+                let blocked = KeyboardShortcutsWindowController.blocks("thenSort") || SettingsWindowController.blocks("thenSort") || DuplicatesWindow.blocks("thenSort")
                 return !editing && !blocked && w.canRun("thenSort", args: arg)
             case "groupBy":
                 item.state = info.count > 1 && info[1] == w.activePane.folderModel.groupBy.rawValue ? .on : .off
@@ -1035,7 +1050,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
         }
-        if KeyboardShortcutsWindowController.blocks(info[0]) || DuplicatesWindow.blocks(info[0]) { return false }
+        if KeyboardShortcutsWindowController.blocks(info[0]) || SettingsWindowController.blocks(info[0]) || DuplicatesWindow.blocks(info[0]) { return false }
         if NSApp.keyWindow?.firstResponder is NSTextView, NSApp.keyWindow?.windowController is BrowserWindowController {
             return Self.commandsWhileEditing.contains(info[0])
         }
@@ -1062,6 +1077,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             KeyboardShortcutsWindowController.shared.undoFromMenu()
             return
         }
+        if SettingsWindowController.hasKeyboard {
+            SettingsWindowController.shared.undoActionFromMenu()
+            return
+        }
         activeWindow?.perform("undo")
     }
 
@@ -1071,13 +1090,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !text.tryToPerform(Selector(("redo:")), with: sender) { text.undoManager?.redo() }
             return
         }
-        if KeyboardShortcutsWindowController.hasKeyboard { return }
+        if KeyboardShortcutsWindowController.hasKeyboard || SettingsWindowController.hasKeyboard { return }
         activeWindow?.perform("redo")
     }
 
     @objc func menuCommand(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String], let w = activeWindow,
-              !KeyboardShortcutsWindowController.blocks(info[0]), !DuplicatesWindow.blocks(info[0]) else { return }
+              !KeyboardShortcutsWindowController.blocks(info[0]), !SettingsWindowController.blocks(info[0]), !DuplicatesWindow.blocks(info[0]) else { return }
         w.perform(info[0], args: info.count > 1 ? info[1] : nil)
     }
 }

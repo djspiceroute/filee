@@ -199,7 +199,8 @@ enum CommandCatalog {
         .init(id: "editSettingsFile", title: "Edit settings.json…", key: nil, args: nil),
         .init(id: "keyboardShortcuts", title: "Keyboard Shortcuts…", key: "cmd+/", args: nil),
         .init(id: "openKeybindings", title: "Edit Keyboard Shortcuts File (keybindings.json)", key: nil, args: nil),
-        .init(id: "openActions", title: "Open Custom Actions (actions.json)", key: nil, args: nil),
+        .init(id: "customActions", title: "Custom Actions…", key: nil, args: nil),
+        .init(id: "openActions", title: "Edit Custom Actions File (actions.json)", key: nil, args: nil),
         .init(id: "showMemory", title: "Show Memory Use", key: nil, args: nil),
         .init(id: "newWindow", title: "New Window", key: "cmd+n", args: nil),
     ]
@@ -260,7 +261,7 @@ enum CommandCatalog {
         case "toggleTransfers", "transferHistory", "pauseAllTransfers", "resumeAllTransfers":
             return "Transfers"
         case "cancelCut", "cancelOperation", "openSettings", "editSettingsFile",
-             "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow":
+             "keyboardShortcuts", "openKeybindings", "customActions", "openActions", "showMemory", "newWindow":
             return "App"
         default:
             return "Other"

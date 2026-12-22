@@ -120,7 +120,7 @@ public enum KeybindingParser {
     }
 
     /// "cmd+j k" as its key presses, or nil when a part isn't a key.
-    static func chords(_ key: String) -> [KeyChord]? {
+    public static func chords(_ key: String) -> [KeyChord]? {
         let parts = key.split(separator: " ")
         let chords = parts.compactMap { KeyChord(String($0)) }
         return chords.isEmpty || chords.count != parts.count ? nil : chords

@@ -923,6 +923,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "editSettingsFile": AppDelegate.shared.openConfig(AppDelegate.shared.config.settingsURL)
         case "keyboardShortcuts": KeyboardShortcutsWindowController.shared.show()
         case "openKeybindings": AppDelegate.shared.openConfig(AppDelegate.shared.config.keybindingsURL)
+        case "customActions": SettingsWindowController.shared.show(setting: "actionsFile")
         case "openActions": AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
         case "showMemory": showMessage("Memory footprint: \(Format.size(Int64(AppDelegate.memoryFootprint()), base1000: Theme.settings.sizeUnitBase1000))")
         case "newWindow": AppDelegate.shared.newWindow()
@@ -1896,6 +1897,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             it.representedObject = ["action:" + a.name, a.name]
             menu.addItem(it)
         }
+        let manage = NSMenuItem(title: "Custom Actions…", action: #selector(runCommand(_:)), keyEquivalent: "")
+        manage.target = self
+        manage.representedObject = ["customActions"]
+        menu.addItem(manage)
     }
 
     // MARK: Palette

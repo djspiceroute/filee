@@ -3132,6 +3132,192 @@ final class QAHarness {
                 done()
             }
 
+        case "actionOpen":
+            let ok = SettingsWindowController.shared.qaOpenActionSheet(named: step["name"] as? String)
+            if let sz = step["size"] as? [Double], sz.count == 2, let sheet = ActionSheet.current?.qaWindow {
+                sheet.setContentSize(NSSize(width: sz[0], height: sz[1]))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok)
+                done()
+            }
+
+        case "actionSet":
+            guard let sheet = ActionSheet.current else {
+                record(step, ok: false, ["error": "no action sheet open"])
+                done()
+                return
+            }
+            let ok = sheet.qaSetField(step["field"] as? String ?? "", value: step["value"] ?? "")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, [
+                    "saveEnabled": sheet.qaSaveEnabled,
+                    "preview": sheet.qaPreview,
+                    "findings": sheet.qaFindings.map { ($0.level == .error ? "error: " : "warning: ") + $0.text },
+                ])
+                done()
+            }
+
+        case "actionFix":
+            guard let sheet = ActionSheet.current else {
+                record(step, ok: false, ["error": "no action sheet open"])
+                done()
+                return
+            }
+            let ok = sheet.qaPressFix(titleContains: step["title"] as? String ?? "")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                let d = sheet.qaDraft
+                self.record(step, ok: ok, [
+                    "command": d.commandText,
+                    "shell": d.shell,
+                    "findings": sheet.qaFindings.map { ($0.level == .error ? "error: " : "warning: ") + $0.text },
+                ])
+                done()
+            }
+
+        case "actionKey":
+            guard let win = SettingsWindowController.shared.window else {
+                record(step, ok: false, ["error": "no settings window"])
+                done()
+                return
+            }
+            var ok = true
+            var route = ""
+            if step["start"] as? Bool == true { ActionSheet.current?.qaStartRecording() }
+            if let spec = step["keys"] as? String,
+               let ev = keyEvent(spec, window: ActionSheet.current?.qaWindow ?? win) {
+                route = SettingsWindowController.shared.qaSendKey(ev)
+                if let want = step["handled"] as? Bool { ok = ok && (route == "window") == want }
+            }
+            var menuOn: [String] = []
+            for path in step["menuBlocked"] as? [[String]] ?? [] {
+                var items = NSApp.mainMenu?.items ?? []
+                for title in path.dropLast() { items = items.first { $0.title == title }?.submenu?.items ?? [] }
+                let item = items.first { $0.title.hasPrefix(path.last ?? "") }
+                let isOn = SettingsWindowController.qaWithKeyboard { item.map { AppDelegate.shared.validateMenuItem($0) } }
+                if isOn != false { menuOn.append(item?.title ?? "no item \(path)") }
+            }
+            ok = ok && menuOn.isEmpty
+            if let wantKey = step["key"] as? String {
+                ok = ok && (ActionSheet.current?.qaKey ?? "") == wantKey
+            }
+            if let rec = step["recording"] as? Bool {
+                ok = ok && (ActionSheet.current?.isRecording ?? false) == rec
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, [
+                    "route": route,
+                    "menuOn": menuOn,
+                    "key": ActionSheet.current?.qaKey ?? "",
+                    "recording": ActionSheet.current?.isRecording ?? false,
+                    "findings": ActionSheet.current?.qaFindings.map { ($0.level == .error ? "error: " : "warning: ") + $0.text } ?? [],
+                ])
+                done()
+            }
+
+        case "actionSave":
+            guard let sheet = ActionSheet.current else {
+                record(step, ok: false, ["error": "no action sheet open"])
+                done()
+                return
+            }
+            _ = sheet.qaSave()
+            let stillOpen = ActionSheet.current != nil
+            let saveErr = sheet.qaSaveError
+            var ok = stillOpen == (step["expectOpen"] as? Bool ?? false)
+            if let want = step["errorContains"] as? String { ok = ok && saveErr.contains(want) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.record(step, ok: ok, [
+                    "open": stillOpen,
+                    "saveError": saveErr,
+                    "status": SettingsWindowController.shared.qaActionStatus,
+                ])
+                done()
+            }
+
+        case "actionCancel":
+            ActionSheet.current?.qaCancel()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ActionSheet.current == nil)
+                done()
+            }
+
+        case "actionRemove":
+            let ok = SettingsWindowController.shared.qaRemoveAction(named: step["name"] as? String ?? "")
+            let status = SettingsWindowController.shared.qaActionStatus
+            var pass = ok == (step["expectOk"] as? Bool ?? true)
+            if let want = step["statusContains"] as? String { pass = pass && status.contains(want) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: pass, ["status": status, "canUndo": SettingsWindowController.shared.qaActionCanUndo])
+                done()
+            }
+
+        case "actionUndo":
+            let ok = SettingsWindowController.shared.qaUndoAction()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, [
+                    "status": SettingsWindowController.shared.qaActionStatus,
+                    "canUndo": SettingsWindowController.shared.qaActionCanUndo,
+                ])
+                done()
+            }
+
+        case "actionRead":
+            let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
+            if let write = step["write"] as? String {
+                AppDelegate.shared.config.write(write, to: url)
+                _ = AppDelegate.shared.reloadActions()
+            }
+            if let sz = step["size"] as? [Double], sz.count == 2, let sheet = ActionSheet.current?.qaWindow {
+                sheet.setContentSize(NSSize(width: sz[0], height: sz[1]))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                let ctl = SettingsWindowController.shared
+                let sheet = ActionSheet.current
+                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                let rows = ctl.qaActionRows
+                let findings = sheet?.qaFindings ?? []
+                let errors = findings.filter { $0.level == .error }.map(\.text)
+                let warnings = findings.filter { $0.level == .warning }.map(\.text)
+                let fixes = findings.compactMap { $0.fix?.title }
+                var ok = true
+                if let n = step["count"] as? Int { ok = ok && rows.count == n }
+                if let names = step["names"] as? [String] { ok = ok && rows.map { $0.first ?? "" } == names }
+                if let s = step["statusContains"] as? String { ok = ok && ctl.qaActionStatus.contains(s) }
+                if let b = step["addEnabled"] as? Bool { ok = ok && ctl.qaActionAddEnabled == b }
+                if let b = step["editEnabled"] as? Bool { ok = ok && ctl.qaActionEditEnabled == b }
+                if let b = step["canUndo"] as? Bool { ok = ok && ctl.qaActionCanUndo == b }
+                if let b = step["open"] as? Bool { ok = ok && (sheet != nil) == b }
+                if let b = step["saveEnabled"] as? Bool { ok = ok && (sheet?.qaSaveEnabled ?? false) == b }
+                if let s = step["saveErrorContains"] as? String { ok = ok && (sheet?.qaSaveError ?? "").contains(s) }
+                if let s = step["previewContains"] as? String { ok = ok && (sheet?.qaPreview ?? "").contains(s) }
+                if let s = step["findingError"] as? String { ok = ok && errors.contains { $0.contains(s) } }
+                if let s = step["findingWarning"] as? String { ok = ok && warnings.contains { $0.contains(s) } }
+                if let s = step["findingFix"] as? String { ok = ok && fixes.contains { $0.contains(s) } }
+                if let want = step["textContains"] as? [String] { ok = ok && want.allSatisfy { text.contains($0) } }
+                if let avoid = step["textLacks"] as? [String] { ok = ok && !avoid.contains { text.contains($0) } }
+                if let eq = step["textEquals"] as? String { ok = ok && text == eq }
+                if let name = step["screenshot"] as? String {
+                    let targetView = (step["target"] as? String == "sheet") ? sheet?.qaContentView : ctl.window?.contentView
+                    self.screenshot(name, of: targetView, background: .windowBackgroundColor)
+                }
+                self.record(step, ok: ok, [
+                    "rows": rows,
+                    "status": ctl.qaActionStatus,
+                    "addEnabled": ctl.qaActionAddEnabled,
+                    "editEnabled": ctl.qaActionEditEnabled,
+                    "canUndo": ctl.qaActionCanUndo,
+                    "open": sheet != nil,
+                    "saveEnabled": sheet?.qaSaveEnabled ?? false,
+                    "errors": errors,
+                    "warnings": warnings,
+                    "fixes": fixes,
+                    "preview": sheet?.qaPreview ?? "",
+                    "text": text,
+                ])
+                done()
+            }
+
         default:
             record(step, ok: false, ["error": "unknown op"])
             done()

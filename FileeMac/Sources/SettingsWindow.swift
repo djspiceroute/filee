@@ -58,6 +58,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// Workspaces: the names, and what each holds. The names the rows came from, to match an edit by position.
     private var workspacesTable: SettingsListTable?
     private var workspaceRowNames: [String] = []
+    /// Custom actions (actions.json): rows, findings from the live check, Undo record and status line.
+    private var actionsTable: SettingsListTable?
+    private var actionEntries: [ActionsEditor.Entry] = []
+    private var actionRowFindings: [Int: [ActionCheck.Finding]] = [:]
+    private var actionCheckGeneration = 0
+    private var actionsFileError: String?
+    private var lastActionUndo: (previousText: String, writtenText: String)?
+    private var actionStatusMessage = ""
+    private var actionStatusIsError = false
+    private var reloadingActions = false
+    private let editActionButton = NSButton(title: "Edit…", target: nil, action: nil)
+    private let editActionsFileButton = NSButton(title: "Edit actions.json…", target: nil, action: nil)
+    private let actionsStatusIcon = NSImageView()
+    private let actionsStatusLabel = NSTextField(wrappingLabelWithString: "")
+    private let actionsUndoButton = NSButton(title: "Undo", target: nil, action: nil)
+    private static let actionsCheckQueue = DispatchQueue(label: "filee.settings-actions-check", qos: .utility)
     private let locationRows = NSStackView()
     /// The rows scroll once they pass `locationRowsMaxHeight`: many volumes and folders still fit the window.
     private let locationScroll = NSScrollView()
@@ -125,6 +141,34 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         searchField.stringValue = ""
         reloadList()
         goTo(setting: id, focus: true)
+    }
+
+    /// This window or its sheet has the keyboard. The menus act on the browser window behind it, so meanwhile
+    /// they are held to `commandsWhileEditing` (and none while its sheet is open): ⌘⌫ must not trash files behind it.
+    private static var qaHasKeyboard = false
+
+    static var hasKeyboard: Bool {
+        guard created, let window = shared.window, window.isVisible else { return false }
+        if QAHarness.isRunning { return qaHasKeyboard }
+        return NSApp.keyWindow === window || NSApp.keyWindow?.sheetParent === window
+    }
+
+    static func blocks(_ command: String) -> Bool {
+        guard hasKeyboard else { return false }
+        return shared.window?.attachedSheet != nil || !AppDelegate.commandsWhileEditing.contains(command)
+    }
+
+    static func qaWithKeyboard<T>(_ body: () -> T) -> T {
+        qaHasKeyboard = true
+        defer { qaHasKeyboard = false }
+        return body()
+    }
+
+    var canUndoAction: Bool { lastActionUndo != nil && window?.attachedSheet == nil }
+    func undoActionFromMenu() { if canUndoAction { _ = performActionUndo() } }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.attachedSheet == nil
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
@@ -235,7 +279,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         // Files and menus
         toggle("quickActions", \.quickActions)
         toggle("deleteImmediately", \.deleteImmediately)
-        controls["actionsFile"] = .buttons([("Edit actions.json…", #selector(editActions(_:)))])
+        controls["actionsFile"] = .view(actionsEditor(), stretches: true, refresh: { [weak self] in
+            self?.actionsChanged()
+        })
         toggle("openZipsInFilee", \.openZipsInFilee)
         text("terminalApp", \.terminalApp, choose: .app)
         // Tools and keys
@@ -764,6 +810,377 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
     /// QA: + as a click.
     func qaAddWorkspace() { workspacesTable?.onAdd?() }
+
+    // MARK: Custom actions (actions.json)
+
+    private func actionsEditor() -> NSView {
+        let t = SettingsListTable(
+            title: "Your own actions",
+            columns: [("Name", 160), ("Shows for", 120), ("Key", 100)],
+            reorderable: false,
+            editable: false,
+            addToolTip: "Add an action…"
+        )
+        t.onAdd = { [weak self] in self?.addActionClicked() }
+        t.onOpen = { [weak self] in self?.editSelectedAction() }
+        t.onRemove = { [weak self] row in self?.removeAction(at: row) }
+        t.onSelectionChange = { [weak self] _ in
+            guard let self, !self.reloadingActions else { return }
+            self.actionStatusMessage = ""
+            self.actionStatusIsError = false
+            self.updateActionsStatus()
+        }
+        t.rowToolTip = { [weak self] row in self?.actionToolTip(for: row) }
+        actionsTable = t
+
+        editActionButton.target = self
+        editActionButton.action = #selector(editSelectedActionClicked(_:))
+        editActionButton.bezelStyle = .rounded
+        editActionButton.setAccessibilityLabel("Edit selected action")
+
+        editActionsFileButton.target = self
+        editActionsFileButton.action = #selector(editActions(_:))
+        editActionsFileButton.bezelStyle = .rounded
+        editActionsFileButton.setAccessibilityLabel("Edit actions.json")
+
+        let buttons = NSStackView(views: [editActionButton, editActionsFileButton])
+        buttons.orientation = .horizontal
+        buttons.spacing = Theme.Space.s
+
+        actionsStatusIcon.skippedByVoiceOver()
+        actionsStatusIcon.translatesAutoresizingMaskIntoConstraints = false
+        actionsStatusIcon.widthAnchor.constraint(equalToConstant: 13).isActive = true
+        actionsStatusIcon.heightAnchor.constraint(equalToConstant: 13).isActive = true
+        actionsStatusIcon.isHidden = true
+
+        actionsStatusLabel.font = Theme.system(.caption)
+        actionsStatusLabel.textColor = Theme.muted
+        actionsStatusLabel.isSelectable = false
+        actionsStatusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        actionsUndoButton.target = self
+        actionsUndoButton.action = #selector(undoActionClicked(_:))
+        actionsUndoButton.bezelStyle = .rounded
+        actionsUndoButton.controlSize = .small
+        actionsUndoButton.isHidden = true
+        actionsUndoButton.setAccessibilityLabel("Undo action change")
+
+        let statusRow = NSStackView(views: [actionsStatusIcon, actionsStatusLabel, NSView(), actionsUndoButton])
+        statusRow.orientation = .horizontal
+        statusRow.alignment = .centerY
+        statusRow.spacing = Theme.Space.xs
+
+        let stack = NSStackView(views: [t, buttons, statusRow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = Theme.Space.s
+        t.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
+        statusRow.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
+        controlWords["actionsFile"] = "Add Edit actions.json key shortcut command"
+        return stack
+    }
+
+    func actionsChanged() {
+        reloadingActions = true
+        defer { reloadingActions = false }
+        let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
+        let text: String
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard let read = try? String(contentsOf: url, encoding: .utf8) else {
+                actionEntries = []
+                actionRowFindings = [:]
+                actionsFileError = "actions.json can't be read."
+                actionsTable?.rows = []
+                updateActionsStatus()
+                return
+            }
+            text = read
+        } else {
+            text = DefaultActions.fileText
+        }
+
+        let previousSelectedName = actionsTable?.selectedRow.flatMap {
+            actionEntries.indices.contains($0) ? actionEntries[$0].action.name : nil
+        }
+
+        do {
+            actionEntries = try ActionsEditor.load(text)
+            actionsFileError = nil
+        } catch {
+            actionEntries = []
+            actionRowFindings = [:]
+            actionsFileError = error.localizedDescription
+            actionsTable?.rows = []
+            updateActionsStatus()
+            return
+        }
+
+        let rows = actionEntries.map { entry -> [String] in
+            let a = entry.action
+            let showsFor: String
+            if a.extensions.isEmpty {
+                showsFor = "All files"
+            } else if a.extensions == ["/"] {
+                showsFor = "Folders"
+            } else {
+                showsFor = a.extensions.map { $0 == "/" ? "Folders" : $0 }.joined(separator: ", ")
+            }
+            let keyText = a.key.flatMap { KeybindingParser.chords($0)?.map(\.symbols).joined(separator: " ") ?? $0 } ?? ""
+            return [a.name, showsFor, keyText]
+        }
+        actionsTable?.rows = rows
+        if let previousSelectedName, let i = actionEntries.firstIndex(where: { $0.action.name == previousSelectedName }) {
+            actionsTable?.select(i)
+        }
+        updateActionsStatus()
+        checkActionRowsInBackground(actionEntries)
+    }
+
+    private func checkActionRowsInBackground(_ entries: [ActionsEditor.Entry]) {
+        actionCheckGeneration += 1
+        let gen = actionCheckGeneration
+        let all = entries.map(\.action)
+        let bindings = Keymap.shared.bindings
+        let defaults = CommandCatalog.defaultBindings
+        Self.actionsCheckQueue.async { [weak self] in
+            var found: [Int: [ActionCheck.Finding]] = [:]
+            for (i, entry) in entries.enumerated() {
+                let others = all.enumerated().compactMap { $0.offset == i ? nil : $0.element }
+                let draft = ActionCheck.draft(from: entry.action)
+                let res = ActionCheck.check(
+                    draft: draft,
+                    original: entry.action,
+                    otherActions: others,
+                    bindings: bindings,
+                    defaults: defaults,
+                    commandTitle: { CommandCatalog.title($0.command, args: $0.args) },
+                    fileInfo: ActionCheck.defaultFileInfo,
+                    find: ActionCheck.defaultFind
+                )
+                if !res.findings.isEmpty { found[i] = res.findings }
+            }
+            DispatchQueue.main.async {
+                guard let self, self.actionCheckGeneration == gen else { return }
+                self.actionRowFindings = found
+                self.updateActionsStatus()
+            }
+        }
+    }
+
+    private func actionToolTip(for row: Int) -> String? {
+        guard let findings = actionRowFindings[row], let first = findings.first else { return nil }
+        return findings.map { ($0.level == .error ? "Error: " : "Warning: ") + $0.text }.joined(separator: "\n")
+    }
+
+    private func setActionStatus(_ text: String, error: Bool = false) {
+        actionStatusMessage = text
+        actionStatusIsError = error
+        updateActionsStatus()
+    }
+
+    private func updateActionsStatus() {
+        let invalid = actionsFileError != nil
+        actionsTable?.addEnabled = !invalid
+        let sel = actionsTable?.selectedRow
+        let hasSel = sel.map { actionEntries.indices.contains($0) } ?? false
+        editActionButton.isEnabled = !invalid && hasSel
+        actionsUndoButton.isHidden = lastActionUndo == nil
+
+        if let err = actionsFileError {
+            actionsStatusIcon.image = Icons.symbol("xmark.circle", size: 13)
+            actionsStatusIcon.contentTintColor = Theme.dangerText
+            actionsStatusIcon.isHidden = false
+            actionsStatusLabel.stringValue = err
+            actionsStatusLabel.textColor = Theme.dangerText
+        } else if !actionStatusMessage.isEmpty {
+            actionsStatusIcon.image = actionStatusIsError ? Icons.symbol("xmark.circle", size: 13) : nil
+            actionsStatusIcon.contentTintColor = Theme.dangerText
+            actionsStatusIcon.isHidden = !actionStatusIsError
+            actionsStatusLabel.stringValue = actionStatusMessage
+            actionsStatusLabel.textColor = actionStatusIsError ? Theme.dangerText : Theme.fg2
+        } else if let sel, let first = actionRowFindings[sel]?.first {
+            let isError = first.level == .error
+            actionsStatusIcon.image = Icons.symbol(isError ? "xmark.circle" : "exclamationmark.triangle", size: 13)
+            actionsStatusIcon.contentTintColor = isError ? Theme.dangerText : Theme.muted
+            actionsStatusIcon.isHidden = false
+            actionsStatusLabel.stringValue = (isError ? "Error: " : "Warning: ") + first.text
+            actionsStatusLabel.textColor = isError ? Theme.dangerText : Theme.muted
+        } else {
+            actionsStatusIcon.isHidden = true
+            actionsStatusLabel.stringValue = ""
+        }
+    }
+
+    @objc private func editSelectedActionClicked(_ sender: Any?) { editSelectedAction() }
+
+    private func addActionClicked() {
+        guard actionsFileError == nil, let window else { return }
+        actionsChanged()
+        guard actionsFileError == nil else { return }
+        ActionSheet.show(
+            on: window,
+            index: nil,
+            original: nil,
+            allActions: actionEntries.map(\.action)
+        ) { [weak self] message, prev, written in
+            self?.lastActionUndo = (previousText: prev, writtenText: written)
+            self?.setActionStatus(message)
+        }
+    }
+
+    private func editSelectedAction() {
+        guard actionsFileError == nil, let row = actionsTable?.selectedRow,
+              actionEntries.indices.contains(row), let window else { return }
+        let entry = actionEntries[row]
+        ActionSheet.show(
+            on: window,
+            index: entry.index,
+            original: entry.action,
+            allActions: actionEntries.map(\.action)
+        ) { [weak self] message, prev, written in
+            self?.lastActionUndo = (previousText: prev, writtenText: written)
+            self?.setActionStatus(message)
+        }
+    }
+
+    /// Opens Settings at `actionsFile` and presents the edit sheet for the named action (from Keyboard Shortcuts).
+    func editAction(named name: String) {
+        show(setting: "actionsFile")
+        actionsChanged()
+        guard actionsFileError == nil,
+              let row = actionEntries.firstIndex(where: { $0.action.name == name }) else { return }
+        actionsTable?.select(row)
+        editSelectedAction()
+    }
+
+    private func removeAction(at row: Int) {
+        guard actionsFileError == nil, actionEntries.indices.contains(row) else { return }
+        if OperationCenter.shared.readOnly {
+            setActionStatus("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
+            NSSound.beep()
+            return
+        }
+        let entry = actionEntries[row]
+        let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
+        let previousText: String
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+                setActionStatus("actions.json can't be read: nothing was changed", error: true)
+                NSSound.beep()
+                return
+            }
+            previousText = text
+        } else {
+            previousText = DefaultActions.fileText
+        }
+        let newText: String
+        do {
+            newText = try ActionsEditor.remove(at: entry.index, original: entry.action, in: previousText)
+        } catch {
+            setActionStatus(error.localizedDescription, error: true)
+            NSSound.beep()
+            return
+        }
+        AppDelegate.shared.config.write(newText, to: url)
+        guard (try? String(contentsOf: url, encoding: .utf8)) == newText else {
+            setActionStatus("actions.json couldn't be saved: nothing was changed", error: true)
+            NSSound.beep()
+            return
+        }
+        lastActionUndo = (previousText: previousText, writtenText: newText)
+        _ = AppDelegate.shared.reloadActions()
+        setActionStatus("Removed “\(entry.action.name)”")
+    }
+
+    @objc private func undoActionClicked(_ sender: Any?) {
+        _ = performActionUndo()
+    }
+
+    @discardableResult
+    private func performActionUndo() -> Bool {
+        if OperationCenter.shared.readOnly {
+            setActionStatus("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
+            NSSound.beep()
+            return false
+        }
+        guard let u = lastActionUndo else { return false }
+        let url = AppDelegate.shared.config.actionsURL.resolvingSymlinksInPath()
+        guard (try? String(contentsOf: url, encoding: .utf8)) == u.writtenText else {
+            lastActionUndo = nil
+            setActionStatus("Can't undo: actions.json changed outside this window.", error: true)
+            return false
+        }
+        AppDelegate.shared.config.write(u.previousText, to: url)
+        guard (try? String(contentsOf: url, encoding: .utf8)) == u.previousText else {
+            setActionStatus("actions.json couldn't be saved: nothing was undone", error: true)
+            NSSound.beep()
+            return false
+        }
+        lastActionUndo = nil
+        _ = AppDelegate.shared.reloadActions()
+        setActionStatus("Undid the last action change.")
+        return true
+    }
+
+    // QA helpers for custom actions
+    var qaActionRows: [[String]] { actionsTable?.rows ?? [] }
+    var qaActionStatus: String { actionsStatusLabel.stringValue }
+    var qaActionAddEnabled: Bool { actionsTable?.addEnabled ?? false }
+    var qaActionEditEnabled: Bool { editActionButton.isEnabled }
+    var qaActionCanUndo: Bool { lastActionUndo != nil }
+
+    func qaOpenActionSheet(named name: String?) -> Bool {
+        _ = qaShow(pane: "files/actionsFile")
+        actionsChanged()
+        guard actionsFileError == nil, let window else { return false }
+        if let name {
+            guard let row = actionEntries.firstIndex(where: { $0.action.name == name }) else { return false }
+            actionsTable?.select(row)
+            let entry = actionEntries[row]
+            ActionSheet.show(on: window, index: entry.index, original: entry.action, allActions: actionEntries.map(\.action)) { [weak self] msg, prev, written in
+                self?.lastActionUndo = (previousText: prev, writtenText: written)
+                self?.setActionStatus(msg)
+            }
+        } else {
+            ActionSheet.show(on: window, index: nil, original: nil, allActions: actionEntries.map(\.action)) { [weak self] msg, prev, written in
+                self?.lastActionUndo = (previousText: prev, writtenText: written)
+                self?.setActionStatus(msg)
+            }
+        }
+        return ActionSheet.current != nil
+    }
+
+    func qaRemoveAction(named name: String) -> Bool {
+        actionsChanged()
+        guard let row = actionEntries.firstIndex(where: { $0.action.name == name }) else { return false }
+        removeAction(at: row)
+        return true
+    }
+
+    func qaUndoAction() -> Bool { performActionUndo() }
+
+    func qaSendKey(_ event: NSEvent) -> String {
+        guard let window else { return "" }
+        let target = window.attachedSheet ?? window
+        return Self.qaWithKeyboard {
+            if Keymap.shared.handle(event, in: target) { return "keymap" }
+            if target.performKeyEquivalent(with: event) { return "window" }
+            let menuEvent: NSEvent
+            if event.keyCode == 51 {
+                menuEvent = NSEvent.keyEvent(
+                    with: event.type, location: .zero, modifierFlags: event.modifierFlags,
+                    timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+                    characters: "\u{8}", charactersIgnoringModifiers: "\u{8}",
+                    isARepeat: false, keyCode: event.keyCode
+                ) ?? event
+            } else {
+                menuEvent = event
+            }
+            if NSApp.mainMenu?.performKeyEquivalent(with: menuEvent) == true { return "menu" }
+            target.sendEvent(event)
+            return "view"
+        }
+    }
 
     /// What a field's Choose… button picks, so a path, an app or a font is never typed by hand.
     /// `addFolder`: the chosen folder joins the list in the field ("; " between folders).
@@ -1430,12 +1847,23 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     var rows: [[String]] = [] { didSet { if !editing { table.reloadData() } } }
     var onChange: (([[String]]) -> Void)?
     var onAdd: (() -> Void)?
-    private let table = NSTableView()
+    var onOpen: (() -> Void)?
+    var onRemove: ((Int) -> Void)?
+    var onSelectionChange: ((Int?) -> Void)?
+    var rowToolTip: ((Int) -> String?)?
+    private let table = SettingsListTableView()
     private var editing = false
+    private let addButton: NSButton
     private let removeButton: NSButton
     private var moveButtons: [NSButton] = []
 
-    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true) {
+    var addEnabled: Bool {
+        get { addButton.isEnabled }
+        set { addButton.isEnabled = newValue }
+    }
+
+    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true, addToolTip: String = "Add a folder…") {
+        addButton = NSButton(title: "+", target: nil, action: nil)
         removeButton = NSButton(title: "−", target: nil, action: nil)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -1448,6 +1876,13 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         }
         table.dataSource = self
         table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(openRow(_:))
+        table.onReturn = { [weak self] in
+            guard let self, self.selectedRow != nil, let onOpen = self.onOpen else { return false }
+            onOpen()
+            return true
+        }
         table.usesAlternatingRowBackgroundColors = true
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.setAccessibilityLabel(title)
@@ -1460,12 +1895,15 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 400).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 120).isActive = true
 
-        let add = NSButton(title: "+", target: self, action: #selector(addRow(_:)))
-        add.toolTip = "Add a folder…"
+        addButton.target = self
+        addButton.action = #selector(addRow(_:))
+        addButton.toolTip = addToolTip
+        addButton.setAccessibilityLabel(addToolTip.trimmingCharacters(in: CharacterSet(charactersIn: "…")))
         removeButton.target = self
         removeButton.action = #selector(removeRow(_:))
         removeButton.toolTip = "Remove the selected row"
-        var buttons = [add, removeButton]
+        removeButton.setAccessibilityLabel("Remove the selected row")
+        var buttons = [addButton, removeButton]
         if reorderable {
             let up = NSButton(title: "↑", target: self, action: #selector(moveRowUp(_:)))
             up.toolTip = "Move up"
@@ -1522,9 +1960,19 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     @objc private func addRow(_ sender: NSButton) { onAdd?() }
 
+    @objc private func openRow(_ sender: Any?) {
+        guard table.clickedRow >= 0, rows.indices.contains(table.clickedRow) else { return }
+        onOpen?()
+    }
+
     @objc private func removeRow(_ sender: NSButton) {
         let r = table.selectedRow
         guard rows.indices.contains(r) else { return }
+        if let onRemove {
+            onRemove(r)
+            updateButtons()
+            return
+        }
         var new = rows
         new.remove(at: r)
         commit(new)
@@ -1562,7 +2010,24 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         DispatchQueue.main.async { tableView.reloadData() }
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) { updateButtons() }
+    func tableView(_ tableView: NSTableView, toolTipFor cell: NSCell, rect: NSRectPointer, tableColumn: NSTableColumn?, row: Int, mouseLocation: NSPoint) -> String {
+        rowToolTip?(row) ?? ""
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updateButtons()
+        onSelectionChange?(selectedRow)
+    }
+}
+
+private final class SettingsListTableView: NSTableView {
+    var onReturn: (() -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if mods.isEmpty, [36, 76].contains(event.keyCode), onReturn?() == true { return }
+        super.keyDown(with: event)
+    }
 }
 
 /// 1 Settings pane: its rows in a vertical stack, inside a scroll view that fills the window.

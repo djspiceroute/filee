@@ -19,7 +19,8 @@ public enum MenuIcons {
         "pasteHere": "doc.on.clipboard", "pasteIntoFolder": "doc.on.clipboard",
         "undo": "arrow.uturn.backward",
         "newFolder": "folder.badge.plus", "newFile": "doc.text",
-        "newWordDoc": "doc.richtext", "newExcelDoc": "tablecells",
+        "newWordDoc": "doc.richtext", "newExcelDoc": "tablecells", "newPowerPointDoc": "play.rectangle",
+        "newFromTemplate": "doc", "newOther": "doc.badge.plus", "templatesFolder": "folder.open",
         "quickLook": "eye", "info": "info.circle",
         "rename": "character.cursor.ibeam", "batchRename": "textformat",
         "duplicate": "square.on.square",
@@ -38,7 +39,7 @@ public enum MenuIcons {
         "trash": "trash", "deleteNow": "xmark.circle",
         "viewList": "list.bullet", "viewColumns": "rectangle.split.3x1", "viewThumbnails": "square.grid.2x2",
         "viewSizes": "filee.sizeBrowser",
-        "toggleHidden": "eye",
+        "toggleHidden": "eye", "hideItems": "eye.slash", "showItems": "eye",
         "reload": "arrow.clockwise",
         "selectAll": "checkmark.square", "selectPattern": "asterisk", "invertSelection": "arrow.left.arrow.right",
         "searchDisk": "magnifyingglass", "searchHere": "text.magnifyingglass",
@@ -82,6 +83,9 @@ public enum MenuIcons {
         "New": "plus.circle", "View": "square.grid.2x2", "Sort By": "arrow.up.arrow.down", "Group By": "square.stack",
         "Copy As": "link", "Naming": "textformat", "Tools": "wrench.and.screwdriver", "Share": "square.and.arrow.up",
         "Quick Actions": "bolt", "Resize Images": "photo.fill", "Make Video Smaller": "film", "Compare": "notequal.circle",
+        // The menu bar icon's menu (SPEC 5.7).
+        "Pause": "pause.fill", "Pause All": "pause.fill", "Resume": "play.fill", "Resume All": "play.fill",
+        "Cancel": "xmark", "Show in Filee": "macwindow",
         // A workspace's sidebar row (SPEC 3.7).
         "Open Workspace": "arrow.up.right.square", "Update with This Window": "arrow.clockwise",
         "Rename": "character.cursor.ibeam", "Delete Workspace": "trash", "Manage Workspaces": "gearshape",

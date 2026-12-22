@@ -69,6 +69,9 @@ final class TabStrip: FlippedView {
         overflow.setAccessibilityLabel("Hidden tabs")
         overflow.isHidden = true
         addSubview(overflow)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.tabGroup)
+        setAccessibilityLabel("Tabs")
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -191,6 +194,10 @@ final class TabStrip: FlippedView {
                 .paragraphStyle: para,
             ])
             let where_ = paths.indices.contains(i) ? paths[i].abbreviatingHome : t
+            b.setAccessibilityRole(.radioButton)
+            b.setAccessibilityLabel(t)
+            b.setAccessibilityValue(isActive ? 1 : 0)
+            b.setAccessibilityHelp(where_)
             b.toolTip = "\(where_)\nClick: show. Drag: move the tab. Right-click: more. Drop files: move or copy them here."
             clip.addSubview(b)
             return b
@@ -307,6 +314,7 @@ final class TabButton: NSButton {
             b.bezelStyle = .regularSquare
             b.contentTintColor = Theme.muted
             b.toolTip = "Close Tab (⌘W)"
+            b.setAccessibilityLabel("Close the tab “\(title)”")
             b.target = self
             b.action = #selector(closeClicked)
             addSubview(b)
@@ -455,6 +463,16 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private var contents = (folders: 0, files: 0)
     private var freeText = ""
     private var freeAsk = 0
+    /// The line with and without the free space: a narrow pane shows the short one, or none (PathRowFit).
+    private var countForms: (full: NSAttributedString, short: NSAttributedString) = (NSAttributedString(), NSAttributedString())
+    /// The Git branch before the count (SPEC 3.9, settings.json `gitStatus`).
+    let gitBranch = GitBranchView()
+    /// The folders offered while a path is typed (SPEC 4.4).
+    lazy var suggestions: PathSuggestions = {
+        let s = PathSuggestions()
+        s.onPick = { [weak self] in self?.goToSuggestion($0) }
+        return s
+    }()
     /// Set by the README screenshots (QA demoVolumes): the free space every pane shows.
     static var demoFreeSpace: String?
     // Type-to-filter shows what you type at the top of the pane: the query, a blinking caret, the count.
@@ -465,7 +483,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private let filterIcon = NSImageView()
     let filterLabel = label("", size: .title, weight: .bold, color: Theme.fg)
     private let filterCaret = ColorView(Theme.accent)
-    private let filterHint = label("", size: .body, color: Theme.muted)
+    private let filterHint = label("", size: .body, color: Theme.fg2)
     /// ✕ in the filter bar: clears the filter with the mouse, as Esc does.
     private let filterClear = iconButton("xmark.circle.fill", tip: "Clear the filter (Esc)", target: nil, action: #selector(PaneController.clickClearFilter))
     /// Opened with the mouse (the filter button, View > Filter This Folder): the bar shows, empty, waiting for a letter.
@@ -511,6 +529,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         container.wantsLayer = true
         container.layer?.backgroundColor = Theme.bg.cgColor
         pathField.isBordered = false
+        pathField.setAccessibilityLabel("Folder path")
         pathField.drawsBackground = false
         pathField.isEditable = false
         pathField.isSelectable = false
@@ -523,6 +542,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             if self.folderModel.isSearch { self.editSearch() } else { self.editPath() }
         }
         pathField.isHidden = true
+        gitBranch.isHidden = true
+        gitBranch.onTop = { [weak self] top in
+            guard let self else { return }
+            self.window.activate(pane: self.index)
+            self.navigate(to: top)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
         crumbs.onEdit = { [weak self] in self?.editPath() }
         crumbs.onGo = { [weak self] p in self?.goFromCrumb(p) }
         crumbs.menuForFolder = { [weak self] p in
@@ -601,8 +627,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         searchSwitch.action = #selector(searchSwitchChanged)
         // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, countLabel, searchSwitch, contentHost, compareBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, gitBranch, countLabel, searchSwitch, contentHost, compareBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
+        for icon in [filterIcon, messageIcon] { icon.skippedByVoiceOver() }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
         tabStrip.addGestureRecognizer(click)
         click.delaysPrimaryMouseButtonEvents = false
@@ -617,6 +644,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         b.contentTintColor = Theme.muted
         b.imageScaling = .scaleProportionallyDown
         b.toolTip = tip
+        b.setAccessibilityLabel(tip.withoutKey)
         return b
     }
 
@@ -895,8 +923,6 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let switchShown = rowShown && editingSearch && Theme.settings.searchContentsSwitch
         searchSwitch.isHidden = !switchShown
         let switchSize = searchSwitch.fittingSize
-        var countW = switchShown ? ceil(switchSize.width) + Theme.Space.m
-            : min((b.width * 0.5).rounded(), ceil(countLabel.attributedStringValue.size().width) + Theme.Space.m)
         let countH = ceil(Theme.listSize * 1.3)
         let fieldH = (Theme.listSize * 1.35).rounded()
         // Below navMinWidth, Back/Forward/Up step aside and the crumbs/path field take the full row, as before.
@@ -914,14 +940,34 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             upButton.frame = NSRect(x: edge + (navW + navGap) * 2, y: navY, width: navW, height: navH)
         }
         let pathX = edge + navTotal
-        // "Unavailable" steps aside when it would cut the folder's own name to "…": the message below says it too.
-        let countSteps = !switchShown && folderModel.unavailable && b.width - countW - pathX - pathEnd < crumbs.leastWidth
-        if countSteps { countW = 0 }
-        pathField.frame = NSRect(x: pathX + edge, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - edge - pathEnd, height: fieldH)
-        crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - pathEnd, height: pathH - 4)
+        // The current folder's name stays whole: the free space, the branch's name and the count give way to it, in that order.
+        let rowRoom = b.width - pathX - pathEnd
+        var countW: CGFloat, branchW: CGFloat = 0
+        if switchShown {
+            countW = ceil(switchSize.width) + Theme.Space.m
+        } else if folderModel.isSearch {
+            countLabel.attributedStringValue = countForms.full
+            countW = min((b.width * 0.5).rounded(), ceil(countForms.full.size().width) + Theme.Space.m)
+        } else {
+            func wide(_ t: NSAttributedString) -> CGFloat { t.length == 0 ? 0 : ceil(t.size().width) + Theme.Space.m }
+            let counts = [wide(countForms.full), wide(countForms.short), 0]
+            let editing = pathField.isEditable
+            let branches = [gitBranch.fullWidth, gitBranch.compactWidth, 0].map { $0 > 0 && !editing ? $0 + Theme.Space.s : 0 }
+            let fit = PathRowFit.pick(room: rowRoom, least: editing ? Theme.listSize * 14 : crumbs.leastWidth,
+                                      counts: counts.map { Double($0) }, branches: branches.map { Double($0) })
+            countW = counts[fit.count]
+            branchW = branches[fit.branch]
+            gitBranch.compact = fit.branch == 1
+            countLabel.attributedStringValue = fit.count == 0 ? countForms.full : countForms.short
+        }
+        countLabel.toolTip = countForms.full.string
+        gitBranch.isHidden = !rowShown || branchW == 0
+        gitBranch.frame = NSRect(x: b.width - pathEnd - countW - branchW + edge, y: tabTop + tabRowH + edge, width: max(0, branchW - Theme.Space.s), height: max(0, pathH - 2 * edge))
+        pathField.frame = NSRect(x: pathX + edge, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: rowRoom - countW - edge, height: fieldH)
+        crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: rowRoom - countW - branchW, height: pathH - 4)
         countLabel.frame = NSRect(x: b.width - countW - edge, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
-        countLabel.isHidden = !rowShown || switchShown || countSteps
+        countLabel.isHidden = !rowShown || switchShown || countW == 0
         if switchShown {
             searchSwitch.frame = NSRect(x: b.width - countW, y: tabTop + tabRowH + ((pathH - switchSize.height) / 2).rounded(),
                                         width: ceil(switchSize.width), height: switchSize.height)
@@ -968,6 +1014,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 button.frame = NSRect(x: ((b.width - bw) / 2).rounded(), y: buttonsY + CGFloat(i) * (28 + Theme.Space.s), width: bw, height: 28)
             }
         }
+        if editingPath { suggestions.place() }
         // Over everything else, from the bar at the top to the bottom: nothing moves when it shows.
         activeEdge.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)
         // Shown again (View > Show Path Bar): the crumbs or the search title come back as they were.
@@ -982,6 +1029,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabStrip.active = tabStrip.active
         typeBar.refresh()
         crumbs.needsDisplay = true
+        gitBranch.needsDisplay = true
         driveBar.needsDisplay = true
         activeChanged()
     }
@@ -1005,7 +1053,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let active = isActivePane
         // Location colours: the bar keeps its colour on the inactive pane too, so both sides say where they are.
         accentBar.color = container.tint.map { $0.mark } ?? (active ? Theme.activeBar : Theme.line)
-        container.alphaValue = active || !window.dualPane ? 1 : 0.85
+        container.alphaValue = active || !window.dualPane ? 1 : Theme.otherPane
         tabStrip.activePane = active
         // The edge and the accent selection follow the keys: the active pane of the key window only (Codex: the
         // emphasis came from the active pane alone, so a window in the background still looked focused).
@@ -1021,6 +1069,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         defer { syncPathRow() }
         tintChanged()
         updateDriveBar()
+        updateGit()
         backButton.isEnabled = !tab.back.isEmpty
         forwardButton.isEnabled = !tab.forward.isEmpty
         upButton.isEnabled = path != "/" || folderModel.isSearch
@@ -1039,6 +1088,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             crumbs.show(path: path, active: isActivePane && window.isKey)
         }
     }
+
+    // MARK: Git
+
+    /// The repository this pane's folder is in, looked up in the background. `again`: the folder was read again, a
+    /// repository may have come or gone.
+    private func updateGit(again: Bool = false) {
+        let onScreen = window.dualPane || isActivePane
+        GitCenter.shared.show(Theme.settings.gitStatus && onScreen && !folderModel.isSearch ? path : nil, for: self, again: again)
+    }
+
+    @objc private func gitChanged() {
+        gitBranch.show(GitCenter.shared.entry(for: self))
+        layout()
+    }
+
+    deinit { GitCenter.shared.forget(self) }
 
     // MARK: Drive bar
 
@@ -1108,7 +1173,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func searchTitle(_ spec: SearchSpec) -> NSAttributedString {
         let font = Theme.listFont()
         let out = NSMutableAttributedString()
-        if let img = Icons.symbol("magnifyingglass") {
+        // Tinted: a template image in a text is drawn black, in Dark too.
+        if let img = Icons.symbol("magnifyingglass", size: 16, style: .tinted(Theme.fg)) {
             let a = NSTextAttachment()
             a.image = img
             let h = font.capHeight + 2
@@ -1136,6 +1202,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if unavailable {
             // A folder that is gone or refused has no count: "0 items" would say it's empty.
             parts.append("Unavailable")
+        } else if m.loading != .no {
+            parts.append(m.visible.isEmpty ? "Loading…" : "Loading… \(m.visible.count.formatted()) so far")
         } else if let s = m.diskSearch {
             if !m.query.isEmpty {
                 parts.append("\(m.visible.count.formatted()) of \(m.unfilteredCount.formatted())")
@@ -1156,11 +1224,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         let font = Theme.listFont()
         let text = NSMutableAttributedString(string: parts.joined(separator: " · "), attributes: [.font: font, .foregroundColor: Theme.fg2])
+        countForms.short = NSAttributedString(attributedString: text)
         if !freeText.isEmpty, !unavailable {
             text.append(NSAttributedString(string: "  ·  ", attributes: [.font: font, .foregroundColor: Theme.muted]))
             text.append(NSAttributedString(string: freeText, attributes: [.font: font, .foregroundColor: Theme.fg2]))
         }
-        countLabel.attributedStringValue = text
+        countForms.full = text
         layout()
     }
 
@@ -1353,7 +1422,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func loadCurrent(select: [String] = []) {
         let model = folderModel
         pendingSelection = select
-        model.load(sync: !model.loaded)
+        // The first listing holds the window for a moment only: a slow folder goes on in the background (item 22).
+        model.load(hold: true)
         model.startWatching()
         updatePathLabel()
         tabStrip.paths = tabs.map(\.path)
@@ -1364,20 +1434,27 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     }
 
     private var pendingSelection: [String] = []
+    /// The last change came while a slow folder was still listing.
+    private var wasArriving = false
 
     private func modelChanged(reloaded: Bool) {
         let m = folderModel
         var t = Profile.now
         fileView.modelChanged(reloaded: reloaded)
         t = Profile.mark("view.modelChanged", t)
-        if !pendingSelection.isEmpty {
+        // A slow folder still listing (item 22): what to select may not have arrived yet.
+        let arriving = m.loading != .no
+        if !pendingSelection.isEmpty, !arriving {
             fileView.select(paths: pendingSelection, scroll: true)
             pendingSelection = []
         }
-        if !fileView.hasSelection, reloaded, !m.visible.isEmpty, m.query.isEmpty {
+        // Rows were on screen before the listing ended, and the user has scrolled them: no jump back to the first.
+        let scrolled = wasArriving && !arriving && ((fileView.root as? NSScrollView)?.contentView.bounds.minY ?? 0) > 1
+        wasArriving = arriving
+        if !fileView.hasSelection, reloaded, !arriving, !scrolled, !m.visible.isEmpty, m.query.isEmpty {
             fileView.selectVisible(0)
         }
-        if reloaded { autoThumbnails(m) }
+        if reloaded, !arriving { autoThumbnails(m) }
         var action: (String, () -> Void)?
         var actions: [(String, () -> Void)]?
         var images: [String?] = []
@@ -1413,6 +1490,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 }
             }
             messageLabel.isHidden = !(m.visible.isEmpty || m.error != nil)
+        } else if arriving {
+            // Not "Empty folder": the grey rows and the count say it's loading.
+            messageLabel.isHidden = true
         } else if let err = m.error {
             messageLabel.stringValue = err
             messageLabel.isHidden = false
@@ -1477,16 +1557,20 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         updateFilterBar()
         countContents()
         updateCount()
-        if reloaded { updateFreeSpace() }
+        if reloaded {
+            updateFreeSpace()
+            // Not at each update of a slow folder: the drive has enough to do. The end of its listing asks once.
+            if !arriving { updateGit(again: true) }
+        }
         window.paneContentChanged(self)
         Profile.mark("pane rest", t)
     }
 
     private var autoChecked = Set<String>()
 
-    /// Image folders open as thumbnails on the first visit when no view was saved (SPEC 3.1).
+    /// Image folders open as thumbnails on the first visit when no view was saved (SPEC 3.1), except where thumbnails are off.
     private func autoThumbnails(_ m: FolderModel) {
-        guard !m.isSearch, tab.viewPinnedPath != m.path, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
+        guard !m.isSearch, !NetworkFolders.previewsOff(in: m.path), tab.viewPinnedPath != m.path, autoChecked.insert(m.path).inserted, tab.view == .list, AppDelegate.shared.folderView(for: m.path)?.view == nil,
               m.visible.count >= 4 else { return }
         let images: Set<String> = ["jpg", "jpeg", "png", "heic", "gif", "webp", "tif", "tiff", "bmp", "svg", "avif"]
         let count = m.visible.filter { images.contains($0.ext) }.count
@@ -1600,12 +1684,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// The search box's Names / Contents switch (roadmap item 5, settings.json `searchContentsSwitch`). Contents
     /// sends plain words as text: (inside the files, Spotlight's index). It never takes the keys: the box stays edited.
     let searchSwitch: NSSegmentedControl = {
-        let c = NSSegmentedControl(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
+        let c = QuietSegments(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
         c.selectedSegment = 0
         c.selectedSegmentBezelColor = Theme.accentFill
         c.controlSize = .small
         c.segmentStyle = .rounded
-        c.refusesFirstResponder = true
         c.setToolTip("Match the words against file names", forSegment: 0)
         c.setToolTip("Look for the words inside files (Spotlight's index): the same as typing text:word", forSegment: 1)
         c.setAccessibilityLabel("Search in names or contents")
@@ -1769,7 +1852,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             v.root.frame = contentHost.bounds
             v.root.autoresizingMask = [.width, .height]
             v.activeChanged(isActivePane)
-            if folderModel.loaded {
+            if folderModel.loaded || folderModel.loading != .no {
                 v.modelChanged(reloaded: true)
                 v.select(paths: selection, scroll: true)
             }
@@ -1836,6 +1919,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         setView(mode)
         AppDelegate.shared.rememberView(for: path, mode)
+        if mode == .thumbnails, NetworkFolders.previewsOff(in: path) {
+            window.showMessage("Thumbnails are off on network drives", detail: "Settings > Browser turns them on")
+        }
         window.stateChanged()
     }
 
@@ -1851,6 +1937,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if !fileView.hasSelection && !selected.isEmpty { fileView.select(paths: selected, scroll: false) }
         updatePathLabel()
         crumbs.styleChanged()
+        gitBranch.needsDisplay = true
         drivesChanged()
         // The tab names, the path and the type filter follow the file list's size.
         tabStrip.active = tabStrip.active
@@ -1939,7 +2026,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let waiting = q.isEmpty && filterArmed
         // Spaces would be invisible: show them as a middle dot.
         filterLabel.stringValue = waiting ? "Type to filter this folder" : q.replacingOccurrences(of: " ", with: "·")
-        filterLabel.textColor = waiting ? Theme.muted : Theme.fg
+        filterLabel.textColor = waiting ? Theme.fg2 : Theme.fg
         filterHint.stringValue = hidden ? "" : waiting ? "Esc closes" : "\(folderModel.visible.count.formatted()) of \(folderModel.unfilteredCount.formatted())   ·   Esc clears   ·   ⌫ deletes"
         window.refreshCommandBar()
         if filterBar.isHidden != hidden {
@@ -1991,14 +2078,32 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         pathField.isHidden = false
         crumbs.isHidden = true
         syncPathRow()
+        layout()
         pathField.font = Theme.listFont()
         pathField.textColor = Theme.fg
         pathField.stringValue = path.abbreviatingHome + (path == "/" ? "" : "/")
         container.window?.makeFirstResponder(pathField)
+        suggestions.begin(field: pathField, current: path)
         pathField.currentEditor()?.selectedRange = NSRange(location: 0, length: (pathField.stringValue as NSString).length)
     }
 
+    /// A path is being typed (not a search).
+    private var editingPath: Bool { pathField.isEditable && !editingSearch }
+
+    /// Each letter typed or pasted: the folders that match (SPEC 4.4).
+    func controlTextDidChange(_ obj: Notification) {
+        guard (obj.object as? NSTextField) === pathField, editingPath else { return }
+        suggestions.update(pathField.stringValue)
+    }
+
+    /// A click on a suggested folder, or ↩ on the chosen one.
+    private func goToSuggestion(_ folder: String) {
+        endPathEdit()
+        navigate(to: folder)
+    }
+
     private func endPathEdit() {
+        if editingPath { suggestions.end() }
         editingSearch = false
         searchSwitch.isHidden = true
         defer { layout() }
@@ -2022,6 +2127,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 search(SearchSpec(text: text, base: path))
                 return true
             }
+            if let folder = suggestions.chosen {
+                goToSuggestion(folder.path)
+                return true
+            }
             let text = Self.pastedPath(pathField.stringValue)
             endPathEdit()
             let full = text.expandingHome
@@ -2038,10 +2147,26 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             }
             return true
         case #selector(NSResponder.cancelOperation(_:)):
-            endPathEdit()
+            // Esc closes the suggestions first, then ends the edit.
+            if editingPath, suggestions.isShown { suggestions.close() } else { endPathEdit() }
+            return true
+        case #selector(NSResponder.moveDown(_:)) where editingPath:
+            if suggestions.isShown { suggestions.move(1) } else { suggestions.update(pathField.stringValue) }
+            return true
+        case #selector(NSResponder.moveUp(_:)) where editingPath && suggestions.isShown:
+            suggestions.move(-1)
             return true
         case #selector(NSResponder.insertTab(_:)):
-            if !editingSearch { completePath(textView) }
+            guard editingPath else { return true }
+            if let folder = suggestions.chosen {
+                // The chosen folder goes into the field, ready for the next one.
+                let text = folder.path.abbreviatingHome + (folder.path == "/" ? "" : "/")
+                textView.string = text
+                textView.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            } else {
+                completePath(textView)
+            }
+            suggestions.update(textView.string)
             return true
         default:
             return false

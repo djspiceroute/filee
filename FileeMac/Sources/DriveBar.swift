@@ -48,6 +48,7 @@ final class DriveBar: NSView {
         super.init(frame: .zero)
         clipsToBounds = true
         registerForDraggedTypes([.fileURL])
+        setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
         setAccessibilityLabel("Drives")
     }
@@ -294,6 +295,30 @@ final class DriveBar: NSView {
         guard let i = dropIndex else { return false }
         let folder = shown[i].path
         return onDrop?(dragged, folder, dragOperation(info, into: folder, urls: dragged) == .copy) ?? false
+    }
+
+    // MARK: VoiceOver and Full Keyboard Access
+
+    private lazy var drawn = DrawnControls(self)
+
+    /// The chips are drawn, not views: each one, its ⏏ and "»" as a button to read and press.
+    override func accessibilityChildren() -> [Any]? {
+        layoutSubtreeIfNeeded()
+        var out: [DrawnControls.Item] = []
+        for d in shown {
+            let here = d.path == current
+            out.append(.init(id: d.path, label: d.name.singleLine, help: here ? "Go to the top of the drive" : "Go to the last folder open on it",
+                             selected: here, rect: d.rect) { [weak self] in self?.onGo?(d.path) })
+            if d.ejectable {
+                out.append(.init(id: "eject:" + d.path, label: "Eject \(d.name.singleLine)", rect: d.ejectRect) { [weak self] in self?.onEject?(d.path) })
+            }
+        }
+        if !overflow.isEmpty {
+            out.append(.init(id: "more", label: "More drives", role: .menuButton, rect: overflowRect) { [weak self] in
+                self.map { $0.click(at: NSPoint(x: $0.overflowRect.midX, y: $0.overflowRect.midY)) }
+            })
+        }
+        return drawn.elements(out)
     }
 
     // MARK: QA

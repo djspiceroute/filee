@@ -27,6 +27,9 @@
  "arrow.right.square": {
   "icon": "arrow-square-right"
  },
+ "arrow.triangle.branch": {
+  "icon": "git-branch"
+ },
  "arrow.up.arrow.down": {
   "icon": "arrows-down-up"
  },
@@ -109,6 +112,9 @@
  },
  "doc": {
   "icon": "file"
+ },
+ "doc.badge.plus": {
+  "icon": "file-plus"
  },
  "doc.on.clipboard": {
   "icon": "clipboard-text"
@@ -259,9 +265,16 @@
   "icon": "image",
   "weight": "fill"
  },
+ "pause.fill": {
+  "icon": "pause",
+  "weight": "fill"
+ },
  "play.fill": {
   "icon": "play",
   "weight": "fill"
+ },
+ "play.rectangle": {
+  "icon": "file-ppt"
  },
  "plus": {
   "icon": "plus"

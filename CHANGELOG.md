@@ -8,6 +8,38 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Copies and moves in the menu bar**: while any runs, an icon shows the
+  progress of them all, even with Filee hidden. Its menu lists each one with
+  Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.
+- **Change a file from the preview**: the details under the preview now set
+  Finder tags, the comment, the app that opens that type of file and the
+  permissions, each with Undo.
+- **More in New**: a blank PowerPoint file, your own templates (any file in
+  `~/.filee/templates`, listed by name) and Other…, for a name with any
+  extension. The same list is in File > New, the right-click menu and the
+  top bar.
+- **Hide File and Show File** in the right-click and File menus, for one item
+  or many, with Undo.
+- **The path field suggests folders as you type**: recent folders first, then
+  the folders in the typed path. Click one, or ↓ and ↩. Tab still completes.
+- **Git status**: inside a repository the path bar shows the branch, with a
+  menu, and changed files carry a small tag (M, A, R, U, !). Read only and in
+  the background. Settings > Panes > "Show Git status", on by default.
+- **The folder's name stays whole in the path bar**: in a narrow pane or at a
+  large zoom the free space, the branch and the item count give way to it.
+- **Slow folders open at once**: a folder on a slow drive no longer freezes the
+  window. Files show as they arrive, with soft grey rows for the rest. Folders
+  on this Mac open as before, never with grey rows.
+- **Previews are off on network drives**: thumbnails and the side preview read
+  whole files, which is slow there. **Show Preview** in the preview shows 1
+  file; Settings > Browser > "Previews on network drives" turns them all on.
+- **Accessibility**: VoiceOver reads each row as name, kind, size and date,
+  and every button by name. The keyboard reaches every button, with a focus
+  ring (⌃F5 for the top bar; Esc goes back to the files). Grey text is darker,
+  so all text meets WCAG AA contrast in Light and Dark. `qa.py --only a11y`
+  checks every view, sheet and Settings pane.
+- **Compare shows whole names**: a name with room to spare is no longer cut to
+  make place for its mark. The search results' icon shows on Dark too.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

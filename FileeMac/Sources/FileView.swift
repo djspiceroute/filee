@@ -78,9 +78,11 @@ enum RowProgress {
 
 /// Draws the selection in the accent colour when the pane is active, grey when not (Location colours: the pane's colour).
 /// With calm motion, the row of an item being copied fills with the copy's progress.
-final class FileRowView: NSTableRowView, PointedRow {
+class FileRowView: NSTableRowView, PointedRow {
     let hoverTint = HoverTint()
-    var activePane = true
+    var activePane = true { didSet { if activePane != oldValue { markCells() } } }
+    /// What VoiceOver says for the row, asked for when it reads it.
+    var words: (() -> String)?
     /// The row's item: finds its copy progress.
     var path: String? { didSet { updateFill(animated: false) } }
     private var fill: CALayer?
@@ -144,7 +146,24 @@ final class FileRowView: NSTableRowView, PointedRow {
         hoverTint.place(in: self)
     }
 
-    override var isSelected: Bool { didSet { updateHover(animated: false) } }
+    override var isSelected: Bool {
+        didSet {
+            updateHover(animated: false)
+            markCells()
+        }
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        (subview as? TextCellView)?.onGrey = isSelected && !activePane
+    }
+
+    /// The other pane's grey selection takes darker small text.
+    private func markCells() {
+        for case let c as TextCellView in subviews { c.onGrey = isSelected && !activePane }
+    }
+
+    override func accessibilityLabel() -> String? { words?() ?? super.accessibilityLabel() }
 
     /// The fill's width now (QA), nil when no fill shows.
     var qaFillWidth: CGFloat? { fill.flatMap { $0.isHidden ? nil : $0.frame.width } }
@@ -192,6 +211,8 @@ final class NameCellView: NSTableCellView {
     let cloud = CloudBadgeView()
     /// Compare Panes (SPEC 3.8): only here, newer, older or different, after the name (and the cloud badge).
     let compare = CompareBadgeView()
+    /// The Git tag of a changed file (SPEC 3.9), last. Made for the first row that needs one.
+    private(set) var git: GitTagView?
     var indent: CGFloat = 0
     /// Where the icon starts (the new-today dot sits before it), and the gap to the name: the columns' widths count them too.
     static let iconX = Theme.Space.m, iconGap = Theme.Space.xs
@@ -212,10 +233,15 @@ final class NameCellView: NSTableCellView {
         addSubview(compare)
         imageView = icon
         textField = name
+        // The name says it; VoiceOver would read "image" before every one.
+        icon.skippedByVoiceOver()
     }
 
     /// The size of the cloud badge at the list's zoom.
     static var cloudSize: CGFloat { min(14, max(10, (Theme.listSize * 0.95).rounded())) }
+
+    /// The room `count` badges take after a name: the columns' widths count it too.
+    static func badgeRoom(_ count: Int) -> CGFloat { count == 0 ? 0 : CGFloat(count) * (cloudSize + Theme.Space.xs) + 1 }
 
     func showCloud(_ badge: CloudStatus.Badge?) {
         cloud.show(badge, size: Self.cloudSize, selected: backgroundStyle == .emphasized)
@@ -227,11 +253,22 @@ final class NameCellView: NSTableCellView {
         let e = CompareMarks.entry(for: path, owner: owner)
         compare.show(e, size: Self.cloudSize, selected: backgroundStyle == .emphasized)
         if e?.mark == .same {
-            alphaValue = min(alphaValue, 0.55)
+            alphaValue = min(alphaValue, Theme.fade)
             toolTip = e?.detail
         } else {
             toolTip = nil
         }
+        needsLayout = true
+    }
+
+    func showGit(_ mark: GitMark?) {
+        guard mark != git?.mark else { return }
+        if git == nil {
+            let g = GitTagView()
+            addSubview(g)
+            git = g
+        }
+        git?.show(mark, selected: backgroundStyle == .emphasized)
         needsLayout = true
     }
 
@@ -247,10 +284,10 @@ final class NameCellView: NSTableCellView {
         let fh = name.intrinsicContentSize.height
         // The badge sits right after the name (a short name) or at the column's end (a long one, truncated before it).
         let s = Self.cloudSize
-        let badges = [cloud, compare].filter { !$0.isHidden }
-        let b = badges.isEmpty ? 0 : CGFloat(badges.count) * (s + Theme.Space.xs) + 1
+        let badges = ([cloud, compare, git] as [NSView?]).compactMap { $0 }.filter { !$0.isHidden }
+        let b = Self.badgeRoom(badges.count)
         let room = max(0, bounds.width - x - 2 - b)
-        let nameWidth = b > 0 ? min(room, ceil(name.intrinsicContentSize.width) + 2) : room
+        let nameWidth = b > 0 ? min(room, name.wholeWidth) : room
         name.frame = NSRect(x: x, y: (h - fh) / 2, width: nameWidth, height: fh)
         var bx = name.frame.maxX + Theme.Space.xs
         for v in badges {
@@ -259,11 +296,19 @@ final class NameCellView: NSTableCellView {
         }
     }
 
+    /// The name is cut to make room for the Git tag after it.
+    var gitCutsName: Bool {
+        guard git?.isHidden == false else { return false }
+        layoutSubtreeIfNeeded()
+        return name.frame.width < ceil(name.cell?.cellSize.width ?? 0)
+    }
+
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
             name.textColor = backgroundStyle == .emphasized ? Theme.accentFillText : Theme.fg
             cloud.setSelected(backgroundStyle == .emphasized)
             compare.setSelected(backgroundStyle == .emphasized)
+            git?.setSelected(backgroundStyle == .emphasized)
         }
     }
 }
@@ -351,9 +396,16 @@ final class TextCellView: NSTableCellView {
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
             let on = backgroundStyle == .emphasized
-            text.textColor = on ? Theme.accentFillText.withAlphaComponent(0.85) : Theme.muted
-            unit.textColor = on ? Theme.accentFillText.withAlphaComponent(0.6) : Theme.muted.withAlphaComponent(0.7)
+            // Readable first (WCAG AA): fainter text on the accent, or a fainter unit, fell under 4.5:1.
+            let ink = on ? Theme.accentFillText : onGrey ? Theme.fg2 : Theme.muted
+            text.textColor = ink
+            unit.textColor = ink
         }
+    }
+
+    /// On the grey selection of the other pane: the row says so, its background style is the same as an unselected one's.
+    var onGrey = false {
+        didSet { if onGrey != oldValue { let s = backgroundStyle; backgroundStyle = s } }
     }
 }
 
@@ -407,6 +459,12 @@ enum ListColumn: String, CaseIterable {
 /// Text width with the list font, cached per string length bucket is not worth it: NSString sizing is ~1 µs.
 func textWidth(_ s: String, font: NSFont) -> CGFloat {
     ceil((s as NSString).size(withAttributes: [.font: font]).width)
+}
+
+extension NSTextField {
+    /// The width a 1-line label needs to show its text uncut. intrinsicContentSize leaves out the cell's own 4 points of
+    /// padding, so a label that wide cuts a short name to "A…a".
+    var wholeWidth: CGFloat { ceil(cell?.cellSize.width ?? intrinsicContentSize.width) + 1 }
 }
 
 /// The spring-loading cue: a red ring on the folder a drag hovers, filled for a moment just before it opens.

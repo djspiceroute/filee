@@ -156,7 +156,10 @@ public enum Grouping {
 /// Finder tags of a file, read from its extended attribute (com.apple.metadata:_kMDItemUserTags): names in the order
 /// Finder shows them. Empty when there are none or the attribute can't be read.
 public enum FileTags {
-    public static func names(_ path: String) -> [String] {
+    public static func names(_ path: String) -> [String] { labelled(path).map(\.name) }
+
+    /// The tags with macOS's colour number each (0: none), as Finder wrote them.
+    public static func labelled(_ path: String) -> [(name: String, label: Int)] {
         #if os(macOS)
         let attr = "com.apple.metadata:_kMDItemUserTags"
         let len = getxattr(path, attr, nil, 0, 0, XATTR_NOFOLLOW)
@@ -164,18 +167,21 @@ public enum FileTags {
         var data = Data(count: len)
         let read = data.withUnsafeMutableBytes { getxattr(path, attr, $0.baseAddress, len, 0, XATTR_NOFOLLOW) }
         guard read > 0 else { return [] }
-        return parse(data.prefix(read))
+        return parseLabelled(data.prefix(read))
         #else
         return []
         #endif
     }
 
     /// The attribute's binary plist: an array of "Name\nN" (N the colour number), or plain names.
-    public static func parse(_ data: Data) -> [String] {
+    public static func parse(_ data: Data) -> [String] { parseLabelled(data).map(\.name) }
+
+    static func parseLabelled(_ data: Data) -> [(name: String, label: Int)] {
         guard let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String] else { return [] }
         return list.compactMap { s in
-            let name = s.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? s
-            return name.isEmpty ? nil : name
+            let parts = s.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let name = parts.first, !name.isEmpty else { return nil }
+            return (name, parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
         }
     }
 }

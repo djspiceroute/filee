@@ -55,6 +55,19 @@ public struct RGB: Equatable, Sendable {
         }
         return c
     }
+
+    /// The colour as text on `background`: pushed toward black or white, whichever reads there, until its contrast is
+    /// 4.5 or more (WCAG AA). A colour that already reads stays as it is.
+    public func readable(on background: RGB) -> RGB {
+        let to: RGB = background.contrast(with: .white) > background.contrast(with: .black) ? .white : .black
+        var c = self
+        var step = 0
+        while c.contrast(with: background) < 4.5 && step < 40 {
+            step += 1
+            c = mixed(with: to, Double(step) * 0.025)
+        }
+        return c
+    }
 }
 
 /// The Location colours theme (settings.json `colourTheme: "location"`): each pane takes the colour of the place it

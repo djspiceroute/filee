@@ -1359,7 +1359,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// QA: a whole page laid out off screen, as tall as its content (QA never brings Filee forward). `qaPaneDone` puts
     /// the window's page back.
-    func qaPane(_ id: String) -> NSView? {
+    func qaPane(_ id: String) -> SettingsPane? {
         guard let pane = pages[id] else { return nil }
         refresh()
         pane.removeFromSuperview()

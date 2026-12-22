@@ -409,6 +409,71 @@ enum JSONArrayText {
         return String(decoding: b, as: UTF8.self)
     }
 
+    /// Changes a member that is an array of strings to `words`, touching only the strings that differ.
+    /// Returns `nil` when the member isn't there or isn't such an array.
+    static func setStrings(_ words: [String], ofMember name: String, ofElement index: Int, in text: String) throws -> String? {
+        let elements = try scanTopLevelArray(text).elements
+        guard elements.indices.contains(index) else { throw ScanError.invalidArray }
+        var b = Array(text.utf8)
+        guard let array = memberValueRange(named: name, in: b, element: elements[index].range),
+              b[array.lowerBound] == UInt8(ascii: "[") else { return nil }
+
+        var old: [(range: Range<Int>, comma: Int?, word: String)] = []
+        var i = skipBlanksAndComments(b, array.lowerBound + 1)
+        while i < array.upperBound - 1 {
+            guard b[i] == UInt8(ascii: "\"") else { return nil }
+            let end = stringEnd(b, from: i, limit: array.upperBound)
+            guard let word = decodeKey(b[i..<end]) else { return nil }
+            let next = skipBlanksAndComments(b, end)
+            let comma = b[next] == UInt8(ascii: ",") ? next : nil
+            old.append((i..<end, comma, word))
+            i = skipBlanksAndComments(b, comma.map { $0 + 1 } ?? next)
+        }
+
+        // The words at both ends that stay; between them, old ones are replaced in place, then added or removed.
+        var head = 0
+        while head < min(old.count, words.count), old[head].word == words[head] { head += 1 }
+        var tail = 0
+        while tail < min(old.count, words.count) - head,
+              old[old.count - 1 - tail].word == words[words.count - 1 - tail] { tail += 1 }
+        let oldEnd = old.count - tail, newEnd = words.count - tail
+        let paired = min(oldEnd, newEnd)
+
+        // From the end of the text to its start, so the positions before stay right.
+        if newEnd > paired {
+            let added = words[paired..<newEnd].map(jsonString).joined(separator: ", ")
+            if paired > 0 {
+                b.insert(contentsOf: Array((", " + added).utf8), at: old[paired - 1].range.upperBound)
+            } else if let first = old.first {
+                b.insert(contentsOf: Array((added + ", ").utf8), at: first.range.lowerBound)
+            } else {
+                b.insert(contentsOf: Array(added.utf8), at: array.lowerBound + 1)
+            }
+        }
+        for k in stride(from: oldEnd - 1, through: paired, by: -1) { removeWord(old[k].range, comma: old[k].comma, from: &b) }
+        if oldEnd > paired, tail == 0, old[oldEnd - 1].comma == nil, paired > 0, let comma = old[paired - 1].comma {
+            b.remove(at: comma)
+        }
+        for k in stride(from: paired - 1, through: head, by: -1) where old[k].word != words[k] {
+            b.replaceSubrange(old[k].range, with: Array(jsonString(words[k]).utf8))
+        }
+        return String(decoding: b, as: UTF8.self)
+    }
+
+    /// Takes a string out of its array with its comma and the blanks before it, and its line when nothing else is on it.
+    private static func removeWord(_ range: Range<Int>, comma: Int?, from b: inout [UInt8]) {
+        if let comma { b.remove(at: comma) }
+        b.removeSubrange(range)
+        var at = range.lowerBound
+        while at > 0, isHorizontalBlank(b[at - 1]) { at -= 1 }
+        let rest = b[range.lowerBound...].prefix { $0 != 0x0A }
+        if at > 0, b[at - 1] == 0x0A, rest.allSatisfy(isBlank), range.lowerBound + rest.count < b.count {
+            b.removeSubrange(at...(range.lowerBound + rest.count))
+        } else if at > 0, b[at - 1] != 0x0A {
+            b.removeSubrange(at..<range.lowerBound)
+        }
+    }
+
     /// Removes 1 element with its comma, and its line when nothing else is left on it. Comments stay, its own too.
     static func removeElement(at index: Int, in text: String) throws -> String {
         let elements = try scanTopLevelArray(text).elements

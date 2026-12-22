@@ -217,4 +217,65 @@ final class ActionsEditorTests: XCTestCase {
             XCTAssertTrue(err.localizedDescription.hasPrefix("Line 1:"))
         }
     }
+
+    func testCommentsBetweenTheWordsOfACommandStay() throws {
+        let file = """
+        [
+          {
+            "name": "Example",
+            "command": [
+              "/bin/echo", // the program
+              /* why */ "before",
+              "last" // the end
+            ],
+            "extensions": [/* pictures */ "png", "jpg"]
+          }
+        ]
+        """
+        let original = try ActionsEditor.load(file)[0].action
+        func edit(_ command: [String], _ extensions: [String]) throws -> String {
+            var to = original
+            to.command = command
+            to.extensions = extensions
+            // `update` itself checks that the new text gives exactly this action.
+            return try ActionsEditor.update(at: 0, original: original, to: to, in: file)
+        }
+        XCTAssertEqual(try edit(["/bin/echo", "after", "last"], ["png", "jpg"]),
+                       file.replacingOccurrences(of: "\"before\"", with: "\"after\""))
+        let programs: [[String]] = [["/bin/echo"], ["last"], ["x"], ["a", "b", "c", "d", "e"], ["/bin/echo", "last"],
+                                    ["/bin/echo", "before", "new", "last"], ["new", "/bin/echo", "before", "last"],
+                                    ["/bin/echo", "before", "last", "new"], ["/bin/echo", "before"]]
+        for command in programs {
+            for extensions in [[], ["jpg"], ["png"], ["gif", "png", "jpg"], ["heic"]] {
+                for crlf in [false, true] {
+                    let base = crlf ? file.replacingOccurrences(of: "\n", with: "\r\n") : file
+                    var to = original
+                    to.command = command
+                    to.extensions = extensions
+                    let out = try ActionsEditor.update(at: 0, original: original, to: to, in: base)
+                    for comment in ["// the program", "/* why */", "// the end", "/* pictures */"] {
+                        XCTAssertTrue(out.contains(comment), "\(comment) lost for \(command) \(extensions):\n\(out)")
+                    }
+                    if crlf { XCTAssertFalse(out.replacingOccurrences(of: "\r\n", with: "").contains("\n")) }
+                }
+            }
+        }
+    }
+
+    func testANameOrKeyThatCameIntoTheFileSinceTheCheckIsRefused() throws {
+        let file = #"[{"name": "A", "command": ["/bin/ls"], "key": "ctrl+cmd+a"}, {"name": "B", "command": ["/bin/ls"]}]"#
+        let b = try ActionsEditor.load(file)[1].action
+        XCTAssertThrowsError(try ActionsEditor.add(CustomAction(name: "A", command: ["/bin/echo"]), to: file))
+        XCTAssertThrowsError(try ActionsEditor.add(CustomAction(name: "C", command: ["/bin/echo"], key: "cmd+ctrl+a"), to: file))
+        var renamed = b
+        renamed.name = "A"
+        XCTAssertThrowsError(try ActionsEditor.update(at: 1, original: b, to: renamed, in: file))
+        var keyed = b
+        keyed.key = "ctrl+cmd+a"
+        XCTAssertThrowsError(try ActionsEditor.update(at: 1, original: b, to: keyed, in: file)) {
+            XCTAssertEqual($0.localizedDescription, "“A” in actions.json has this key now.")
+        }
+        keyed.key = "ctrl+cmd+b"
+        XCTAssertNoThrow(try ActionsEditor.update(at: 1, original: b, to: keyed, in: file))
+    }
 }

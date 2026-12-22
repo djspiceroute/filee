@@ -4004,6 +4004,17 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionRead", "write": seeded.replace('"Back up"', '"Back up disk"')},
         {"op": "actionSave", "expectOpen": True, "errorContains": "changed in actions.json"},
         {"op": "actionCancel"},
+        # A new action whose name came into the file meanwhile: 2 with 1 name would run the wrong one.
+        {"op": "actionRead", "write": seeded},
+        {"op": "actionOpen"},
+        {"op": "actionSet", "field": "name", "value": "Late"},
+        {"op": "actionSet", "field": "command", "value": "/bin/echo {path}"},
+        {"op": "actionRead", "write": seeded.replace('"Back up"', '"Late"')},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "has this name now"},
+        # Cancel right after Save: nothing is saved behind it.
+        {"op": "actionSet", "field": "name", "value": "Too late"},
+        {"op": "actionCancel", "saveFirst": True},
+        {"op": "actionRead", "names": ["Mark done", "Late"], "textLacks": ["Too late"]},
         # ⌘⌫ in Settings (no sheet) also leaves the selected file behind alone.
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},

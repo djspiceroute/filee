@@ -4,13 +4,14 @@ import FileeCore
 /// actions.json as the editor reads and writes it: never over a file that can't be read, and checked after each write.
 enum ActionsFile {
     enum Problem: Error, LocalizedError {
-        case readOnly, unreadable, notSaved
+        case readOnly, unreadable, notSaved, changed
 
         var errorDescription: String? {
             switch self {
             case .readOnly: return "Read-only mode (FILEE_READONLY=1): nothing was changed"
             case .unreadable: return "actions.json can't be read: nothing was changed"
             case .notSaved: return "actions.json couldn't be saved"
+            case .changed: return "actions.json changed at the same moment: nothing was saved. Try again."
             }
         }
     }
@@ -25,9 +26,11 @@ enum ActionsFile {
         return text
     }
 
-    /// Writes the text, reads it back, and loads the actions again.
-    static func write(_ text: String) throws {
+    /// Writes the text made from `previous`, reads it back, and loads the actions again. The file is read once more
+    /// right before: what another program wrote meanwhile isn't written over.
+    static func write(_ text: String, over previous: String) throws {
         guard !OperationCenter.shared.readOnly else { throw Problem.readOnly }
+        guard try read() == previous else { throw Problem.changed }
         let url = Self.url
         AppDelegate.shared.config.write(text, to: url)
         guard (try? String(contentsOf: url, encoding: .utf8)) == text else { throw Problem.notSaved }
@@ -579,7 +582,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
             displayTitle = "Type a key…"
             muted = false
         } else if let key = currentKey, !key.isEmpty {
-            if let chords = KeybindingParser.chords(key) {
+            if let chords = CustomAction.keyPresses(key) {
                 displayTitle = chords.map(\.symbols).joined(separator: " ")
             } else {
                 displayTitle = key
@@ -908,6 +911,8 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
     @objc private func cancelClicked() {
         stopRecording()
         checkPending?.cancel()
+        // A Save still waiting for its check must not save after Cancel.
+        checkGeneration += 1
         parentWindow.endSheet(sheet)
     }
 
@@ -938,7 +943,7 @@ final class ActionSheet: NSObject, NSTextFieldDelegate {
             } else {
                 new = try ActionsEditor.add(action, to: previous)
             }
-            try ActionsFile.write(new)
+            try ActionsFile.write(new, over: previous)
             checkPending?.cancel()
             parentWindow.endSheet(sheet)
             onSaved(action.name, (originalAction == nil ? "Added" : "Saved") + " “\(action.name)”", previous, new)

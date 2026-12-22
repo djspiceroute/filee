@@ -6,6 +6,7 @@ public enum ActionsFileError: Error, LocalizedError, Equatable, Sendable {
     case invalidJSON(line: Int?, detail: String)
     case invalidAction(index: Int, name: String?, detail: String)
     case changed(String)
+    case taken(String)
     case verificationFailed(String)
 
     public var errorDescription: String? {
@@ -18,7 +19,7 @@ public enum ActionsFileError: Error, LocalizedError, Equatable, Sendable {
                 return "Action \(index + 1) (“\(name)”) \(detail)"
             }
             return "Action \(index + 1) \(detail)"
-        case .changed(let detail):
+        case .changed(let detail), .taken(let detail):
             return detail
         case .verificationFailed(let detail):
             return "Couldn't verify the updated actions.json: \(detail)"
@@ -76,6 +77,7 @@ public enum ActionsEditor {
     /// Appends a new action in multi-line style, including only `name`, `command` and non-default members.
     public static func add(_ action: CustomAction, to fileText: String) throws -> String {
         let existing = try load(fileText).map(\.action)
+        try checkFree(name: action.name, keyOf: action, among: existing)
         let base = JSONArrayText.normalizedBase(fileText)
         let eol = JSONArrayText.eol(of: base)
         let formatted = formatNewAction(action, eol: eol)
@@ -98,6 +100,10 @@ public enum ActionsEditor {
 
         var expected = entries.map(\.action)
         expected[targetIndex] = action
+
+        let others = entries.filter { $0.index != targetIndex }.map(\.action)
+        try checkFree(name: action.name == original.name ? nil : action.name,
+                      keyOf: action.key == original.key ? nil : action, among: others)
 
         var text = fileText
         let scanned: JSONArrayText.ScannedArray
@@ -122,6 +128,12 @@ public enum ActionsEditor {
         )
         for u in updates {
             do {
+                // An array of words changes word by word: comments and line breaks between them stay.
+                if let words = u.name == "command" ? action.command : u.name == "extensions" ? action.extensions : nil,
+                   let edited = try JSONArrayText.setStrings(words, ofMember: u.name, ofElement: targetIndex, in: text) {
+                    text = edited
+                    continue
+                }
                 text = try JSONArrayText.setMember(u.name, to: u.json, ofElement: targetIndex, in: text, addIfMissing: u.addIfMissing)
             } catch {
                 throw ActionsFileError.verificationFailed("Couldn't update “\(u.name)”.")
@@ -160,6 +172,16 @@ public enum ActionsEditor {
             throw ActionsFileError.changed(changedMessage)
         }
         return matches[0]
+    }
+
+    /// Actions run by name, and a key runs 1 action: a name or key that came into the file since the check is refused.
+    private static func checkFree(name: String?, keyOf action: CustomAction?, among others: [CustomAction]) throws {
+        if let name, others.contains(where: { $0.name == name }) {
+            throw ActionsFileError.taken("Another action in actions.json has this name now.")
+        }
+        if let presses = action?.keyPresses, let other = others.first(where: { $0.keyPresses == presses }) {
+            throw ActionsFileError.taken("“\(other.name)” in actions.json has this key now.")
+        }
     }
 
     private static func changedMembers(

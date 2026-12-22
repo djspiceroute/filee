@@ -3237,8 +3237,9 @@ final class QAHarness {
             }
 
         case "actionCancel":
+            if step["saveFirst"] as? Bool == true { ActionSheet.current?.qaSave() }
             ActionSheet.current?.qaCancel()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 self.record(step, ok: ActionSheet.current == nil)
                 done()
             }

@@ -925,7 +925,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             } else {
                 showsFor = a.extensions.map { $0 == "/" ? "Folders" : $0 }.joined(separator: ", ")
             }
-            let keyText = a.key.flatMap { KeybindingParser.chords($0)?.map(\.symbols).joined(separator: " ") ?? $0 } ?? ""
+            let keyText = a.keyPresses?.map(\.symbols).joined(separator: " ") ?? a.key ?? ""
             return [a.name, showsFor, keyText]
         }
         actionsTable?.rows = rows
@@ -1052,7 +1052,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             guard !OperationCenter.shared.readOnly else { throw ActionsFile.Problem.readOnly }
             let previous = try ActionsFile.read()
             let new = try ActionsEditor.remove(at: entry.index, original: entry.action, in: previous)
-            try ActionsFile.write(new)
+            try ActionsFile.write(new, over: previous)
             lastActionUndo = (previousText: previous, writtenText: new)
             setActionStatus("Removed “\(entry.action.name)”")
         } catch {
@@ -1074,7 +1074,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 setActionStatus("Can't undo: actions.json changed outside this window.", error: true)
                 return false
             }
-            try ActionsFile.write(u.previousText)
+            try ActionsFile.write(u.previousText, over: u.writtenText)
         } catch {
             setActionStatus(error.localizedDescription, error: true)
             NSSound.beep()

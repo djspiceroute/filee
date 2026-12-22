@@ -47,6 +47,18 @@ final class DuplicateFinderTests: XCTestCase {
         let set = try XCTUnwrap(find().sets.first)
         XCTAssertEqual(set.files.map(\.path), [path("a"), path("b")])
     }
+    func testRootThatIsALinkSearchesItsFolder() throws {
+        try write("real/a"); try write("real/b")
+        try fm.createSymbolicLink(atPath: path("link"), withDestinationPath: path("real"))
+        let result = DuplicateFinder.find(path("link"), showHidden: false)
+        XCTAssertEqual(result.sets.first?.files.count, 2)
+        XCTAssertEqual(result.unreadable, 0)
+    }
+    func testStartupDiskLeavesOutTheSystemFolder() {
+        XCTAssertTrue(DuplicateFinder.isSystemFolder("/System", from: "/"))
+        XCTAssertFalse(DuplicateFinder.isSystemFolder("/Users", from: "/"))
+        XCTAssertFalse(DuplicateFinder.isSystemFolder("/Volumes/Disk/System", from: "/Volumes/Disk"))
+    }
     func testHiddenAndPackages() throws {
         try write("a"); try write(".hidden"); try write(".folder/copy")
         try write("Test.app/copy"); try write("Photos.photoslibrary/copy")

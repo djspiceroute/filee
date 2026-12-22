@@ -244,8 +244,8 @@ final class OperationCenter {
             DispatchQueue.main.async {
                 guard let self else { done(Set(pairs.map(\.from))); return }
                 let step = pairs.isEmpty ? nil : self.undoStack.push(.trashed(pairs))
-                var text = "Moved \(Count.of(pairs.count, "copy", "copies")) to the Trash"
-                if !pairs.isEmpty { text += " · ⌘Z puts back" }
+                var text = pairs.isEmpty ? "Nothing moved to the Trash"
+                    : "🗑 Moved \(Count.of(pairs.count, "copy", "copies")) to the Trash · ⌘Z puts back"
                 if changed > 0 { text += " · \(changed) skipped because they changed or are gone" }
                 if noTrash > 0 { text += " · \(noTrash) left in place: this volume has no Trash" }
                 if !errors.isEmpty { text += " · " + errors.prefix(2).joined(separator: " · ") }

@@ -31,8 +31,8 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         current = controller
         controller.browser = browser
         controller.start(path)
-        controller.showWindow(nil)
-        if !QAHarness.isRunning { controller.window?.makeKeyAndOrderFront(nil) }
+        // QA never takes the keyboard.
+        if QAHarness.isRunning { controller.window?.orderFront(nil) } else { controller.showWindow(nil) }
     }
 
     private init() {
@@ -40,6 +40,9 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
                                styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true)
         panel.title = "Find Duplicates"
         panel.isReleasedWhenClosed = false
+        // A panel hides when another app comes to the front: this one runs long searches.
+        panel.hidesOnDeactivate = false
+        panel.contentView = DuplicatesRootView(frame: NSRect(origin: .zero, size: Self.minSize))
         super.init(window: panel)
         panel.delegate = self
         panel.contentMinSize = Self.minSize
@@ -101,6 +104,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         table.doubleAction = #selector(showFile)
         table.setAccessibilityLabel("Duplicate sets and copies")
         let menu = NSMenu()
+        menu.autoenablesItems = false
         menu.delegate = self
         table.menu = menu
         scroll.documentView = table
@@ -154,11 +158,11 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
                 guard let self, self.generation == gen else { return }
                 self.token = nil
                 self.selection = DuplicateSelection(result.sets)
-                var text = result.stopped ? "Stopped · \(result.sets.count.formatted()) fully compared sets" :
-                    (result.sets.isEmpty ? "No duplicates found" : "\(result.sets.count.formatted()) duplicate sets")
-                if result.cloudOnly > 0 { text += " · \(result.cloudOnly) cloud-only items left out" }
-                if result.unreadable > 0 { text += " · \(result.unreadable) unreadable folders left out" }
-                if result.skipped > 0 { text += " · \(result.skipped) privacy-guarded folders left out" }
+                var text = result.stopped ? "Stopped · \(Count.of(result.sets.count, "set", "sets")) fully compared" :
+                    (result.sets.isEmpty ? "No duplicates found" : Count.of(result.sets.count, "duplicate set", "duplicate sets"))
+                if result.cloudOnly > 0 { text += " · \(Count.of(result.cloudOnly, "cloud-only item", "cloud-only items")) left out" }
+                if result.unreadable > 0 { text += " · \(Count.of(result.unreadable, "unreadable folder", "unreadable folders")) left out" }
+                if result.skipped > 0 { text += " · \(Count.of(result.skipped, "private folder", "private folders")) left out (search one on its own to include it)" }
                 self.status.stringValue = text
                 self.status.toolTip = text
                 self.progress.stopAnimation(nil)
@@ -294,7 +298,21 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         let row = rows[sender.tag]
         if let index = row.file { selection.keep(row.set, selection.sets[row.set].files[index].path) }
         else { selection.tick(row.set, sender.state == .on) }
-        refreshSelection()
+        refreshSet(row.set)
+    }
+
+    /// Only the set that changed is drawn again: a reload of everything would take the keyboard off the clicked button.
+    private func refreshSet(_ index: Int) {
+        updateControls()
+        table.enumerateAvailableRowViews { [self] rowView, row in
+            guard rows.indices.contains(row), rows[row].set == index, let cell = rowView.view(atColumn: 0) as? DuplicateCell else { return }
+            let set = selection.sets[index]
+            if let file = rows[row].file { cell.toggle.state = set.kept == set.files[file].path ? .on : .off }
+            else {
+                cell.toggle.state = set.ticked ? .on : .off
+                cell.toggle.setAccessibilityLabel("Select set \(index + 1) for Trash, keeping \(set.kept)")
+            }
+        }
     }
 
     private var clicked: (set: Int, file: Int)? {
@@ -325,7 +343,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     @objc private func keepCopy() {
         guard let clicked, !applying else { return }
         selection.keep(clicked.set, selection.sets[clicked.set].files[clicked.file].path)
-        refreshSelection()
+        refreshSet(clicked.set)
     }
     @objc private func copyPath() {
         guard let file = clickedFile else { return }
@@ -345,8 +363,26 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     }
 
     /// QA drives the same value changes and buttons as a click does.
-    func qaTick(_ index: Int, _ value: Bool) { selection.tick(index, value); refreshSelection() }
-    func qaKeep(_ index: Int, _ path: String) { selection.keep(index, path); refreshSelection() }
+    func qaTick(_ index: Int, _ value: Bool) { selection.tick(index, value); refreshSet(index) }
+    func qaKeep(_ index: Int, _ path: String) { selection.keep(index, path); refreshSet(index) }
+}
+
+/// Menu keys act on the browser window behind. ⌘⌫ here would trash a file the user isn't looking at, so only keys that
+/// don't depend on a selection go through to the menu bar.
+final class DuplicatesRootView: NSView {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        guard event.type == .keyDown, !event.modifierFlags.isDisjoint(with: [.command, .control]) else { return false }
+        switch event.charactersIgnoringModifiers?.lowercased() ?? "" {
+        case "w":
+            window?.performClose(nil)
+            return true
+        case "z", "q", ",", "m", "`", "+", "=", "-", "0": return false
+        default:
+            NSSound.beep()
+            return true
+        }
+    }
 }
 
 /// Only visible rows own views; reuse keeps large result tables cheap to scroll.

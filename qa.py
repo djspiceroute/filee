@@ -2540,7 +2540,7 @@ def duplicates_suite(fx: dict) -> list:
         {"op": "expect", "exists": [b, c], "statusContains": "no Trash", "label": "no Trash never deletes permanently"},
         {"op": "noTrash"},
         {"op": "duplicates", "path": root + "/empty", "sets": 0, "ticked": 0, "statusContains": "No duplicates found"},
-        {"op": "duplicates", "path": root, "stop": True, "statusContains": "Stopped", "ticked": 0,
+        {"op": "duplicates", "path": fx["big"], "stop": True, "statusContains": "Stopped", "ticked": 0,
          "label": "Stop cancels a new search"},
         {"op": "duplicates", "close": True},
         {"op": "duplicates", "closed": True, "label": "closing releases the results"},

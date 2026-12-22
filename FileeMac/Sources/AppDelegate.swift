@@ -944,7 +944,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Cloud commands: only for a selection in a cloud folder.
         if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
             "groupBy", "collapseGroups", "expandGroups", "updateWorkspace", "comparePanes", "compareSelectDifferences", "compareDifferencesOnly",
-            "sortReset", "sortUseAsDefault"].contains(info[0]) {
+            "sortReset", "sortUseAsDefault", "findDuplicates"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }
         return activeWindow != nil

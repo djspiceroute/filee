@@ -114,6 +114,10 @@ public enum DuplicateFinder {
         return st
     }
 
+    /// macOS's own folder, when the search starts at the startup disk's top. Its files can't go to the Trash, and
+    /// /System/Volumes/Data shows every user file a second time, under paths `PrivacyFolders` doesn't know.
+    static func isSystemFolder(_ path: String, from root: String) -> Bool { root == "/" && path == "/System" }
+
     /// `afterChunk` lets tests cancel or change a file inside the full read, like Checksum.file.
     public static func find(_ root: String, showHidden: Bool, skip: (String) -> Bool = { _ in false },
                             cancelled: () -> Bool = { false }, progress: (Progress) -> Void = { _ in },
@@ -124,32 +128,40 @@ public enum DuplicateFinder {
             let now = ProcessInfo.processInfo.systemUptime
             if force || now - reported >= 0.25 { reported = now; progress(state) }
         }
+        // A link to a folder (~/Dropbox) searches the folder it points to; links below the root are never followed.
         var rootStat = stat()
-        guard lstat(root, &rootStat) == 0, rootStat.st_mode & S_IFMT == S_IFDIR else {
+        var start = DirectoryLister.normalised(root)
+        if lstat(start, &rootStat) == 0, rootStat.st_mode & S_IFMT == S_IFLNK { start = canonicalPath(start) }
+        guard lstat(start, &rootStat) == 0, rootStat.st_mode & S_IFMT == S_IFDIR else {
             result.unreadable = 1
             return result
         }
-        var stack = [DirectoryLister.normalised(root)]
-        var bySize: [Int64: [String]] = [:]
+        var stack = [start]
+        // 1 path per folder, and only a name per file: a disk has far more files than folders.
+        var folders: [String] = []
+        var bySize: [Int64: [(folder: Int32, name: String)]] = [:]
         walk: while let folder = stack.popLast() {
             if cancelled() { break }
             var st = stat()
             guard lstat(folder, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else { result.unreadable += 1; continue }
             guard st.st_dev == rootStat.st_dev else { continue }
             if st.st_flags & DirectoryLister.sfDataless != 0 { result.cloudOnly += 1; continue }
-            guard let items = try? DirectoryLister.list(folder) else { result.unreadable += 1; continue }
+            // The pool: a walk runs for minutes on 1 queue turn, and package checks make autoreleased URLs.
+            guard let items = autoreleasepool(invoking: { try? DirectoryLister.list(folder) }) else { result.unreadable += 1; continue }
+            let folderIndex = Int32(folders.count)
+            folders.append(folder)
             for item in items {
                 if cancelled() { break walk }
                 if item.isHidden && !showHidden { continue }
                 if item.isDataless { result.cloudOnly += 1; continue }
                 if item.kind == .directory {
-                    guard !item.isPackage else { continue }
+                    guard !item.isPackage, !isSystemFolder(item.path, from: start) else { continue }
                     if skip(item.path) { result.skipped += 1 } else { stack.append(item.path) }
                 } else if item.kind == .file {
                     state.files += 1
                     // Logical size and volume, including on file systems where the listing reports allocated size.
                     if let st = regular(item.path), st.st_dev == rootStat.st_dev, st.st_size > 0 {
-                        bySize[Int64(st.st_size), default: []].append(item.path)
+                        bySize[Int64(st.st_size), default: []].append((folderIndex, item.name))
                     }
                 }
                 report()
@@ -160,8 +172,10 @@ public enum DuplicateFinder {
         state.comparing = true
         state.possible = bySize.count
         report(true)
-        compare: for (size, paths) in bySize {
+        // Largest first: a search stopped early has found the copies that matter most.
+        compare: for size in bySize.keys.sorted(by: >) {
             if cancelled() { break }
+            let paths = bySize[size]!.map { DirectoryLister.join(folders[Int($0.folder)], $0.name) }
             var inodes: Set<UInt64> = []
             var quick: [Data: [DuplicateFile]] = [:]
             for path in paths.sorted() {

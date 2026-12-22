@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 final class TypeFilterBar: FlippedView {
     var selected: FileTypeFilter = .all { didSet { refresh() } }
     var onSelect: ((FileTypeFilter) -> Void)?
+    /// The pane has the keys: its button that is on takes the light accent, grey in the other pane, as its drive and folder.
+    var active = true { didSet { if active != oldValue { refresh() } } }
     private var buttons: [TypeButton] = []
 
     override init(frame: NSRect) {
@@ -233,7 +235,7 @@ final class TypeFilterBar: FlippedView {
     }
 
     /// The fill of the button that is on: a light tint of the accent (Location colours: of the pane's colour).
-    static func onFill(_ tint: PaneTint?) -> NSColor { tint?.soft ?? Theme.accentOn }
+    var onFill: NSColor { active ? (paneTint?.soft ?? Theme.accentOn) : Theme.selectionInactive }
 
     /// QA: the button's background now.
     func qaFill(_ f: FileTypeFilter) -> CGColor? { button(for: f)?.layer?.backgroundColor }
@@ -245,7 +247,7 @@ final class TypeFilterBar: FlippedView {
                 let on = FileTypeFilter.allCases[i] == selected
                 b.setAccessibilityValue(on ? 1 : 0)
                 let hover = !on && hovered == i
-                b.layer?.backgroundColor = (on ? Self.onFill(paneTint) : hover ? Theme.surface2 : NSColor.clear).cgColor
+                b.layer?.backgroundColor = (on ? onFill : hover ? Theme.surface2 : NSColor.clear).cgColor
                 // The ones that are off keep their full colours: off isn't unavailable.
                 b.on = on
             }

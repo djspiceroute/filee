@@ -14,6 +14,9 @@ final class ProgressBar: NSView {
 
     private let fill = CALayer()
     private var lastReport: TimeInterval?
+    /// The glide under way: Core Animation's own copy lags until its first frame is on screen, so a 2nd report in the
+    /// same moment works from these numbers.
+    private var run: (from: CGFloat, to: CGFloat, start: TimeInterval, time: TimeInterval)?
     private var placedSize = NSSize.zero
     private static let glide = "glide"
 
@@ -36,7 +39,7 @@ final class ProgressBar: NSView {
 
     /// A report from the copy. `gliding` false: the bar goes there at once and stands still.
     func report(_ value: Double, gliding: Bool = true) {
-        let shown = shownWidth
+        let shown = widthNow
         let next = min(1, max(0, value))
         let now = ProcessInfo.processInfo.systemUptime
         let since = lastReport.map { now - $0 } ?? 0
@@ -55,12 +58,20 @@ final class ProgressBar: NSView {
         a.duration = time
         a.timingFunction = CAMediaTimingFunction(name: .linear)
         fill.add(a, forKey: Self.glide)
+        run = (shown, width(next), now, time)
     }
 
     /// A sliver shows from the start, so a copy that has just begun has a bar.
     private func width(_ f: Double) -> CGFloat { bounds.width > 0 ? max(8, bounds.width * CGFloat(f)) : 0 }
 
-    /// The width on screen now, in the middle of a glide too.
+    /// Where the glide is now, by the clock.
+    private var widthNow: CGFloat {
+        guard let run, isGliding else { return fill.bounds.width }
+        let done = min(1, max(0, (ProcessInfo.processInfo.systemUptime - run.start) / run.time))
+        return run.from + (run.to - run.from) * CGFloat(done)
+    }
+
+    /// QA: the width on screen now, in the middle of a glide too.
     private var shownWidth: CGFloat {
         guard fill.animation(forKey: Self.glide) != nil, let p = fill.presentation() else { return fill.bounds.width }
         return p.bounds.width
@@ -81,6 +92,7 @@ final class ProgressBar: NSView {
     private func place() {
         placedSize = bounds.size
         fill.removeAnimation(forKey: Self.glide)
+        run = nil
         withoutActions {
             fill.bounds = CGRect(x: 0, y: 0, width: width(fraction), height: bounds.height)
             fill.position = CGPoint(x: 0, y: bounds.midY)

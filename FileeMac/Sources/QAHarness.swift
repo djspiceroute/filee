@@ -3247,8 +3247,9 @@ final class QAHarness {
         // On is a light tint; the accent itself is the selected row's (roadmap item 34).
         let on = p.container.tint?.soft ?? Theme.accentOn
         if let t = (step["typeOn"] as? String).flatMap(FileTypeFilter.init(rawValue:)) {
-            // The type button that is on has the light accent; the others have none.
-            for f in FileTypeFilter.allCases { ok = ok && same(p.typeBar.qaFill(f), f == t ? on : .clear) }
+            // The type button that is on has the light accent, grey in the other pane (`typeGrey`); the others have none.
+            let fill = step["typeGrey"] as? Bool == true ? Theme.selectionInactive : on
+            for f in FileTypeFilter.allCases { ok = ok && same(p.typeBar.qaFill(f), f == t ? fill : .clear) }
         }
         if let v = step["driveOn"] as? Bool {
             ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? on : Theme.selectionInactive)

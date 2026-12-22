@@ -53,9 +53,13 @@ enum ProgressQA {
         }
         func glide() {
             panel.update(key, progress(0.4), place: "Videos") {}
+            // The glide starts with the next frame: before it, the layer's copy on screen can't be read.
+            CATransaction.flush()
             watch(key, 0.7) { s in
                 let v = s.map(\.shown)
                 seen["glide"] = between(v, 0.1, 0.4)
+                seen["glideStart"] = v.prefix(6).map { ($0 * 1000).rounded() / 1000 }
+                seen["glideDrop"] = zip(v, v.dropFirst()).map { $0 - $1 }.max() ?? 0
                 check(s.allSatisfy { $0.shown <= $0.reported + 0.001 }, "the bar runs ahead of the copy")
                 check(rising(v), "the bar goes back")
                 check(abs((v.last ?? 0) - 0.4) < 0.01, "the bar ends at \(v.last ?? 0), not 0.4")

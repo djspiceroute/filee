@@ -1064,6 +1064,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         activeEdge.isHidden = !(Theme.settings.activePaneEdge && active && window.dualPane)
         activeEdge.color = key ? (container.tint?.mark ?? Theme.activeBar) : Theme.line2
         driveBar.active = active && key
+        typeBar.active = active && key
         updatePathLabel()
         fileView?.activeChanged(active && key)
     }

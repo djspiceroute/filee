@@ -3000,7 +3000,7 @@ def rows_suite(fx: dict) -> list:
         {"op": "expect", "label": "a 2nd click on List leaves it on", "view": "list", "barOn": {"viewList": True, "viewSizes": False},
          "barAccent": ["viewList"]},
         {"op": "expect", "label": "All types, the pane's drive and its current folder: the light accent", "typeOn": "all", "driveOn": True},
-        {"op": "expect", "label": "the other pane's drive and folder are grey, as its selection", "pane": 1, "typeOn": "all", "driveOn": False},
+        {"op": "expect", "label": "the other pane's drive, folder and type button are grey, as its selection", "pane": 1, "typeOn": "all", "typeGrey": True, "driveOn": False},
         {"op": "click", "target": "type:images"},
         {"op": "expect", "label": "Images on: the light accent moves to it, the others keep their full colours", "types": "images", "typeOn": "images",
          "typeButtonSize": 28},

@@ -147,7 +147,12 @@ extension OperationCenter {
         let folder = t.destinationFolder
         jobs.removeAll { $0 === job }
         let stopped = stopReasons.removeValue(forKey: ObjectIdentifier(t))
-        if let record { undoStack.push(record) }
+        // The finished row offers this copy's own Undo.
+        let undo: (step: Int, run: () -> Void)? = record.map { r in
+            (undoStack.push(r), { [weak panel] in
+                (AppDelegate.shared.windows.first { $0.transfers === panel } ?? AppDelegate.shared.activeWindow)?.perform("undo")
+            })
+        }
         let verb = t.mode == .copy ? "Copied" : "Moved"
         // A Quick Action's job (SPEC 5.10) is started again from its menu, not retried as a copy.
         let unfinished = startedNever ? t.sources : t.unfinished
@@ -186,12 +191,12 @@ extension OperationCenter {
             if let title = t.workTitle {
                 var text = t.results.isEmpty ? "\(title): nothing to do" : "✅ \(title): made \(Format.items(t.results.count))"
                 if !t.skippedNotes.isEmpty { text += " · " + t.skippedNotes.prefix(2).joined(separator: " · ") }
-                panel?.finish(t, .done, text: text, sticky: !t.skippedNotes.isEmpty)
+                panel?.finish(t, .done, text: text, sticky: !t.skippedNotes.isEmpty, undo: undo)
             } else {
                 var text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
                 // SPEC 5.9: every item checked against its original.
                 if t.verified > 0 { text += t.verified >= t.results.count ? ", verified" : ", \(t.verified.formatted()) verified" }
-                panel?.finish(t, .done, text: text)
+                panel?.finish(t, .done, text: text, undo: undo)
             }
         }
         remember(entry)

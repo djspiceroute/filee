@@ -2,8 +2,8 @@ import AppKit
 import FileeCore
 
 /// Copy and move progress above the status bar: 1 row per transfer, with a bar, speed, time left, a cancel
-/// button and the queue's button (Pause, Resume, Move Up, Retry; SPEC 5.7). A finished row stays 2 s at 100%,
-/// then goes. With 2 or more rows, or opened from Window > Transfers, a header switches Queue and History.
+/// button and the queue's button (Pause, Resume, Move Up, Retry; SPEC 5.7). A finished row stays 2 s at 100%
+/// (5 s when it offers Undo), then goes. With 2 or more rows, or opened from Window > Transfers, a header switches Queue and History.
 final class TransferPanel: FlippedView {
     static let rowHeight: CGFloat = 56
 
@@ -27,6 +27,10 @@ final class TransferPanel: FlippedView {
         var held = false
         /// The queue's button for this row (Pause, Resume, Move Up, Retry), hidden when nil.
         private(set) var action: TitleButton?
+        /// The undo step a finished row's Undo reverts, nil when its button is something else.
+        var undoStep: Int?
+        /// Its Undo went before the row did.
+        var onUndoGone: (() -> Void)?
         /// The right-click menu: the same commands as the button, and more.
         var menuProvider: (() -> NSMenu?)?
 
@@ -539,6 +543,9 @@ final class TransferPanel: FlippedView {
         return title
     }
 
+    /// QA: the right-click menu of the row at `index`, as it is when it opens.
+    func qaMenu(row index: Int) -> NSMenu? { index < order.count ? rows[order[index]]?.menuProvider?() : nil }
+
     /// QA: a click on a History row's Retry, a header button, or the header's switch.
     func qaPressHistoryRetry(_ index: Int) -> Bool {
         guard index < historyRows.count, let b = historyRows[index].retry else { return false }
@@ -598,11 +605,12 @@ final class TransferPanel: FlippedView {
     /// QA: the text the last finished row showed ("✅ Copied 3 items to …, verified"), a failure's reason on a 2nd line.
     private(set) var qaLastFinishedText: String?
 
-    /// Shows how the transfer ended (`Row.finish`) and removes the row after 2 s (5 s when cancelled).
+    /// Shows how the transfer ended (`Row.finish`) and removes the row after 2 s (5 s when cancelled, or while it offers Undo).
     /// `reason`: why it failed, with `tip` the whole of it. `sticky`: the row stays until its ✕ is clicked.
     /// `retry`: a failed row offers Retry (the items not done), on the row and in its right-click menu.
+    /// `undo`: a finished copy or move offers its own Undo (its step in UndoStack) for 5 s, while that step is the next one.
     func finish(_ key: AnyObject, _ end: End, text: String, reason: String = "", tip: String = "", sticky: Bool = false,
-                retry: (() -> Void)? = nil) {
+                retry: (() -> Void)? = nil, undo: (step: Int, run: () -> Void)? = nil) {
         let id = ObjectIdentifier(key)
         qaLastFinishedText = reason.isEmpty ? text : text + "\n" + reason
         guard let row = rows[id] else { return }
@@ -622,6 +630,18 @@ final class TransferPanel: FlippedView {
             self.headerChanged()
             self.onHeightChange?()
         }
+        if let undo, OperationCenter.shared.undoStack.isNext(undo.step) {
+            // The row goes first: "Copied 3 items" is no longer true once they're undone. Asked again at the click: a
+            // right-click menu already open keeps its Undo after another copy ends, and would undo that one.
+            let run = {
+                guard OperationCenter.shared.undoStack.isNext(undo.step) else { return }
+                remove()
+                undo.run()
+            }
+            row.undoStep = undo.step
+            row.setAction("Undo", run)
+            row.menuProvider = { TransferPanel.menu([("Undo", run)]) }
+        }
         if sticky {
             row.title.isSelectable = true
             row.cancel.toolTip = "Dismiss"
@@ -629,7 +649,27 @@ final class TransferPanel: FlippedView {
             return
         }
         row.cancel.isHidden = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + (end == .done ? 2 : 5)) { remove() }
+        // How long the row stays: an Undo adds 3 s, for as long as it's there (undoStepsChanged takes it away early).
+        let over = DispatchTime.now() + (end == .done ? 2 : 5)
+        if row.undoStep != nil {
+            row.onUndoGone = { if DispatchTime.now() >= over { remove() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { remove() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: over) { [weak row] in
+            if row?.undoStep == nil { remove() }
+        }
+    }
+
+    /// The undo steps changed: a row's Undo goes when its step is no longer the next one, and the row with it once its
+    /// own 2 s are over.
+    func undoStepsChanged() {
+        for row in rows.values {
+            guard let step = row.undoStep, !OperationCenter.shared.undoStack.isNext(step) else { continue }
+            row.undoStep = nil
+            row.setAction(nil, nil)
+            row.menuProvider = nil
+            row.onUndoGone?()
+        }
     }
 
     /// A right-click menu of closures (nil entries are separators).

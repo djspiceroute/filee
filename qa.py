@@ -144,6 +144,94 @@ def system_is_dark() -> bool:
     return r.stdout.strip() == "Dark"
 
 
+def preview_suite(fx: dict) -> list:
+    """The preview follows Filee's theme, not the Mac's: made while AppKit draws in the other theme, and switched after."""
+    steps = [
+        {"op": "navigate", "pane": 0, "path": fx["A"]},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+    ]
+    for theme, other in (("light", "dark"), ("dark", "light")):
+        steps += [
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "previewRemake"},
+            {"op": "wait", "ms": 1200},
+            {"op": "expect", "label": f"the preview in {theme} on a {other} Mac: its details are readable",
+             "preview": True, "previewContains": ["IMG01.png", "Size:"], "previewContrast": 7.0},
+            {"op": "screenshot", "name": f"preview-{theme}-on-{other}-mac"},
+            {"op": "theme", "theme": other, "quiet": True},
+            {"op": "expect", "label": f"and after a switch to {other}", "previewContrast": 7.0},
+        ]
+    return steps
+
+
+def undo_suite(fx: dict) -> list:
+    """Undo belongs to its own message: a copy's is on its row, a message about something else never offers it, and it
+    goes once it would undo another step. A row shows its Undo for 5 s: no slow step between a copy and its checks."""
+    A, B = fx["A"], fx["B"]
+
+    def copy(name: str) -> list:
+        return [{"op": "select", "pane": 0, "names": [name]}, {"op": "key", "keys": "f5"}, {"op": "waitIdle"}]
+
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        *copy("alpha.txt"),
+        {"op": "queue", "label": "a finished copy offers Undo on its own row", "titles": ["Copied 1 item"], "actions": ["Undo"]},
+        {"op": "theme", "theme": "dark"},
+        {"op": "expect", "label": "the theme message after a copy has no Undo", "statusContains": "Dark theme", "toastAction": ""},
+        {"op": "queue", "press": "Undo", "label": "the copy's row kept it: a click on it"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "undoes the copy, and its row goes", "missing": B + "/alpha.txt", "exists": A + "/alpha.txt",
+         "transferRows": 0, "statusContains": "Undid"},
+        *copy("alpha.txt"),
+        {"op": "wait", "ms": 2500},
+        {"op": "queue", "label": "the row stays past 2 s while it offers Undo", "rows": 1, "actions": ["Undo"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "⌘Z undoes the copy: its row has nothing left to offer, and goes", "missing": B + "/alpha.txt", "transferRows": 0},
+        # A newer step (a copy that ends while the Trash message is up) takes the older message's Undo away.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "bar", "id": "trash"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the Trash message offers Undo", "missing": A + "/alpha.txt", "toastAction": "Undo", "statusContains": "Trash"},
+        *copy("beta.md"),
+        {"op": "expect", "label": "a copy ends: the Trash message stays, without an Undo that would undo the copy",
+         "statusContains": "Trash", "toastAction": "", "exists": B + "/beta.md"},
+        {"op": "queue", "label": "the copy has its own", "actions": ["Undo"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "⌘Z twice: the copy goes, then the trashed file is back", "exists": A + "/alpha.txt", "missing": B + "/beta.md"},
+        # A row's right-click menu open while another copy ends: its Undo no longer applies, and does nothing.
+        # (After the wait: the last row has gone.)
+        {"op": "wait", "ms": 2500},
+        *copy("alpha.txt"),
+        {"op": "rowMenu", "open": 0},
+        *copy("beta.md"),
+        {"op": "rowMenu", "pick": "Undo", "label": "the 1st copy's menu, still open: a click on its Undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "undoes nothing: the newer copy is still there", "exists": [B + "/alpha.txt", B + "/beta.md"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        # The pictures, last: they take longer than a row's 5 s.
+        {"op": "wait", "ms": 2500},
+        *copy("alpha.txt"),
+        {"op": "theme", "theme": "light"},
+        {"op": "screenshot", "name": "undo-on-its-row-light"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        *copy("alpha.txt"),
+        {"op": "theme", "theme": "dark"},
+        {"op": "screenshot", "name": "undo-on-its-row-dark"},
+        {"op": "wait", "ms": 5500},
+        {"op": "expect", "label": "the row goes after 5 s", "transferRows": 0},
+    ]
+
+
 def ux_suite(fx: dict) -> list:
     """Every mouse path the UX pass added, driven like a click, checked, and shot in light and dark (<name>-light.png,
     <name>-dark.png). Only the fixture folders. Menus are picked in code: a popped-up menu would wait for a real click."""
@@ -1463,7 +1551,7 @@ def menus_suite(fx: dict) -> list:
         {"op": "key", "keys": "f5"},
         {"op": "waitIdle"},
         {"op": "expect", "label": "a copy shows its row in the open panel", "exists": B + "/beta.md", "transferRows": 1},
-        {"op": "wait", "ms": 2500},
+        {"op": "wait", "ms": 5500},
         {"op": "expect", "label": "after the row goes the panel stays open", "transferRows": 0, "transfersShown": True,
          "transfersEmptyText": "No copies or moves running"},
         {"op": "key", "keys": "alt+cmd+l"},
@@ -2425,8 +2513,8 @@ def suites(fx: dict) -> dict:
             {"op": "waitIdle"},
             {"op": "expect", "label": "F5 copies to the other pane", "exists": [B + "/alpha.txt", A + "/alpha.txt"]},
             {"op": "expect", "label": "the copy shows a progress row above the status bar", "transferRows": 1},
-            {"op": "wait", "ms": 2500},
-            {"op": "expect", "label": "the finished row goes after 2 s", "transferRows": 0},
+            {"op": "wait", "ms": 5500},
+            {"op": "expect", "label": "the finished row goes after 5 s (it offers Undo)", "transferRows": 0},
             {"op": "transferDemo", "name": "06-transfer-progress"},
             {"op": "select", "pane": 0, "names": ["beta.md"]},
             {"op": "key", "keys": "f6"},
@@ -2734,6 +2822,8 @@ def suites(fx: dict) -> dict:
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
         "workspaces": workspaces_suite(fx),
+        "undo": undo_suite(fx),
+        "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
     }
 
@@ -3695,6 +3785,18 @@ def quick_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["clip (720p).mov"]},
         {"op": "quick", "label": "the 720p copy: 720p is now already the size",
          "videoTitles": ["1080p · already", "720p · already", "480p · about "]},
+        # 1 made, 1 skipped: the row stays with its note until dismissed, and still offers its own Undo.
+        {"op": "select", "pane": 0, "names": ["clip.mov", "clip (720p).mov"]},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720"},
+        {"op": "waitTransfers", "ms": 90000},
+        {"op": "wait", "ms": 5500},
+        {"op": "queue", "label": "a row that stays (1 video was skipped) offers Undo too", "rows": 1,
+         "titles": ["made 1 item · clip (720p).mov is already 720p"], "actions": ["Undo"]},
+        {"op": "expect", "label": "the 2nd 720p copy is there", "exists": Q + "/clip (720p) 2.mov"},
+        {"op": "queue", "press": "Undo", "row": 0, "label": "a click on its Undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "takes the new video away, and the row", "missing": Q + "/clip (720p) 2.mov",
+         "exists": Q + "/clip (720p).mov", "transferRows": 0},
 
         # Settings > Actions: Quick Actions off hides the submenu; Convert to JPEG and Create PDF go back to Tools.
         {"op": "settings", "set": {"quickActions": False}},

@@ -184,9 +184,9 @@ extension OperationCenter {
             }
             DispatchQueue.main.async {
                 Self.quickBusy -= 1
-                if !result.created.isEmpty { self?.undoStack.push(.created(result.created)) }
+                let step = result.created.isEmpty ? nil : self?.undoStack.push(.created(result.created))
                 let m = result.message(done: done)
-                self?.window?.showMessage(m.text, error: m.error)
+                self?.window?.showMessage(m.text, error: m.error, undo: step)
                 self?.touched(Array(Set(result.created.map { ($0 as NSString).deletingLastPathComponent })))
                 completion(result.created)
             }

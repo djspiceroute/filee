@@ -15,6 +15,12 @@ this file is the human-readable summary of it.
   going, over an empty track, with a warning, the reason and Retry. Before,
   the bar stayed full and red. Every running copy now names its destination,
   and a copy waiting for a disk that gets ejected says so.
+- Fix: **the preview follows Filee's theme**. With Filee set to Light on a
+  Mac in Dark mode (or the reverse) its details were unreadable.
+- Fix: **Undo belongs to its own message**. The message after a copy ("Dark
+  theme") offered an Undo that undid the copy. A finished copy or move now
+  has Undo on its own row for 5 s, and a message's Undo goes once it would
+  revert a newer step.
 - **Faster GitHub checks**: a pull request runs the build, the unit tests and
   only the QA suites its files map to (`qa_map.json`); shared or unmapped files
   still run everything, and so does `main`. The suites now run 3 at a time.

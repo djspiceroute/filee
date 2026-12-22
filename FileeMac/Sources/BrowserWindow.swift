@@ -170,6 +170,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// QA: the preview's metadata ("" while it shows none).
     var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
     var qaPreviewPath: String? { previewVisible ? previewPane?.qaPreviewPath : nil }
+    /// QA: the preview's text against its background (contrast ratio), 0 while it's hidden.
+    var qaPreviewContrast: Double { previewVisible ? (previewPane?.qaContrast ?? 0) : 0 }
+    /// QA: makes the preview again while AppKit draws in `appearance`, as on a Mac whose own theme isn't Filee's.
+    func qaRemakePreview(drawingIn appearance: NSAppearance) {
+        if previewVisible { perform("togglePreview") }
+        previewPane?.removeFromSuperview()
+        previewPane = nil
+        appearance.performAsCurrentDrawingAppearance { _ = perform("togglePreview") }
+    }
     private var preview: PreviewPane {
         if let p = previewPane { return p }
         let p = PreviewPane()
@@ -462,18 +471,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         refreshCommandBar()
     }
 
-    /// The undo steps there were at the last message: a message right after a new step offers Undo on the pill.
-    private var undoCountSeen = 0
-
     /// QA: the last message shown, as text.
     private(set) var qaLastMessage: String?
 
-    func showMessage(_ text: String, detail: String? = nil, error: Bool = false) {
+    /// `undo`: the undo step this message reports (UndoStack.push's number). Only then does the pill offer Undo, and
+    /// only while that step is the next to undo: a message about anything else never offers another operation's Undo.
+    func showMessage(_ text: String, detail: String? = nil, error: Bool = false, undo step: Int? = nil) {
         qaLastMessage = text
-        let n = OperationCenter.shared.undoStack.undo.count
-        defer { undoCountSeen = n }
-        if !error, n > undoCountSeen {
-            toast.show(text, detail: detail, action: "Undo") { [weak self] in self?.perform("undo") }
+        if !error, let step, OperationCenter.shared.undoStack.isNext(step) {
+            toast.show(text, detail: detail, action: "Undo", undoStep: step) { [weak self] in self?.perform("undo") }
         } else {
             toast.show(text, detail: detail, error: error)
         }

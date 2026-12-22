@@ -111,6 +111,8 @@ python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard 
 python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
+python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
+python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on

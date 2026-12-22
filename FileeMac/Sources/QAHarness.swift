@@ -72,6 +72,8 @@ final class QAHarness {
 
     /// The clash sheets' answers, for sheets a `clash` step put up itself.
     private var qaClashAnswers: [[String: Any]] = []
+    /// The menu of a transfer row, opened by the "rowMenu" step.
+    private var qaRowMenu: NSMenu?
 
     private func record(_ step: [String: Any], ok: Bool = true, _ extra: [String: Any] = [:]) {
         var r: [String: Any] = ["op": step["op"] ?? "", "label": step["label"] ?? "", "ok": ok]
@@ -651,6 +653,18 @@ final class QAHarness {
             record(step, ok: ok, ["pressed": pressed, "states": states, "looks": looks, "menu": menu, "header": header,
                                   "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
+            done()
+
+        case "rowMenu":
+            // A transfer row's right-click menu, kept open across steps: "open" takes the menu of row n, "pick" clicks
+            // one of its items later, whatever happened to the row since.
+            var ok = true
+            if let n = step["open"] as? Int { qaRowMenu = wc.transfers.qaMenu(row: n) }
+            if let title = step["pick"] as? String {
+                let i = qaRowMenu?.indexOfItem(withTitle: title) ?? -1
+                if i >= 0 { qaRowMenu?.performActionForItem(at: i) } else { ok = false }
+            }
+            record(step, ok: ok && qaRowMenu != nil, ["items": qaRowMenu?.items.map(\.title) ?? []])
             done()
 
         case "actionSwitches":
@@ -1767,6 +1781,13 @@ final class QAHarness {
             record(step, ok: ok, ["action": title])
             done()
 
+        case "previewRemake":
+            // The preview made while AppKit draws in the other theme: Filee Light on a Dark Mac, whatever this Mac uses.
+            let other: NSAppearance.Name = AppDelegate.shared.isDark ? .aqua : .darkAqua
+            wc.qaRemakePreview(drawingIn: NSAppearance(named: other)!)
+            record(step, ok: wc.previewVisible)
+            done()
+
         case "messageAction":
             // A click on a button under the message: `index` 0 (default) is the first, 1 the second (Paste).
             let p = pane(step)
@@ -2682,6 +2703,7 @@ final class QAHarness {
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "previewContrast": (wc.qaPreviewContrast * 10).rounded() / 10,
                 "sidebarSections": wc.sidebar.qaSections,
                 "cloudReads": CloudStatusCache.shared.readCount,
                 "cloudCalls": (CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? [],
@@ -3006,6 +3028,7 @@ final class QAHarness {
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
         if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
+        if let m = step["previewContrast"] as? Double { ok = ok && wc.qaPreviewContrast >= m }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
         if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
         if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }

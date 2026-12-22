@@ -899,6 +899,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         return out
     }
 
+    /// QA: what VoiceOver hears for the headings that sort, while 2 do.
+    var qaSortSpoken: [String: String] {
+        outline.tableColumns.reduce(into: [:]) { out, col in
+            if (col.headerCell as? SortHeaderCell)?.mark != nil { out[col.identifier.rawValue] = col.headerCell.accessibilityLabel() ?? "" }
+        }
+    }
+
     /// QA: the heading's picture just before its arrow, where the number is.
     private func qaMarkPicture(_ column: Int, _ cell: SortHeaderCell) -> Data? {
         let rect = sortHeader.headerRect(ofColumn: column)

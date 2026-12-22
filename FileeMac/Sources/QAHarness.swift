@@ -3754,6 +3754,7 @@ final class QAHarness {
         }
         if let ts = step["thenSort"] as? String { ok = ok && (p.folderModel.sort.then?.text ?? "none") == ts }
         if let want = step["sortMarks"] as? [String: String] { ok = ok && ((p.fileView as? ListView)?.qaSortMarks ?? [:]) == want }
+        if let want = step["sortSpoken"] as? [String: String] { ok = ok && ((p.fileView as? ListView)?.qaSortSpoken ?? [:]) == want }
         // The list's rows as shown, from the top: inside groups and folders opened in place too.
         if let want = step["rowNames"] as? [String] { ok = ok && (p.fileView as? ListView)?.qaRowNames == want }
         // The visible names in order, from the top (a prefix).

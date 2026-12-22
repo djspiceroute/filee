@@ -25,6 +25,8 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private static let minSize = NSSize(width: 640, height: 400)
+    /// Room for a few sets the first time; after that, the size it was left at.
+    private static let firstSize = NSSize(width: 760, height: 600)
 
     static func show(_ path: String, in browser: BrowserWindowController) {
         let controller = current ?? DuplicatesWindow()
@@ -37,13 +39,13 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     }
 
     private init() {
-        let panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.minSize),
+        let panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.firstSize),
                                styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true)
         panel.title = "Find Duplicates"
         panel.isReleasedWhenClosed = false
         // A panel hides when another app comes to the front: this one runs long searches.
         panel.hidesOnDeactivate = false
-        panel.contentView = DuplicatesRootView(frame: NSRect(origin: .zero, size: Self.minSize))
+        panel.contentView = DuplicatesRootView(frame: NSRect(origin: .zero, size: Self.firstSize))
         super.init(window: panel)
         panel.delegate = self
         panel.contentMinSize = Self.minSize
@@ -136,6 +138,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         if folder.stringValue.isEmpty { folder.stringValue = path.singleLine }
         folder.toolTip = path
         status.stringValue = "Looking through files…"
+        progress.isHidden = false
         progress.isIndeterminate = true
         progress.startAnimation(nil)
         let hidden = browser?.showHidden ?? false
@@ -167,8 +170,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
                 self.status.stringValue = text
                 self.status.toolTip = text
                 self.progress.stopAnimation(nil)
-                self.progress.isIndeterminate = false
-                self.progress.doubleValue = result.stopped ? self.progress.doubleValue : 1
+                self.progress.isHidden = true
                 self.rebuild()
             }
         }
@@ -177,7 +179,6 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     func styleChanged() {
         table.backgroundColor = Theme.bg
         scroll.backgroundColor = Theme.bg
-        table.rowHeight = Theme.rowHeight * 2 + Theme.Space.s
         for text in [status, totals] { text.font = Theme.ui(.body); text.textColor = Theme.fg2 }
         folder.font = Theme.ui(.title, weight: .semibold)
         caveat.font = Theme.ui(.caption)
@@ -256,6 +257,10 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+    /// A set's line has no path under it.
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        rows[row].file == nil ? Theme.rowHeight + Theme.Space.m : Theme.rowHeight * 2 + Theme.Space.s
+    }
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].file != nil }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let entry = rows[row], set = selection.sets[entry.set]
@@ -272,11 +277,11 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
             cell.toggle.state = set.kept == file.path ? .on : .off
             cell.toggle.setAccessibilityLabel("Keep \(file.path)")
             cell.name.stringValue = url.lastPathComponent.singleLine
-            cell.detail.stringValue = url.deletingLastPathComponent().path.singleLine
+            cell.detail.stringValue = url.deletingLastPathComponent().path.abbreviatingHome.singleLine
             cell.detail.toolTip = file.path
             cell.date.stringValue = Format.date(file.modified)
             cell.icon.image = Icons.icon(for: FileItem(name: url.lastPathComponent, parent: url.deletingLastPathComponent().path, kind: .file))
-            cell.icon.isHidden = false
+            cell.showsFile = true
             cell.name.font = Theme.listFont()
         } else {
             cell.toggle.setButtonType(.switch)
@@ -288,7 +293,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
             cell.detail.stringValue = ""
             cell.detail.toolTip = nil
             cell.date.stringValue = ""
-            cell.icon.isHidden = true
+            cell.showsFile = false
         }
         cell.detail.font = Theme.ui(.caption)
         cell.date.font = Theme.ui(.caption)
@@ -408,6 +413,15 @@ private final class DuplicateCell: NSTableCellView {
     let name = label("", size: .control, color: Theme.fg)
     let detail = label("", size: .caption)
     let date = label("", size: .caption)
+    /// A file's Keep buttons line up; a set's line is its checkbox and title alone.
+    private var toggleWidth: NSLayoutConstraint?
+    var showsFile = true {
+        didSet {
+            icon.isHidden = !showsFile
+            detail.isHidden = !showsFile
+            toggleWidth?.isActive = showsFile
+        }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -423,11 +437,13 @@ private final class DuplicateCell: NSTableCellView {
         row.spacing = Theme.Space.s
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
+        toggleWidth = toggle.widthAnchor.constraint(equalToConstant: Theme.Space.xl * 3)
+        toggleWidth?.isActive = true
+        toggle.setContentHuggingPriority(.required, for: .horizontal)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.Space.s),
             row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.Space.s),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
-            toggle.widthAnchor.constraint(equalToConstant: Theme.Space.xl * 3),
             icon.widthAnchor.constraint(equalToConstant: Theme.Space.xl),
             icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
         ])

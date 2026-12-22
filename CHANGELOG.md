@@ -8,8 +8,14 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
-- **Find Duplicates**: compare a folder or disk in a separate window, choose which copy stays, and move the others to the Trash with 1 Undo. Changed files and cloud-only items stay safe; volumes without a Trash never delete them.
-
+- **Find Duplicates**: right-click a folder (Tools) or empty space to find
+  files with the same contents in a folder or disk. Choose which copy stays;
+  the others go to the Trash, with 1 Undo for all of them. A file that changed
+  since the search is left alone, cloud-only files are never downloaded, and a
+  disk with no Trash keeps its files.
+- **Undo of a big Move to Trash puts back all it can**: 1 item that can't
+  return no longer leaves the rest in the Trash, and the message says how many
+  stayed.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

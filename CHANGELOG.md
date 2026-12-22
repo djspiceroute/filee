@@ -8,6 +8,9 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
+  in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
+  "Old iCloud" with its date, and stays listed: it can hold files.
 - **README rewritten for the fork**: what Filee is now, a credit to the
   original [Filee by Nicolas Deville](https://github.com/ndeville/filee) and a
   line that he doesn't endorse this version, and screenshots taken again with

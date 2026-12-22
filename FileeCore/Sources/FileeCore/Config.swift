@@ -458,6 +458,17 @@ public struct FolderView: Codable, Equatable, Sendable {
     public var group: String?
     public var thumbnailSize: Double?
     public init() {}
+
+    /// A value this build can't read is dropped alone: 1 bad folder entry must not lose the tabs and workspaces.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        view = try? c.decodeIfPresent(ViewMode.self, forKey: .view)
+        sort = try? c.decodeIfPresent(SortKey.self, forKey: .sort)
+        ascending = try? c.decodeIfPresent(Bool.self, forKey: .ascending)
+        then = try? c.decodeIfPresent(String.self, forKey: .then)
+        group = try? c.decodeIfPresent(String.self, forKey: .group)
+        thumbnailSize = try? c.decodeIfPresent(Double.self, forKey: .thumbnailSize)
+    }
 }
 
 /// ~/.filee/state.json: restored at launch.

@@ -2877,7 +2877,7 @@ def sorts_suite(fx: dict) -> list:
         # Group By Kind keeps the second sort inside each group.
         {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "Group By Kind with 2-key sort"},
         {"op": "expect", "label": "Documents and Images keep second sort order inside",
-         "groups": ["Documents · 3", "Images · 3"], "visibleNames": kind_mod_desc},
+         "groups": ["Documents · 3", "Images · 3"], "rowNames": kind_mod_desc[3:] + kind_mod_desc[:3]},
         shots("sorts-06-two-grouped"),
         {"op": "menu", "path": ["View", "Group By", "None"], "press": True},
         # Columns view respects the 2-key sort.
@@ -2891,7 +2891,40 @@ def sorts_suite(fx: dict) -> list:
         {"op": "workspace", "action": "open", "name": "TwoSort", "label": "open workspace TwoSort"},
         {"op": "expect", "label": "workspace restored both keys and marks", "sort": "kind", "ascending": True,
          "thenSort": "modified descending", "sortMarks": {"kind": "1", "modified": "2"}, "visibleNames": kind_mod_desc},
+        # The workspace's sort stays through a settings change, though the folder's own is Name.
+        {"op": "settings", "set": {"sortBy": "size descending"}},
+        {"op": "expect", "label": "a settings change leaves the workspace's sort", "sort": "kind",
+         "thenSort": "modified descending", "visibleNames": kind_mod_desc},
+        {"op": "settings", "set": {"sortBy": "name ascending"}},
         {"op": "workspace", "action": "delete", "name": "TwoSort"},
+        # The same folder in both panes: 1 sort, shown in both.
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "navigate", "pane": 1, "path": S2},
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "headerClick", "column": "size", "shift": True, "label": "S2 in both panes: Shift-click Size in one"},
+        {"op": "expect", "pane": 0, "label": "this pane: Kind, then Size", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "rowNames": kind_size_desc},
+        {"op": "expect", "pane": 1, "label": "the other pane too, with its marks", "sort": "kind", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "rowNames": kind_size_desc},
+        shots("sorts-07-size-second"),
+        # Columns shown again, in another order: each heading keeps its own mark, a hidden one takes its mark along.
+        {"op": "settings", "set": {"columns": ["name", "modified", "kind"]}},
+        {"op": "expect", "label": "Size hidden: only Kind has a mark", "sortMarks": {"kind": "1"}},
+        {"op": "settings", "set": {"columns": ["name", "kind", "size", "modified"]}},
+        {"op": "expect", "label": "Size back, columns in another order", "sortMarks": {"kind": "1", "size": "2"}},
+        {"op": "settings", "set": {"columns": ["name", "size", "modified", "kind"]}},
+        {"op": "navigate", "pane": 1, "path": B},
+        # A folder opened in place: its files follow the second sort, both ways.
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "select", "pane": 0, "names": ["Inbox"]},
+        {"op": "command", "id": "expand"},
+        {"op": "expect", "label": "Inbox opened in place: names A to Z", "rowNames": ["Inbox"] + by_name + by_name},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S: Shift-click Modified"},
+        {"op": "expect", "label": "newest first inside Inbox too", "rowNames": ["Inbox"] + by_date + by_date},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S: Shift-click Modified again"},
+        {"op": "expect", "label": "oldest first inside Inbox too", "rowNames": ["Inbox"] + by_name + by_name},
     ]
     return steps
 

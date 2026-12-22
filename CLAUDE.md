@@ -117,6 +117,8 @@ python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, go
 python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
 python3 qa.py --only design # design rules: labels at the shared sizes, motion under Reduce motion, the main views in light and dark
 python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse
+python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
+python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on

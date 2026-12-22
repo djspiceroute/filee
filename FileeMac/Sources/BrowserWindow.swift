@@ -650,7 +650,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let folder = pane.selectedItems.first?.path else { return false }
             pasteInto(folder)
         case "cut": cut(nil)
-        case "copy": copy(nil)
+        case "copy":
+            guard pane.hasSelection else { return beep() }
+            copy(nil)
         case "cutEmpty", "copyEmpty": beepVoid()
         case "cancelCut":
             guard !CutState.paths.isEmpty else { return false }

@@ -119,6 +119,8 @@ enum CommandCatalog {
         .init(id: "expandAll", title: "Expand All", key: "alt+cmd+right", args: nil),
         .init(id: "collapseAll", title: "Collapse All", key: "alt+cmd+left", args: nil),
         // Files
+        // No key here: ⌘C is Edit > Copy's, and ⌘D stays with the macOS App Shortcut on it.
+        .init(id: "copy", title: "Copy", key: nil, args: nil),
         .init(id: "copyToOther", title: "Copy to Other Pane", key: "f5", args: nil),
         .init(id: "moveToOther", title: "Move to Other Pane", key: "f6", args: nil),
         .init(id: "rename", title: "Rename…", key: "cmd+r", args: nil),

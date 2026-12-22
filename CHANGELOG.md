@@ -8,6 +8,8 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Find Duplicates**: compare a folder or disk in a separate window, choose which copy stays, and move the others to the Trash with 1 Undo. Changed files and cloud-only items stay safe; volumes without a Trash never delete them.
+
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

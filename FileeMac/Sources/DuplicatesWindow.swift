@@ -1,0 +1,384 @@
+import AppKit
+import FileeCore
+import Quartz
+
+/// 1 reusable, non-modal window: a newer search owns all subsequent updates.
+final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    private(set) static var current: DuplicatesWindow?
+    private weak var browser: BrowserWindowController?
+    private var token: CancelToken?
+    private var previewURL: NSURL?
+    private var generation = 0
+    private(set) var selection = DuplicateSelection()
+    private(set) var applying = false
+    private var rows: [(set: Int, file: Int?)] = []
+    private var colourObserver: NSObjectProtocol?
+    private let folder = label("", size: .title, weight: .semibold, color: Theme.fg)
+    private let status = label("", size: .body)
+    private let totals = label("", size: .body)
+    private let caveat = label("Copies on the same disk may share space, so the Trash may free less.", size: .caption)
+    private let progress = NSProgressIndicator()
+    private let stop = NSButton(title: "Stop", target: nil, action: nil)
+    private let all = NSButton(title: "Select All Sets", target: nil, action: nil)
+    private let none = NSButton(title: "Select None", target: nil, action: nil)
+    private let applyButton = NSButton(title: "Move 0 Copies to Trash", target: nil, action: nil)
+    private let table = NSTableView()
+    private let scroll = NSScrollView()
+    private static let minSize = NSSize(width: 640, height: 400)
+
+    static func show(_ path: String, in browser: BrowserWindowController) {
+        let controller = current ?? DuplicatesWindow()
+        current = controller
+        controller.browser = browser
+        controller.start(path)
+        controller.showWindow(nil)
+        if !QAHarness.isRunning { controller.window?.makeKeyAndOrderFront(nil) }
+    }
+
+    private init() {
+        let panel = FileePanel(contentRect: NSRect(origin: .zero, size: Self.minSize),
+                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true)
+        panel.title = "Find Duplicates"
+        panel.isReleasedWhenClosed = false
+        super.init(window: panel)
+        panel.delegate = self
+        panel.contentMinSize = Self.minSize
+        if let size = AppDelegate.shared.panelSize("duplicates", min: Self.minSize, window: panel) { panel.setContentSize(size) }
+        build()
+        panel.center()
+        styleChanged()
+        colourObserver = NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in self?.styleChanged() }
+    }
+
+    deinit { if let colourObserver { NotificationCenter.default.removeObserver(colourObserver) } }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func build() {
+        guard let content = window?.contentView else { return }
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = Theme.Space.s
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: Theme.Space.l),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -Theme.Space.l),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: Theme.Space.l),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -Theme.Space.l),
+        ])
+        folder.lineBreakMode = .byTruncatingMiddle
+        status.lineBreakMode = .byTruncatingTail
+        progress.style = .bar
+        progress.setAccessibilityLabel("Duplicate search progress")
+        progress.minValue = 0
+        progress.maxValue = 1
+        stop.target = self
+        stop.action = #selector(stopSearch)
+        stop.keyEquivalent = "\u{1b}"
+        all.target = self
+        all.action = #selector(selectAllSets)
+        none.target = self
+        none.action = #selector(selectNone)
+        applyButton.target = self
+        applyButton.action = #selector(apply)
+        applyButton.hasDestructiveAction = true
+        for button in [stop, all, none, applyButton] {
+            button.bezelStyle = .rounded
+            button.setAccessibilityLabel(button.title)
+        }
+        let controls = NSStackView(views: [all, none, NSView(), stop])
+        controls.spacing = Theme.Space.s
+        let column = NSTableColumn(identifier: .init("copy"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(showFile)
+        table.setAccessibilityLabel("Duplicate sets and copies")
+        let menu = NSMenu()
+        menu.delegate = self
+        table.menu = menu
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = true
+        scroll.setAccessibilityLabel("Duplicate results")
+        let bottom = NSStackView(views: [totals, NSView(), applyButton])
+        bottom.spacing = Theme.Space.s
+        caveat.maximumNumberOfLines = 2
+        caveat.lineBreakMode = .byWordWrapping
+        for view in [folder, status, progress, controls, scroll, bottom, caveat] {
+            stack.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: Theme.Space.xl * 4).isActive = true
+        scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        totals.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    private func start(_ path: String) {
+        token?.cancel()
+        generation += 1
+        let gen = generation, flag = CancelToken()
+        token = flag
+        selection = DuplicateSelection()
+        rebuild()
+        folder.stringValue = URL(fileURLWithPath: path).lastPathComponent.singleLine
+        if folder.stringValue.isEmpty { folder.stringValue = path.singleLine }
+        folder.toolTip = path
+        status.stringValue = "Looking through files…"
+        progress.isIndeterminate = true
+        progress.startAnimation(nil)
+        let hidden = browser?.showHidden ?? false
+        let skip = PrivacyFolders.skipper(privacy: true, ownContainers: [Bundle.main.bundleIdentifier ?? ""], extra: [], root: path)
+        updateControls()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = DuplicateFinder.find(path, showHidden: hidden, skip: skip, cancelled: { flag.isCancelled }, progress: { state in
+                DispatchQueue.main.async {
+                    guard let self, self.generation == gen else { return }
+                    self.status.stringValue = state.comparing
+                        ? "Comparing \(state.compared.formatted()) of \(state.possible.formatted()) possible sets…"
+                        : "Looking through \(state.files.formatted()) files…"
+                    if state.comparing {
+                        self.progress.stopAnimation(nil)
+                        self.progress.isIndeterminate = false
+                        self.progress.doubleValue = Double(state.compared) / Double(max(1, state.possible))
+                    }
+                }
+            })
+            DispatchQueue.main.async {
+                guard let self, self.generation == gen else { return }
+                self.token = nil
+                self.selection = DuplicateSelection(result.sets)
+                var text = result.stopped ? "Stopped · \(result.sets.count.formatted()) fully compared sets" :
+                    (result.sets.isEmpty ? "No duplicates found" : "\(result.sets.count.formatted()) duplicate sets")
+                if result.cloudOnly > 0 { text += " · \(result.cloudOnly) cloud-only items left out" }
+                if result.unreadable > 0 { text += " · \(result.unreadable) unreadable folders left out" }
+                if result.skipped > 0 { text += " · \(result.skipped) privacy-guarded folders left out" }
+                self.status.stringValue = text
+                self.status.toolTip = text
+                self.progress.stopAnimation(nil)
+                self.progress.isIndeterminate = false
+                self.progress.doubleValue = result.stopped ? self.progress.doubleValue : 1
+                self.rebuild()
+            }
+        }
+    }
+
+    func styleChanged() {
+        table.backgroundColor = Theme.bg
+        scroll.backgroundColor = Theme.bg
+        table.rowHeight = Theme.rowHeight * 2 + Theme.Space.s
+        for text in [status, totals] { text.font = Theme.ui(.body); text.textColor = Theme.fg2 }
+        folder.font = Theme.ui(.title, weight: .semibold)
+        caveat.font = Theme.ui(.caption)
+        for button in [stop, all, none, applyButton] { button.font = Theme.ui(.control) }
+        updateControls()
+        table.reloadData()
+    }
+
+    var isRunning: Bool { token != nil }
+    var statusText: String { status.stringValue }
+    var buttonTitle: String { applyButton.title }
+
+    @objc func stopSearch() {
+        if let token { token.cancel(); stop.isEnabled = false } else { close() }
+    }
+    @objc private func selectAllSets() { selection.tickAll(true); refreshSelection() }
+    @objc private func selectNone() { selection.tickAll(false); refreshSelection() }
+
+    private func updateControls() {
+        let n = selection.totals
+        totals.stringValue = "\(Count.of(n.files, "file", "files")) ticked · \(Format.size(n.bytes, base1000: Theme.settings.sizeUnitBase1000))"
+        totals.toolTip = totals.stringValue
+        applyButton.title = "Move \(Count.of(n.files, "Copy", "Copies")) to Trash"
+        applyButton.setAccessibilityLabel(applyButton.title)
+        applyButton.isEnabled = n.files > 0 && !isRunning && !applying
+        all.isEnabled = !selection.sets.isEmpty && !isRunning && !applying
+        none.isEnabled = all.isEnabled
+        stop.title = isRunning ? "Stop" : "Close"
+        stop.setAccessibilityLabel(stop.title)
+        stop.isEnabled = true
+    }
+
+    private func refreshSelection() { updateControls(); table.reloadData() }
+    private func rebuild() {
+        rows = []
+        for (i, set) in selection.sets.enumerated() {
+            rows.append((i, nil))
+            for j in set.files.indices { rows.append((i, j)) }
+        }
+        refreshSelection()
+    }
+
+    @objc func apply() {
+        guard applyButton.isEnabled, let browser else { return }
+        applying = true
+        let gen = generation
+        updateControls()
+        OperationCenter.shared.trashDuplicates(selection.sets, in: browser) { [weak self] paths in
+            guard let self else { return }
+            self.applying = false
+            guard self.generation == gen else { self.updateControls(); return }
+            self.selection.removeTrashed(paths)
+            self.rebuild()
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let window { AppDelegate.shared.rememberPanelSize("duplicates", window.contentRect(forFrameRect: window.frame).size) }
+        if let panel = QLPreviewPanel.sharedPreviewPanelExists() ? QLPreviewPanel.shared() : nil, panel.dataSource === self {
+            panel.orderOut(nil)
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
+        previewURL = nil
+        token?.cancel()
+        token = nil
+        generation += 1
+        selection = DuplicateSelection()
+        rows = []
+        table.reloadData()
+        if let colourObserver { NotificationCenter.default.removeObserver(colourObserver) }
+        colourObserver = nil
+        Self.current = nil
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].file != nil }
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let entry = rows[row], set = selection.sets[entry.set]
+        let cell = (tableView.makeView(withIdentifier: .init("duplicate"), owner: self) as? DuplicateCell) ?? DuplicateCell()
+        cell.identifier = .init("duplicate")
+        cell.toggle.tag = row
+        cell.toggle.target = self
+        cell.toggle.action = #selector(toggleRow(_:))
+        cell.toggle.isEnabled = !applying
+        if let index = entry.file {
+            let file = set.files[index], url = URL(fileURLWithPath: file.path)
+            cell.toggle.setButtonType(.radio)
+            cell.toggle.title = "Keep"
+            cell.toggle.state = set.kept == file.path ? .on : .off
+            cell.toggle.setAccessibilityLabel("Keep \(file.path)")
+            cell.name.stringValue = url.lastPathComponent.singleLine
+            cell.detail.stringValue = url.deletingLastPathComponent().path.singleLine
+            cell.detail.toolTip = file.path
+            cell.date.stringValue = Format.date(file.modified)
+            cell.icon.image = Icons.icon(for: FileItem(name: url.lastPathComponent, parent: url.deletingLastPathComponent().path, kind: .file))
+            cell.icon.isHidden = false
+            cell.name.font = Theme.listFont()
+        } else {
+            cell.toggle.setButtonType(.switch)
+            cell.toggle.title = ""
+            cell.toggle.state = set.ticked ? .on : .off
+            cell.toggle.setAccessibilityLabel("Select set \(entry.set + 1) for Trash, keeping \(set.kept)")
+            cell.name.stringValue = "\(set.files.count) copies · \(Format.size(set.size, base1000: Theme.settings.sizeUnitBase1000)) each"
+            cell.name.font = Theme.listFont(bold: true)
+            cell.detail.stringValue = ""
+            cell.detail.toolTip = nil
+            cell.date.stringValue = ""
+            cell.icon.isHidden = true
+        }
+        cell.detail.font = Theme.ui(.caption)
+        cell.date.font = Theme.ui(.caption)
+        cell.toggle.font = Theme.ui(.control)
+        return cell
+    }
+
+    @objc private func toggleRow(_ sender: NSButton) {
+        guard rows.indices.contains(sender.tag), !applying else { return }
+        let row = rows[sender.tag]
+        if let index = row.file { selection.keep(row.set, selection.sets[row.set].files[index].path) }
+        else { selection.tick(row.set, sender.state == .on) }
+        refreshSelection()
+    }
+
+    private var clicked: (set: Int, file: Int)? {
+        let row = table.clickedRow
+        guard rows.indices.contains(row), let file = rows[row].file else { return nil }
+        return (rows[row].set, file)
+    }
+    private var clickedFile: DuplicateFile? {
+        guard let clicked else { return nil }
+        return selection.sets[clicked.set].files[clicked.file]
+    }
+    @objc private func showFile() {
+        guard let file = clickedFile, let browser = AppDelegate.shared.activeWindow ?? browser else { return }
+        browser.activePane.navigate(to: (file.path as NSString).deletingLastPathComponent, select: [file.path])
+        if !QAHarness.isRunning { browser.window?.makeKeyAndOrderFront(nil) }
+    }
+    @objc private func previewCopy() {
+        guard let file = clickedFile, let panel = QLPreviewPanel.shared() else { return }
+        previewURL = URL(fileURLWithPath: file.path) as NSURL
+        panel.makeKeyAndOrderFront(nil)
+        panel.reloadData()
+    }
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = self; panel.delegate = self }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = nil; panel.delegate = nil }
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { previewURL == nil ? 0 : 1 }
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! { previewURL }
+    @objc private func keepCopy() {
+        guard let clicked, !applying else { return }
+        selection.keep(clicked.set, selection.sets[clicked.set].files[clicked.file].path)
+        refreshSelection()
+    }
+    @objc private func copyPath() {
+        guard let file = clickedFile else { return }
+        Clipboard.board.clearContents()
+        Clipboard.board.setString(file.path, forType: .string)
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard clicked != nil else { return }
+        for (title, action) in [("Show in Filee", #selector(showFile)), ("Quick Look", #selector(previewCopy)),
+                                 ("Keep This Copy", #selector(keepCopy)), ("Copy Path", #selector(copyPath))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = !applying || title != "Keep This Copy"
+            menu.addItem(item)
+        }
+    }
+
+    /// QA drives the same value changes and buttons as a click does.
+    func qaTick(_ index: Int, _ value: Bool) { selection.tick(index, value); refreshSelection() }
+    func qaKeep(_ index: Int, _ path: String) { selection.keep(index, path); refreshSelection() }
+}
+
+/// Only visible rows own views; reuse keeps large result tables cheap to scroll.
+private final class DuplicateCell: NSTableCellView {
+    let toggle = NSButton()
+    let icon = NSImageView()
+    let name = label("", size: .control, color: Theme.fg)
+    let detail = label("", size: .caption)
+    let date = label("", size: .caption)
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        name.lineBreakMode = .byTruncatingMiddle
+        detail.lineBreakMode = .byTruncatingMiddle
+        date.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let text = NSStackView(views: [name, detail])
+        text.orientation = .vertical
+        text.alignment = .leading
+        text.spacing = Theme.Space.xs
+        let row = NSStackView(views: [toggle, icon, text, NSView(), date])
+        row.spacing = Theme.Space.s
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.Space.s),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.Space.s),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            toggle.widthAnchor.constraint(equalToConstant: Theme.Space.xl * 3),
+            icon.widthAnchor.constraint(equalToConstant: Theme.Space.xl),
+            icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
+        ])
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}

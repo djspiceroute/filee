@@ -2495,6 +2495,58 @@ def rows_suite(fx: dict) -> list:
     ]
 
 
+def build_duplicate_fixtures(base: Path) -> str:
+    """Only the duplicates suite owns these files; links and packages must never add copies."""
+    root = base / "duplicates"
+    for folder in (root / "left", root / "right", root / "Test.app", root / "empty"):
+        folder.mkdir(parents=True, exist_ok=True)
+    data = b"same" * 1024
+    for name in ("left/a.txt", "right/b.txt", "right/c.txt", "Test.app/copy.txt", ".hidden"):
+        (root / name).write_bytes(data)
+    (root / "left/different.txt").write_bytes(b"diff" * 1024)
+    os.link(root / "left/a.txt", root / "left/z-hard.txt")
+    (root / "symlink").symlink_to(root / "left/a.txt")
+    return str(root)
+
+
+def duplicates_suite(fx: dict) -> list:
+    root = fx.get("duplicates", "")
+    a, b, c = (root + name for name in ("/left/a.txt", "/right/b.txt", "/right/c.txt"))
+    return [
+        {"op": "navigate", "pane": 0, "path": root},
+        {"op": "contextPick", "empty": True, "has": ["Calculate Folder Sizes", "Find Duplicates…"],
+         "label": "empty-space menu offers Find Duplicates"},
+        {"op": "select", "names": ["left"]},
+        {"op": "contextPick", "has": ["Tools", "Find Duplicates…"], "label": "1 folder offers Tools > Find Duplicates"},
+        {"op": "mainMenu", "menu": "View", "has": ["Find Duplicates…"], "keys": {"Find Duplicates…": ""},
+         "label": "menu bar command has no default key"},
+        {"op": "duplicates", "path": root, "sets": 1, "kept": [a], "ticked": 0, "button": "Move 0 Copies to Trash",
+         "shot": "duplicates-initial", "label": "3 copies, links/packages/hidden excluded, nothing ticked"},
+        {"op": "duplicates", "keepSet": 0, "keep": b, "kept": [b], "ticked": 0, "label": "changing Keep does not tick"},
+        {"op": "duplicates", "tick": 0, "ticked": 2, "button": "Move 2 Copies to Trash", "shot": "duplicates-selected",
+         "apply": True, "label": "only the 2 other copies go to Trash"},
+        {"op": "expect", "exists": b, "missing": [a, c], "label": "kept copy survives"},
+        {"op": "command", "id": "undo"},
+        {"op": "expect", "exists": [a, b, c], "label": "1 Undo restores every trashed copy"},
+        {"op": "duplicates", "path": root, "sets": 1, "keepSet": 0, "keep": b, "tick": 0, "ticked": 2},
+        {"op": "touch", "path": a, "bytes": 4096},
+        {"op": "duplicates", "apply": True, "label": "changed copy is skipped"},
+        {"op": "expect", "exists": [a, b], "missing": c, "statusContains": "skipped because they changed",
+         "label": "changed file stays in place and the message explains why"},
+        {"op": "command", "id": "undo"},
+        {"op": "duplicates", "path": root, "sets": 1, "keepSet": 0, "keep": b, "tick": 0},
+        {"op": "noTrash", "folder": root + "/right", "confirm": True},
+        {"op": "duplicates", "apply": True},
+        {"op": "expect", "exists": [b, c], "statusContains": "no Trash", "label": "no Trash never deletes permanently"},
+        {"op": "noTrash"},
+        {"op": "duplicates", "path": root + "/empty", "sets": 0, "ticked": 0, "statusContains": "No duplicates found"},
+        {"op": "duplicates", "path": root, "stop": True, "statusContains": "Stopped", "ticked": 0,
+         "label": "Stop cancels a new search"},
+        {"op": "duplicates", "close": True},
+        {"op": "duplicates", "closed": True, "label": "closing releases the results"},
+    ]
+
+
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
     branded = fx.get("branded", "")
@@ -3136,6 +3188,7 @@ def suites(fx: dict) -> dict:
         "macos27-fallback": macos27_suite(fx, fallback=True),
         "navigation": navigation_suite(fx),
         "info": info_suite(fx),
+        "duplicates": duplicates_suite(fx),
         "select": select_suite(fx),
         "groups": groups_suite(fx),
         "rows": rows_suite(fx),
@@ -4965,6 +5018,8 @@ def main():
                 write_workspace_state(home, fx)
             if name == "compare":
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+            if name == "duplicates":
+                fx["duplicates"] = build_duplicate_fixtures(base / "fixtures")
             if name == "sorts":
                 fx["S"] = build_sort_fixtures(base / "fixtures")
             steps = suites(fx)[name]

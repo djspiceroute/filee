@@ -10,6 +10,7 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
                   undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), CopyVerify (SPEC 5.9: CopyVerifier checks a copy against its original before a move deletes it or a Replace trashes the old item; MetadataSnapshot for the fidelity tests), FileMode (Get Info's permission edits), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
+                  DuplicateFinder (SPEC 5.11: Find Duplicates, staged hashes, stamped results, keeper/selection and Trash safety),
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
                   ColumnFit (the list's Name and Kind widths in a narrow pane),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
@@ -44,6 +45,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
                   FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: the sidebar of sections with search, every pane),
+                  DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
                   kept in history as SearchSpec.historyKey),
@@ -111,6 +113,7 @@ python3 design_test.py    # the design rules in the code (1 s, no Mac needed)
 python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
+python3 qa.py --only duplicates # Find Duplicates: selection, Trash safety, Undo, no-Trash volumes, light and dark
 python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
 python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image

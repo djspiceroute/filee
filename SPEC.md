@@ -428,6 +428,18 @@ A **Quick Actions** submenu in the right-click menu, with only the actions that 
 
 Every action writes a new file next to the original, "<name> (<what>).<ext>" ("clip (720p).mov", "photo (1600 px).jpg", "photo (no location).jpg", "scan (smaller).pdf"), unique in the folder; the original is never opened for writing. Each writes into a hidden `.filee-quick-*` file in the same folder, checks it (pages, pixels, no location left, HEVC finished), and only then gives it its name: a stop or a failure leaves nothing. Files with nothing to gain are skipped with why: an image already that small, a video already at the size or one that wouldn't come out smaller, a PDF that doesn't shrink by 5%, a photo with no location, a PDF with a password. 1 Undo moves all the new files of an action to the Trash. Settings > Actions: `quickActions` (on); off, the submenu is gone and Convert to JPEG and Create PDF go back to Tools.
 
+### 5.11 Find Duplicates (22nd December 2026, roadmap item 43)
+
+**Find Duplicates…** is next to Calculate Folder Sizes in View and the empty-space right-click menu, in Tools when exactly 1 folder is selected, and in the palette (`findDuplicates`, no default key). View and the palette use the single selected folder, else the pane's folder; search results without a real folder disable it. A disk's top folder searches that disk.
+
+1 resizable, non-modal window (size saved as `duplicates`) is reused; a new search cancels the old one, and closing cancels and releases its results. Stop or Esc stops; Esc when idle closes. Status counts files, then possible sets; stopped results contain only fully compared sets. The walk stays on the root's volume, ignores symlinks, empty files and packages, respects invisible files, and never lists cloud-only folders or reads cloud-only files. It reports cloud-only items, unreadable folders and privacy-guarded folders left out; an empty result says “No duplicates found”.
+
+Files match by size, the first and last 64 KB, then full SHA-256 (up to 128 KB, the first hash covers the whole file). Hard links count once. Sets appear largest savings first in 1 scrolling table: a checkbox header, then Keep radio buttons, file icons, names, folder paths with full-path tooltips and Modified dates. Nothing is ticked initially. Exactly 1 keeper remains: oldest Created, ties by shorter path then path; any copy can become the keeper. Select All Sets and Select None change the checkboxes.
+
+The total says how many copies are ticked and their logical size, with “Copies on the same disk may share space, so the Trash may free less.” **Move N Copies to Trash** is disabled at 0, never the Return default. Before each move, both the keeper and the copy must still match their compared file stamps; a changed or missing keeper protects the whole set. Changed copies stay, with a count in the message. Read-only mode refuses. A volume without a Trash leaves its files in place, with a message; no permanent deletion path. All successful moves share 1 Undo step. A file's right-click offers Show in Filee, Quick Look, Keep This Copy and Copy Path; double-click selects it in Filee's active pane.
+
+The comparison pipeline is ported from Strata Files, MIT, © 2026 Cristian Pufu (`LICENSES/Strata-MIT.txt`, shipped in the app and credited in About).
+
 ## 6. Sidebar and drop stack
 
 Sidebar sections (decision 12):

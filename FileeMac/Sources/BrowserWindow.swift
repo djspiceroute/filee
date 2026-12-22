@@ -696,6 +696,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "zoomReset": AppDelegate.shared.zoom(by: 0)
         case "quickLook": toggleQuickLook()
         case "info": InfoPanel.shared.show(pane.selectedItems.isEmpty ? [FileItem(name: (pane.path as NSString).lastPathComponent, parent: (pane.path as NSString).deletingLastPathComponent, kind: .directory)] : pane.selectedItems)
+        case "findDuplicates":
+            let items = pane.selectedItems
+            let root = args ?? (items.count == 1 && items[0].isFolder ? items[0].path : (pane.folderModel.isSearch ? nil : pane.path))
+            guard let root else { return false }
+            DuplicatesWindow.show(root, in: self)
         case "folderSizes": calculateFolderSizes(pane)
         case "copyToOther", "moveToOther":
             let sel = pane.selectedItems.map(\.path)
@@ -1310,6 +1315,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "resumeAllTransfers": return OperationCenter.shared.jobs.contains { $0.state == .paused }
         case "transferHistory": return Theme.settings.transferHistory
         case "updateWorkspace": return AppDelegate.shared.currentWorkspace != nil
+        case "findDuplicates":
+            return !activePane.folderModel.isSearch || (activePane.selectedItems.count == 1 && activePane.selectedItems[0].isFolder)
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         // On: it can always be ended. Off: 2 folders (a single pane turns dual), not search results.
         case "comparePanes":
@@ -1599,6 +1606,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add(inFavourites ? "Remove Folder from Favourites" : "Add Folder to Favourites", "toggleFavouritePath", args: pane.path)
             add("Open \(Theme.settings.terminalApp) Here", "terminalHere")
             add("Calculate Folder Sizes", "folderSizes")
+            add("Find Duplicates…", "findDuplicates", args: pane.folderModel.isSearch ? nil : pane.path)
+            menu.items.last?.isEnabled = !pane.folderModel.isSearch
             add("Reveal in Finder", "revealInFinder")
             add("Get Info", "info")
             appendActions(to: menu, items: [])
@@ -1666,6 +1675,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         // Quick Actions (SPEC 5.10): only the ones that work on every selected item, by file type.
         if let quick = quickActionsItem(for: items) { menu.addItem(quick) }
         let toolsMenu = NSMenu()
+        if items.count == 1, items[0].isFolder { add("Find Duplicates…", "findDuplicates", args: items[0].path, to: toolsMenu) }
         if allImages && !Theme.settings.quickActions {
             add("Convert to JPEG" + (files.count > 1 ? " (\(files.count) files)" : ""), "convertToJPEG", to: toolsMenu)
             add("Create PDF from Selection", "createPDF", to: toolsMenu)

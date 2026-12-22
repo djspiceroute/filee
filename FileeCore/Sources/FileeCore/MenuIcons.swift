@@ -44,7 +44,7 @@ public enum MenuIcons {
         "searchDisk": "magnifyingglass", "searchHere": "text.magnifyingglass",
         "connectServer": "network",
         "toggleFavouritePath": "star",
-        "folderSizes": "chart.pie",
+        "folderSizes": "chart.pie", "findDuplicates": "square.on.square",
         "collapseGroups": "arrow.down.right.and.arrow.up.left", "expandGroups": "arrow.up.left.and.arrow.down.right",
         // Quick Actions (SPEC 5.10), by file type.
         "quick.shrinkPDF": "arrow.down.doc", "quick.combinePDFs": "doc.on.doc", "quick.resizeImages": "photo.fill",

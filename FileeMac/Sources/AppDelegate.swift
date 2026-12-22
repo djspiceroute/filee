@@ -252,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applySettingsRefresh() {
         WindowCorners.refresh()
         Icons.symbolSettingsChanged()
+        DuplicatesWindow.current?.styleChanged()
         applyFeatureMenus()
         // The transfer queue on or off, History on or off (SPEC 5.7).
         OperationCenter.shared.pumpQueue()
@@ -287,7 +288,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The credits under the version in About Filee: the icon set's licence (MIT asks for the notice to travel with it).
     static let aboutCredits: NSAttributedString = {
         let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
-            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt."
+            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt.\n"
+            + "Find Duplicates: ported from Strata Files, © 2026 Cristian Pufu, MIT licence.\n"
+            + "Contents/Resources/Strata-MIT.txt."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),
@@ -541,6 +544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let next = step == 0 ? 0 : min(max(Theme.zoomSteps + step, Theme.zoomRange.lowerBound), Theme.zoomRange.upperBound)
         guard next != Theme.zoomSteps else { return }
         Theme.zoomSteps = next
+        DuplicatesWindow.current?.styleChanged()
         for w in windows {
             for p in w.panes { p.styleChanged() }
             w.showMessage("Zoom \(Int((Theme.zoom * 100).rounded()))%")
@@ -759,7 +763,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Toolbar Labels", "toggleToolbarLabels"), cmd("Customize Toolbar…", "customizeToolbar"), cmd("Show or Hide Path Bar", "togglePathBar"),
             cmd("Show or Hide Preview", "togglePreview"), cmd("Show or Hide Invisible Files", "toggleHidden"),
             cmd("Switch Light or Dark Theme", "toggleTheme"), cmd("Use System Theme", "systemTheme"),
-            cmd("Calculate Folder Sizes", "folderSizes"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
+            cmd("Calculate Folder Sizes", "folderSizes"), cmd("Find Duplicates…", "findDuplicates"), cmd("Filter This Folder", "focusFilter"), cmd("Reload", "reload"), sep(),
             cmd("Expand All", "expandAll"), cmd("Collapse All", "collapseAll"), sep(),
             cmd("Show All Files", "typeFilter", args: "all"), cmd("Show Only PDF Files", "typeFilter", args: "pdf"),
             cmd("Show Only PowerPoint Files", "typeFilter", args: "powerpoint"), cmd("Show Only Word Files", "typeFilter", args: "word"),

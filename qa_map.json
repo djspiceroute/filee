@@ -7,7 +7,7 @@
   ],
   "full": ["browse", "filter", "ops", "rename", "sizes", "ux", "settings", "search", "budgets", "recovery", "queue", "clash",
            "verify", "quick", "cli", "appicon", "cloud", "info", "compare", "workspaces", "sorts", "menuicons", "undo", "preview", "design",
-           "tabs", "palette", "rows"],
+           "tabs", "palette", "rows", "duplicates"],
   "always": ["filter", "budgets"],
   "mac_only": ["colours", "panes", "zip", "icons", "topbar", "actions", "menus", "macos27", "macos27-fallback", "navigation",
                "select", "groups", "access", "worst"],
@@ -30,6 +30,8 @@
 
     "FileeCore/Sources/FileeCore/Actions.swift": ["ops", "rename"],
     "FileeCore/Sources/FileeCore/Archive.swift": ["ops", "settings", "zip"],
+    "FileeCore/Sources/FileeCore/DuplicateFinder.swift": ["duplicates"],
+    "FileeMac/Sources/DuplicatesWindow.swift": ["duplicates"],
     "FileeCore/Sources/FileeCore/Checksum.swift": ["info", "verify"],
     "FileeCore/Sources/FileeCore/CloudStatus.swift": ["cloud", "menuicons"],
     "FileeCore/Sources/FileeCore/ColumnFit.swift": ["rows", "browse"],

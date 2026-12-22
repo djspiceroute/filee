@@ -2011,6 +2011,58 @@ final class QAHarness {
                 done()
             }
 
+        case "duplicates":
+            // Starts on "path", waits for completion, then uses the same selection and Trash buttons as a click.
+            if let path = step["path"] as? String { DuplicatesWindow.show(path.expandingHome, in: wc) }
+            if step["stop"] as? Bool == true { DuplicatesWindow.current?.stopSearch() }
+            let limit = Date().addingTimeInterval(30)
+            func pollDuplicates() {
+                if let d = DuplicatesWindow.current, d.isRunning || d.applying, Date() < limit {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: pollDuplicates)
+                    return
+                }
+                guard let d = DuplicatesWindow.current else {
+                    self.record(step, ok: step["closed"] as? Bool == true, ["closed": true])
+                    done()
+                    return
+                }
+                if let tick = step["tick"] as? Int { d.qaTick(tick, step["value"] as? Bool ?? true) }
+                if let index = step["keepSet"] as? Int, let path = step["keep"] as? String { d.qaKeep(index, path.expandingHome) }
+                var ok = !d.isRunning && !d.applying
+                let sets = d.selection.sets
+                if let n = step["sets"] as? Int { ok = ok && sets.count == n }
+                if let paths = step["kept"] as? [String] { ok = ok && sets.map(\.kept) == paths.map(\.expandingHome) }
+                if let n = step["ticked"] as? Int { ok = ok && d.selection.totals.files == n }
+                if let title = step["button"] as? String { ok = ok && d.buttonTitle == title }
+                if let text = step["statusContains"] as? String { ok = ok && d.statusText.contains(text) }
+                if let name = step["shot"] as? String, let view = d.window?.contentView {
+                    let appearance = d.window?.appearance
+                    for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                        d.window?.appearance = NSAppearance(named: look)
+                        view.layoutSubtreeIfNeeded()
+                        self.screenshot(name + "-" + suffix, of: view, background: Theme.bg)
+                    }
+                    d.window?.appearance = appearance
+                }
+                let info: [String: Any] = ["sets": sets.count, "kept": sets.map(\.kept), "ticked": d.selection.totals.files,
+                                           "status": d.statusText, "button": d.buttonTitle]
+                func finishDuplicates() {
+                    if step["close"] as? Bool == true { d.close() }
+                    self.record(step, ok: ok, info)
+                    done()
+                }
+                if step["apply"] as? Bool == true {
+                    d.apply()
+                    func waitForTrash() {
+                        if d.applying, Date() < limit {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: waitForTrash)
+                        } else { ok = ok && !d.applying; finishDuplicates() }
+                    }
+                    waitForTrash()
+                } else { finishDuplicates() }
+            }
+            pollDuplicates()
+
         case "selectPattern":
             // Edit > Select by Pattern…: opened if it isn't ("open": "menu" clicks the menu item, else the command),
             // filled as typed ("text", "regex", "add", "caseSensitive"), counted, drawn ("shot", light and dark), then

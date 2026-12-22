@@ -116,6 +116,7 @@ enum CommandCatalog {
         .init(id: "zoomReset", title: "Reset Zoom", key: "cmd+0", args: nil),
         .init(id: "quickLook", title: "Quick Look", key: "space", args: nil),
         .init(id: "info", title: "Get Info", key: "cmd+i", args: nil),
+        .init(id: "findDuplicates", title: "Find Duplicates…", key: nil, args: nil),
         .init(id: "folderSizes", title: "Calculate Folder Sizes", key: "ctrl+cmd+s", args: nil),
         .init(id: "expandAll", title: "Expand All", key: "alt+cmd+right", args: nil),
         .init(id: "collapseAll", title: "Collapse All", key: "alt+cmd+left", args: nil),

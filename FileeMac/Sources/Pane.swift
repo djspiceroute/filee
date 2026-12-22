@@ -897,7 +897,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let fieldH = (Theme.listSize * 1.35).rounded()
         // Below navMinWidth, Back/Forward/Up step aside and the crumbs/path field take the full row, as before.
         let navMinWidth: CGFloat = 260
-        let edge = Theme.Space.xs, pathEnd = Theme.Space.s
+        // The path ends 4 pt before the count's box, which ends 4 pt before the pane's edge.
+        let edge = Theme.Space.xs, pathEnd = 2 * edge
         let navH = pathH - 4, navW: CGFloat = 20, navGap: CGFloat = 2
         let navShown = rowShown && b.width >= navMinWidth
         for btn in [backButton, forwardButton, upButton] { btn.isHidden = !navShown }
@@ -914,7 +915,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if countSteps { countW = 0 }
         pathField.frame = NSRect(x: pathX + edge, y: tabTop + tabRowH + ((pathH - fieldH) / 2).rounded(), width: b.width - countW - pathX - edge - pathEnd, height: fieldH)
         crumbs.frame = NSRect(x: pathX, y: tabTop + tabRowH + 2, width: b.width - countW - pathX - pathEnd, height: pathH - 4)
-        countLabel.frame = NSRect(x: b.width - countW - pathEnd, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
+        countLabel.frame = NSRect(x: b.width - countW - edge, y: tabTop + tabRowH + ((pathH - countH) / 2).rounded(), width: countW, height: countH)
         countLabel.alignment = .right
         countLabel.isHidden = !rowShown || switchShown || countSteps
         if switchShown {

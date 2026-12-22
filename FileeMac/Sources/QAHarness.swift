@@ -2490,7 +2490,10 @@ final class QAHarness {
                 if let up = mouse(.leftMouseUp) { header.mouseUp(with: up) }
             } else {
                 if let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
-                if let down = mouse(.leftMouseDown) { w.sendEvent(down) }
+                if let down = mouse(.leftMouseDown) {
+                    // Straight to the header: the window of an inactive app drops the click.
+                    header.mouseDown(with: down)
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 self.record(step, ok: true, ["sort": p.folderModel.sort.text, "marks": list.qaSortMarks])

@@ -22,11 +22,8 @@ enum NetworkFolders {
             mounts = read
         }
         if let hit = known[folder] { return hit }
-        let answer = NetworkVolumes.contains(folder, in: mounts) { p in
-            guard let real = realpath(p, nil) else { return nil }
-            defer { free(real) }
-            return String(cString: real)
-        }
+        // Not realpath: it would go on into the drive and wait for it.
+        let answer = NetworkVolumes.contains(folder, in: mounts) { try? FileManager.default.destinationOfSymbolicLink(atPath: $0) }
         known[folder] = answer
         return answer
     }

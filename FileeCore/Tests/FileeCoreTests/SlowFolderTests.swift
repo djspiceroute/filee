@@ -9,7 +9,10 @@ final class SlowFolderTests: XCTestCase {
     ]
 
     private func network(_ path: String, _ links: [String: String] = [:]) -> Bool {
-        NetworkVolumes.contains(path, in: mounts) { links[$0] ?? $0 }
+        NetworkVolumes.contains(path, in: mounts) { p in
+            XCTAssertFalse(p == "/Volumes/NAS" || p.hasPrefix("/Volumes/NAS/"), "the drive itself is never asked: \(p)")
+            return links[p]
+        }
     }
 
     func testNetworkFolders() {
@@ -23,7 +26,10 @@ final class SlowFolderTests: XCTestCase {
 
     func testALinkToANetworkDrive() {
         XCTAssertTrue(network("/Users/me/NAS", ["/Users/me/NAS": "/Volumes/NAS"]))
+        XCTAssertTrue(network("/Users/me/NAS/photos/2026", ["/Users/me/NAS": "/Volumes/NAS"]))
+        XCTAssertTrue(network("/Users/me/a/b", ["/Users/me/a": "../NAS", "/Users/NAS": "/Volumes/NAS/photos"]), "a relative link to a link")
         XCTAssertFalse(network("/Users/me/USB", ["/Users/me/USB": "/Volumes/USB"]))
+        XCTAssertFalse(network("/Users/me/loop", ["/Users/me/loop": "loop"]), "a link to itself ends")
     }
 
     func testLinksAreNotFollowedWithoutANetworkDrive() {
@@ -37,7 +43,7 @@ final class SlowFolderTests: XCTestCase {
     func testTheMountTableHasTheStartupDisk() {
         let now = NetworkVolumes.mounts()
         XCTAssertEqual(now.first { $0.path == "/" }?.isNetwork, false)
-        XCTAssertFalse(NetworkVolumes.contains(NSTemporaryDirectory(), in: now) { $0 })
+        XCTAssertFalse(NetworkVolumes.contains(NSTemporaryDirectory(), in: now) { _ in nil })
     }
 
     private func folder(files: Int) throws -> String {
@@ -70,6 +76,27 @@ final class SlowFolderTests: XCTestCase {
             XCTAssertEqual(($0 as? POSIXError)?.code, .ECANCELED)
         }
         XCTAssertEqual(batches, 1)
+    }
+
+    /// File systems without getattrlistbulk list through FileManager: the same items, handed over and stopped the same way.
+    func testTheFallbackListsTheSameWay() throws {
+        let path = try folder(files: 250)
+        try FileManager.default.createDirectory(atPath: path + "/Folder/inside", withIntermediateDirectories: true)
+        let link = path + "-link"
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: path)
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: link) }
+        var batches: [[FileItem]] = []
+        let all = try DirectoryLister.fallback(path) { batches.append($0); return true }
+        XCTAssertEqual(Set(all.map(\.name)), Set(try DirectoryLister.list(path).map(\.name)))
+        XCTAssertEqual(all.count, 251)
+        XCTAssertEqual(batches.map(\.count), [100, 100, 51])
+        XCTAssertEqual(try DirectoryLister.fallback(link).count, 251, "a link to a folder lists the folder")
+        XCTAssertEqual(try DirectoryLister.fallback(link).first?.parent, link)
+        batches = []
+        XCTAssertThrowsError(try DirectoryLister.fallback(path) { batches.append($0); return false }) {
+            XCTAssertEqual(($0 as? POSIXError)?.code, .ECANCELED)
+        }
+        XCTAssertEqual(batches.count, 1)
     }
 
     func testTimes() {

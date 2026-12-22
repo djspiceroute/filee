@@ -2581,6 +2581,16 @@ final class QAHarness {
                 // True when neither the key map nor the menus saw the key.
                 if let want = step["handled"] as? Bool { started = started && (route == "window") == want }
             }
+            // The menus' own answer while this window has the keyboard: each of these items must be off.
+            var menuOn: [String] = []
+            for path in step["menuBlocked"] as? [[String]] ?? [] {
+                var items = NSApp.mainMenu?.items ?? []
+                for title in path.dropLast() { items = items.first { $0.title == title }?.submenu?.items ?? [] }
+                let item = items.first { $0.title.hasPrefix(path.last ?? "") }
+                let isOn = KeyboardShortcutsWindowController.qaWithKeyboard { item.map { AppDelegate.shared.validateMenuItem($0) } }
+                if isOn != false { menuOn.append(item?.title ?? "no item \(path)") }
+            }
+            started = started && menuOn.isEmpty
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 var ok = started
                 if let rec = step["recording"] as? Bool { ok = ok && ks.isRecording == rec }
@@ -2594,7 +2604,7 @@ final class QAHarness {
                 if let name = step["screenshot"] as? String {
                     self.screenshot(name, of: ks.qaWindow?.contentView, background: .windowBackgroundColor)
                 }
-                self.record(step, ok: ok, ["recording": ks.isRecording, "status": ks.qaStatus, "route": route,
+                self.record(step, ok: ok, ["recording": ks.isRecording, "status": ks.qaStatus, "route": route, "menuOn": menuOn,
                                            "clash": ks.qaClashMessage ?? "", "keys": keys])
                 done()
             }

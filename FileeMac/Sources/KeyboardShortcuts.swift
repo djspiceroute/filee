@@ -993,13 +993,28 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
     func qaSendKey(_ event: NSEvent) -> String {
         guard let window else { return "" }
         let target = window.attachedSheet ?? window
-        Self.qaHasKeyboard = true
-        defer { Self.qaHasKeyboard = false }
-        if Keymap.shared.handle(event, in: target) { return "keymap" }
-        if target.performKeyEquivalent(with: event) { return "window" }
-        if NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return "menu" }
-        target.sendEvent(event)
-        return "view"
+        return Self.qaWithKeyboard {
+            if Keymap.shared.handle(event, in: target) { return "keymap" }
+            if target.performKeyEquivalent(with: event) { return "window" }
+            if NSApp.mainMenu?.performKeyEquivalent(with: Self.qaMenuEvent(event)) == true { return "menu" }
+            target.sendEvent(event)
+            return "view"
+        }
+    }
+
+    /// Runs `body` as if this window (or its sheet) had the keyboard: QA never takes it.
+    static func qaWithKeyboard<T>(_ body: () -> T) -> T {
+        qaHasKeyboard = true
+        defer { qaHasKeyboard = false }
+        return body()
+    }
+
+    /// ⌫ as the menus know it (U+0008): a made-up event's U+007F doesn't match them, a real key press does.
+    private static func qaMenuEvent(_ event: NSEvent) -> NSEvent {
+        guard event.keyCode == 51 else { return event }
+        return NSEvent.keyEvent(with: event.type, location: .zero, modifierFlags: event.modifierFlags, timestamp: event.timestamp,
+                                windowNumber: event.windowNumber, context: nil, characters: "\u{8}",
+                                charactersIgnoringModifiers: "\u{8}", isARepeat: false, keyCode: event.keyCode) ?? event
     }
 
     /// A click on a command's key, on the button itself.

@@ -3164,6 +3164,7 @@ def shortcuts_suite(fx: dict) -> list:
     back to default, Undo, Restore Defaults, comments kept, disk reload, and Light/Dark screenshots."""
     A, B = fx["A"], fx["B"]
     comment = "// keep this hand-written comment"
+    move_to_trash, copy_to_other = ["File", "Move to Trash"], ["Edit", "Copy to"]
     no_undo = '[\n  { "key": "cmd+z", "command": "-undo" }\n]\n'
     trash_on_free_key = '[\n  { "key": "alt+cmd+y", "command": "trash" }\n]\n'
     # ⌃⌘M is the custom action "Mark done" in actions.json: it wins over a command there.
@@ -3218,22 +3219,31 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "shortcutsRecord", "label": "Esc cancels recording", "keys": "escape", "recording": False},
         {"op": "shortcutsList", "label": "Copy shows the Edit menu's ⌘C", "id": "copy", "keys": ["⌘C"]},
         {"op": "shortcutsList", "label": "Undo shows ⌘Z", "id": "undo", "keys": ["⌘Z"]},
+        # Each of these 4 keys has a file of its own, so 1 leak never hides (or fakes) another.
         {"op": "shortcutsRecord", "label": "⌘⌫ on a row never reaches Move to Trash", "row": "rename", "keys": "cmd+backspace",
-         "handled": True, "recording": False},
-        {"op": "shortcutsRecord", "label": "F5 never reaches Copy to Other Pane", "row": "rename", "keys": "f5", "handled": True},
+         "handled": True, "recording": False, "menuBlocked": [move_to_trash]},
         {"op": "shortcutsRecord", "label": "⌃⌘M never runs the custom action", "row": "rename", "keys": "ctrl+cmd+m"},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "⌘⌫ on a row leaves the file behind", "exists": [A + "/alpha.txt"], "missing": [A + "/alpha.txt.done"]},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "shortcutsRecord", "label": "F5 on a row never reaches Copy to Other Pane", "row": "rename", "keys": "f5", "handled": True,
+         "menuBlocked": [copy_to_other]},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "F5 on a row copies nothing", "missing": [B + "/IMG01.png"]},
         {"op": "shortcutsRecord", "label": "Enter on a row records its key", "row": "rename", "keys": "enter", "recording": True},
         {"op": "shortcutsRecord", "keys": "escape", "recording": False},
-        {"op": "wait", "ms": 500},
-        {"op": "expect", "label": "the files behind are untouched", "exists": [A + "/alpha.txt"],
-         "missing": [B + "/alpha.txt", A + "/alpha.txt.done"]},
+        {"op": "select", "pane": 0, "names": ["IMG02.png"]},
         {"op": "shortcutsRecord", "label": "clash with Reload shows sheet", "id": "rename", "index": 0,
          "keys": "shift+cmd+r", "clash": True, "clashContains": "Reload"},
-        {"op": "shortcutsRecord", "label": "⌘⌫ on the clash sheet", "keys": "cmd+backspace", "clash": True},
-        {"op": "shortcutsRecord", "label": "F5 on the clash sheet", "keys": "f5", "clash": True},
+        {"op": "shortcutsRecord", "label": "⌘⌫ on the clash sheet: Move to Trash is off", "keys": "cmd+backspace", "clash": True,
+         "menuBlocked": [move_to_trash]},
         {"op": "wait", "ms": 500},
-        {"op": "expect", "label": "the sheet lets no key through to the files", "exists": [A + "/alpha.txt"],
-         "missing": [B + "/alpha.txt"]},
+        {"op": "expect", "label": "⌘⌫ on the clash sheet leaves the file behind", "exists": [A + "/IMG02.png"]},
+        {"op": "select", "pane": 0, "names": ["IMG03.png"]},
+        {"op": "shortcutsRecord", "label": "F5 on the clash sheet: Copy to Other Pane is off", "keys": "f5", "clash": True,
+         "menuBlocked": [copy_to_other]},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "F5 on the clash sheet copies nothing", "missing": [B + "/IMG03.png"]},
         {"op": "shortcutsClash", "useHere": False, "label": "cancel clash keeps both keys"},
         {"op": "shortcutsList", "id": "rename", "keys": ["⌥⌘K"]},
         {"op": "shortcutsList", "id": "reload", "keys": ["⇧⌘R"]},
@@ -3279,7 +3289,8 @@ def shortcuts_suite(fx: dict) -> list:
         {"op": "waitIdle"},
         {"op": "expect", "label": "a copy to undo", "exists": [B + "/beta.md"]},
         {"op": "shortcutsOpen"},
-        {"op": "shortcutsRecord", "label": "⌘Z in this window, without an Undo binding", "row": "rename", "keys": "cmd+z", "handled": True},
+        {"op": "shortcutsRecord", "label": "⌘Z in this window, without an Undo binding", "row": "rename", "keys": "cmd+z", "handled": True,
+         "menuBlocked": [["Edit", "Undo"]]},
         {"op": "wait", "ms": 500},
         {"op": "expect", "label": "the last file operation isn't undone", "exists": [B + "/beta.md"]},
         {"op": "shortcutsFile", "write": disk_edit, "contains": ["// disk comment"]},

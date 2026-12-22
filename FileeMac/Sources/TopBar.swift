@@ -366,8 +366,8 @@ final class TopBarSegments: NSSegmentedControl {
         super.init(frame: .zero)
         segmentCount = group.items.count
         switch group.style {
-        // Not AppKit's .selectOne: it marks the view in grey, and on is the accent everywhere. `update` keeps 1 lit.
-        case .selectOne: trackingMode = .selectAny
+        // Not .selectAny: a click on the lit view turned it off and on again, and its icon could go blank.
+        case .selectOne: trackingMode = .selectOne
         // A menu button stays lit while its menu narrows the listing; toggles show their on state.
         case .menu: trackingMode = .selectAny
         case .momentary: trackingMode = group.items.contains(where: \.toggle) ? .selectAny : .momentary

@@ -6,6 +6,24 @@ final class ColumnTableView: NSTableView, NSSpringLoadingDestination {
     weak var owner: ColumnsView?
     var column = 0
     var activePane = true
+    /// The row under the pointer.
+    let hover = RowHover()
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        hover.track(self)
+    }
+
+    /// AppKit may not ask for the tracking areas of a window that never came to the front.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { hover.track(self) }
+    }
+
+    override func didAdd(_ rowView: NSTableRowView, forRow row: Int) {
+        super.didAdd(rowView, forRow: row)
+        hover.rowsChanged()
+    }
 
     override func keyDown(with event: NSEvent) {
         if owner?.handleKey(event, from: self) == true { return }
@@ -235,6 +253,9 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     /// QA: each column's folder and its names in order.
     var qaColumns: [[String: Any]] { columns.map { ["folder": $0.folder, "names": $0.items.map(\.name)] } }
+
+    /// QA: each column's table, for the row under the pointer.
+    var qaTables: [ColumnTableView] { columns.map(\.table) }
 
     private func reselect(_ c: Column, _ paths: [String]) {
         let set = Set(paths)

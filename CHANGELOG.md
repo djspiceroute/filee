@@ -8,6 +8,14 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Names get their space first**: in a narrow pane the Kind column gives way
+  before the name does. Kind uses short words (Excel, Movie, Word), with the
+  whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).
+- **Rows answer the pointer**: a soft tint shows the row a click will hit, in
+  the list, the columns, the Size Browser and the sidebar.
+- **One look for on and selected**: every button that is on has the accent of
+  the selected row. The view buttons, the type filter and the drive bar each
+  had their own.
 - **One date style, one size style**: the list, Get Info, the preview, search
   results, the clash sheet, the transfer history and every message say a date
   and a size the same way ("3 days ago", "1.43 MB"). Get Info adds the exact

@@ -217,17 +217,21 @@ final class TypeFilterBar: FlippedView {
         refresh()
     }
 
+    /// The fill of the button that is on: the selected row's (Location colours: the pane's).
+    static func onFill(_ tint: PaneTint?) -> NSColor { tint?.fill ?? Theme.accentFill }
+
+    /// QA: the button's background now.
+    func qaFill(_ f: FileTypeFilter) -> CGColor? { button(for: f)?.layer?.backgroundColor }
+
     /// Layer colours are fixed CGColors: also called by Pane.appearanceChanged.
     func refresh() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             for (i, b) in buttons.enumerated() {
                 let on = FileTypeFilter.allCases[i] == selected
                 let hover = !on && hovered == i && Theme.settings.largeTypeFilter
-                b.layer?.backgroundColor = (on ? Theme.accentSoft : hover ? Theme.surface2 : NSColor.clear).cgColor
-                b.layer?.borderWidth = on ? 1 : 0
-                b.layer?.borderColor = Theme.accent.cgColor
+                b.layer?.backgroundColor = (on ? Self.onFill(paneTint) : hover ? Theme.surface2 : NSColor.clear).cgColor
                 b.alphaValue = on || hover || selected == .all ? 1 : 0.5
-                b.contentTintColor = on ? Theme.accentText : Theme.muted
+                b.contentTintColor = on ? (paneTint?.fillText ?? Theme.accentFillText) : Theme.muted
             }
         }
     }

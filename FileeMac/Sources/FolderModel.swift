@@ -236,7 +236,8 @@ final class FolderModel {
     /// The sorted items and their name keys (reused by the filter).
     static func sortItemsWithKeys(_ items: [FileItem], key: SortKey, ascending: Bool, sizes: [String: Int64]) -> (items: [FileItem], keys: [[UInt8]]) {
         let keys = items.map { NaturalOrder.key($0.name) }
-        let kinds: [String] = key == .kind ? items.map { Format.kind($0) } : []
+        // By the words the Kind column shows, so equal ones stay together.
+        let kinds: [String] = key == .kind ? items.map { Format.shortKind($0) } : []
         var idx = Array(items.indices)
         idx.sort { x, y in
             let a = items[x], b = items[y]

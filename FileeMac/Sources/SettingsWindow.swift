@@ -2660,7 +2660,7 @@ final class SettingsSectionRowView: NSTableRowView {
     override var isEmphasized: Bool { didSet { tint() } }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        (isEmphasized ? NSColor.controlAccentColor : NSColor.unemphasizedSelectedContentBackgroundColor).setFill()
+        (isEmphasized ? Theme.accentFill : NSColor.unemphasizedSelectedContentBackgroundColor).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: Theme.Space.xs, dy: 1), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
     }
 

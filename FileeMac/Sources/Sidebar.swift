@@ -15,6 +15,24 @@ enum SidebarMetrics {
 final class SidebarOutline: NSOutlineView {
     var onOpen: (() -> Void)?
     var onLeave: (() -> Void)?
+    /// The row under the pointer.
+    let hover = RowHover()
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        hover.track(self)
+    }
+
+    /// AppKit may not ask for the tracking areas of a window that never came to the front.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { hover.track(self) }
+    }
+
+    override func didAdd(_ rowView: NSTableRowView, forRow row: Int) {
+        super.didAdd(rowView, forRow: row)
+        hover.rowsChanged()
+    }
 
     override func frameOfOutlineCell(atRow row: Int) -> NSRect { .zero }
 
@@ -807,7 +825,21 @@ extension SidebarController: NSMenuDelegate {
 /// Laid out from its own bounds: the cell starts at width 0 and grows to the column.
 /// The sidebar's selection, drawn like the file list's: the accent colour while the sidebar has the keyboard, grey when not.
 /// Its corners follow settings.json "cornerRadius" (the system's source list selection is always rounded).
-final class SidebarRowView: NSTableRowView {
+final class SidebarRowView: NSTableRowView, PointedRow {
+    let hoverTint = HoverTint()
+
+    override var isSelected: Bool { didSet { updateHover(animated: false) } }
+
+    override func layout() {
+        super.layout()
+        hoverTint.place(in: self)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        hoverTint.colour(in: self)
+    }
+
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
         (isEmphasized ? Theme.accentFill : Theme.selectionInactive).setFill()

@@ -253,6 +253,9 @@ struct AccessibilityAudit {
         // The top bar's search field: macOS picks its text colour and the glass behind it, and the drawn window leaves glass out
         // (on macOS 26 its white text was measured on nothing). Its name and keyboard are still checked.
         if NSStringFromClass(type(of: v)) == "NSSearchToolbarItemView" { return }
+        // The window's own red, yellow and green buttons carry the title "Button", which macOS never draws. In an active window
+        // it was measured on their colour (2.18:1). The window's title beside them is still checked.
+        if [.closeButton, .miniaturizeButton, .zoomButton].contains(where: { v.window?.standardWindowButton($0) === v }) { return }
         var inks: [(NSColor, String)] = []
         if let f = v as? NSTextField, f.isEnabled, !f.stringValue.isEmpty {
             inks = Self.inks(f.attributedStringValue, plain: f.textColor)

@@ -59,9 +59,18 @@ public enum UndoRecord: Sendable, Equatable {
             return .trashed(done)
         case .trashed(let pairs):
             var done: [String] = []
-            for p in pairs where !p.to.isEmpty {
-                try FileOps.moveItem(p.to, to: p.from)
-                done.append(p.from)
+            var failed: [Error] = []
+            // 1 item that can't come back (its name is taken, the Trash was emptied) doesn't leave the others there.
+            for p in pairs {
+                do {
+                    guard !p.to.isEmpty else { throw OperationError.failed((p.from as NSString).lastPathComponent, "Filee doesn't know where it is in the Trash") }
+                    try FileOps.moveItem(p.to, to: p.from)
+                    done.append(p.from)
+                } catch { failed.append(error) }
+            }
+            if let first = failed.first {
+                if pairs.count == 1 { throw first }
+                throw OperationError.failed("\(failed.count) of \(pairs.count) items", "not put back, the others were. \(first.localizedDescription)")
             }
             return .created(done)
         case .group(let records):

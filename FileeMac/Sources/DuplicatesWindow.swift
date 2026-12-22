@@ -30,7 +30,8 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         let controller = current ?? DuplicatesWindow()
         current = controller
         controller.browser = browser
-        controller.start(path)
+        // Copies on their way to the Trash finish first: a new search would drop the list they came from.
+        if controller.applying { NSSound.beep() } else { controller.start(DirectoryLister.normalised(path)) }
         // QA never takes the keyboard.
         if QAHarness.isRunning { controller.window?.orderFront(nil) } else { controller.showWindow(nil) }
     }
@@ -101,7 +102,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         table.dataSource = self
         table.delegate = self
         table.target = self
-        table.doubleAction = #selector(showFile)
+        table.doubleAction = #selector(showFile(_:))
         table.setAccessibilityLabel("Duplicate sets and copies")
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -190,8 +191,9 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     var buttonTitle: String { applyButton.title }
 
     @objc func stopSearch() {
-        if let token { token.cancel(); stop.isEnabled = false } else { close() }
+        if let token { token.cancel(); updateControls() } else if !applying { close() }
     }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !applying }
     @objc private func selectAllSets() { selection.tickAll(true); refreshSelection() }
     @objc private func selectNone() { selection.tickAll(false); refreshSelection() }
 
@@ -206,7 +208,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         none.isEnabled = all.isEnabled
         stop.title = isRunning ? "Stop" : "Close"
         stop.setAccessibilityLabel(stop.title)
-        stop.isEnabled = true
+        stop.isEnabled = token.map { !$0.isCancelled } ?? !applying
     }
 
     private func refreshSelection() { updateControls(); table.reloadData() }
@@ -220,14 +222,15 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     }
 
     @objc func apply() {
-        guard applyButton.isEnabled, let browser else { return }
+        // The window the search came from may be closed by now.
+        guard applyButton.isEnabled, let browser = browser ?? AppDelegate.shared.activeWindow else { return }
         applying = true
         let gen = generation
         updateControls()
         OperationCenter.shared.trashDuplicates(selection.sets, in: browser) { [weak self] paths in
             guard let self else { return }
             self.applying = false
-            guard self.generation == gen else { self.updateControls(); return }
+            guard self.generation == gen else { return self.updateControls() }
             self.selection.removeTrashed(paths)
             self.rebuild()
         }
@@ -315,6 +318,14 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         }
     }
 
+    /// The row a menu item was made for: the rows may have moved since the menu opened. Else the row double-clicked.
+    private final class MenuTarget: NSObject {
+        let file: DuplicateFile
+        init(_ file: DuplicateFile) { self.file = file }
+    }
+    private func target(_ sender: Any?) -> DuplicateFile? {
+        ((sender as? NSMenuItem)?.representedObject as? MenuTarget)?.file ?? clickedFile
+    }
     private var clicked: (set: Int, file: Int)? {
         let row = table.clickedRow
         guard rows.indices.contains(row), let file = rows[row].file else { return nil }
@@ -324,14 +335,17 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         guard let clicked else { return nil }
         return selection.sets[clicked.set].files[clicked.file]
     }
-    @objc private func showFile() {
-        guard let file = clickedFile, let browser = AppDelegate.shared.activeWindow ?? browser else { return }
+    @objc private func showFile(_ sender: Any?) {
+        guard let file = target(sender), let browser = AppDelegate.shared.activeWindow ?? browser else { return }
         browser.activePane.navigate(to: (file.path as NSString).deletingLastPathComponent, select: [file.path])
         if !QAHarness.isRunning { browser.window?.makeKeyAndOrderFront(nil) }
     }
-    @objc private func previewCopy() {
-        guard let file = clickedFile, let panel = QLPreviewPanel.shared() else { return }
+    @objc private func previewCopy(_ sender: Any?) {
+        guard let file = target(sender), let panel = QLPreviewPanel.shared() else { return }
         previewURL = URL(fileURLWithPath: file.path) as NSURL
+        // Already open for the browser behind: it asks this window for its item from now on.
+        window?.makeKey()
+        panel.updateController()
         panel.makeKeyAndOrderFront(nil)
         panel.reloadData()
     }
@@ -340,23 +354,25 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = nil; panel.delegate = nil }
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { previewURL == nil ? 0 : 1 }
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! { previewURL }
-    @objc private func keepCopy() {
-        guard let clicked, !applying else { return }
-        selection.keep(clicked.set, selection.sets[clicked.set].files[clicked.file].path)
-        refreshSet(clicked.set)
+    @objc private func keepCopy(_ sender: Any?) {
+        guard !applying, let path = target(sender)?.path,
+              let index = selection.sets.firstIndex(where: { $0.files.contains { $0.path == path } }) else { return }
+        selection.keep(index, path)
+        refreshSet(index)
     }
-    @objc private func copyPath() {
-        guard let file = clickedFile else { return }
+    @objc private func copyPath(_ sender: Any?) {
+        guard let file = target(sender) else { return }
         Clipboard.board.clearContents()
         Clipboard.board.setString(file.path, forType: .string)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard clicked != nil else { return }
-        for (title, action) in [("Show in Filee", #selector(showFile)), ("Quick Look", #selector(previewCopy)),
-                                 ("Keep This Copy", #selector(keepCopy)), ("Copy Path", #selector(copyPath))] {
+        guard let file = clickedFile else { return }
+        for (title, action) in [("Show in Filee", #selector(showFile(_:))), ("Quick Look", #selector(previewCopy(_:))),
+                                 ("Keep This Copy", #selector(keepCopy(_:))), ("Copy Path", #selector(copyPath(_:)))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
+            item.representedObject = MenuTarget(file)
             item.isEnabled = !applying || title != "Keep This Copy"
             menu.addItem(item)
         }
@@ -395,6 +411,7 @@ private final class DuplicateCell: NSTableCellView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        icon.setAccessibilityElement(false)
         name.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingMiddle
         date.setContentCompressionResistancePriority(.required, for: .horizontal)

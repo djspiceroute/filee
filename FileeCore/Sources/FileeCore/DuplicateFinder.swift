@@ -42,7 +42,9 @@ public struct DuplicateSet {
 
     private static func keeper(_ files: [DuplicateFile]) -> DuplicateFile? {
         files.min {
-            if $0.created != $1.created { return $0.created < $1.created }
+            // 0: a disk that keeps no creation date. Unknown isn't old.
+            let a = $0.created > 0 ? $0.created : .infinity, b = $1.created > 0 ? $1.created : .infinity
+            if a != b { return a < b }
             if $0.path.count != $1.path.count { return $0.path.count < $1.path.count }
             return $0.path < $1.path
         }
@@ -122,6 +124,10 @@ public enum DuplicateFinder {
     public static func find(_ root: String, showHidden: Bool, skip: (String) -> Bool = { _ in false },
                             cancelled: () -> Bool = { false }, progress: (Progress) -> Void = { _ in },
                             afterChunk: ((Int) -> Void)? = nil) -> Result {
+        // A file its cloud app evicts during the search must fail to open here, not download.
+        let policy = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+        setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+        defer { if policy >= 0 { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, policy) } }
         var result = Result(), state = Progress()
         var reported = ProcessInfo.processInfo.systemUptime
         func report(_ force: Bool = false) {
@@ -217,6 +223,20 @@ public enum DuplicateFinder {
         return result
     }
 
+    /// Fills `data`: a network disk may answer a read in parts.
+    private static func readFully(_ fd: Int32, _ data: inout Data, at offset: off_t) -> Bool {
+        data.withUnsafeMutableBytes { buffer in
+            var done = 0
+            while done < buffer.count {
+                let n = pread(fd, buffer.baseAddress! + done, buffer.count - done, offset + off_t(done))
+                if n < 0, errno == EINTR { continue }
+                guard n > 0 else { return false }
+                done += n
+            }
+            return true
+        }
+    }
+
     private static func quickHash(_ file: DuplicateFile) -> Data? {
         let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
@@ -224,15 +244,15 @@ public enum DuplicateFinder {
         var st = stat()
         guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG,
               st.st_flags & DirectoryLister.sfDataless == 0, Checksum.Stamp(st) == file.stamp else { return nil }
+        // The ends of many files are read once: they'd push useful pages out of the cache.
+        _ = fcntl(fd, F_NOCACHE, 1)
         let size = file.stamp.size, chunk = 64 * 1024
         let count = size <= 128 * 1024 ? Int(size) : chunk
         var data = Data(count: count)
-        let n = data.withUnsafeMutableBytes { pread(fd, $0.baseAddress, count, 0) }
-        guard n == count else { return nil }
+        guard readFully(fd, &data, at: 0) else { return nil }
         if size > 128 * 1024 {
             var tail = Data(count: chunk)
-            let n = tail.withUnsafeMutableBytes { pread(fd, $0.baseAddress, chunk, off_t(size - Int64(chunk))) }
-            guard n == chunk else { return nil }
+            guard readFully(fd, &tail, at: off_t(size - Int64(chunk))) else { return nil }
             data.append(tail)
         }
         guard fstat(fd, &st) == 0, Checksum.Stamp(st) == file.stamp else { return nil }

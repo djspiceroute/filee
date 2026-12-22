@@ -2035,6 +2035,10 @@ final class QAHarness {
                 if let n = step["ticked"] as? Int { ok = ok && d.selection.totals.files == n }
                 if let title = step["button"] as? String { ok = ok && d.buttonTitle == title }
                 if let text = step["statusContains"] as? String { ok = ok && d.statusText.contains(text) }
+                // A key pressed in the window: "stays" is whether the window keeps it from the menu bar.
+                if let keys = step["keys"] as? String, let window = d.window, let ev = self.keyEvent(keys, window: window) {
+                    ok = ok && window.performKeyEquivalent(with: ev) == (step["stays"] as? Bool ?? true)
+                }
                 if let name = step["shot"] as? String, let view = d.window?.contentView {
                     let appearance = d.window?.appearance
                     for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {

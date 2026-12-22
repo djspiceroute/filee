@@ -124,6 +124,8 @@ final class DuplicateFinderTests: XCTestCase {
         XCTAssertEqual(DuplicateSet([later, long]).kept, "/long")
         XCTAssertEqual(DuplicateSet([long, b]).kept, "/b")
         XCTAssertEqual(DuplicateSet([b, a]).kept, "/a")
+        st.st_birthtimespec = timespec(tv_sec: 0, tv_nsec: 0)
+        XCTAssertEqual(DuplicateSet([DuplicateFile("/0", st), later]).kept, "/a", "no creation date isn't the oldest")
     }
     func testSelectionNeverIncludesKeeperAndRemovesSmallSets() throws {
         var set = try pair()
@@ -143,6 +145,15 @@ final class DuplicateFinderTests: XCTestCase {
         XCTAssertEqual(selection.totals.files, 0)
         selection.removeTrashed([path("b")])
         XCTAssertTrue(selection.sets.isEmpty)
+    }
+    /// Undo of a big batch: 1 name taken again doesn't leave the rest in the Trash, and it says so.
+    func testUndoPutsBackTheRestWhenOneFails() throws {
+        try write("a", Data("new".utf8)); try write("trash/a"); try write("trash/b")
+        let record = UndoRecord.trashed([.init(path("a"), path("trash/a")), .init(path("b"), path("trash/b"))])
+        XCTAssertThrowsError(try record.revert()) { XCTAssertTrue($0.localizedDescription.contains("1 of 2"), $0.localizedDescription) }
+        XCTAssertTrue(fm.fileExists(atPath: path("b")))
+        XCTAssertEqual(try String(contentsOfFile: path("a"), encoding: .utf8), "new")
+        XCTAssertTrue(fm.fileExists(atPath: path("trash/a")))
     }
     func testKeeperChangedPreventsAllTrashing() throws {
         var set = try pair(); set.ticked = true

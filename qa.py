@@ -1226,14 +1226,17 @@ def navigation_suite(fx: dict) -> list:
     backup = base / "Backup"
     (backup / "Photos").mkdir(parents=True, exist_ok=True)
     clouds = base / "Clouds"
-    for d in ("Dropbox", "GoogleDrive-demo@example.com"):
+    old_copy = "iCloudDrive-iCloudDrive (8-2-26 5:34 PM)"
+    for d in ("Dropbox", "GoogleDrive-demo@example.com", "iCloud", old_copy):
         (clouds / d).mkdir(parents=True, exist_ok=True)
     backup, photos = str(backup), str(backup / "Photos")
     volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
                {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
     demo_clouds = [{"provider": "Dropbox", "account": "", "path": str(clouds / "Dropbox")},
-                   {"provider": "Google Drive", "account": "demo@example.com", "path": str(clouds / "GoogleDrive-demo@example.com")}]
-    sections = ["Favourites", "Locations", "Recent", "Tags", "Drop Stack"]
+                   {"provider": "Google Drive", "account": "demo@example.com", "path": str(clouds / "GoogleDrive-demo@example.com")},
+                   {"provider": "iCloud Drive", "account": "", "path": str(clouds / "iCloud")},
+                   {"provider": "Old iCloud", "account": "8-2-26 5:34 PM", "path": str(clouds / old_copy)}]
+    sections = ["Favourites", "Workspaces", "Locations", "Recent", "Tags", "Drop Stack"]
     on = {"driveBar": True, "pathFolderMenus": True, "sidebarLocations": True, "locationProviderIcons": False,
           "sidebarRecent": True, "sidebarTags": True}
     return [
@@ -1245,9 +1248,12 @@ def navigation_suite(fx: dict) -> list:
         {"op": "expect", "label": "memory under 125 MB with the drive bars and the new sidebar", "memoryBelowMB": 125},
 
         # Locations: the cloud folders, then the disks, then the Trash; Recent and Tags under them.
-        {"op": "expect", "label": "the sidebar: Favourites, Locations, Recent, Tags, Drop Stack", "sidebarSections": sections},
+        {"op": "expect", "label": "the sidebar: Favourites, Workspaces, Locations, Recent, Tags, Drop Stack", "sidebarSections": sections},
         {"op": "expect", "label": "Locations: the cloud folders, then the disks, then the Trash (no AirDrop)",
-         "sidebarRows": {"Locations": ["Dropbox", "Google Drive", "Macintosh HD", "Backup", "Trash"]}},
+         "sidebarRows": {"Locations": ["Dropbox", "Google Drive", "iCloud Drive", "Old iCloud", "Macintosh HD", "Backup", "Trash"]}},
+        {"op": "expect", "label": "an old iCloud Drive copy: named apart from the real one, its date in grey",
+         "cloudCell": {"name": "Old iCloud", "detail": "8-2-26 5:34 PM", "accent": True,
+                       "tooltipStarts": "Old iCloud (8-2-26 5:34 PM)"}},
         {"op": "expect", "label": "a cloud folder: 1 accent cloud, the account in grey, the full name on hover",
          "cloudCell": {"name": "Google Drive", "detail": "demo@example.com", "accent": True,
                        "tooltipStarts": "Google Drive (demo@example.com)"}},
@@ -1337,7 +1343,7 @@ def navigation_suite(fx: dict) -> list:
         {"op": "settingsSet", "key": "sidebarRecent", "value": False},
         {"op": "settingsSet", "key": "sidebarTags", "value": False},
         {"op": "expect", "label": "Settings > Navigation: Recent and Tags off",
-         "sidebarSections": ["Favourites", "Volumes", "Drop Stack"]},
+         "sidebarSections": ["Favourites", "Workspaces", "Volumes", "Drop Stack"]},
         {"op": "shots", "name": "nav-05-all-off"},
         {"op": "settingsShots", "pane": "navigation", "name": "nav-06-settings-off"},
         {"op": "settingsSet", "key": "sidebarLocations", "value": True},

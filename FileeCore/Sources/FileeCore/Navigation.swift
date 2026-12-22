@@ -24,7 +24,7 @@ public enum CloudLocation {
     /// Providers whose folder name packs words together ("GoogleDrive"), by that name, lowercased.
     static let providers: [String: String] = [
         "googledrive": "Google Drive", "onedrive": "OneDrive", "dropbox": "Dropbox", "box": "Box",
-        "pcloud": "pCloud", "pclouddrive": "pCloud Drive", "icloud": "iCloud Drive", "nextcloud": "Nextcloud",
+        "pcloud": "pCloud", "pclouddrive": "pCloud Drive", "icloud": "iCloud Drive", "iclouddrive": "iCloud Drive", "nextcloud": "Nextcloud",
         "synologydrive": "Synology Drive", "proton": "Proton Drive", "protondrive": "Proton Drive", "megadrive": "MEGA",
         "mega": "MEGA", "sync": "Sync", "egnyte": "Egnyte", "seafile": "Seafile", "owncloud": "ownCloud",
     ]
@@ -37,9 +37,19 @@ public enum CloudLocation {
         var account = dash.map { String(name[name.index(after: $0)...]) } ?? ""
         // "Box-Box": the account repeats the provider and says nothing.
         if account.caseInsensitiveCompare(head) == .orderedSame { account = "" }
+        if let date = oldCopyDate(head: head, account: account) { return ("Old iCloud", date) }
         account = account.replacingOccurrences(of: "-", with: " ")
         let provider = providers[head.lowercased()] ?? spaced(head)
         return (provider, account)
+    }
+
+    /// "iCloudDrive-iCloudDrive (8-2-26 5:34 PM)": a dated copy of iCloud Drive macOS left behind. It no longer syncs, but
+    /// can hold files, so it keeps a row, named apart from the real iCloud Drive. Its date as macOS wrote it, else nil.
+    static func oldCopyDate(head: String, account: String) -> String? {
+        let start = head + " ("
+        guard head.lowercased() == "iclouddrive", account.lowercased().hasPrefix(start.lowercased()), account.hasSuffix(")") else { return nil }
+        let date = String(account.dropFirst(start.count).dropLast())
+        return date.isEmpty ? nil : date
     }
 
     /// Locations' icon for a provider (icons.json): Google Drive, Dropbox, OneDrive and Proton Drive have their own mark in

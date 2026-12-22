@@ -26,6 +26,25 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(CloudLocation.Entry(path: "/x", provider: "Dropbox", account: "").title, "Dropbox")
     }
 
+    /// A dated copy of iCloud Drive that macOS left in CloudStorage: "iCloud", never "i Cloud", told apart from the real
+    /// one, its date as macOS wrote it (a narrow space before PM), and still listed, since it can hold files.
+    func testOldICloudDriveCopy() throws {
+        let name = "iCloudDrive-iCloudDrive (8-2-26 5:34\u{202F}PM)"
+        let old = CloudLocation.parse(folderName: name)
+        XCTAssertEqual(old.provider, "Old iCloud")
+        XCTAssertEqual(old.account, "8-2-26 5:34\u{202F}PM")
+        XCTAssertEqual(CloudLocation.symbol(provider: old.provider), "icloud")
+        XCTAssertEqual(CloudLocation.parse(folderName: "iCloudDrive").provider, "iCloud Drive")
+        XCTAssertEqual(CloudLocation.parse(folderName: "iCloudDrive-iCloudDrive").account, "")
+
+        let copy = ((root as NSString).appendingPathComponent("Library/CloudStorage") as NSString).appendingPathComponent(name)
+        try fm.createDirectory(atPath: copy, withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: CloudLocation.iCloudDrive(home: root), withIntermediateDirectories: true)
+        let list = CloudLocation.list(home: root)
+        XCTAssertEqual(list.map(\.provider), ["iCloud Drive", "Old iCloud"])
+        XCTAssertEqual(list.map(\.path), [CloudLocation.iCloudDrive(home: root), copy])
+    }
+
     func testCloudList() throws {
         let storage = (root as NSString).appendingPathComponent("Library/CloudStorage")
         for n in ["OneDrive-Personal", "GoogleDrive-b@x.com", "GoogleDrive-a@x.com", ".hidden"] {

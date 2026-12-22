@@ -6,6 +6,12 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-22
+
+- **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
+  in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
+  "Old iCloud" with its date, and stays listed: it can hold files.
+
 ## 2026-12-21
 
 - **Compare Panes** (View > Compare Panes, the top bar's Compare button, the

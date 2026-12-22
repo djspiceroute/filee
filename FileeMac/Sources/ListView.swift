@@ -282,6 +282,12 @@ final class SortHeaderCell: NSTableHeaderCell {
     /// True while AppKit draws the title in less room: its arrow would move with it.
     private var titleOnly = false
 
+    /// VoiceOver: macOS tells it the first sort's direction only, and nothing of the second sort.
+    override func accessibilityLabel() -> String? {
+        guard let mark else { return super.accessibilityLabel() }
+        return mark.rank == 1 ? "\(stringValue), sorted first" : "\(stringValue), sorted second, \(mark.ascending ? "ascending" : "descending")"
+    }
+
     override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
         guard let mark else { return super.drawInterior(withFrame: cellFrame, in: controlView) }
         // AppKit ends the first column's title before its arrow, but only in a heading of 46 pt or more. All other

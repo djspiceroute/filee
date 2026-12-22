@@ -240,9 +240,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let (actions, aerr) = config.loadActions()
         ActionRunner.shared.load(actions)
         guard !initial else { return }
+        refreshMenuKeys()
+        if KeyboardShortcutsWindowController.created {
+            KeyboardShortcutsWindowController.shared.refreshIfVisible()
+        }
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
         if changed { applySettingsRefresh() }
+    }
+
+    /// Reloads `keybindings.json`, updates menu key equivalents, and refreshes an open Keyboard Shortcuts window.
+    func reloadKeybindings() {
+        Keymap.shared.load(config.keybindingsURL)
+        refreshMenuKeys()
+        if KeyboardShortcutsWindowController.created {
+            KeyboardShortcutsWindowController.shared.refreshIfVisible()
+        }
     }
 
     /// Refreshes every open window after a settings change — from the file watcher (above) or from a
@@ -287,7 +300,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The credits under the version in About Filee: the icon set's licence (MIT asks for the notice to travel with it).
     static let aboutCredits: NSAttributedString = {
         let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
-            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt."
+            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt.\n"
+            + "Shortcut recorder and clash handling: adapted from Strata Files, MIT licence, © 2026 Cristian Pufu.\n"
+            + "The licence ships inside the app: Contents/Resources/Licenses/Strata-MIT.txt."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),
@@ -690,7 +705,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sep(),
             cmd("Settings…", "openSettings"),
             cmd("Edit settings.json…", "editSettingsFile"),
-            cmd("Keyboard Shortcuts…", "openKeybindings"),
+            cmd("Keyboard Shortcuts…", "keyboardShortcuts"),
             cmd("Custom Actions…", "openActions"),
             sep(),
             // ⌘H goes to the home folder (key map).
@@ -802,7 +817,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let wTop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
         wTop.submenu = windowMenu
         main.addItem(wTop)
+        let helpMenu = NSMenu(title: "Help")
+        helpMenu.addItem(cmd("Keyboard Shortcuts…", "keyboardShortcuts"))
+        let hTop = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        hTop.submenu = helpMenu
+        main.addItem(hTop)
         NSApp.windowsMenu = windowMenu
+        NSApp.helpMenu = helpMenu
         NSApp.mainMenu = main
         WorkspacesMenu.shared.refresh()
         // Text only in the menu bar (macOS 27 rule, roadmap item 6); submenus added later follow MenuImages' observer.
@@ -864,9 +885,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
+    /// Updates every command item's key equivalent across the menu bar and all submenus.
+    func refreshMenuKeys() {
+        guard let main = NSApp.mainMenu else { return }
+        func update(_ menu: NSMenu) {
+            for it in menu.items {
+                if let sub = it.submenu { update(sub) }
+                guard it.action == #selector(menuCommand(_:)),
+                      let info = it.representedObject as? [String], let id = info.first else { continue }
+                let args = info.count > 1 ? info[1] : nil
+                if let b = Keymap.shared.binding(for: id, args: args) {
+                    Self.showKey(b, on: it)
+                } else {
+                    it.keyEquivalent = ""
+                    it.keyEquivalentModifierMask = []
+                }
+            }
+        }
+        update(main)
+    }
+
     /// Shows a binding's key on a menu item (1-chord bindings only).
     static func showKey(_ b: KeyBinding, on it: NSMenuItem) {
-        guard b.chords.count == 1, let key = keyEquivalent(b.chords[0].key) else { return }
+        guard b.chords.count == 1, let key = keyEquivalent(b.chords[0].key) else {
+            it.keyEquivalent = ""
+            it.keyEquivalentModifierMask = []
+            return
+        }
         let c = b.chords[0]
         it.keyEquivalent = key
         var mods: NSEvent.ModifierFlags = []
@@ -881,18 +926,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch key {
         case "enter": return "\r"
         case "backspace": return "\u{8}"
+        case "delete": return String(Character(UnicodeScalar(NSDeleteFunctionKey)!))
         case "up": return String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
         case "down": return String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        case "left": return String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        case "right": return String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+        case "home": return String(Character(UnicodeScalar(NSHomeFunctionKey)!))
+        case "end": return String(Character(UnicodeScalar(NSEndFunctionKey)!))
+        case "pageup": return String(Character(UnicodeScalar(NSPageUpFunctionKey)!))
+        case "pagedown": return String(Character(UnicodeScalar(NSPageDownFunctionKey)!))
         case "tab", "space", "escape": return nil
         case "f1": return String(Character(UnicodeScalar(NSF1FunctionKey)!))
+        case "f2": return String(Character(UnicodeScalar(NSF2FunctionKey)!))
+        case "f3": return String(Character(UnicodeScalar(NSF3FunctionKey)!))
+        case "f4": return String(Character(UnicodeScalar(NSF4FunctionKey)!))
         case "f5": return String(Character(UnicodeScalar(NSF5FunctionKey)!))
         case "f6": return String(Character(UnicodeScalar(NSF6FunctionKey)!))
+        case "f7": return String(Character(UnicodeScalar(NSF7FunctionKey)!))
+        case "f8": return String(Character(UnicodeScalar(NSF8FunctionKey)!))
+        case "f9": return String(Character(UnicodeScalar(NSF9FunctionKey)!))
+        case "f10": return String(Character(UnicodeScalar(NSF10FunctionKey)!))
+        case "f11": return String(Character(UnicodeScalar(NSF11FunctionKey)!))
+        case "f12": return String(Character(UnicodeScalar(NSF12FunctionKey)!))
+        case "f13": return String(Character(UnicodeScalar(NSF13FunctionKey)!))
+        case "f14": return String(Character(UnicodeScalar(NSF14FunctionKey)!))
+        case "f15": return String(Character(UnicodeScalar(NSF15FunctionKey)!))
         default: return key.count == 1 ? key : nil
         }
     }
 
     /// While text is edited (path field, rename), menu keys must not act on files: ⌘⌫ deletes text there.
-    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "openKeybindings", "openActions", "newWindow", "switchPane"]
+    static let commandsWhileEditing: Set<String> = ["palette", "editPath", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "newWindow", "switchPane"]
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(menuUndo(_:)) || item.action == #selector(menuRedo(_:)) {

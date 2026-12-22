@@ -2513,6 +2513,148 @@ final class QAHarness {
                 done()
             }
 
+        case "shortcutsOpen":
+            KeyboardShortcutsWindowController.shared.show()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: KeyboardShortcutsWindowController.shared.qaIsVisible)
+                done()
+            }
+
+        case "shortcutsClose":
+            KeyboardShortcutsWindowController.shared.close()
+            record(step, ok: !KeyboardShortcutsWindowController.shared.qaIsVisible)
+            done()
+
+        case "shortcutsList":
+            let ks = KeyboardShortcutsWindowController.shared
+            if let text = step["text"] as? String { ks.qaSearch(text) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                var ok = true
+                if let vis = step["visible"] as? Bool { ok = ok && ks.qaIsVisible == vis }
+                let count = ks.qaRowCount
+                if let n = step["count"] as? Int { ok = ok && count == n }
+                if let n = step["countAtLeast"] as? Int { ok = ok && count >= n }
+                let first = ks.qaFirstRowTitle ?? ""
+                if let f = step["first"] as? String { ok = ok && first == f }
+                var keys: [String] = []
+                if let id = step["id"] as? String {
+                    keys = ks.qaKeys(id: id, args: step["args"] as? String)
+                    if let want = step["keys"] as? [String] { ok = ok && keys == want }
+                }
+                if let s = step["statusContains"] as? String { ok = ok && ks.qaStatus.contains(s) }
+                if let u = step["canUndo"] as? Bool { ok = ok && ks.qaCanUndo == u }
+                var menuKeyGot = ""
+                if let path = step["menuPath"] as? [String], let wantKey = step["menuKey"] as? String {
+                    var parent = NSApp.mainMenu
+                    var found: NSMenuItem?
+                    for (i, title) in path.enumerated() {
+                        guard let m = parent else { found = nil; break }
+                        m.update()
+                        let last = i == path.count - 1
+                        found = m.items.first { last ? $0.title.hasPrefix(title) : $0.title == title }
+                        if !last { parent = found?.submenu }
+                    }
+                    menuKeyGot = found.map(self.shortcut) ?? ""
+                    ok = ok && menuKeyGot == wantKey
+                }
+                if let name = step["screenshot"] as? String {
+                    self.screenshot(name, of: ks.qaWindow?.contentView, background: .windowBackgroundColor)
+                }
+                self.record(step, ok: ok, ["visible": ks.qaIsVisible, "count": count, "first": first,
+                                           "keys": keys, "status": ks.qaStatus, "canUndo": ks.qaCanUndo,
+                                           "menuKey": menuKeyGot])
+                done()
+            }
+
+        case "shortcutsRecord":
+            let ks = KeyboardShortcutsWindowController.shared
+            var started = true
+            if let id = step["id"] as? String {
+                started = ks.qaStartRecording(id: id, args: step["args"] as? String, index: step["index"] as? Int)
+            }
+            if let spec = step["keys"] as? String, let win = ks.qaWindow, let ev = keyEvent(spec, window: win) {
+                ks.qaSendKey(ev)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                var ok = started
+                if let rec = step["recording"] as? Bool { ok = ok && ks.isRecording == rec }
+                if let s = step["statusContains"] as? String { ok = ok && ks.qaStatus.contains(s) }
+                if let c = step["clash"] as? Bool { ok = ok && (ks.qaClashMessage != nil) == c }
+                if let cs = step["clashContains"] as? String { ok = ok && (ks.qaClashMessage ?? "").contains(cs) }
+                var keys: [String] = []
+                if let id = step["id"] as? String {
+                    keys = ks.qaKeys(id: id, args: step["args"] as? String)
+                    if let want = step["keys"] as? [String] { ok = ok && keys == want }
+                }
+                if let name = step["screenshot"] as? String {
+                    self.screenshot(name, of: ks.qaWindow?.contentView, background: .windowBackgroundColor)
+                }
+                self.record(step, ok: ok, ["recording": ks.isRecording, "status": ks.qaStatus,
+                                           "clash": ks.qaClashMessage ?? "", "keys": keys])
+                done()
+            }
+
+        case "shortcutsClash":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaAnswerClash(useHere: step["useHere"] as? Bool ?? false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsRemove":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaRemove(id: step["id"] as? String ?? "", args: step["args"] as? String, index: step["index"] as? Int ?? 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsReset":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaReset(id: step["id"] as? String ?? "", args: step["args"] as? String)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsUndo":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaUndo()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsRestore":
+            let ks = KeyboardShortcutsWindowController.shared
+            let ok = ks.qaRestoreDefaults(confirm: step["confirm"] as? Bool ?? true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.record(step, ok: ok, ["status": ks.qaStatus, "canUndo": ks.qaCanUndo])
+                done()
+            }
+
+        case "shortcutsFile":
+            let url = AppDelegate.shared.config.keybindingsURL.resolvingSymlinksInPath()
+            if let write = step["write"] as? String {
+                AppDelegate.shared.config.write(write, to: url)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                    var ok = true
+                    if let want = step["contains"] as? [String] { ok = ok && want.allSatisfy { text.contains($0) } }
+                    if let avoid = step["lacks"] as? [String] { ok = ok && !avoid.contains { text.contains($0) } }
+                    self.record(step, ok: ok, ["text": text])
+                    done()
+                }
+            } else {
+                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                var ok = true
+                if let want = step["contains"] as? [String] { ok = ok && want.allSatisfy { text.contains($0) } }
+                if let avoid = step["lacks"] as? [String] { ok = ok && !avoid.contains { text.contains($0) } }
+                record(step, ok: ok, ["text": text])
+                done()
+            }
+
         default:
             record(step, ok: false, ["error": "unknown op"])
             done()

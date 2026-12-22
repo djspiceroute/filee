@@ -236,7 +236,7 @@ The 2 panes' folders side by side, by name, presence, size and date. Metadata on
 - **History**: Back and Forward return to the selection the folder had. Mouse buttons 4 and 5 and a swipe go back and forward in the pane under the mouse.
 - **Typing filters** (decision 17): a letter or digit starts a fuzzy filter on the current folder. Esc clears it. ↑↓ move in the filtered list. Enter opens. A bar at the top of the list shows the typed text in large bold type with a blinking accent caret, the match count and the keys (Esc, ⌫). Spaces show as `·`.
 - Copy (⌘D) and Paste (⌘F) come from Nic's global App Shortcuts, which act on the **Edit > Copy** and **Edit > Paste** menu items. Filee keeps those 2 menu titles and binds nothing else to ⌘D or ⌘F. Hammerspoon's `editKeysTap` presses the same menu items.
-- `~/.filee/keybindings.json` applies on top of the defaults, in VS Code's format. `"-command"` removes a default key.
+- `~/.filee/keybindings.json` applies on top of the defaults, in VS Code's format. `"-command"` removes a default key. **Help > Keyboard Shortcuts…** (`⌘/`, also in **Filee** and **Settings > Features**) opens a searchable window to view, record, remove, reset, and restore shortcuts; it edits `keybindings.json` in place while keeping comments and formatting byte for byte, asks before replacing a clashing key, refuses reserved keys (`⌘D`, `⌘F`, fixed menu keys, macOS shortcuts) and `⌘J`-sequence prefixes, offers Undo, and refreshes live when `keybindings.json`, `settings.json`, or `actions.json` changes on disk. Menu bar shortcuts refresh after every reload.
 - Folder jumps use the ⌘J prefix: `⌘J K`, `⌘J A`. A plain `g` prefix can't work, because letters start the filter.
 
 ### 4.2 Default keymap

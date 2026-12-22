@@ -171,7 +171,8 @@ enum CommandCatalog {
         .init(id: "cancelOperation", title: "Cancel Running Operation", key: nil, args: nil),
         .init(id: "openSettings", title: "Settings…", key: "cmd+,", args: nil),
         .init(id: "editSettingsFile", title: "Edit settings.json…", key: nil, args: nil),
-        .init(id: "openKeybindings", title: "Open Keyboard Shortcuts (keybindings.json)", key: nil, args: nil),
+        .init(id: "keyboardShortcuts", title: "Keyboard Shortcuts…", key: "cmd+/", args: nil),
+        .init(id: "openKeybindings", title: "Edit Keyboard Shortcuts File (keybindings.json)", key: nil, args: nil),
         .init(id: "openActions", title: "Open Custom Actions (actions.json)", key: nil, args: nil),
         .init(id: "showMemory", title: "Show Memory Use", key: nil, args: nil),
         .init(id: "newWindow", title: "New Window", key: "cmd+n", args: nil),
@@ -194,6 +195,52 @@ enum CommandCatalog {
 
     static func title(_ id: String, args: String?) -> String {
         all.first { $0.id == id && $0.args == args }?.title ?? all.first { $0.id == id }?.title ?? id
+    }
+
+    static let groupOrder = [
+        "Navigation", "View", "Tabs", "Files", "Selection", "Drop Stack", "Transfers", "App", "Other",
+        "Set in settings.json and actions.json",
+    ]
+
+    /// The section heading a command appears under in the Keyboard Shortcuts window.
+    static func group(of id: String) -> String {
+        switch id {
+        case "open", "openWith", "up", "selectLast", "back", "forward", "switchPane", "editPath",
+             "palette", "searchDisk", "searchHere", "showInFolder", "go", "toggleFavourite",
+             "focusFavourites", "focusVolumes", "syncPanes", "parentInOtherPane", "openInNewTab",
+             "openInOtherPane", "swapPanes", "sendToDialog", "connectServer", "expandAll",
+             "collapseAll", "revealInFinder", "terminalHere":
+            return "Navigation"
+        case "singlePane", "dualPane", "toggleDualPane", "equalPanes", "viewThumbnails",
+             "viewColumns", "viewList", "viewSizes", "toggleSidebar", "toggleToolbar",
+             "toggleToolbarLabels", "customizeToolbar", "togglePreview", "togglePreviewTechnical",
+             "togglePathBar", "sort", "sortReset", "sortUseAsDefault", "groupBy",
+             "collapseGroups", "expandGroups", "typeFilter", "toggleTheme", "systemTheme",
+             "toggleHidden", "reload", "focusFilter", "toggleFilter", "zoomIn", "zoomOut",
+             "zoomReset", "quickLook", "info", "folderSizes", "comparePanes",
+             "compareSelectDifferences", "compareDifferencesOnly", "saveWorkspace",
+             "updateWorkspace", "manageWorkspaces":
+            return "View"
+        case "newTab", "closeTab", "nextTab", "previousTab":
+            return "Tabs"
+        case "copy", "copyToOther", "moveToOther", "rename", "batchRename", "prefixToday",
+             "slugifyNames", "newFolder", "newFolderWithSelection", "newFile", "duplicate",
+             "trash", "emptyTrash", "deleteNow", "share", "cloudDownload", "cloudRemoveDownload",
+             "undo", "redo", "eject", "compress", "extract", "copyPath", "copyTildePath",
+             "copyName", "copyMarkdownLink", "makeSymlink":
+            return "Files"
+        case "selectAll", "selectPattern", "invertSelection":
+            return "Selection"
+        case "stackAdd", "stackCopyHere", "stackMoveHere", "stackClear":
+            return "Drop Stack"
+        case "toggleTransfers", "transferHistory", "pauseAllTransfers", "resumeAllTransfers":
+            return "Transfers"
+        case "cancelCut", "cancelOperation", "openSettings", "editSettingsFile",
+             "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow":
+            return "App"
+        default:
+            return "Other"
+        }
     }
 
     static var defaultBindings: [KeyBinding] {
@@ -251,6 +298,7 @@ final class Keymap {
         let defaults = CommandCatalog.defaultBindings
         guard let data = try? Data(contentsOf: url) else {
             bindings = defaults
+            errors = []
             return
         }
         let parsed = KeybindingParser.parse(data, defaults: defaults)
@@ -304,17 +352,23 @@ final class Keymap {
                         alt: flags.contains(.option), ctrl: flags.contains(.control))
     }
 
+    /// Normalises shifted punctuation so recorded shortcuts match what `Keymap.handle` sees.
+    static func normalise(_ chord: KeyChord) -> KeyChord {
+        var c = chord
+        if c.shift, c.key == "}" { c.key = "]" }
+        if c.shift, c.key == "{" { c.key = "[" }
+        if c.shift, c.key == "+" { c.key = "=" }
+        return c
+    }
+
     /// True when the key press ran a command or started a chord.
     func handle(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown,
               let window = NSApp.keyWindow ?? Self.qaWindow,
               let wc = window.windowController as? BrowserWindowController,
               window.attachedSheet == nil,
-              var chord = Self.chord(from: event) else { return false }
-        // Shifted symbols: "shift+cmd+]" arrives as "}" on some layouts.
-        if chord.shift, chord.key == "}" { chord.key = "]" }
-        if chord.shift, chord.key == "{" { chord.key = "[" }
-        if chord.shift, chord.key == "+" { chord.key = "=" }
+              let raw = Self.chord(from: event) else { return false }
+        let chord = Self.normalise(raw)
 
         let editingText = window.firstResponder is NSTextView
         // In the sidebar, plain keys move, fold and open there (SidebarOutline): ↩ must not open the pane's selection.

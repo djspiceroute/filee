@@ -506,8 +506,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 initial: Theme.settings.terminalApp,
                 store: { self.terminalAppField = $0 },
                 action: #selector(changeTerminalApp(_:)), choose: .app),
-            buttonRow(titles: ["Edit keybindings.json…", "Edit actions.json…"],
-                      actions: [#selector(editKeybindings(_:)), #selector(editActions(_:))]),
+            buttonRow(titles: ["Keyboard Shortcuts…", "Edit keybindings.json…", "Edit actions.json…"],
+                      actions: [#selector(openKeyboardShortcuts(_:)), #selector(editKeybindings(_:)), #selector(editActions(_:))]),
             labeledPicker(
                 title: "Default conflict policy:",
                 options: [(nil, "Always Ask"), (.keepBoth, "Keep Both"), (.replace, "Replace"), (.skip, "Skip"),
@@ -1450,6 +1450,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func changeTerminalApp(_ sender: NSTextField) {
         AppDelegate.shared.updateSettings { $0.terminalApp = sender.stringValue }
+    }
+
+    @objc private func openKeyboardShortcuts(_ sender: NSButton) {
+        KeyboardShortcutsWindowController.shared.show()
     }
 
     @objc private func editKeybindings(_ sender: NSButton) {

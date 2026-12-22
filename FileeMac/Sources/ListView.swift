@@ -237,6 +237,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         super.init()
         outline.fileDelegate = delegate
         outline.dataSource = self
+        outline.setAccessibilityLabel("Files")
         outline.delegate = self
         outline.headerView = NSTableHeaderView()
         outline.allowsMultipleSelection = true
@@ -639,7 +640,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         if item is PlaceholderRow { return PlaceholderRowView() }
         let rv = FileRowView()
         rv.activePane = outline.activePane
-        rv.path = (item as? ListNode)?.item.path
+        if let it = (item as? ListNode)?.item {
+            rv.path = it.path
+            rv.words = { [weak self] in
+                RowWords.of(it, size: self?.model?.size(of: it) ?? -1, owner: CompareMarks.owner(of: self?.delegate),
+                            search: self?.model?.isSearch == true)
+            }
+        }
         return rv
     }
 
@@ -673,9 +680,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.name.isEditable = false
             cell.name.delegate = self
             cell.icon.image = Icons.icon(for: it)
-            cell.icon.alphaValue = it.isHidden ? 0.5 : 1
-            // Cut, waiting for a paste: the whole name fades (Windows Explorer).
-            cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
+            // Cut, waiting for a paste: the name fades, its icon more (Windows Explorer).
+            let cut = CutState.contains(it.path)
+            cell.icon.alphaValue = it.isHidden || cut ? 0.5 : 1
+            cell.alphaValue = cut ? Theme.fade : 1
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
             cell.showCloud(CloudStatusCache.shared.badge(for: it))
             cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
@@ -787,11 +795,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             case .name:
                 let iconSpace = NameCellView.iconX + min(18, (Theme.listSize * 1.3).rounded()) + NameCellView.iconGap + 10
                 // Measure the longest names only: the 150 longest by character count.
+                let owner = CompareMarks.owner(of: delegate)
+                let cloud = CloudStatusCache.shared.showsBadges(in: model.path) ? 1 : 0
                 let candidates = rows.map { ($0, $0.0.name.utf16.count + $0.1 * 3) }.sorted { $0.1 > $1.1 }.prefix(150)
                 for ((it, level), _) in candidates {
-                    // A Git tag (SPEC 3.9) needs its own room after the name.
-                    let tag = GitCenter.shared.mark(for: it) == nil ? 0 : NameCellView.cloudSize + Theme.Space.s
-                    w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16 + tag)
+                    // A cloud badge, a compare mark and a Git tag each need their own room after the name.
+                    let badges = cloud + (CompareMarks.hasBadge(it.path, owner: owner) ? 1 : 0) + (GitCenter.shared.mark(for: it) == nil ? 0 : 1)
+                    w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16
+                        + NameCellView.badgeRoom(badges))
                 }
             case .kind:
                 var kinds = Set<String>()
@@ -1068,6 +1079,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     /// Cloud statuses read in the background: the name cells of those rows on screen draw their badge again.
     @objc private func cloudChanged(_ n: Notification) {
         guard editingNode == nil, let paths = n.userInfo?["paths"] as? Set<String> else { return }
+        // A compare mark takes room after its name: the column grows for it.
+        if n.name == CompareMarks.changed { autosize() }
         let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
         let visible = outline.rows(in: outline.visibleRect)
         guard col >= 0, visible.length > 0 else { return }
@@ -1156,6 +1169,7 @@ final class GroupHeaderView: NSTableCellView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         chevron.imageScaling = .scaleProportionallyDown
+        chevron.skippedByVoiceOver()
         title.lineBreakMode = .byTruncatingTail
         count.lineBreakMode = .byClipping
         for v in [chevron, title, count] as [NSView] { addSubview(v) }

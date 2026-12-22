@@ -321,6 +321,7 @@ def details_suite(fx: dict) -> list:
         {"op": "fileIs", "path": report, "mode": "755", "label": "x is set where it can be read"},
         *undo("x", mode="644"),
         {"op": "shots", "name": "details-07-filled"},
+        *audited("the changeable rows", names=["Tags", "Comment", "Opens with", "Permissions"]),
 
         # What can't change says so by not looking like a button.
         *pick("link.txt"),
@@ -480,6 +481,119 @@ def design_suite(fx: dict) -> list:
     return steps
 
 
+def a11y_suite(fx: dict) -> list:
+    """Accessibility (SPEC 3.11, issue #77): in each view, sheet and panel, light and dark, every control has a name, every
+    row says name, kind, size and date, every button takes the keyboard and shows its focus ring, and all text reads at
+    4.5:1. The audit walks what VoiceOver reads, in the app itself; it can't hear VoiceOver. Pictures: a11y-<n>-<theme>.png."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    CL, CR, pics = fx.get("CL", A), fx.get("CR", B), fx["pics"]
+    locked = Path(A).parent / "a11y locked.bin"
+    if not locked.exists():
+        locked.write_bytes(b"0" * 1000)
+        locked.chmod(0)
+
+    def both(n: str, what: str, target: str = "", **more) -> list:
+        """The audit and a picture in each theme. "target" is what is drawn: the window without it."""
+        shot = {"target": target} if target else {}
+        return [s for theme in ("dark", "light") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "a11y", "label": f"{what}, {theme}", **more},
+            {"op": "screenshot", "name": f"a11y-{n}-{theme}", **shot})]
+
+    steps = [
+        # Made-up drives and accounts: the pictures show no real ones.
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
+                                          {"name": "Backup", "free": "1.2 TB"}]},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        *both("01-list", "the list, 2 panes", atLeast={"file rows": 8, "buttons": 8, "texts": 30},
+              names=["Files", "Sidebar"]),
+        {"op": "command", "id": "viewColumns"},
+        *both("02-columns", "columns", atLeast={"file rows": 8}),
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 500},
+        *both("03-thumbnails", "thumbnails", atLeast={"tiles": 4}),
+        {"op": "command", "id": "viewSizes"},
+        {"op": "waitSizeWalk"},
+        *both("04-sizes", "the Size Browser", atLeast={"file rows": 4}, names=["Files by size"]),
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "wait", "ms": 500},
+        *both("05-preview", "the preview"),
+        {"op": "command", "id": "togglePreview"},
+
+        # Compare: names with room show whole beside their mark, in the list and in columns.
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "namesWhole", "label": "Compare, list: every name shows whole"},
+        *both("06-compare", "Compare Panes", atLeast={"file rows": 8}),
+        {"op": "command", "id": "viewColumns"},
+        {"op": "namesWhole", "label": "Compare, columns: every name shows whole"},
+        *both("07-compare-columns", "Compare Panes in columns"),
+        {"op": "command", "id": "viewList"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # Filter, no match, search results.
+        {"op": "type", "text": "alp"},
+        *both("08-filter", "a filtered list"),
+        # macOS's own picture too: the open search field in the top bar (an empty circle in QA's drawings once).
+        {"op": "windowShot", "name": "a11y-08-filter-window"},
+        {"op": "type", "text": "zzz"},
+        *both("09-no-match", "no match: a message with its button", names=["Clear Filter"]),
+        {"op": "key", "keys": "esc"},
+        {"op": "search", "text": "png", "base": A},
+        *both("10-search", "search results", atLeast={"file rows": 2}),
+        {"op": "navigate", "pane": 0, "path": A},
+
+        # Palette, sheets and panels.
+        {"op": "paletteOpen", "text": "copy"},
+        *both("11-palette", "the command palette", names=["Command or folder", "Results"], target="palette"),
+        {"op": "paletteResign"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "command", "id": "info"},
+        {"op": "wait", "ms": 400},
+        *both("12-info", "Get Info", target="info"),
+        {"op": "infoClose"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "command", "id": "batchRename"},
+        {"op": "wait", "ms": 500},
+        *both("13-rename", "Batch Rename", target="sheet"),
+        {"op": "renameCancel"},
+        {"op": "wait", "ms": 400},
+        {"op": "selectPattern", "text": "*.png"},
+        *both("14-pattern", "Select by Pattern", target="sheet"),
+        {"op": "selectPattern", "cancel": True},
+        {"op": "clash", "source": A + "/alpha.txt", "target": A + "/beta.md", "remaining": 2, "label": "a clash sheet"},
+        *both("15-clash", "the name-clash sheet", target="sheet"),
+        {"op": "clash", "press": "Skip"},
+        {"op": "wait", "ms": 400},
+
+        # Transfers: one running, one failed (an icon and words, not only red).
+        {"op": "startTransfer", "mode": "copy", "paths": [str(locked)], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "queue", "label": "a failed copy says so in words", "looks": ["failed"], "actions": ["Retry"]},
+        *both("16-failed", "a failed copy", names=["Retry"]),
+
+        # Drawn buttons answer VoiceOver's press, where they are drawn.
+        {"op": "navigate", "pane": 0, "path": A + "/sub"},
+        {"op": "axPress", "pane": 0, "in": "path", "name": Path(A).name, "label": "VoiceOver's press on a folder in the path"},
+        {"op": "expect", "label": "opens it", "path": A},
+
+        # The keyboard on a top bar button: Space presses it, Esc goes back to the files.
+        {"op": "keyFocus", "focus": "viewList", "keys": ["esc"], "inFiles": True, "label": "Esc in the top bar goes back to the files"},
+    ]
+    for pane in ("general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare", "navigation",
+                 "cloud", "search", "icons", "colours", "features", "actions", "finder"):
+        steps += [{"op": "settingsShow", "pane": pane}, *both(f"settings-{pane}", f"Settings > {pane}", target="settings", wait=700)]
+    return steps
+
+
 def tabs_suite(fx: dict) -> list:
     """A tab's × has its own room: at every zoom level the name ends before it, measured on the drawn tabs with the × showing
     on all of them, few tabs (whole names) and many (names cut with "…")."""
@@ -566,6 +680,12 @@ def build_pathbar_fixtures(root: Path) -> str:
     return git("rev-parse", "HEAD")
 
 
+def audited(what: str, **more) -> list:
+    """The accessibility check (see a11y_suite) on what shows now, in dark, then light: for the views other suites open."""
+    return [s for theme in ("dark", "light") for s in (
+        {"op": "theme", "theme": theme, "quiet": True}, {"op": "a11y", "label": f"accessible: {what}, {theme}", **more})]
+
+
 def pathbar_suite(fx: dict) -> list:
     """The path row (SPEC 3.9, 4.4): folders suggested while a path is typed, with the mouse and the keyboard; the Git branch
     and the tags on changed files, and their switch; the current folder's name whole in a narrow pane and at the largest zoom."""
@@ -594,6 +714,8 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "pathKey", "key": "down"},
         {"op": "expect", "label": "↓ ↓ chooses the 2nd folder", "suggestionChosen": "Albatross", "pathEditing": True},
         {"op": "shots", "name": "pathbar-01-suggestions"},
+        *audited("the suggested folders", names=["Folder suggestions"], atLeast={"suggestions": 3}),
+        {"op": "expect", "label": "the check leaves the list and the choice alone", "suggestionChosen": "Albatross", "pathEditing": True},
         {"op": "pathKey", "key": "up"},
         {"op": "pathKey", "key": "up"},
         {"op": "expect", "label": "↑ past the top: nothing chosen", "suggestionChosen": "", "suggestionsShown": True},
@@ -638,6 +760,7 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": repo},
         {"op": "gitExpect", "label": "the branch, and a tag on each changed file", "gitBranch": "feature/path-bar", "gitMarks": marks,
          "pathNameWhole": True, "taggedNamesWhole": True},
+        *audited("the branch and the Git tags", names=["Git branch feature/path-bar"]),
         {"op": "gitExpect", "label": "the tooltip counts the changes", "gitTip": "4 changed · 2 new"},
         {"op": "gitExpect", "label": "and what is left to push", "gitTip": "1 commit to push"},
         {"op": "touch", "path": repo + "/.git/refs/remotes/origin/feature/path-bar", "text": last_commit + "\n"},
@@ -838,6 +961,7 @@ def ux_suite(fx: dict) -> list:
          "barOn": {"toggleFilter": True}},
         {"op": "type", "text": "alp"},
         {"op": "expect", "label": "typing after the Filter button filters", "query": "alp", "visible": 1},
+        {"op": "windowShot", "name": "ux-03-filter-window"},
         shots("ux-03-filter"),
         {"op": "bar", "id": "toggleFilter"},
         {"op": "expect", "label": "a 2nd click on Filter clears it", "query": "", "filterShows": "", "barOn": {"toggleFilter": False}},
@@ -3550,6 +3674,7 @@ def suites(fx: dict) -> dict:
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
         "design": design_suite(fx),
+        "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
         "pathbar": pathbar_suite(fx),
@@ -3943,6 +4068,7 @@ def slow_suite(fx: dict) -> list:
             {"op": "wait", "ms": 1600},
             {"op": "expect", "label": f"{view}: files that have arrived, then grey ones", "view": view, "loading": "slow", "hasPlaceholders": True,
              "countContains": ["Loading…", "so far"], "messageActions": []},
+            {"op": "a11y", "wait": 0, "label": f"{view}: accessible with grey rows"},
             {"op": "command", "id": "selectAll"},
             {"op": "shots", "name": name},
             {"op": "waitLoaded", "label": f"{view}: the grey ones go when it's done"},
@@ -3996,6 +4122,7 @@ def slow_suite(fx: dict) -> list:
         {"op": "expect", "label": "the preview is off, with a button; the details don't open the image", "previewOff": True, "previewShows": "",
          "previewContains": [names[2], "Kind: ", "Size: "], "previewLacks": ["Dimensions"]},
         {"op": "shots", "name": "slow-05-preview-off"},
+        *audited("the preview switched off, with its button", names=["Show Preview"]),
         {"op": "showPreview", "label": "a click on Show Preview"},
         {"op": "wait", "ms": 900},
         {"op": "expect", "label": "shows this file, with its dimensions", "previewOff": False, "previewShows": names[2],
@@ -5290,7 +5417,7 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
-        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "ux": 300}.get(name, 180),
+        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300}.get(name, 180),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}
@@ -5568,7 +5695,7 @@ def main():
                 fx["G"] = build_group_fixtures(base / "fixtures")
             if name == "workspaces":
                 write_workspace_state(home, fx)
-            if name == "compare":
+            if name in ("compare", "a11y"):
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
             if name == "sorts":
                 fx["S"] = build_sort_fixtures(base / "fixtures")

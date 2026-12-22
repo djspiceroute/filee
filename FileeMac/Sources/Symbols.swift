@@ -63,8 +63,10 @@ extension Icons {
         symbol(name, size: size, style: .feature(line: line))
     }
 
-    static func symbol(_ name: String, size: CGFloat, style: SymbolStyle) -> NSImage? {
-        let key = "\(name)|\(size)|\(style.key)"
+    /// `says`: what VoiceOver reads for the picture, for the few places with no label of their own (the top bar's segments).
+    /// Anywhere else the image has no words: its view or menu item has the label.
+    static func symbol(_ name: String, size: CGFloat, style: SymbolStyle, says: String? = nil) -> NSImage? {
+        let key = "\(name)|\(size)|\(style.key)" + (says.map { "|" + $0 } ?? "")
         if let hit = proxies[key] { return hit.image }
         guard symbolTable[name] != nil || systemSymbol(name, size: size) != nil else { return nil }
         let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
@@ -73,7 +75,7 @@ extension Icons {
         }
         image.cacheMode = .never
         image.isTemplate = isTemplate(name, style)
-        image.accessibilityDescription = name
+        image.accessibilityDescription = says
         proxies[key] = (image, name, style)
         return image
     }

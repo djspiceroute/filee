@@ -203,6 +203,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         c.table.owner = self
         c.table.column = columns.count
         c.table.dataSource = self
+        c.table.setAccessibilityLabel((c.folder as NSString).lastPathComponent.singleLine)
         c.table.delegate = self
         c.table.rowHeight = Theme.rowHeight
         c.table.intercellSpacing = .zero
@@ -284,7 +285,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         let bold = Theme.listFont(bold: true), regular = Theme.listFont()
         let longest = c.items.sorted { $0.name.count > $1.name.count }.prefix(120)
         var w: CGFloat = placeholders > 0 && columns.first.map { $0 === c } ?? true ? 240 : 140
-        for it in longest { w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular)) }
+        let owner = CompareMarks.owner(of: delegate), cloud = CloudStatusCache.shared.showsBadges(in: c.folder) ? 1 : 0
+        for it in longest {
+            let badges = cloud + (CompareMarks.hasBadge(it.path, owner: owner) ? 1 : 0) + (GitCenter.shared.mark(for: it) == nil ? 0 : 1)
+            w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + NameCellView.badgeRoom(badges))
+        }
         let icon = min(18, (Theme.listSize * 1.3).rounded())
         return min(520, ceil(w + NameCellView.iconX + icon + NameCellView.iconGap + 28))
     }
@@ -334,7 +339,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         let rv = FileRowView()
         rv.activePane = activePane && (tableView as? ColumnTableView)?.column == focused
         if let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count {
-            rv.path = columns[t.column].items[row].path
+            let it = columns[t.column].items[row]
+            rv.path = it.path
+            rv.words = { [weak self] in
+                RowWords.of(it, size: self?.delegate?.folderModel.size(of: it) ?? -1, owner: CompareMarks.owner(of: self?.delegate))
+            }
         }
         return rv
     }
@@ -385,8 +394,9 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         cell.name.stringValue = it.name.singleLine
         cell.name.font = Theme.listFont(bold: it.isFolder, italic: it.kind == .symlink)
         cell.icon.image = Icons.icon(for: it)
-        cell.icon.alphaValue = it.isHidden ? 0.5 : 1
-        cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
+        let cut = CutState.contains(it.path)
+        cell.icon.alphaValue = it.isHidden || cut ? 0.5 : 1
+        cell.alphaValue = cut ? Theme.fade : 1
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
@@ -397,6 +407,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     /// Cloud statuses read in the background: the rows on screen with those paths draw their badge again.
     @objc private func cloudChanged(_ n: Notification) {
         guard let paths = n.userInfo?["paths"] as? Set<String> else { return }
+        // A compare mark takes room after its name: the columns grow for it.
+        if n.name == CompareMarks.changed {
+            for c in columns { c.width = measure(c) }
+            layoutColumns()
+        }
         for c in columns {
             let visible = c.table.rows(in: c.table.visibleRect)
             guard visible.length > 0 else { continue }

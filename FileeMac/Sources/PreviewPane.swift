@@ -51,6 +51,7 @@ final class PreviewPane: FlippedView {
         showButton.action = #selector(showAsked)
         typeIcon.imageScaling = .scaleProportionallyUpOrDown
         typeIcon.isHidden = true
+        typeIcon.skippedByVoiceOver()
         showButton.isHidden = true
         for v in [placeholder, typeIcon, showButton, detailsScroll, line] as [NSView] { addSubview(v) }
     }
@@ -456,7 +457,7 @@ final class PreviewDetailsView: FlippedView, NSTextFieldDelegate {
     private func fillMenu(_ value: NSTextField, _ v: (label: String, value: String)) {
         guard let field = value as? DetailMenuField, let item = shown?.item else { return }
         let font = Theme.ui(.body)
-        let words: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.accent]
+        let words: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.accentText]
         let text = NSMutableAttributedString()
         let browser = window?.windowController as? BrowserWindowController
         switch v.label {

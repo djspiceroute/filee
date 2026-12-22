@@ -55,6 +55,9 @@ final class PathCrumbs: NSView {
         // Views don't clip since macOS 14: a current folder wider than the room drew over the pane's count.
         clipsToBounds = true
         registerForDraggedTypes([.fileURL])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.toolbar)
+        setAccessibilityLabel("Path")
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -430,6 +433,30 @@ final class PathCrumbs: NSView {
         }
         guard let i = dropIndex, let folder = shown[i].path else { return false }
         return onDrop?(dragged, folder, dragOperation(info, into: folder, urls: dragged) == .copy) ?? false
+    }
+
+    // MARK: VoiceOver and Full Keyboard Access
+
+    private lazy var drawn = DrawnControls(self)
+
+    /// The path is drawn, not views: each folder, and the "›" menu after it, as a button to read and press.
+    override func accessibilityChildren() -> [Any]? {
+        layoutSubtreeIfNeeded()
+        var out: [DrawnControls.Item] = []
+        for (i, c) in shown.enumerated() {
+            let current = i == shown.count - 1
+            // The root drops its name when the path is long; its folder still has one.
+            let name = c.path == nil ? "Folders that don't fit" : c.title.isEmpty ? all.first?.title ?? "" : c.title
+            let press = { [weak self] in _ = self?.click(at: NSPoint(x: c.rect.midX, y: c.rect.midY)) }
+            out.append(.init(id: c.path ?? "…", label: name, help: current ? "Type or paste a path to go to" : c.path.map { "Go to " + $0 },
+                             role: c.path == nil ? .menuButton : .button, selected: current, rect: c.rect, press: press))
+            if menusOn, c.path != nil, !current || trailFits {
+                out.append(.init(id: "in:" + (c.path ?? ""), label: "Folders inside \(name)", role: .menuButton, rect: separatorRect(i)) { [weak self] in
+                    self?.showChildren(of: i)
+                })
+            }
+        }
+        return drawn.elements(out)
     }
 
     // MARK: QA

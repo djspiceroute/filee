@@ -46,7 +46,7 @@ final class ThumbItem: NSCollectionViewItem {
     var activePane = true
 
     override func loadView() {
-        let v = FlippedView()
+        let v = ThumbTile()
         v.wantsLayer = true
         v.layer?.cornerRadius = Theme.radius(.medium)
         thumb.imageScaling = .scaleProportionallyUpOrDown
@@ -62,6 +62,8 @@ final class ThumbItem: NSCollectionViewItem {
         v.addSubview(dot)
         v.addSubview(cloud)
         v.addSubview(compare)
+        // The tile says it all in 1 go: its picture, name and badges aren't read again.
+        for part in [thumb, name, cloud, compare] as [NSView] { part.skippedByVoiceOver() }
         view = v
         imageView = thumb
         textField = name
@@ -87,7 +89,7 @@ final class ThumbItem: NSCollectionViewItem {
     func showCompare(_ path: String, owner: AnyObject?) {
         let e = CompareMarks.entry(for: path, owner: owner)
         compare.show(e, size: 16, selected: isSelected && activePane)
-        if e?.mark == .same { view.alphaValue = min(view.alphaValue, 0.55) }
+        if e?.mark == .same { view.alphaValue = min(view.alphaValue, Theme.fade) }
         view.toolTip = e?.mark == .same ? e?.detail : nil
         view.needsLayout = true
     }
@@ -97,6 +99,7 @@ final class ThumbItem: NSCollectionViewItem {
         if git == nil {
             let g = GitTagView()
             view.addSubview(g)
+            g.skippedByVoiceOver()
             git = g
         }
         git?.show(mark, selected: isSelected && activePane)
@@ -247,6 +250,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         grid.owner = self
         grid.collectionViewLayout = layout
         grid.dataSource = self
+        grid.setAccessibilityLabel("Files")
         grid.delegate = self
         grid.isSelectable = true
         grid.allowsMultipleSelection = true
@@ -326,11 +330,15 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.name.font = Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1))
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
-        cell.view.alphaValue = CutState.contains(it.path) ? 0.45 : 1
+        cell.view.alphaValue = CutState.contains(it.path) ? Theme.fade : 1
         cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
         cell.showGit(GitCenter.shared.mark(for: it))
         cell.activePane = activePane
         cell.updateSelection()
+        (cell.view as? ThumbTile)?.words = { [weak self] in
+            RowWords.of(it, size: self?.delegate?.folderModel.size(of: it) ?? -1, owner: CompareMarks.owner(of: self?.delegate))
+        }
+        (cell.view as? ThumbTile)?.open = { [weak self] in self?.delegate?.fileView(open: it) }
         let size = thumbSize
         // A 0-byte file has nothing to preview: Quick Look drew a blank tile, the type icon says what it is.
         // A cloud-only file: its type icon. A Quick Look thumbnail would download it.
@@ -423,7 +431,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         for case let cell as ThumbItem in grid.visibleItems() where paths.contains(cell.path) {
             guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
             cell.showCloud(CloudStatusCache.shared.badge(for: items[ip.item]))
-            cell.view.alphaValue = CutState.contains(cell.path) ? 0.45 : 1
+            cell.view.alphaValue = CutState.contains(cell.path) ? Theme.fade : 1
             cell.showCompare(cell.path, owner: CompareMarks.owner(of: delegate))
         }
     }

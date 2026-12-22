@@ -74,6 +74,9 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   QuickActions and QuickActionWork, with QuickFixtures for tests and QA),
                   DetailsEditing (SPEC 5.5: the preview's ▾ rows and comment: tags, default app, permissions; New's one list of
                   items, NewMenu; New > Other…; Hide File. QA keeps default apps in memory and never asks Finder for comments),
+                  Accessibility (SPEC 3.11: RowWords, what VoiceOver says for a row, words in FileeCore's RowText; DrawnControls, the
+                  elements of views that draw their own buttons; QuietSegments), AccessibilityAudit (QA's check: names, rows,
+                  keyboard, contrast on the drawn window),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app, loaded in the background: 75 ms).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
@@ -136,6 +139,7 @@ python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the 
 python3 qa.py --only details # the preview's changeable rows: tags, comment, default app, permissions, each with Undo
 python3 qa.py --only newfiles # the New menu: PowerPoint, own templates, Other… with any extension
 python3 qa.py --only hide   # Hide File and Show File, Copy Name
+python3 qa.py --only a11y   # accessibility: names, row words, keyboard and focus rings, 4.5:1 contrast in every view, sheet and Settings pane
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
 python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results

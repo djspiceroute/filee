@@ -178,7 +178,14 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
 
     func numberOfRows(in tableView: NSTableView) -> Int { items.count }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { FileRowView() }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let rv = SuggestionRowView()
+        if items.indices.contains(row) {
+            let s = items[row], folder = (s.path as NSString).deletingLastPathComponent.abbreviatingHome.singleLine
+            rv.words = { s.name.singleLine + (s.isRecent ? ", recent folder" : ", folder") + ", in " + folder }
+        }
+        return rv
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard items.indices.contains(row) else { return nil }
@@ -217,6 +224,9 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
     }
 }
 
+/// 1 suggested folder: a file row's look, its own words for VoiceOver.
+final class SuggestionRowView: FileRowView {}
+
 /// The list's box: floats over the panes with a border and a soft shadow.
 final class PathSuggestionsView: FlippedView {
     fileprivate let table: NSTableView = PathSuggestionsTable()
@@ -240,6 +250,10 @@ final class PathSuggestionsView: FlippedView {
         table.backgroundColor = .clear
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.setAccessibilityLabel("Folder suggestions")
+        // It takes clicks on its border, so it is something to VoiceOver too.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Folder suggestions")
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.borderType = .noBorder

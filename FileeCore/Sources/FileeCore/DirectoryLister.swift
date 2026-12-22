@@ -34,14 +34,16 @@ public enum DirectoryLister {
         "aplibrary", "theater", "dsym", "xcarchive", "lrlibrary", "lrdata", "workflow", "action",
     ]
 
-    public static func list(_ path: String) throws -> [FileItem] {
+    /// `onBatch` gets the items as the file system hands them over (each once, on the calling thread), so a slow folder can
+    /// show what has arrived. It returns false to stop: the listing then throws ECANCELED.
+    public static func list(_ path: String, onBatch: (([FileItem]) -> Bool)? = nil) throws -> [FileItem] {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(fd) }
         do {
-            return try bulk(fd: fd, parent: normalised(path))
+            return try bulk(fd: fd, parent: normalised(path), onBatch: onBatch)
         } catch let e as POSIXError where e.code == .ENOTSUP || e.code == .EINVAL {
-            return try fallback(path)
+            return try fallback(path, onBatch: onBatch)
         }
     }
 
@@ -51,7 +53,17 @@ public enum DirectoryLister {
         return p
     }
 
-    private static func bulk(fd: Int32, parent: String) throws -> [FileItem] {
+    /// An absolute path without its ".", ".." and double slashes. Unlike NSString's standardizingPath it keeps "/private",
+    /// so the answer is spelled as the folder it came from.
+    public static func resolvingDots(_ path: String) -> String {
+        var parts: [Substring] = []
+        for p in path.split(separator: "/") where p != "." {
+            if p == ".." { _ = parts.popLast() } else { parts.append(p) }
+        }
+        return "/" + parts.joined(separator: "/")
+    }
+
+    private static func bulk(fd: Int32, parent: String, onBatch: (([FileItem]) -> Bool)?) throws -> [FileItem] {
         var request = attrlist()
         request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         request.commonattr = cmnReturnedAttrs | cmnName | cmnError | cmnObjType | cmnCrTime | cmnModTime | cmnFlags | cmnAddedTime
@@ -67,21 +79,23 @@ public enum DirectoryLister {
             let count = getattrlistbulk(fd, &request, buffer, bufferSize, packInvalAttrs)
             if count < 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             if count == 0 { break }
+            let first = items.count
             var entry = buffer
             for _ in 0..<count {
                 let length = Int(entry.loadUnaligned(as: UInt32.self))
                 if let item = parse(entry + 4, parent: parent) { items.append(item) }
                 entry += length
             }
-        }
-        // Symlinks: 1 stat each to know if the target is a folder. Folders with a package extension: 1 check each.
-        for i in items.indices {
-            if items[i].kind == .symlink {
-                var st = stat()
-                if stat(items[i].path, &st) == 0 { items[i].targetIsDirectory = (st.st_mode & S_IFMT) == S_IFDIR }
-            } else if items[i].kind == .directory, !items[i].ext.isEmpty {
-                items[i].isPackage = isPackage(items[i])
+            // Symlinks: 1 stat each to know if the target is a folder. Folders with a package extension: 1 check each.
+            for i in first..<items.count {
+                if items[i].kind == .symlink {
+                    var st = stat()
+                    if stat(items[i].path, &st) == 0 { items[i].targetIsDirectory = (st.st_mode & S_IFMT) == S_IFDIR }
+                } else if items[i].kind == .directory, !items[i].ext.isEmpty {
+                    items[i].isPackage = isPackage(items[i])
+                }
             }
+            if let onBatch, !onBatch(Array(items[first...])) { throw POSIXError(.ECANCELED) }
         }
         return items
     }
@@ -150,12 +164,24 @@ public enum DirectoryLister {
     }
 
     /// FileManager listing, for file systems without getattrlistbulk.
-    static func fallback(_ path: String) throws -> [FileItem] {
+    static func fallback(_ path: String, onBatch: (([FileItem]) -> Bool)? = nil) throws -> [FileItem] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isHiddenKey, .isPackageKey, .totalFileSizeKey,
                                       .creationDateKey, .contentModificationDateKey, .addedToDirectoryDateKey]
-        let urls = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: keys)
+        // An enumerator reads as it goes, so a slow folder shows what has arrived and can be left. It doesn't follow a link.
+        var failed: Error?
+        guard let urls = FileManager.default.enumerator(
+            at: URL(fileURLWithPath: path).resolvingSymlinksInPath(), includingPropertiesForKeys: keys,
+            options: .skipsSubdirectoryDescendants, errorHandler: { failed = $1; return false }
+        ) else { throw POSIXError(.EIO) }
         let parent = normalised(path)
-        return urls.map { url in
+        var items: [FileItem] = []
+        var sent = 0
+        func send() throws {
+            guard let onBatch, sent < items.count else { return }
+            guard onBatch(Array(items[sent...])) else { throw POSIXError(.ECANCELED) }
+            sent = items.count
+        }
+        for case let url as URL in urls {
             let v = try? url.resourceValues(forKeys: Set(keys))
             let isDir = v?.isDirectory ?? false
             let isLink = v?.isSymbolicLink ?? false
@@ -173,8 +199,12 @@ public enum DirectoryLister {
                 var isDirTarget: ObjCBool = false
                 if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirTarget) { item.targetIsDirectory = isDirTarget.boolValue }
             }
-            return item
+            items.append(item)
+            if items.count - sent >= 100 { try send() }
         }
+        if let failed { throw failed }
+        try send()
+        return items
     }
 
     /// Total logical size of a folder, walking it with getattrlistbulk. `cancelled` is checked per folder.

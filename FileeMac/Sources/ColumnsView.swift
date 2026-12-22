@@ -38,7 +38,9 @@ final class ColumnTableView: NSTableView, NSSpringLoadingDestination {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let p = convert(event.locationInWindow, from: nil)
-        let r = row(at: p)
+        var r = row(at: p)
+        // A grey row (item 22) is empty space.
+        if owner?.isFile(column: column, row: r) != true { r = -1 }
         if r >= 0, !selectedRowIndexes.contains(r) { selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false) }
         window?.makeFirstResponder(self)
         return owner?.menu(column: column, clickedRow: r)
@@ -109,6 +111,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         let table = ColumnTableView()
         var watchID: UUID?
         var width: CGFloat = 220
+        /// Measured while the folder was still listing.
+        var provisional = false
         init(folder: String, items: [FileItem]) {
             self.folder = folder
             self.items = items
@@ -123,6 +127,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     private var dayStart = startOfDay()
     private var activePane = true
     private var updating = false
+    /// The grey rows after the 1st column's files, while a slow folder lists (item 22).
+    private var placeholders = 0
+    var qaPlaceholders: Int { placeholders }
+
+    func isFile(column: Int, row: Int) -> Bool { columns.indices.contains(column) && columns[column].items.indices.contains(row) }
 
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
@@ -130,6 +139,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
         scroll.documentView = strip
         scroll.hasHorizontalScroller = true
         scroll.hasVerticalScroller = false
@@ -152,15 +162,20 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         guard let model = delegate?.folderModel else { return }
         if reloaded { dayStart = startOfDay() }
         let keepPath = selectedItems.map(\.path)
+        let fitting = Int((scroll.contentSize.height / max(1, Theme.rowHeight)).rounded(.up))
+        placeholders = model.loading == .slow ? SlowFolder.placeholders(rows: model.visible.count, fitting: fitting) : 0
         if columns.first?.folder != model.path {
             clear()
-            makeColumn(folder: model.path, items: model.visible)
+            makeColumn(folder: model.path, items: model.visible).provisional = model.loading != .no
             focused = 0
         } else {
             columns[0].items = model.visible
             columns[0].table.reloadData()
-            // Deeper columns: their folders may be gone.
-            refreshDeeper()
+            // As wide as the names that have arrived, while a slow folder lists and when it's done.
+            if columns[0].provisional || placeholders > 0 { columns[0].width = measure(columns[0]) }
+            columns[0].provisional = placeholders > 0
+            // Deeper columns: their folders may be gone. Not at each update of a slow folder: they list on this thread.
+            if model.loading == .no { refreshDeeper() }
         }
         layoutColumns()
         if !model.query.isEmpty, let best = model.bestMatch {
@@ -188,6 +203,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         c.table.owner = self
         c.table.column = columns.count
         c.table.dataSource = self
+        c.table.setAccessibilityLabel((c.folder as NSString).lastPathComponent.singleLine)
         c.table.delegate = self
         c.table.rowHeight = Theme.rowHeight
         c.table.intercellSpacing = .zero
@@ -267,8 +283,12 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     private func measure(_ c: Column) -> CGFloat {
         let bold = Theme.listFont(bold: true), regular = Theme.listFont()
         let longest = c.items.sorted { $0.name.count > $1.name.count }.prefix(120)
-        var w: CGFloat = 140
-        for it in longest { w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular)) }
+        var w: CGFloat = placeholders > 0 && columns.first.map { $0 === c } ?? true ? 240 : 140
+        let owner = CompareMarks.owner(of: delegate), cloud = CloudStatusCache.shared.showsBadges(in: c.folder) ? 1 : 0
+        for it in longest {
+            let badges = cloud + (CompareMarks.hasBadge(it.path, owner: owner) ? 1 : 0) + (GitCenter.shared.mark(for: it) == nil ? 0 : 1)
+            w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + NameCellView.badgeRoom(badges))
+        }
         let icon = min(18, (Theme.listSize * 1.3).rounded())
         return min(520, ceil(w + NameCellView.iconX + icon + NameCellView.iconGap + 28))
     }
@@ -310,16 +330,29 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     func numberOfRows(in tableView: NSTableView) -> Int {
         guard let t = tableView as? ColumnTableView, t.column < columns.count else { return 0 }
-        return columns[t.column].items.count
+        return columns[t.column].items.count + (t.column == 0 ? placeholders : 0)
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        if let t = tableView as? ColumnTableView, !isFile(column: t.column, row: row) { return PlaceholderRowView() }
         let rv = FileRowView()
         rv.activePane = activePane && (tableView as? ColumnTableView)?.column == focused
         if let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count {
-            rv.path = columns[t.column].items[row].path
+            let it = columns[t.column].items[row]
+            rv.path = it.path
+            rv.words = { [weak self] in
+                RowWords.of(it, size: self?.delegate?.folderModel.size(of: it) ?? -1, owner: CompareMarks.owner(of: self?.delegate))
+            }
         }
         return rv
+    }
+
+    /// A grey row is never selected.
+    func tableView(_ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
+        guard placeholders > 0, let t = tableView as? ColumnTableView else { return proposed }
+        let files = proposed.filteredIndexSet { isFile(column: t.column, row: $0) }
+        // An arrow key past the last file stays on it.
+        return files.isEmpty && !proposed.isEmpty ? tableView.selectedRowIndexes : files
     }
 
     /// Calm motion: the dragged rows lift away while the drag lasts.
@@ -331,13 +364,26 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         tableView.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.setLifted(false) }
     }
 
+    /// The Git status is in: the rows on screen show their tags, without a reload.
+    @objc private func gitChanged() {
+        for c in columns {
+            c.table.enumerateAvailableRowViews { rv, row in
+                guard c.items.indices.contains(row), rv.numberOfColumns > 0 else { return }
+                (rv.view(atColumn: 0) as? NameCellView)?.showGit(GitCenter.shared.mark(for: c.items[row]))
+            }
+        }
+    }
+
     /// The copy fill moved on: the rows on screen redraw it.
     @objc private func rowProgressChanged() {
         for c in columns { c.table.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.updateFill(animated: true) } }
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count else { return nil }
+        guard let t = tableView as? ColumnTableView, t.column < columns.count else { return nil }
+        guard isFile(column: t.column, row: row) else {
+            return PlaceholderCell.make(in: tableView, index: row - columns[t.column].items.count, name: true)
+        }
         let it = columns[t.column].items[row]
         let cell = (tableView.makeView(withIdentifier: .init("cell"), owner: nil) as? NameCellView) ?? {
             let c = NameCellView()
@@ -347,17 +393,24 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         cell.name.stringValue = it.name.singleLine
         cell.name.font = Theme.listFont(bold: it.isFolder, italic: it.kind == .symlink)
         cell.icon.image = Icons.icon(for: it)
-        cell.icon.alphaValue = it.isHidden ? 0.5 : 1
-        cell.alphaValue = CutState.contains(it.path) ? 0.45 : 1
+        let cut = CutState.contains(it.path)
+        cell.icon.alphaValue = it.isHidden || cut ? 0.5 : 1
+        cell.alphaValue = cut ? Theme.fade : 1
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+        cell.showGit(GitCenter.shared.mark(for: it))
         return cell
     }
 
     /// Cloud statuses read in the background: the rows on screen with those paths draw their badge again.
     @objc private func cloudChanged(_ n: Notification) {
         guard let paths = n.userInfo?["paths"] as? Set<String> else { return }
+        // A compare mark takes room after its name: the columns grow for it.
+        if n.name == CompareMarks.changed {
+            for c in columns { c.width = measure(c) }
+            layoutColumns()
+        }
         for c in columns {
             let visible = c.table.rows(in: c.table.visibleRect)
             guard visible.length > 0 else { continue }

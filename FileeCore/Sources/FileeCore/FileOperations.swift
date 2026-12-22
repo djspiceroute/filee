@@ -458,14 +458,12 @@ public enum FileOps {
     public static func newFile(in folder: String, name: String = "untitled.txt") throws -> String {
         let n = uniqueName(name, in: folder)
         let path = (folder as NSString).appendingPathComponent(n)
-        guard fm.createFile(atPath: path, contents: Data()) else { throw OperationError.failed(n, "couldn't create the file") }
+        let blank = NewItems.blankContents(ext: (n as NSString).pathExtension)
+        guard fm.createFile(atPath: path, contents: blank) else { throw OperationError.failed(n, "couldn't create the file") }
         return path
     }
 
     public static func copyTemplate(_ templateURL: URL, baseName: String, ext: String, in folder: String) throws -> String {
-        let name = uniqueName("\(baseName).\(ext)", in: folder)
-        let dest = (folder as NSString).appendingPathComponent(name)
-        try fm.copyItem(at: templateURL, to: URL(fileURLWithPath: dest))
-        return dest
+        try copyTemplate(templateURL.path, name: uniqueName("\(baseName).\(ext)", in: folder), in: folder)
     }
 }

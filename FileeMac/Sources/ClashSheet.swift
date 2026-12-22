@@ -248,9 +248,9 @@ final class ClashSheet: NSObject {
         if let b = defaultButton?.cell as? NSButtonCell { panel.defaultButtonCell = b }
     }
 
-    /// Previews: Quick Look thumbnails in the background, the icon until then (and for folders).
+    /// Previews: Quick Look thumbnails in the background, the icon until then (and for folders, and on network drives: item 21).
     private func loadThumbnails() {
-        for (i, side) in [clash.source, clash.target].enumerated() where !side.isFolder {
+        for (i, side) in [clash.source, clash.target].enumerated() where !side.isFolder && !NetworkFolders.previewsOff(in: (side.path as NSString).deletingLastPathComponent) {
             let req = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: side.path), size: CGSize(width: 64, height: 64),
                                                    scale: panel.backingScaleFactor > 0 ? panel.backingScaleFactor : 2,
                                                    representationTypes: .thumbnail)
@@ -332,7 +332,7 @@ private final class ClashNote: FlippedView {
         let icon = NSImageView(frame: NSRect(x: Theme.Space.m, y: 7, width: 15, height: 15))
         icon.image = Icons.symbol("exclamationmark.triangle", size: 15)
         icon.contentTintColor = Theme.warning
-        icon.setAccessibilityElement(false)
+        icon.skippedByVoiceOver()
         addSubview(icon)
         addSubview(text)
     }

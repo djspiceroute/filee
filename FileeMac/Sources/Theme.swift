@@ -55,13 +55,24 @@ enum Theme {
     static let line2 = NSColor.pair("#d1d1d6", "#48484a")
     static let fg = NSColor.pair("#1d1d1f", "#f2f2f7")
     static let fg2 = NSColor.pair("#3c3c43", "#d1d1d6")
-    static let muted = NSColor.pair("#6e6e73", "#a1a1a6")
+    /// Secondary text. Reads at 4.5:1 or more on every surface, a hovered row and the dimmed pane too (WCAG AA; qa.py's
+    /// a11y suite measures it). On the grey selection: `fg2`.
+    static let muted = NSColor.pair("#58585d", "#aeaeb2")
+    /// The pane that isn't active steps back this far. Lower, and its small text can't be read.
+    static let otherPane: CGFloat = 0.88
+    /// A name that steps back (cut, or the same in both compared panes): still 4.5:1 in the other pane.
+    static let fade: CGFloat = 0.7
     /// The user's accent colour.
     static let accent = NSColor.controlAccentColor
     /// Filled selections (rows, current folder): the system's selected-content colour, which follows the accent.
-    static let accentFill = NSColor.selectedContentBackgroundColor
+    /// Darker where its white text wouldn't read (a yellow or orange accent).
+    static let accentFill = NSColor(name: nil) { appearance in
+        var c = NSColor.selectedContentBackgroundColor
+        appearance.performAsCurrentDrawingAppearance { c = NSColor.selectedContentBackgroundColor.usingColorSpace(.sRGB) ?? c }
+        return c.rgb.map { NSColor($0.fillForWhiteText) } ?? c
+    }
     /// Text and icons on `accentFill`.
-    static let accentFillText = NSColor.alternateSelectedControlTextColor
+    static let accentFillText = NSColor.white
     /// The bar over the active pane.
     static let activeBar = NSColor.controlAccentColor
     /// Accent-coloured text on the window background (links, active labels).
@@ -69,16 +80,18 @@ enum Theme {
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         var c = NSColor.controlAccentColor
         appearance.performAsCurrentDrawingAppearance { c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c }
-        // Pushed toward the text colour so it reads at small sizes on white and on dark grey.
-        return c.blended(withFraction: 0.25, of: dark ? .white : .black) ?? c
+        // Pushed toward the text colour until it reads at small sizes on the surfaces (4.5:1), whatever the accent is.
+        guard let rgb = c.rgb, let on = (dark ? NSColor(hex: "#2c2c2e") : NSColor(hex: "#ececef")).rgb else { return c }
+        return NSColor(rgb.readable(on: on))
     }
     /// A light tint of the accent: filter bar, drop targets, a type filter that is on.
     static let accentSoft = NSColor(name: nil) { appearance in
         var c = NSColor.controlAccentColor
         appearance.performAsCurrentDrawingAppearance { c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c }
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return c.withAlphaComponent(dark ? 0.28 : 0.14)
+        return soft(c, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
     }
+    /// `accentSoft` for any accent. Small text on it: `fg2` (`muted` fell under 4.5:1 on a yellow or orange one).
+    static func soft(_ accent: NSColor, dark: Bool) -> NSColor { accent.withAlphaComponent(dark ? 0.28 : 0.14) }
     /// Errors: failed transfers, rename problems, error messages. Never the accent, which the user picks.
     static let danger = NSColor.pair("#d70015", "#ff453a")
     static let dangerText = NSColor.pair("#c4001a", "#ff6961")
@@ -274,7 +287,7 @@ func iconButton(_ symbol: String, tip: String, target: AnyObject?, action: Selec
     b.bezelStyle = .regularSquare
     b.contentTintColor = Theme.muted
     b.toolTip = tip
-    b.setAccessibilityLabel(tip)
+    b.setAccessibilityLabel(tip.withoutKey)
     b.imageScaling = .scaleProportionallyDown
     b.setButtonType(.momentaryChange)
     return b

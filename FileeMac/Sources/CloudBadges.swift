@@ -175,6 +175,9 @@ final class CloudStatusCache {
         for p in paths where entries[p] != nil { entries[p]?.read = 0 }
     }
 
+    /// Rows in this folder can carry a badge: the name column leaves room for one.
+    func showsBadges(in folder: String) -> Bool { Theme.settings.cloudBadges && source.isCloudFolder(folder) }
+
     func forgetAll() {
         let paths = Set(entries.keys)
         entries.removeAll()

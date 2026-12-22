@@ -226,6 +226,24 @@ def ux_suite(fx: dict) -> list:
         {"op": "bar", "id": "togglePreview"},
         {"op": "expect", "label": "a 2nd click hides the preview", "preview": False, "barOn": {"togglePreview": False}},
 
+        # The preview follows Filee's theme, not the Mac's: made while AppKit draws in the other theme, and switched after.
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+    ]
+    for theme, other in (("light", "dark"), ("dark", "light")):
+        steps += [
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "previewRemake"},
+            {"op": "wait", "ms": 1200},
+            {"op": "expect", "label": f"the preview in {theme} on a {other} Mac: its details are readable",
+             "preview": True, "previewContains": ["IMG01.png", "Size:"], "previewContrast": 7.0},
+            {"op": "screenshot", "name": f"ux-08b-preview-{theme}-on-{other}-mac"},
+            {"op": "theme", "theme": other, "quiet": True},
+            {"op": "expect", "label": f"and after a switch to {other}", "previewContrast": 7.0},
+        ]
+    steps += [
+        {"op": "bar", "id": "togglePreview"},
+        {"op": "expect", "label": "the preview hides again", "preview": False},
+
         # Cut: faded rows, the chip in the status bar, Cancel.
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "bar", "id": "cut"},
@@ -270,6 +288,41 @@ def ux_suite(fx: dict) -> list:
              "toastAction": ""},
         ]
     steps += [
+        # Undo belongs to its own message: a copy's is on its row, and a message about something else never offers it.
+        {"op": "wait", "ms": 5500},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "key", "keys": "f5"},
+        {"op": "waitIdle"},
+        {"op": "queue", "label": "a finished copy offers Undo on its own row", "titles": ["Copied 1 item"], "actions": ["Undo"]},
+        {"op": "theme", "theme": "dark"},
+        {"op": "expect", "label": "the theme message after a copy has no Undo", "statusContains": "Dark theme", "toastAction": ""},
+        {"op": "queue", "label": "the copy's row keeps its Undo", "actions": ["Undo"]},
+        {"op": "screenshot", "name": "ux-10c-undo-on-its-row-dark"},
+        {"op": "theme", "theme": "light"},
+        {"op": "expect", "label": "nor has the next one", "statusContains": "Light theme", "toastAction": ""},
+        {"op": "screenshot", "name": "ux-10c-undo-on-its-row-light"},
+        {"op": "queue", "press": "Undo", "label": "a click on the row's Undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "undoes the copy, and its row goes", "missing": B + "/alpha.txt", "exists": A + "/alpha.txt",
+         "transferRows": 0, "statusContains": "Undid"},
+        # A newer step (a copy that ends while the Trash message is up) takes the older message's Undo away.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "bar", "id": "trash"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the Trash message offers Undo", "toastAction": "Undo", "statusContains": "Trash"},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "key", "keys": "f5"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a copy ends: the Trash message stays, without an Undo that would undo the copy",
+         "statusContains": "Trash", "toastAction": "", "exists": B + "/beta.md"},
+        {"op": "queue", "label": "the copy has its own", "actions": ["Undo"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "queue", "label": "⌘Z undoes the copy: its row offers nothing more", "actions": [""]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "and ⌘Z again puts the trashed file back", "exists": A + "/alpha.txt", "missing": B + "/beta.md"},
         # The path: the > after a folder lists the folders inside.
         {"op": "navigate", "pane": 0, "path": A + "/sub/deeper"},
         {"op": "crumbMenu", "pane": 0, "title": "A", "contains": ["made-by-ux", "sub"], "pick": "made-by-ux",
@@ -1463,7 +1516,7 @@ def menus_suite(fx: dict) -> list:
         {"op": "key", "keys": "f5"},
         {"op": "waitIdle"},
         {"op": "expect", "label": "a copy shows its row in the open panel", "exists": B + "/beta.md", "transferRows": 1},
-        {"op": "wait", "ms": 2500},
+        {"op": "wait", "ms": 5500},
         {"op": "expect", "label": "after the row goes the panel stays open", "transferRows": 0, "transfersShown": True,
          "transfersEmptyText": "No copies or moves running"},
         {"op": "key", "keys": "alt+cmd+l"},
@@ -2425,8 +2478,8 @@ def suites(fx: dict) -> dict:
             {"op": "waitIdle"},
             {"op": "expect", "label": "F5 copies to the other pane", "exists": [B + "/alpha.txt", A + "/alpha.txt"]},
             {"op": "expect", "label": "the copy shows a progress row above the status bar", "transferRows": 1},
-            {"op": "wait", "ms": 2500},
-            {"op": "expect", "label": "the finished row goes after 2 s", "transferRows": 0},
+            {"op": "wait", "ms": 5500},
+            {"op": "expect", "label": "the finished row goes after 5 s (it offers Undo)", "transferRows": 0},
             {"op": "transferDemo", "name": "06-transfer-progress"},
             {"op": "select", "pane": 0, "names": ["beta.md"]},
             {"op": "key", "keys": "f6"},

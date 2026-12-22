@@ -515,6 +515,35 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: path("cc2/a.bin")))
     }
 
+    /// A message's Undo keeps its step's number: it only counts while that step is the next to undo.
+    func testUndoStepsBelongToTheirMessage() {
+        let s = UndoStack()
+        var changes = 0
+        s.onChange = { changes += 1 }
+        let copy = s.push(.created(["/a"]))
+        XCTAssertTrue(s.isNext(copy))
+        let trash = s.push(.trashed([]))
+        XCTAssertFalse(s.isNext(copy))
+        XCTAssertTrue(s.isNext(trash))
+        XCTAssertNotNil(s.popUndo())
+        XCTAssertTrue(s.isNext(copy))
+        XCTAssertFalse(s.isNext(trash))
+        s.pushRedo(.created(["/b"]))
+        let redone = s.pushUndoKeepingRedo(.trashed([]))
+        XCTAssertNotEqual(redone, trash)
+        XCTAssertTrue(s.isNext(redone))
+        XCTAssertEqual(s.redo.count, 1)
+        XCTAssertEqual(changes, 4)
+        // Past the limit the oldest go, and the numbers stay in step.
+        var last = 0
+        for i in 0..<(s.limit + 5) { last = s.push(.created(["/\(i)"])) }
+        XCTAssertEqual(s.undo.count, s.limit)
+        XCTAssertTrue(s.isNext(last))
+        while s.popUndo() != nil {}
+        XCTAssertFalse(s.isNext(last))
+        XCTAssertNil(s.popUndo())
+    }
+
     // MARK: Rename
 
     func testSequenceRename() throws {

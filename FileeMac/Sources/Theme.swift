@@ -24,6 +24,17 @@ extension NSColor {
         self.init(srgbRed: r, green: g, blue: b, alpha: a)
     }
 
+    /// The contrast ratio (WCAG, 1 to 21) of 2 colours, resolved in the current drawing appearance. QA. 0: not RGB.
+    static func contrast(_ a: NSColor?, _ b: NSColor?) -> Double {
+        func luminance(_ c: NSColor?) -> Double? {
+            guard let c = c?.usingColorSpace(.sRGB) else { return nil }
+            func lin(_ v: CGFloat) -> Double { let v = Double(v); return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
+        }
+        guard let x = luminance(a), let y = luminance(b) else { return 0 }
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
     /// A colour that follows the window's light or dark appearance.
     static func pair(_ light: String, _ dark: String) -> NSColor {
         let l = NSColor(hex: light), d = NSColor(hex: dark)

@@ -9,6 +9,8 @@ final class Toast: FlippedView {
     /// "Undo" after an operation that can be undone: the only part of the pill that takes a click.
     private let actionButton = NSButton(title: "", target: nil, action: nil)
     private var action: (() -> Void)?
+    /// The undo step the pill's Undo reverts (UndoStack), nil when its action is something else.
+    private var undoStep: Int?
     private var hideWork: DispatchWorkItem?
     /// Where the pill sits: centred on x, bottom edge at y (flipped coordinates of the root view).
     var anchor: (x: CGFloat, bottom: CGFloat, maxWidth: CGFloat) = (0, 0, 600)
@@ -52,20 +54,17 @@ final class Toast: FlippedView {
 
     /// QA: the contrast ratio (WCAG, 1 to 21) between the message text and the pill, in the pill's current appearance.
     var qaContrast: Double {
-        func luminance(_ c: NSColor?) -> Double? {
-            guard let c = c?.usingColorSpace(.sRGB) else { return nil }
-            func lin(_ v: CGFloat) -> Double { let v = Double(v); return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-            return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
+        var ratio = 0.0
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            ratio = NSColor.contrast(title.textColor, layer?.backgroundColor.flatMap { NSColor(cgColor: $0) })
         }
-        var text: Double?
-        effectiveAppearance.performAsCurrentDrawingAppearance { text = luminance(title.textColor) }
-        guard let bg = luminance(layer?.backgroundColor.flatMap { NSColor(cgColor: $0) }), let text else { return 0 }
-        return (max(bg, text) + 0.05) / (min(bg, text) + 0.05)
+        return ratio
     }
 
     @objc private func runAction() {
         let a = action
         action = nil
+        undoStep = nil
         dismiss()
         a?()
     }
@@ -73,9 +72,11 @@ final class Toast: FlippedView {
     /// The visible text, for QA.
     var text: String { isHidden ? "" : [title.stringValue, detail.stringValue].filter { !$0.isEmpty }.joined(separator: " ") }
 
-    func show(_ text: String, detail more: String? = nil, error: Bool = false, action actionTitle: String? = nil, run: (() -> Void)? = nil) {
+    func show(_ text: String, detail more: String? = nil, error: Bool = false, action actionTitle: String? = nil, undoStep step: Int? = nil,
+              run: (() -> Void)? = nil) {
         isError = error
         action = run
+        undoStep = step
         actionButton.isHidden = actionTitle == nil || run == nil
         actionButton.title = actionTitle ?? ""
         title.stringValue = text
@@ -94,6 +95,16 @@ final class Toast: FlippedView {
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 6 : actionButton.isHidden ? 2.5 : 5), execute: work)
+    }
+
+    /// The undo steps changed: an Undo whose step is no longer the next one goes (a copy that ended meanwhile, ⌘Z).
+    /// The message stays.
+    func undoStepsChanged() {
+        guard let step = undoStep, !OperationCenter.shared.undoStack.isNext(step) else { return }
+        undoStep = nil
+        action = nil
+        actionButton.isHidden = true
+        place()
     }
 
     func dismiss() {

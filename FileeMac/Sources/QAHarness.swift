@@ -1753,6 +1753,13 @@ final class QAHarness {
             record(step, ok: ok, ["action": title])
             done()
 
+        case "previewRemake":
+            // The preview made while AppKit draws in the other theme: Filee Light on a Dark Mac, whatever this Mac uses.
+            let other: NSAppearance.Name = AppDelegate.shared.isDark ? .aqua : .darkAqua
+            wc.qaRemakePreview(drawingIn: NSAppearance(named: other)!)
+            record(step, ok: wc.previewVisible)
+            done()
+
         case "messageAction":
             // A click on a button under the message: `index` 0 (default) is the first, 1 the second (Paste).
             let p = pane(step)
@@ -2992,6 +2999,7 @@ final class QAHarness {
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
         if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
+        if let m = step["previewContrast"] as? Double { ok = ok && wc.qaPreviewContrast >= m }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
         if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
         if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }

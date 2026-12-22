@@ -8,6 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- Fix: **the preview follows Filee's theme**. With Filee set to Light on a
+  Mac in Dark mode (or the reverse) its details were unreadable.
+- Fix: **Undo belongs to its own message**. The message after a copy ("Dark
+  theme") offered an Undo that undid the copy. A finished copy or move now
+  has Undo on its own row for 5 s, and a message's Undo goes once it would
+  revert a newer step.
 - **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
   in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
   "Old iCloud" with its date, and stays listed: it can hold files.

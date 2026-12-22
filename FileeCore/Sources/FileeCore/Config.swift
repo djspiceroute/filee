@@ -116,6 +116,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var emptyFolderHelp: Bool
     /// 3 dots in the middle of the line between the 2 panes: it can be dragged (↔), a double-click splits 50/50.
     public var dividerGrip: Bool
+    /// Git (SPEC 3.9): the branch in the path bar and a small tag on changed files. Read only, in the background.
+    public var gitStatus: Bool
     /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
     public var iconSet: String
     /// Phosphor's weight: "auto" (default: Bold at 16 points and below, Regular above), "regular" or "bold".
@@ -240,6 +242,7 @@ public struct Settings: Codable, Equatable, Sendable {
         calmMotion = true
         emptyFolderHelp = true
         dividerGrip = true
+        gitStatus = true
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
@@ -324,6 +327,7 @@ public struct Settings: Codable, Equatable, Sendable {
         calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
         emptyFolderHelp = try c.decodeIfPresent(Bool.self, forKey: .emptyFolderHelp) ?? d.emptyFolderHelp
         dividerGrip = try c.decodeIfPresent(Bool.self, forKey: .dividerGrip) ?? d.dividerGrip
+        gitStatus = try c.decodeIfPresent(Bool.self, forKey: .gitStatus) ?? d.gitStatus
         iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
         iconWeight = ["regular", "bold"].contains(weight ?? "") ? weight! : d.iconWeight
@@ -376,6 +380,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
         // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
+        // gitStatus (the Git branch in the path bar, a tag on changed files): Settings > Panes.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.

@@ -300,6 +300,156 @@ def tabs_suite(fx: dict) -> list:
     ]
 
 
+def build_pathbar_fixtures(root: Path) -> None:
+    """Folders to suggest, and a Git repository with 1 file of each kind of change (a git of the Mac's own, no network)."""
+    shutil.rmtree(root, ignore_errors=True)
+    for d in ("Albatross", "Alpha", "Beta", "Malta", ".archive", "Alpha/Inside", "Plain"):
+        (root / d).mkdir(parents=True)
+    (root / "almond.txt").write_text("a file, never suggested", encoding="utf-8")
+    repo = root / "Website"
+    (repo / "src" / "deep").mkdir(parents=True)
+    (repo / "clean").mkdir()
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=QA", "-c", "user.email=qa@example.com", "-c", "commit.gpgsign=false", *args],
+                       check=True, capture_output=True)
+
+    for name in ("index.html", "style.css", "old name.txt", "gone.txt", "src/deep/app.js", "clean/readme.md"):
+        (repo / name).write_text(f"{name}, the first version\n" * 5, encoding="utf-8")
+    git("init", "-b", "feature/path-bar")
+    git("add", "-A")
+    git("commit", "-m", "First")
+    (repo / "index.html").write_text("changed", encoding="utf-8")
+    (repo / "src" / "deep" / "app.js").write_text("changed", encoding="utf-8")
+    git("mv", "old name.txt", "new name.txt")
+    (repo / "added.txt").write_text("added", encoding="utf-8")
+    git("add", "added.txt")
+    (repo / "notes.txt").write_text("new", encoding="utf-8")
+    (repo / "Drafts").mkdir()
+    (repo / "Drafts" / "draft.txt").write_text("new", encoding="utf-8")
+
+
+def pathbar_suite(fx: dict) -> list:
+    """The path row (SPEC 3.9, 4.4): folders suggested while a path is typed, with the mouse and the keyboard; the Git branch
+    and the tags on changed files, and their switch; the current folder's name whole in a narrow pane and at the largest zoom."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []  # listing the suite names only: no fixtures to build
+    root = Path(A).parent.parent / "pathbar-fixture" / "Projects"
+    build_pathbar_fixtures(root)
+    P, repo = str(root), str(root / "Website")
+    marks = {"index.html": "M", "style.css": "", "new name.txt": "R", "added.txt": "A", "notes.txt": "U", "Drafts": "U", "src": "•", "clean": ""}
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": P + "/Alpha"},
+        {"op": "navigate", "pane": 0, "path": P},
+
+        # Item 17: suggestions.
+        {"op": "key", "keys": "cmd+l"},
+        {"op": "expect", "label": "⌘L opens the field, no list before the first letter", "pathEditing": True, "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/al"},
+        {"op": "expect", "label": "the recent folder first, then names that start with it, then those that hold it; no files, no invisible ones",
+         "suggestionsShown": True, "suggestions": ["Alpha", "Albatross", "Malta"], "suggestionsRecent": 1, "suggestionChosen": ""},
+        {"op": "pointer", "name": "Alpha"},
+        {"op": "expect", "label": "the rows under the list don't answer the pointer", "pointed": ""},
+        {"op": "pointer"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "expect", "label": "↓ ↓ chooses the 2nd folder", "suggestionChosen": "Albatross", "pathEditing": True},
+        {"op": "shots", "name": "pathbar-01-suggestions"},
+        {"op": "pathKey", "key": "up"},
+        {"op": "pathKey", "key": "up"},
+        {"op": "expect", "label": "↑ past the top: nothing chosen", "suggestionChosen": "", "suggestionsShown": True},
+        {"op": "suggestClick", "name": "Malta"},
+        {"op": "expect", "label": "a click goes there and ends the edit", "path": P + "/Malta", "pathEditing": False, "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/be"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "pathKey", "key": "return"},
+        {"op": "expect", "label": "↩ goes to the chosen folder", "path": P + "/Beta", "pathEditing": False, "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/Alb"},
+        {"op": "pathKey", "key": "tab"},
+        {"op": "expect", "label": "⇥ completes the path as before", "pathText": P + "/Albatross/"},
+        {"op": "typePath", "text": P + "/alp"},
+        {"op": "pathKey", "key": "down"},
+        {"op": "pathKey", "key": "tab"},
+        {"op": "expect", "label": "⇥ on a chosen folder fills it in and lists what's inside", "pathText": P + "/Alpha/", "suggestions": ["Inside"]},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "expect", "label": "Esc closes the list, the edit stays", "suggestionsShown": False, "pathEditing": True},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "expect", "label": "Esc again ends the edit", "pathEditing": False, "path": P + "/Beta"},
+        {"op": "typePath", "text": P + "/Alpha"},
+        {"op": "pathKey", "key": "return"},
+        {"op": "expect", "label": "↩ with nothing chosen goes to the typed path, as before", "path": P + "/Alpha", "suggestionsShown": False},
+        {"op": "typePath", "text": P + "/.ar"},
+        {"op": "expect", "label": "a dot finds invisible folders", "suggestions": [".archive"]},
+        {"op": "typePath", "text": P + "/zzz"},
+        {"op": "expect", "label": "no match: no list", "suggestionsShown": False, "pathEditing": True},
+        {"op": "typePath", "text": "inside"},
+        {"op": "expect", "label": "a plain word: the folders here", "suggestions": ["Inside"], "suggestionsShown": True},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "typePath", "text": fx["big"] + "/"},
+        {"op": "expect", "label": "10,000 files and no folder: no list", "suggestionsShown": False},
+        {"op": "pathKey", "key": "escape"},
+
+        # Item 58: Git.
+        {"op": "gitExpect", "label": "outside a repository: no branch", "gitBranch": ""},
+        {"op": "navigate", "pane": 0, "path": repo},
+        {"op": "gitExpect", "label": "the branch, and a tag on each changed file", "gitBranch": "feature/path-bar", "gitMarks": marks,
+         "pathNameWhole": True},
+        {"op": "gitExpect", "label": "the tooltip counts the changes", "gitTip": "4 changed · 2 new"},
+        {"op": "select", "pane": 0, "names": ["index.html"]},
+        {"op": "shots", "name": "pathbar-02-git"},
+        {"op": "gitMenu", "label": "the branch's menu", "contains": ["feature/path-bar", "4 changed · 2 new", "Copy Branch Name", "Go to “Website”"],
+         "pick": "Copy Branch Name"},
+        {"op": "expect", "label": "Copy Branch Name", "clipboard": "feature/path-bar"},
+        {"op": "touch", "path": repo + "/later.txt"},
+        {"op": "gitExpect", "label": "a file made later gets its tag by itself", "gitMarks": {"later.txt": "U"}},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "gitExpect", "label": "tags in the columns", "gitMarks": marks},
+        {"op": "shots", "name": "pathbar-03-columns"},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 500},
+        {"op": "gitExpect", "label": "tags on the thumbnails", "gitMarks": {"index.html": "M", "notes.txt": "U", "style.css": ""}},
+        {"op": "shots", "name": "pathbar-04-thumbnails"},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 0, "path": repo + "/src/deep"},
+        {"op": "gitExpect", "label": "inside the repository", "gitBranch": "feature/path-bar", "gitMarks": {"app.js": "M"}},
+        {"op": "gitMenu", "label": "back to the repository's top", "pick": "Go to “Website”"},
+        {"op": "expect", "label": "the top folder shows", "path": repo},
+        {"op": "settingsSet", "key": "gitStatus", "value": False},
+        {"op": "gitExpect", "label": "Settings > Panes > Show Git status, off: no branch, no tags", "gitBranch": "",
+         "gitMarks": {"index.html": "", "notes.txt": "", "src": ""}},
+        {"op": "settingsSet", "key": "gitStatus", "value": True},
+        {"op": "gitExpect", "label": "and back on", "gitBranch": "feature/path-bar", "gitMarks": marks},
+
+        # The current folder's name stays whole.
+        {"op": "window", "width": 1000, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "narrow panes: the folder's name whole", "pathNameWhole": True},
+        {"op": "expect", "pane": 1, "label": "the other pane's too", "pathNameWhole": True},
+        {"op": "shots", "name": "pathbar-05-narrow"},
+        {"op": "window", "width": 1400, "height": 900},
+        *[{"op": "key", "keys": "cmd+="}] * 8,
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "the largest zoom: the folder's name whole", "pathNameWhole": True},
+        {"op": "shots", "name": "pathbar-06-largest"},
+        {"op": "window", "width": 1000, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "the largest zoom in narrow panes: whole", "pathNameWhole": True},
+        {"op": "typePath", "text": P + "/al"},
+        {"op": "expect", "label": "the list fits the window at the largest zoom", "suggestionsShown": True},
+        {"op": "shots", "name": "pathbar-07-largest-narrow"},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "pathKey", "key": "escape"},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 300},
+        {"op": "gitExpect", "label": "back to normal: the branch and the count", "gitBranch": "feature/path-bar", "countShown": True,
+         "countContains": ["folders", "files"], "pathNameWhole": True},
+    ]
+
+
 def palette_suite(fx: dict) -> list:
     """The command palette: a plain Copy, and a height that fits its results while the field stays where it is."""
     A = fx["A"]
@@ -3153,6 +3303,7 @@ def suites(fx: dict) -> dict:
         "design": design_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
+        "pathbar": pathbar_suite(fx),
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
     }

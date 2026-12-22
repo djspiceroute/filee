@@ -192,6 +192,8 @@ final class NameCellView: NSTableCellView {
     let cloud = CloudBadgeView()
     /// Compare Panes (SPEC 3.8): only here, newer, older or different, after the name (and the cloud badge).
     let compare = CompareBadgeView()
+    /// The Git tag of a changed file (SPEC 3.9), last. Made for the first row that needs one.
+    private(set) var git: GitTagView?
     var indent: CGFloat = 0
     /// Where the icon starts (the new-today dot sits before it), and the gap to the name: the columns' widths count them too.
     static let iconX = Theme.Space.m, iconGap = Theme.Space.xs
@@ -235,6 +237,17 @@ final class NameCellView: NSTableCellView {
         needsLayout = true
     }
 
+    func showGit(_ mark: GitMark?) {
+        guard mark != git?.mark else { return }
+        if git == nil {
+            let g = GitTagView()
+            addSubview(g)
+            git = g
+        }
+        git?.show(mark, selected: backgroundStyle == .emphasized)
+        needsLayout = true
+    }
+
     required init?(coder: NSCoder) { fatalError() }
 
     override func layout() {
@@ -247,7 +260,7 @@ final class NameCellView: NSTableCellView {
         let fh = name.intrinsicContentSize.height
         // The badge sits right after the name (a short name) or at the column's end (a long one, truncated before it).
         let s = Self.cloudSize
-        let badges = [cloud, compare].filter { !$0.isHidden }
+        let badges = ([cloud, compare, git] as [NSView?]).compactMap { $0 }.filter { !$0.isHidden }
         let b = badges.isEmpty ? 0 : CGFloat(badges.count) * (s + Theme.Space.xs) + 1
         let room = max(0, bounds.width - x - 2 - b)
         let nameWidth = b > 0 ? min(room, ceil(name.intrinsicContentSize.width) + 2) : room
@@ -264,6 +277,7 @@ final class NameCellView: NSTableCellView {
             name.textColor = backgroundStyle == .emphasized ? Theme.accentFillText : Theme.fg
             cloud.setSelected(backgroundStyle == .emphasized)
             compare.setSelected(backgroundStyle == .emphasized)
+            git?.setSelected(backgroundStyle == .emphasized)
         }
     }
 }

@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **The path field suggests folders as you type**: recent folders first, then
+  the folders in the typed path. Click one, or ↓ and ↩. Tab still completes.
+- **Git status**: inside a repository the path bar shows the branch, with a
+  menu, and changed files carry a small tag (M, A, R, U, !). Read only and in
+  the background. Settings > Panes > "Show Git status", on by default.
+- **The folder's name stays whole in the path bar**: in a narrow pane or at a
+  large zoom the free space, the branch and the item count give way to it.
 - **Names get their space first**: in a narrow pane the Kind column gives way
   before the name does. Kind uses short words (Excel, Movie, Word), with the
   whole kind in its tooltip, and sizes are never cut ("MB" lost part of its B).

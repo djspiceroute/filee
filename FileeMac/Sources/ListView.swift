@@ -270,6 +270,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         NotificationCenter.default.addObserver(self, selector: #selector(rowProgressChanged), name: RowProgress.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
         // Pane resized: the columns fit again.
         scroll.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak self] _ in
@@ -660,6 +661,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
             cell.showCloud(CloudStatusCache.shared.badge(for: it))
             cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+            cell.showGit(GitCenter.shared.mark(for: it))
             return cell
         }
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? TextCellView) ?? {
@@ -943,6 +945,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         // The whole column for the new name: the cloud badge comes back when the row draws again.
         cell.showCloud(nil)
         cell.compare.show(nil, size: NameCellView.cloudSize)
+        cell.showGit(nil)
         cell.layoutSubtreeIfNeeded()
         outline.window?.makeFirstResponder(cell.name)
         if let editor = cell.name.currentEditor() {
@@ -1051,6 +1054,16 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if let node = outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
         }
         if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: col)) }
+    }
+
+    /// The Git status is in: the rows on screen show their tags, without a reload.
+    @objc private func gitChanged() {
+        let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
+        guard editingNode == nil, col >= 0 else { return }
+        outline.enumerateAvailableRowViews { rv, row in
+            guard let node = self.outline.item(atRow: row) as? ListNode, col < rv.numberOfColumns else { return }
+            (rv.view(atColumn: col) as? NameCellView)?.showGit(GitCenter.shared.mark(for: node.item))
+        }
     }
 
     /// The copy fill moved on: the rows on screen redraw it.

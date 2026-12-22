@@ -793,6 +793,7 @@ final class QAHarness {
                     case "calmMotion": return s.calmMotion == v as? Bool
                     case "emptyFolderHelp": return s.emptyFolderHelp == v as? Bool
                     case "dividerGrip": return s.dividerGrip == v as? Bool
+                    case "gitStatus": return s.gitStatus == v as? Bool
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
@@ -1694,6 +1695,77 @@ final class QAHarness {
                 self.record(step, ["items": self.wc.topBar.qaLayout.items])
                 done()
             }
+
+        case "typePath":
+            // Types into the path field as the keyboard does ("text" replaces what's there), then waits for the suggestions.
+            let p = pane(step)
+            if !p.pathField.isEditable { p.editPath() }
+            guard let editor = p.pathField.currentEditor() as? NSTextView else { record(step, ok: false, ["error": "no editor"]); done(); return }
+            editor.insertText(step["text"] as? String ?? "", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+            waitSuggestions(p) { ok in
+                self.record(step, ok: ok, ["suggestions": p.suggestions.items.map(\.name)])
+                done()
+            }
+
+        case "pathKey":
+            // A key in the path field: down, up, return, tab or escape.
+            let p = pane(step)
+            let keys: [String: Selector] = ["down": #selector(NSResponder.moveDown(_:)), "up": #selector(NSResponder.moveUp(_:)),
+                                            "return": #selector(NSResponder.insertNewline(_:)), "tab": #selector(NSResponder.insertTab(_:)),
+                                            "escape": #selector(NSResponder.cancelOperation(_:))]
+            guard let editor = p.pathField.currentEditor() as? NSTextView, let key = keys[step["key"] as? String ?? ""] else {
+                record(step, ok: false, ["error": "no editor or key"]); done(); return
+            }
+            editor.doCommand(by: key)
+            waitSuggestions(p) { ok in
+                p.folderModel.load(sync: true)
+                self.record(step, ok: ok, ["text": p.pathField.stringValue, "path": p.path])
+                done()
+            }
+
+        case "suggestClick":
+            // The mouse on a suggested folder: down and up through NSWindow.sendEvent.
+            let p = pane(step)
+            guard let window = wc.window, let point = p.suggestions.qaPoint(of: step["name"] as? String ?? "") else {
+                record(step, ok: false, ["suggestions": p.suggestions.items.map(\.name)]); done(); return
+            }
+            func mouse(_ type: NSEvent.EventType) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            if let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
+            if let down = mouse(.leftMouseDown) { window.sendEvent(down) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                p.folderModel.load(sync: true)
+                self.record(step, ["path": p.path])
+                done()
+            }
+
+        case "gitExpect":
+            // As "expect", once Git has answered: checks again until it holds, at most "ms" (default 8 s).
+            let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 8000) / 1000)
+            func poll() {
+                let ok = GitCenter.shared.qaIdle && check(step)
+                if ok || Date() > limit {
+                    record(step, ok: ok, observed(step).merging(gitObserved(pane(step))) { a, _ in a })
+                    done()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll() }
+                }
+            }
+            poll()
+
+        case "gitMenu":
+            // The branch's menu: "contains" these titles, "pick" one.
+            let p = pane(step)
+            let menu = p.gitBranch.branchMenu()
+            let titles = menuTitles(menu)
+            var ok = !p.gitBranch.isHidden
+            if let want = step["contains"] as? [String] { ok = ok && want.allSatisfy(titles.contains) }
+            if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
+            p.folderModel.load(sync: true)
+            record(step, ok: ok, ["items": titles, "path": p.path, "clipboard": Clipboard.board.string(forType: .string) ?? ""])
+            done()
 
         case "crumbMenu":
             // The ">" after a folder in the path: the folders inside it, and the one picked.
@@ -2708,6 +2780,69 @@ final class QAHarness {
         return []
     }
 
+    /// Until the path field's suggestions for what is typed are in (at most 5 s).
+    private func waitSuggestions(_ p: PaneController, _ then: @escaping (Bool) -> Void) {
+        let limit = Date().addingTimeInterval(5)
+        func poll() {
+            if p.suggestions.qaSettled || Date() > limit { return then(p.suggestions.qaSettled) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { poll() }
+        }
+        poll()
+    }
+
+    /// The Git tag each row or tile on screen draws (name -> letter, "" for none).
+    private func gitMarksShown(_ p: PaneController) -> [String: String] {
+        func shown(_ g: GitTagView?) -> String { g.map { $0.isHidden ? "" : ($0.mark?.letter ?? "") } ?? "" }
+        var out: [String: String] = [:]
+        if let v = p.fileView as? ListView {
+            v.outline.enumerateAvailableRowViews { rv, r in
+                guard let n = v.outline.item(atRow: r) as? ListNode, let cell = rv.view(atColumn: 0) as? NameCellView else { return }
+                out[n.item.name] = shown(cell.git)
+            }
+        } else if let v = p.fileView as? ColumnsView {
+            for t in v.qaTables {
+                t.enumerateAvailableRowViews { rv, _ in
+                    if let cell = rv.view(atColumn: 0) as? NameCellView { out[cell.name.stringValue] = shown(cell.git) }
+                }
+            }
+        } else if let v = p.fileView as? ThumbnailsView {
+            for case let cell as ThumbItem in v.grid.visibleItems() { out[cell.name.stringValue] = shown(cell.git) }
+        }
+        return out
+    }
+
+    private func gitObserved(_ p: PaneController) -> [String: Any] {
+        ["gitBranch": p.gitBranch.isHidden ? "" : p.gitBranch.title, "gitCompact": p.gitBranch.compact, "gitMarks": gitMarksShown(p),
+         "gitRuns": GitCenter.shared.runs, "gitIdle": GitCenter.shared.qaIdle, "gitTip": p.gitBranch.toolTip ?? ""]
+    }
+
+    /// The path field's suggestions (SPEC 4.4), Git in the path row and on the rows (SPEC 3.9), and the row's fit.
+    private func checkPathBar(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        if let on = step["suggestionsShown"] as? Bool { ok = ok && p.suggestions.isShown == on && (!on || p.suggestions.qaPlaced) }
+        if let want = step["suggestions"] as? [String] { ok = ok && p.suggestions.items.map(\.name) == want }
+        if let n = step["suggestionsRecent"] as? Int { ok = ok && p.suggestions.items.prefix { $0.isRecent }.count == n }
+        if let want = step["suggestionChosen"] as? String { ok = ok && (p.suggestions.chosen?.name ?? "") == want }
+        if let want = step["pathText"] as? String { ok = ok && p.pathField.isEditable && p.pathField.stringValue.expandingHome == want.expandingHome }
+        if let want = step["gitBranch"] as? String {
+            ok = ok && (p.gitBranch.isHidden ? "" : p.gitBranch.title) == want
+            // In the row's free room: after the path, before the count.
+            if !want.isEmpty {
+                let f = p.gitBranch.frame
+                ok = ok && f.minX >= p.crumbs.frame.maxX && f.maxX <= p.container.bounds.width
+                    && (p.countLabel.isHidden || f.maxX <= p.countLabel.frame.maxX - ceil(p.countLabel.attributedStringValue.size().width))
+            }
+        }
+        if let want = step["gitCompact"] as? Bool { ok = ok && p.gitBranch.compact == want }
+        if let want = step["gitTip"] as? String { ok = ok && p.gitBranch.toolTip?.contains(want) == true }
+        if let want = step["gitMarks"] as? [String: String] {
+            let have = gitMarksShown(p)
+            ok = ok && want.allSatisfy { have[$0.key] == $0.value }
+        }
+        if let want = step["countShown"] as? Bool { ok = ok && p.countLabel.isHidden != want }
+        return ok
+    }
+
     /// Clear rows (SPEC 3.3 and 3, Rows and buttons): the column widths, the tint under the pointer, 1 look for on.
     private func checkRows(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
@@ -2945,6 +3080,7 @@ final class QAHarness {
         ok = ok && checkPanePolish(step, p)
         ok = ok && checkRows(step, p)
         ok = ok && checkNavigation(step, p)
+        ok = ok && checkPathBar(step, p)
         ok = ok && checkCloud(step, p)
         if let t = step["fileText"] as? [String: String] {
             ok = ok && t.allSatisfy { (try? String(contentsOfFile: $0.key.expandingHome, encoding: .utf8)) == $0.value }

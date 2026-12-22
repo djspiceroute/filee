@@ -287,7 +287,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The credits under the version in About Filee: the icon set's licence (MIT asks for the notice to travel with it).
     static let aboutCredits: NSAttributedString = {
         let text = "Interface icons: Phosphor Icons (phosphoricons.com), MIT licence, © 2023 Phosphor Icons.\n"
-            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt."
+            + "The licence ships inside the app: Contents/Resources/Icons/LICENSE.txt.\n"
+            + "The Git status and the path suggestions adapt code from Strata Files, MIT licence, © 2026 Cristian Pufu "
+            + "(Contents/Resources/Strata-MIT.txt)."
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         return NSAttributedString(string: text, attributes: [.font: Theme.system(.caption),

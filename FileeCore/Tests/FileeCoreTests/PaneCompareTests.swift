@@ -84,7 +84,11 @@ final class PaneCompareTests: XCTestCase {
 
     func testManyItemsIsFast() {
         let left = (0..<50_000).map { f("file \($0).txt", size: Int64($0)) }
-        let right = (0..<50_000).map { f("FILE \($0).txt", size: Int64($0 % 2 == 0 ? $0 : $0 + 1)) }
+        // Typed in steps: the 1-line closure took the type checker past its limit on CI's Xcode.
+        let right = (0..<50_000).map { (i: Int) -> FileItem in
+            let size: Int64 = i % 2 == 0 ? Int64(i) : Int64(i + 1)
+            return f("FILE \(i).txt", size: size)
+        }
         let t = Date()
         let r = PaneCompare.compare(left, right)
         XCTAssertLessThan(Date().timeIntervalSince(t), 2.0)

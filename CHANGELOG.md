@@ -11,9 +11,27 @@ this file is the human-readable summary of it.
 - **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
   in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
   "Old iCloud" with its date, and stays listed: it can hold files.
+- **README rewritten for the fork**: what Filee is now, a credit to the
+  original [Filee by Nicolas Deville](https://github.com/ndeville/filee) and a
+  line that he doesn't endorse this version, and screenshots taken again with
+  the current look. SPEC.md's header and design goals and CLAUDE.md's intro,
+  signing and key-rule notes now describe the fork.
+- Fix: the `test` check failed on GitHub's runner ("unable to type-check this
+  expression in reasonable time" in PaneCompareTests); the closure is now
+  typed in steps.
 
 ## 2026-12-21
 
+- **Workspaces** (Window > Workspaces, the sidebar's Workspaces section,
+  Settings > Workspaces): save both panes' tabs, views and sorts and the
+  window's layout under a name, and open them again. A folder that moved, or
+  a disk that isn't connected, keeps its tab and says why, with Try Again.
+  Delete offers Undo. `qa.py --only workspaces`.
+- **Quick Actions** in the right-click menu, by file type: Shrink PDF and
+  Combine into One PDF; Convert to JPEG, Resize Images, Remove Photo Location
+  and Create PDF from Selection; Make Video Smaller (1080p, 720p, 480p, with
+  the estimated size), run as a job in the transfer queue. Only the actions
+  that work on every selected item show. `qa.py --only quick`.
 - **Compare Panes** (View > Compare Panes, the top bar's Compare button, the
   empty-space right-click menu): each item is marked only here, newer, older
   or different next to the other pane's folder, by name, size and date; the

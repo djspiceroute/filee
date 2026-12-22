@@ -1,21 +1,21 @@
 ---
 title: Filee - specification and build plan
-status: phase 1 built, QA passed, in Nic's hands
-version: 1.0
-created: 2026-10-10
-updated: 2026-10-10
-owner: Nic
+status: waves 1-3 of DJ's fork built and merged (21st December 2026)
+version: 1.1
+created: 2026-10-10 (Nicolas Deville, upstream)
+updated: 2026-12-22
+owner: DJ (fork djspiceroute/filee)
 ---
 
 # Filee - specification and build plan
 
-Filee is a native macOS file manager. It replaces Path Finder first, then Find Any File and Path Finder's Size Browser. Later versions may take a part of DaisyDisk.
+Filee is a native macOS file manager. This fork (DJ's, of [ndeville/filee](https://github.com/ndeville/filee)) keeps upstream's speed and adds Windows Explorer's spatial clarity and mouse-driven workflows. Upstream's plan: it replaces Path Finder first, then Find Any File and Path Finder's Size Browser. Later versions may take a part of DaisyDisk.
 
 The 3 design goals, in order:
 
 1. **Security.** Filee reads the whole disk. It never leaks what it reads.
 2. **Speed.** Launch, list, filter and search without a perceptible wait.
-3. **Keyboard first.** Every action works without the mouse.
+3. **Mouse and keyboard alike.** Every action works without the mouse, and every key has a mouse path: a button, a menu item, a right-click or a drag (the fork's rule, DJ, December 2026).
 
 Low memory is a hard budget under all 3 (section 1.3).
 

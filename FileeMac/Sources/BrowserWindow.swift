@@ -414,7 +414,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             paneDivider.frame = NSRect(x: x0 + left, y: top, width: 1, height: h)
             paneHandle.frame = NSRect(x: x0 + left - 3, y: top, width: 7, height: h)
             let g = DividerGrip.size
-            paneGrip.isHidden = !Theme.settings.dividerGrip || h < g.height * 3
+            paneGrip.isHidden = h < g.height * 3
             paneGrip.frame = NSRect(x: x0 + left - 3, y: (top + (h - g.height) / 2).rounded(), width: g.width, height: g.height)
             panes[1].container.frame = NSRect(x: x0 + left + 1, y: top, width: w - left - 1, height: h)
         } else {
@@ -466,7 +466,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         activePane.focusContent()
     }
 
-    /// A folder was granted (Grant Access…, Settings > Folder Access): panes that macOS refused list again.
+    /// A folder was granted (Grant Access…, Settings > General > Folder access): panes that macOS refused list again.
     func folderAccessChanged() {
         for p in panes where p.folderModel.refusal == .privacy { p.folderModel.load() }
     }
@@ -658,7 +658,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             stateChanged()
         case "transferHistory":
             // Window > Transfer History: the panel open on History (SPEC 5.7).
-            guard Theme.settings.transferHistory else { return false }
             transfers.show(history: true)
         case "pauseAllTransfers":
             OperationCenter.shared.pauseAll()
@@ -830,7 +829,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if ops.trash(sel.map(\.path)), let next { pane.fileView.select(paths: [next], scroll: true) }
         case "emptyTrash": emptyTrash()
         case "deleteNow":
-            guard Theme.settings.deleteImmediately else { return turnedOff("Delete Immediately") }
+            guard Theme.settings.deleteImmediately else { return turnedOff("Delete Immediately is off", setting: "deleteImmediately") }
             let sel = pane.selectedItems
             guard !sel.isEmpty else { return beep() }
             let next = nextSelection(after: sel, in: pane)
@@ -838,15 +837,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 if ok, let next { pane?.fileView.select(paths: [next], scroll: true) }
             }
         case "share":
-            guard Theme.settings.shareMenu else { return turnedOff("The Share menu") }
             let sel = pane.selectedItems
             guard !sel.isEmpty else { return beep() }
             showSharePicker(sel, in: pane)
         case "cloudDownload", "cloudRemoveDownload":
-            guard Theme.settings.cloudDownloads else {
-                showMessage("Download Now and Remove Download are off: turn them on in Settings > Cloud")
-                return true
-            }
             // Read-only mode (FILEE_READONLY=1): nothing on disk changes, a download or an eviction neither.
             if OperationCenter.shared.readOnly {
                 showMessage("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
@@ -856,7 +850,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard !sel.isEmpty else { return beep() }
             runCloudCommand(sel, removeDownload: id == "cloudRemoveDownload")
         case "connectServer":
-            guard Theme.settings.connectToServer else { return turnedOff("Connect to Server") }
             ConnectToServer.shared.show(in: self)
         case "undo":
             if let paths = ops.undo() { selectInPanes(paths) }
@@ -933,7 +926,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "openActions": AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
         case "showMemory": showMessage("Memory footprint: \(Format.size(Int64(AppDelegate.memoryFootprint()), base1000: Theme.settings.sizeUnitBase1000))")
         case "newWindow": AppDelegate.shared.newWindow()
-        // Workspaces (SPEC 3.7): Window > Workspaces, the sidebar's Workspaces, the palette, Settings > Workspaces.
+        // Workspaces (SPEC 3.7): Window > Workspaces, the sidebar's Workspaces, the palette, Settings > Window > Workspaces.
         case "saveWorkspace": askWorkspaceName()
         case "updateWorkspace":
             guard let name = AppDelegate.shared.state.currentWorkspace else { return beep() }
@@ -941,7 +934,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "openWorkspace":
             guard let a = args else { return false }
             openWorkspace(named: a)
-        case "manageWorkspaces": SettingsWindowController.shared.show(pane: "workspaces")
+        case "manageWorkspaces": SettingsWindowController.shared.show(setting: "workspaces")
         case "expand": return pane.fileView.expandSelected(true)
         case "collapse": return pane.fileView.expandSelected(false)
         case "expandAll": return pane.fileView.expandAll(true)
@@ -964,10 +957,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return true
     }
 
-    /// A command whose Settings switch (Settings > Actions) is off: it says where to turn it on.
-    private func turnedOff(_ what: String) -> Bool {
-        showMessage("\(what) is off: turn it on in Settings > Actions")
+    /// A command whose Settings switch is off: the message says where the switch is and opens it.
+    func turnedOff(_ text: String, setting: String) -> Bool {
+        showMessage(text, setting: setting)
         return true
+    }
+
+    /// A message about a setting: where it is in Settings, and a button that opens it there (item 76).
+    func showMessage(_ text: String, setting: String) {
+        qaLastMessage = text
+        toast.show(text, detail: SettingsCatalog.path(setting).map { "Settings > \($0)" }, action: "Open Settings") {
+            SettingsWindowController.shared.show(setting: setting)
+        }
+        refreshCommandBar()
     }
 
     /// The share popover (AirDrop, Mail, Messages…) under the first selected item, else in the middle of the pane.
@@ -1358,13 +1360,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
             return hasSelection
         case "deleteNow": return hasSelection && Theme.settings.deleteImmediately
-        case "share": return hasSelection && Theme.settings.shareMenu
-        case "connectServer": return Theme.settings.connectToServer
+        case "share": return hasSelection
+        case "connectServer": return true
         case "cloudDownload", "cloudRemoveDownload":
             // Only where cloud items can be: a cloud folder, search results (anywhere), or a cloud folder's items
             // selected in an expanded row or a deeper column of a local folder.
             let p = activePane
-            guard hasSelection, Theme.settings.cloudDownloads else { return false }
+            guard hasSelection else { return false }
             let src = CloudStatusCache.shared.source
             if p.folderModel.isSearch || src.isCloudFolder(p.path) { return true }
             return p.tab.view != .thumbnails && p.selectedItems.contains { src.isCloudFolder($0.parent) }
@@ -1383,14 +1385,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
         case "pauseAllTransfers": return OperationCenter.shared.jobs.contains { $0.state != .paused }
         case "resumeAllTransfers": return OperationCenter.shared.jobs.contains { $0.state == .paused }
-        case "transferHistory": return Theme.settings.transferHistory
+        case "transferHistory": return true
         case "updateWorkspace": return AppDelegate.shared.currentWorkspace != nil
         case "findDuplicates":
             return !activePane.folderModel.isSearch || (activePane.selectedItems.count == 1 && activePane.selectedItems[0].isFolder)
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         // On: it can always be ended. Off: 2 folders (a single pane turns dual), not search results.
         case "comparePanes":
-            return compare != nil || (Theme.settings.comparePanes && !panes.contains { $0.folderModel.isSearch })
+            return compare != nil || !panes.contains { $0.folderModel.isSearch }
         case "compareSelectDifferences":
             guard let c = compare, c.note == nil else { return false }
             return c.result.counts(activePaneIndex).differences > 0
@@ -1697,21 +1699,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Select All", "selectAll")
             add("Select by Pattern…", "selectPattern")
             add("Invert Selection", "invertSelection")
-            if Theme.settings.comparePanes {
-                // Compare Panes (SPEC 3.8): on and off, and what it offers while it's on.
-                let compare = NSMenu()
-                compare.autoenablesItems = false
-                add("Compare Panes", "comparePanes", to: compare)
-                compare.items.last?.state = isOn("comparePanes") ? .on : .off
-                add("Select Differences", "compareSelectDifferences", to: compare)
-                add("Differences Only", "compareDifferencesOnly", to: compare)
-                compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
-                submenu("Compare", compare)
-            }
+            // Compare Panes (SPEC 3.8): on and off, and what it offers while it's on.
+            let compare = NSMenu()
+            compare.autoenablesItems = false
+            add("Compare Panes", "comparePanes", to: compare)
+            compare.items.last?.state = isOn("comparePanes") ? .on : .off
+            add("Select Differences", "compareSelectDifferences", to: compare)
+            add("Differences Only", "compareDifferencesOnly", to: compare)
+            compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
+            submenu("Compare", compare)
             menu.addItem(.separator())
             add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
             if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }
-            if Theme.settings.connectToServer { add("Connect to Server…", "connectServer") }
+            add("Connect to Server…", "connectServer")
             menu.addItem(.separator())
             if !AppDelegate.shared.state.dropStack.isEmpty {
                 add("Copy Drop Stack Here", "stackCopyHere")
@@ -1767,7 +1767,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add(otherPaneTitle(id), id)
             menu.items.last?.toolTip = otherPaneTip
         }
-        if Theme.settings.shareMenu { menu.addItem(ShareMenu.item(for: items.map(\.url))) }
+        menu.addItem(ShareMenu.item(for: items.map(\.url)))
         appendCloudItems(to: menu, items: items, add: { add($0, $1) })
         add("Add to Drop Stack", "stackAdd")
         add("New Folder with Selection", "newFolderWithSelection")
@@ -1824,7 +1824,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// Download Now and Remove Download, for items in a cloud folder (SPEC 3, Cloud status): each only when it has
     /// something to do, as far as the statuses on screen tell (an item not read yet offers both).
     private func appendCloudItems(to menu: NSMenu, items: [FileItem], add: (String, String) -> Void) {
-        guard Theme.settings.cloudDownloads else { return }
         let cache = CloudStatusCache.shared
         let cloud = items.filter { cache.source.isCloudFolder($0.parent) }
         guard !cloud.isEmpty else { return }

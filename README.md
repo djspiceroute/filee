@@ -218,7 +218,7 @@ The full list is in **Help > Keyboard Shortcuts…** (`⌘/`), in the palette an
 
 ## Configuration
 
-Settings (⌘,) has a pane for each area, with a search field. Everything is also in `~/.filee/`, and Filee reloads the first 3 files when you save them.
+Settings (⌘,) has 8 sections, and its search field finds each setting by name. Everything is also in `~/.filee/`, and Filee reloads the first 3 files when you save them.
 
 | File               | Holds                                                                     |
 | -                  | -                                                                         |

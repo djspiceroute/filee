@@ -46,7 +46,7 @@ final class PreviewPane: FlippedView {
         }
         showButton.bezelStyle = .rounded
         showButton.font = Theme.ui(.control)
-        showButton.toolTip = "Reads this file from the network drive. Settings > Browser turns previews on for every file there."
+        showButton.toolTip = "Reads this file from the network drive. Settings > Browsing turns previews on for every file there."
         showButton.target = self
         showButton.action = #selector(showAsked)
         typeIcon.imageScaling = .scaleProportionallyUpOrDown
@@ -393,7 +393,7 @@ final class PreviewDetailsView: FlippedView, NSTextFieldDelegate {
         case "Tags": return .menu
         case "Comment": return .comment
         case "Opens with": return shown?.type != nil ? .menu : .plain
-        case "Permissions": return shown?.ownedByUs == true && Theme.settings.infoEditPermissions ? .menu : .plain
+        case "Permissions": return shown?.ownedByUs == true ? .menu : .plain
         default: return .plain
         }
     }

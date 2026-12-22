@@ -262,8 +262,6 @@ final class TransferPanel: FlippedView {
     private(set) var showingHistory = false
     /// What History lists, newest first (OperationCenter's history).
     var historyEntries: () -> [TransferHistoryEntry] = { [] }
-    /// Whether History is offered (Settings > Actions > Keep a history of transfers).
-    var historyEnabled: () -> Bool = { false }
     /// How many jobs run and how many are paused, for Pause All and Resume All.
     var queueCounts: () -> (active: Int, paused: Int) = { (0, 0) }
     var onPauseAll: (() -> Void)?
@@ -292,6 +290,10 @@ final class TransferPanel: FlippedView {
         KeyTips.set(b, "Close Transfers (⌥⌘L)", "toggleTransfers")
         return b
     }()
+    /// The gear: Settings > Copies and moves, on the queue's switch (item 76).
+    private lazy var settingsButton = ClosureButton(symbol: "gearshape", tip: "Settings for copies and moves…") {
+        SettingsWindowController.shared.show(setting: "transferQueue")
+    }
     private let historyScroll: NSScrollView = {
         let s = NSScrollView()
         s.hasVerticalScroller = true
@@ -318,10 +320,9 @@ final class TransferPanel: FlippedView {
 
     /// Queue or History. History pins the panel first.
     func show(history: Bool) {
-        let want = history && historyEnabled()
-        if want && !pinned { onWantPinned?() }
-        showingHistory = want
-        if want { historyChanged() }
+        if history && !pinned { onWantPinned?() }
+        showingHistory = history
+        if history { historyChanged() }
         headerChanged()
         onHeightChange?()
     }
@@ -347,12 +348,10 @@ final class TransferPanel: FlippedView {
 
     /// The header's words and buttons as things stand.
     func headerChanged() {
-        if showingHistory && !historyEnabled() { showingHistory = false }
         let shown = headerShown
         let counts = queueCounts()
-        tabs.segmentCount = historyEnabled() ? 2 : 1
         tabs.setLabel("Queue · \(counts.active.formatted())", forSegment: 0)
-        if tabs.segmentCount == 2 { tabs.setLabel("History · \(historyEntries().count.formatted())", forSegment: 1) }
+        tabs.setLabel("History · \(historyEntries().count.formatted())", forSegment: 1)
         tabs.selectedSegment = showingHistory ? 1 : 0
         tabs.sizeToFit()
         tabs.isHidden = !shown
@@ -360,6 +359,7 @@ final class TransferPanel: FlippedView {
         resumeAllButton.isHidden = !shown || showingHistory || counts.paused == 0
         clearHistoryButton.isHidden = !shown || !showingHistory || historyEntries().isEmpty
         headerClose.isHidden = !shown || !pinned
+        settingsButton.isHidden = !shown
         historyScroll.isHidden = !showingHistory
         historyEmpty.isHidden = !showingHistory || !historyEntries().isEmpty
         for r in rows.values { r.isHidden = showingHistory }
@@ -433,7 +433,7 @@ final class TransferPanel: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        for v in [topLine, emptyLabel, closeButton, tabs, pauseAllButton, resumeAllButton, clearHistoryButton, headerClose,
+        for v in [topLine, emptyLabel, closeButton, tabs, pauseAllButton, resumeAllButton, clearHistoryButton, settingsButton, headerClose,
                   historyScroll, historyEmpty] as [NSView] { addSubview(v) }
         headerChanged()
         appearanceChanged()
@@ -466,6 +466,8 @@ final class TransferPanel: FlippedView {
                 headerClose.frame = NSRect(x: closeX, y: (mid - 9).rounded(), width: 18, height: 18)
                 right = closeX - Theme.Space.s
             }
+            settingsButton.frame = NSRect(x: right - 18, y: (mid - 9).rounded(), width: 18, height: 18)
+            right -= 18 + Theme.Space.s
             for b in [pauseAllButton, resumeAllButton, clearHistoryButton] where !b.isHidden {
                 let size = b.fittingSize
                 right -= size.width
@@ -578,6 +580,7 @@ final class TransferPanel: FlippedView {
         case "History": show(history: true)
         case "Pause All" where !pauseAllButton.isHidden: pauseAllButton.performClick(nil)
         case "Resume All" where !resumeAllButton.isHidden: resumeAllButton.performClick(nil)
+        case "Settings" where !settingsButton.isHidden: settingsButton.performClick(nil)
         case "Clear History" where !clearHistoryButton.isHidden: clearHistoryButton.performClick(nil)
         default: return false
         }

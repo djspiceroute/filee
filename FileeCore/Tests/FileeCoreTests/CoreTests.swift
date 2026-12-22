@@ -316,22 +316,11 @@ final class CoreTests: XCTestCase {
 
     func testPanePolishSettingsDefaultOnAndDecode() throws {
         let d = Settings()
-        XCTAssertTrue(d.activePaneEdge && d.sizeThreeDigits && d.largeTypeFilter && d.calmMotion)
-        let off = try JSONDecoder().decode(Settings.self, from: Data(#"{"activePaneEdge": false, "sizeThreeDigits": false, "largeTypeFilter": false, "calmMotion": false}"#.utf8))
-        XCTAssertFalse(off.activePaneEdge || off.sizeThreeDigits || off.largeTypeFilter || off.calmMotion)
+        XCTAssertTrue(d.activePaneEdge && d.sizeThreeDigits && d.calmMotion)
+        let off = try JSONDecoder().decode(Settings.self, from: Data(#"{"activePaneEdge": false, "sizeThreeDigits": false, "calmMotion": false}"#.utf8))
+        XCTAssertFalse(off.activePaneEdge || off.sizeThreeDigits || off.calmMotion)
         let empty = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
-        XCTAssertTrue(empty.activePaneEdge && empty.sizeThreeDigits && empty.largeTypeFilter && empty.calmMotion)
-    }
-
-    func testEmptyFolderHelpAndDividerGripDefaultOnAndDecode() throws {
-        let d = Settings()
-        XCTAssertTrue(d.emptyFolderHelp && d.dividerGrip)
-        let off = try JSONDecoder().decode(Settings.self, from: Data(#"{"emptyFolderHelp": false, "dividerGrip": false}"#.utf8))
-        XCTAssertFalse(off.emptyFolderHelp || off.dividerGrip)
-        let empty = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
-        XCTAssertTrue(empty.emptyFolderHelp && empty.dividerGrip)
-        let round = try JSONDecoder().decode(Settings.self, from: try JSONEncoder().encode(off))
-        XCTAssertFalse(round.emptyFolderHelp || round.dividerGrip)
+        XCTAssertTrue(empty.activePaneEdge && empty.sizeThreeDigits && empty.calmMotion)
     }
 
     func testFormatDate() {
@@ -966,12 +955,9 @@ final class CoreTests: XCTestCase {
         let d = try decode("{}")
         XCTAssertEqual(d.sizeSkipPrivateFolders, true)
         XCTAssertEqual(d.sizeSkipFolders, [])
-        XCTAssertEqual(d.sizeRefreshDelay, 1)
-        let s = try decode(#"{"sizeSkipPrivateFolders": false, "sizeSkipFolders": ["~/Library/Developer"], "sizeRefreshDelay": 99}"#)
+        let s = try decode(#"{"sizeSkipPrivateFolders": false, "sizeSkipFolders": ["~/Library/Developer"]}"#)
         XCTAssertEqual(s.sizeSkipPrivateFolders, false)
         XCTAssertEqual(s.sizeSkipFolders, ["~/Library/Developer"])
-        XCTAssertEqual(s.sizeRefreshDelay, 10)
-        XCTAssertEqual(try decode(#"{"sizeRefreshDelay": 0}"#).sizeRefreshDelay, 0.2)
         let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
         XCTAssertEqual(back, s)
         // The switch off leaves only the listed folders; "~/" means the home folder.

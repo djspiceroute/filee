@@ -142,11 +142,11 @@ final class NavigationTests: XCTestCase {
     func testNavigationSettings() throws {
         let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
         let d = try decode("{}")
-        XCTAssertEqual([d.driveBar, d.pathFolderMenus, d.sidebarLocations, d.locationProviderIcons, d.sidebarRecent, d.sidebarTags],
-                       [true, true, true, false, true, true])
-        let s = try decode(#"{"driveBar": false, "pathFolderMenus": false, "sidebarLocations": false, "locationProviderIcons": true, "sidebarRecent": false, "sidebarTags": false}"#)
-        XCTAssertEqual([s.driveBar, s.pathFolderMenus, s.sidebarLocations, s.locationProviderIcons, s.sidebarRecent, s.sidebarTags],
-                       [false, false, false, true, false, false])
+        XCTAssertEqual([d.driveBar, d.sidebarLocations, d.locationProviderIcons, d.sidebarRecent, d.sidebarTags],
+                       [true, true, false, true, true])
+        let s = try decode(#"{"driveBar": false, "sidebarLocations": false, "locationProviderIcons": true, "sidebarRecent": false, "sidebarTags": false}"#)
+        XCTAssertEqual([s.driveBar, s.sidebarLocations, s.locationProviderIcons, s.sidebarRecent, s.sidebarTags],
+                       [false, false, true, false, false])
         XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s)), s)
         var state = AppState()
         state.volumeFolders = ["/Volumes/Backup": "/Volumes/Backup/Photos"]

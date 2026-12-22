@@ -63,7 +63,6 @@ final class FileMenuUpdater: NSObject, NSMenuDelegate {
         guard let i = menu.items.firstIndex(where: { $0.tag == ShareMenu.tag }) else { return }
         let urls = AppDelegate.shared.activeWindow?.activePane.selectedItems.map(\.url) ?? []
         let item = ShareMenu.item(for: urls)
-        item.isHidden = !Theme.settings.shareMenu
         menu.removeItem(at: i)
         menu.insertItem(item, at: i)
     }

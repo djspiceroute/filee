@@ -291,7 +291,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         clipboardMatch = nil
     }
 
-    private var showsChecksum: Bool { Theme.settings.infoChecksums && single?.isFile == true }
+    private var showsChecksum: Bool { single?.isFile == true }
 
     /// Works out the digest off the main thread; progress every 0.1 s. A new Get Info or a Cancel stops it between chunks.
     func startChecksum() {
@@ -342,9 +342,9 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     private var readOnly: Bool { ProcessInfo.processInfo.environment["FILEE_READONLY"] == "1" }
 
-    /// Whether the Permissions rows take clicks: the setting, 1 item that isn't a link, and an owner who is us (or root).
+    /// Whether the Permissions rows take clicks: 1 item that isn't a link, and an owner who is us (or root).
     private var editsPermissions: Bool {
-        guard Theme.settings.infoEditPermissions, let single, !single.isLink, mode != nil, !readOnly else { return false }
+        guard let single, !single.isLink, mode != nil, !readOnly else { return false }
         let uid = Int(getuid())
         return uid == 0 || ownerID == nil || ownerID == uid
     }
@@ -383,6 +383,8 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
     @objc private func pickAlgorithm(_ sender: NSMenuItem) {
         guard let a = (sender.representedObject as? String).flatMap({ ChecksumAlgorithm(rawValue: $0) }) else { return }
         checksumAlgorithm = a
+        // The next Get Info starts with it.
+        AppDelegate.shared.updateSettings { $0.infoChecksumAlgorithm = a.rawValue }
         // Picking 1 is asking for it.
         startChecksum()
     }

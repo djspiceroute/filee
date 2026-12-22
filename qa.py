@@ -333,9 +333,6 @@ def details_suite(fx: dict) -> list:
         {"op": "detailMenu", "row": "Opens with", "none": True, "label": "a folder has no app"},
         {"op": "detailMenu", "row": "Tags", "pick": "Blue", "label": "but tags"},
         {"op": "fileIs", "path": E + "/Plans", "tags": ["Blue"], "label": "the folder is tagged"},
-        {"op": "settings", "set": {"infoEditPermissions": False}},
-        *pick("report.txt"),
-        {"op": "detailMenu", "row": "Permissions", "none": True, "label": "Get Info's permission editing off: off here too"},
     ]
 
 
@@ -589,9 +586,10 @@ def a11y_suite(fx: dict) -> list:
         # The keyboard on a top bar button: Space presses it, Esc goes back to the files.
         {"op": "keyFocus", "focus": "viewList", "keys": ["esc"], "inFiles": True, "label": "Esc in the top bar goes back to the files"},
     ]
-    for pane in ("general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare", "navigation",
-                 "cloud", "search", "icons", "colours", "features", "actions", "finder"):
-        steps += [{"op": "settingsShow", "pane": pane}, *both(f"settings-{pane}", f"Settings > {pane}", target="settings", wait=700)]
+    # Each section's page from its top, and the long ones further down.
+    for pane in (*SETTINGS_SECTIONS, "general/folderGrants", "window/workspaces", "sidebar/favourites", "look/windowCorners", "look/uiFontName",
+                 "look/iconSet", "browsing/networkPreviews", "browsing/searchLimit", "tools/jumps"):
+        steps += [{"op": "settingsShow", "pane": pane}, *both("settings-" + pane.replace("/", "-"), f"Settings > {pane}", target="settings", wait=700)]
     return steps
 
 
@@ -787,9 +785,9 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "gitExpect", "label": "in a new folder: a tag on the new file, none on the ignored one", "gitMarks": {"draft.txt": "U", "build.log": ""}},
         {"op": "gitMenu", "label": "back to the repository's top", "pick": "Go to “Website”"},
         {"op": "expect", "label": "the top folder shows", "path": repo},
-        {"op": "settingsShots", "pane": "panes", "name": "pathbar-08-settings"},
+        {"op": "settingsShots", "pane": "browsing/gitStatus", "name": "pathbar-08-settings"},
         {"op": "settingsSet", "key": "gitStatus", "value": False},
-        {"op": "gitExpect", "label": "Settings > Panes > Show Git status, off: no branch, no tags", "gitBranch": "",
+        {"op": "gitExpect", "label": "Settings > Browsing > Git status, off: no branch, no tags", "gitBranch": "",
          "gitMarks": {"index.html": "", "notes.txt": "", "src": ""}},
         {"op": "settingsSet", "key": "gitStatus", "value": True},
         {"op": "gitExpect", "label": "and back on", "gitBranch": "feature/path-bar", "gitMarks": marks},
@@ -1207,7 +1205,7 @@ def spotlight_on() -> bool:
 
 def search_suite(fx: dict) -> list:
     """Disk search (SPEC 7.3, phase 2a), driven like clicks and typing, shot in light and dark. The fixtures sit in
-    $TMPDIR, which Spotlight never indexes, so those searches walk the folders; Settings > Search first sets "the folder
+    $TMPDIR, which Spotlight never indexes, so those searches walk the folders; Settings > Browsing first sets "the folder
     I search from", so nothing outside the fixtures is ever searched or shown. The live Spotlight check reads only
     /System/Applications, and only where Spotlight is on."""
     A, B = fx["A"], fx["B"]
@@ -1218,15 +1216,16 @@ def search_suite(fx: dict) -> list:
     steps = [
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
-        # Settings > Search: every option is in the Settings window (DJ, 20th December 2026).
-        {"op": "settingsSearch", "control": "scope", "index": 2, "shot": "search-00-settings"},
-        {"op": "expect", "label": "Settings > Search: searches without in: stay in the folder they start from",
+        # Settings > Browsing > Search: where, how and how many.
+        {"op": "settingsSet", "key": "searchScope", "value": "folder"},
+        {"op": "settingsShots", "pane": "browsing/searchScope", "name": "search-00-settings"},
+        {"op": "expect", "label": "Settings > Browsing: searches without in: stay in the folder they start from",
          "settingsAre": {"searchScope": "folder", "searchEngine": "spotlight", "searchLimit": 5000}},
-        {"op": "settingsSearch", "control": "limit", "index": 0},
-        {"op": "expect", "label": "Settings > Search: the result limit", "settingsAre": {"searchLimit": 1000}},
-        {"op": "settingsSearch", "control": "engine", "index": 1},
-        {"op": "expect", "label": "Settings > Search: always walk the folders", "settingsAre": {"searchEngine": "walk"}},
-        {"op": "settingsSearch", "control": "engine", "index": 0, "close": True},
+        {"op": "settingsSet", "key": "searchLimit", "value": 1000},
+        {"op": "expect", "label": "Settings > Browsing: the result limit", "settingsAre": {"searchLimit": 1000}},
+        {"op": "settingsSet", "key": "searchEngine", "value": "walk"},
+        {"op": "expect", "label": "Settings > Browsing: always walk the folders", "settingsAre": {"searchEngine": "walk"}},
+        {"op": "settingsSet", "key": "searchEngine", "value": "spotlight"},
 
         # The top bar's Search (added from Customize Toolbar) opens the search box where the path was.
         {"op": "toolbarItems", "add": ["searchMac"]},
@@ -1328,13 +1327,13 @@ def colours_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "expect", "label": "accent theme (default): no pane has a location colour", "noTint": True},
         {"op": "expect", "label": "accent theme: the other pane neither", "pane": 1, "noTint": True},
-        {"op": "settingsShow", "pane": "colours"},
-        {"op": "expect", "label": "Settings > Colours lists this Mac and the Backup volume",
+        {"op": "settingsShow", "pane": "look/locationColours"},
+        {"op": "expect", "label": "Settings > Look lists this Mac and the Backup volume",
          "settingsLocations": ["Macintosh HD (this Mac)", "Backup"]},
         {"op": "shots", "name": "colours-00-settings-accent", "target": "settings"},
 
-        # The theme popup in Settings > Colours turns it on: both panes take their place's colour at once.
-        {"op": "colourTheme", "theme": "location", "label": "Settings > Colours > Location colours"},
+        # Pane colours in Settings > Look turns it on: both panes take their place's colour at once.
+        {"op": "settingsSet", "key": "colourTheme", "value": "location", "label": "Settings > Look > Pane colours: the colour of the place"},
         {"op": "expect", "label": "the startup disk is blue, and white text reads on its selection",
          "tint": "#2f6fdb", "tintSource": "startup", "fillContrast": 4.5},
         {"op": "expect", "label": "the Backup volume's pane takes the volume's sidebar colour", "pane": 1,
@@ -1344,13 +1343,13 @@ def colours_suite(fx: dict) -> list:
         {"op": "shots", "name": "colours-01-mac-and-backup"},
 
         # A colour well in Settings: Backup goes orange, in the pane and in the sidebar.
-        {"op": "locationColour", "key": "Backup", "hex": "#e08a1e", "label": "Settings > Colours: Backup's well to orange"},
+        {"op": "locationColour", "key": "Backup", "hex": "#e08a1e", "label": "Settings > Look: Backup's well to orange"},
         {"op": "expect", "label": "Backup's pane follows the new colour", "pane": 1, "tint": "#e08a1e", "tintSource": "Backup",
          "fillContrast": 4.5, "sidebarVolumeColour": {"Backup": "#e08a1e"}},
         {"op": "shots", "name": "colours-02-backup-orange"},
 
         # Add Folder…: a client folder gets its own colour (green, the 1st free one), for everything inside it.
-        {"op": "addLocationFolder", "path": clients, "label": "Settings > Colours > Add Folder… (Clients)"},
+        {"op": "addLocationFolder", "path": clients, "label": "Settings > Look > Add Folder… (Clients)"},
         {"op": "navigate", "pane": 0, "path": acme},
         {"op": "select", "pane": 0, "names": ["contract.pdf"]},
         {"op": "expect", "label": "a folder inside the added one is green", "tint": "#2f8a3a", "fillContrast": 4.5},
@@ -1360,7 +1359,7 @@ def colours_suite(fx: dict) -> list:
         {"op": "expect", "label": "Tab: the Backup pane is active, both keep their colours", "activePane": 1},
         {"op": "expect", "label": "the inactive pane keeps green", "pane": 0, "tint": "#2f8a3a"},
         {"op": "shots", "name": "colours-04-backup-active"},
-        {"op": "settingsShow", "pane": "colours"},
+        {"op": "settingsShow", "pane": "look/locationColours"},
         {"op": "shots", "name": "colours-05-settings-location", "target": "settings"},
 
         # Hand-edited settings.json works too: a tag name, and back to the accent theme.
@@ -1392,8 +1391,7 @@ def panes_suite(fx: dict) -> list:
     folder = str(root)
     three = {"Brand guide.pdf": "8.40 MB", "Budget 2027.xlsx": "84.0 KB", "Contract.pdf": "625 KB",
              "Hero loop.mp4": "48.0 MB", "README.md": "2.90 KB", "notes.txt": "512 B"}
-    on = {"activePaneEdge": True, "sizeThreeDigits": True, "largeTypeFilter": True, "calmMotion": True,
-          "emptyFolderHelp": True, "dividerGrip": True}
+    on = {"activePaneEdge": True, "sizeThreeDigits": True, "calmMotion": True}
     # Empty folders that help (roadmap 32): 2 empty folders and 2 files to copy and cut, fresh each run.
     empty, empty2, empty3, clip = root.parent / "Empty", root.parent / "Empty 2", root.parent / "Empty 3", root.parent / "Clip"
     for d in (empty, empty2, empty3, clip):
@@ -1465,26 +1463,23 @@ def panes_suite(fx: dict) -> list:
         {"op": "rowFill", "names": ["04 Build"]},
         {"op": "reduceMotion", "value": False},
 
-        # A switch for each in Settings > Panes, driven as a click.
-        {"op": "settingsShots", "pane": "panes", "name": "panes-05-settings"},
+        # A switch for each taste in Settings, driven as a click.
+        {"op": "settingsShots", "pane": "window/activePaneEdge", "name": "panes-05-settings"},
         {"op": "settingsSet", "key": "activePaneEdge", "value": False},
-        {"op": "expect", "label": "Settings > Panes: the edge off", "activeEdge": False},
+        {"op": "expect", "label": "Settings > Window: the edge off", "activeEdge": False},
         {"op": "settingsSet", "key": "sizeThreeDigits", "value": False},
-        {"op": "expect", "label": "Settings > Panes: sizes back to the short form, in 1 label", "sizeText": {"README.md": "2.9 KB", "Contract.pdf": "625 KB"}},
-        {"op": "settingsSet", "key": "largeTypeFilter", "value": False},
-        {"op": "expect", "label": "Settings > Panes: type-filter buttons back to 26 px", "typeButtonSize": 26},
+        {"op": "expect", "label": "Settings > Look: sizes back to the short form, in 1 label", "sizeText": {"README.md": "2.9 KB", "Contract.pdf": "625 KB"}},
         {"op": "settingsSet", "key": "calmMotion", "value": False},
-        {"op": "expect", "label": "Settings > Panes: motion off", "motion": False},
+        {"op": "expect", "label": "Settings > Look: motion off", "motion": False},
         {"op": "rowFill", "names": ["04 Build"], "fraction": 0.62},
         {"op": "expect", "label": "motion off: no copy fill", "rowFill": {"04 Build": -1}},
         {"op": "rowFill", "names": ["04 Build"]},
         {"op": "shots", "name": "panes-06-all-off"},
-        {"op": "settingsShots", "pane": "panes", "name": "panes-07-settings-off"},
+        {"op": "settingsShots", "pane": "look/calmMotion", "name": "panes-07-settings-off"},
         {"op": "settingsSet", "key": "activePaneEdge", "value": True},
         {"op": "settingsSet", "key": "sizeThreeDigits", "value": True},
-        {"op": "settingsSet", "key": "largeTypeFilter", "value": True},
         {"op": "settingsSet", "key": "calmMotion", "value": True},
-        {"op": "expect", "label": "all 4 back on from Settings", "activeEdge": True, "sizeCells": three, "typeButtonSize": 28, "motion": True},
+        {"op": "expect", "label": "all 3 back on from Settings", "activeEdge": True, "sizeCells": three, "typeButtonSize": 28, "motion": True},
         {"op": "reduceMotion"},
 
         # 32. Empty folders that help: an icon, "Drop files here, or", New Folder, and Paste while the clipboard holds files.
@@ -1521,12 +1516,7 @@ def panes_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["two.txt"]},
         {"op": "edit", "action": "copy"},
         {"op": "navigate", "pane": 0, "path": empty3},
-        {"op": "settingsSet", "key": "emptyFolderHelp", "value": False},
-        {"op": "expect", "label": "Settings > Panes off: \"Empty folder\" and New Folder alone, no icon, no Paste",
-         "messageContains": "Empty folder", "messageIcon": False, "messageActions": ["New Folder"]},
-        {"op": "settingsShots", "pane": "panes", "name": "panes-10-settings-new"},
-        {"op": "settingsSet", "key": "emptyFolderHelp", "value": True},
-        {"op": "expect", "label": "back on from Settings: Paste 1 Item", "messageIcon": True, "messageActions": ["New Folder", "Paste 1 Item"]},
+        {"op": "expect", "label": "1 file copied: Paste 1 Item", "messageIcon": True, "messageActions": ["New Folder", "Paste 1 Item"]},
 
         # 33. The pane divider's grip: 3 dots half way down the line, under the drag strip; the accent under the pointer.
         {"op": "expect", "label": "the grip sits on the divider, half way down, under the drag strip", "dividerGrip": True,
@@ -1542,11 +1532,6 @@ def panes_suite(fx: dict) -> list:
         {"op": "key", "keys": "cmd+1"},
         {"op": "expect", "label": "1 pane: no divider, no grip", "dual": False, "dividerGrip": False},
         {"op": "key", "keys": "cmd+2"},
-        {"op": "settingsSet", "key": "dividerGrip", "value": False},
-        {"op": "expect", "label": "Settings > Panes: the grip off (the divider still drags)", "dual": True, "dividerGrip": False},
-        {"op": "shots", "name": "panes-12-grip-off"},
-        {"op": "settingsSet", "key": "dividerGrip", "value": True},
-        {"op": "expect", "label": "the grip back on from Settings", "dividerGrip": True, "dividerGripPlaced": True},
 
         # The narrowest pane (240 pt): New Folder and Paste stack inside it instead of running past its edges.
         {"op": "dragDivider", "at": 5},
@@ -1600,7 +1585,7 @@ def info_suite(fx: dict) -> list:
         return [{"op": "select", "pane": 0, "names": names}, {"op": "key", "keys": "cmd+i"}, {"op": "wait", "ms": 400}]
 
     return [
-        {"op": "settings", "set": {"infoChecksums": True, "infoChecksumAlgorithm": "sha256", "infoEditPermissions": True}},
+        {"op": "settings", "set": {"infoChecksumAlgorithm": "sha256"}},
         {"op": "navigate", "pane": 0, "path": folder},
         *info(["Brand guide.pdf"]),
         {"op": "expect", "label": "a file's Get Info: a Checksum row with Calculate, and Owner, Group, Everyone and Executable rows",
@@ -1685,20 +1670,11 @@ def info_suite(fx: dict) -> list:
         *info(["Brand guide.pdf", "build.sh"]),
         {"op": "expect", "label": "several items: no checksum and no permission rows", "infoLacks": ["Checksum\t", "Owner\t"]},
 
-        # The Settings switches (Settings > Features).
-        {"op": "settingsShots", "pane": "features", "name": "info-06-settings"},
-        {"op": "settingsSet", "key": "infoChecksumAlgorithm", "value": "md5"},
+        # The next Get Info starts with the last algorithm picked (settings.json keeps it).
+        {"op": "settings", "set": {"infoChecksumAlgorithm": "md5"}},
         *info(["Brand guide.pdf"]),
-        {"op": "expect", "label": "Settings: MD5 first", "infoContains": ["Checksum\tMD5 ▾"]},
-        {"op": "settingsSet", "key": "infoChecksums", "value": False},
-        {"op": "settingsSet", "key": "infoEditPermissions", "value": False},
-        *info(["Brand guide.pdf"]),
-        {"op": "expect", "label": "Settings off: no Checksum row, permissions shown but not editable",
-         "infoLacks": ["Checksum\t", "Read & Write ▾"], "infoContains": ["Owner\t", "Read & Write"]},
-        {"op": "shots", "target": "info", "name": "info-07-settings-off"},
-        {"op": "settingsSet", "key": "infoChecksums", "value": True},
-        {"op": "settingsSet", "key": "infoEditPermissions", "value": True},
-        {"op": "settingsSet", "key": "infoChecksumAlgorithm", "value": "sha256"},
+        {"op": "expect", "label": "MD5 last time: MD5 first now", "infoContains": ["Checksum\tMD5 ▾"]},
+        {"op": "settings", "set": {"infoChecksumAlgorithm": "sha256"}},
         {"op": "infoClose"},
         {"op": "expect", "label": "memory stays in budget after the info suite", "memoryBelowMB": 125},
     ]
@@ -1727,7 +1703,7 @@ def cloud_suite(fx: dict) -> list:
         (many / f"file-{i:04d}.txt").write_text("x", encoding="utf-8")
     badges = {"Brief.pdf": "cloudOnly", "Budget 2027.xlsx": "downloading", "Draft.docx": "uploading", "Notes.md": "conflict",
               "Plan.txt": "error", "Team folder": "shared", "Synced.txt": ""}
-    on = {"cloudBadges": True, "cloudDownloads": True}
+    on = {"cloudBadges": True}
     return [
         {"op": "settings", "set": on},
         {"op": "navigate", "pane": 1, "path": B},
@@ -1804,23 +1780,19 @@ def cloud_suite(fx: dict) -> list:
         {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"], "label": "and the right-click menu has neither"},
         {"op": "toolbarItems", "remove": ["cloud"]},
 
-        # 8. A switch for each in Settings > Cloud, driven as a click.
+        # 8. The switch in Settings > Browsing, driven as a click; the commands stay.
         {"op": "navigate", "pane": 0, "path": str(cloud)},
         {"op": "cloudStatus", "pane": 0, "folder": str(cloud), "states": states},
         {"op": "wait", "ms": 500},
-        {"op": "settingsShots", "pane": "cloud", "name": "cloud-05-settings"},
+        {"op": "settingsShots", "pane": "browsing/cloudBadges", "name": "cloud-05-settings"},
         {"op": "settingsSet", "key": "cloudBadges", "value": False},
-        {"op": "expect", "label": "Settings > Cloud: badges off", "cloudBadges": {k: "" for k in badges}},
-        {"op": "settingsSet", "key": "cloudDownloads", "value": False},
+        {"op": "expect", "label": "Settings > Browsing: badges off", "cloudBadges": {k: "" for k in badges}},
         {"op": "select", "pane": 0, "names": ["Brief.pdf"]},
-        {"op": "contextPick", "pane": 0, "lacks": ["Download Now", "Remove Download"], "label": "Settings > Cloud: the commands off"},
-        {"op": "mainMenu", "menu": "File", "lacks": ["Download Now", "Remove Download"], "label": "and hidden in the File menu"},
-        {"op": "expect", "label": "and greyed in the top bar", "canRun": {"cloudDownload": False}},
+        {"op": "expect", "label": "the Cloud button still works with badges off", "canRun": {"cloudDownload": True}},
         {"op": "shots", "name": "cloud-06-off"},
         {"op": "settingsSet", "key": "cloudBadges", "value": True},
-        {"op": "settingsSet", "key": "cloudDownloads", "value": True},
         {"op": "wait", "ms": 500},
-        {"op": "expect", "label": "both back on from Settings", "cloudBadges": badges, "canRun": {"cloudDownload": True}},
+        {"op": "expect", "label": "back on from Settings", "cloudBadges": badges, "canRun": {"cloudDownload": True}},
         {"op": "wait", "ms": 3000},
         {"op": "measure", "pane": 0},
         {"op": "expect", "label": "memory under 125 MB", "memoryBelowMB": 125},
@@ -1829,7 +1801,7 @@ def cloud_suite(fx: dict) -> list:
 
 def icons_suite(fx: dict) -> list:
     """Interface icons (SPEC 3, Icons): Phosphor and the Filee symbols, the duotone accents, the weight rule and the SF
-    Symbols fallback, each set from Settings > Icons and shot in light and dark (the window and 3x close-ups of the
+    Symbols fallback, each set from Settings > Look and shot in light and dark (the window and 3x close-ups of the
     command bar, sidebar and title bar). Fake volumes (demoVolumes): no real disk shows."""
     A, B = fx["A"], fx["B"]
     backup = str(Path(A).parent / "Backup")
@@ -1858,15 +1830,15 @@ def icons_suite(fx: dict) -> list:
         {"op": "expect", "label": "memory under 125 MB with the Phosphor icons drawn", "memoryBelowMB": 125},
         {"op": "shots", "name": "icons-01-phosphor"},
         *close_ups("icons-01-phosphor"),
-        {"op": "settingsShow", "pane": "icons"},
-        {"op": "expect", "label": "Settings > Icons shows Phosphor, auto weight, duotone on",
-         "iconControls": ["phosphor", "auto", True]},
-        {"op": "settingsShots", "pane": "icons", "name": "icons-02-settings"},
+        {"op": "settingsShow", "pane": "look/iconSet"},
+        {"op": "settingsControls", "label": "Settings > Look shows Filee's icons, auto weight, soft fill on",
+         "want": {"iconSet": "phosphor", "iconWeight": "auto", "duotoneSymbols": True}},
+        {"op": "settingsShots", "pane": "look/iconSet", "name": "icons-02-settings"},
 
         # The duotone switch: the features go back to plain template icons.
-        {"op": "iconSet", "duotone": False, "label": "Settings > Icons: Duotone accents off"},
+        {"op": "settingsSet", "key": "duotoneSymbols", "value": False, "label": "Settings > Look: Soft fill in icons off"},
         {"op": "expect", "label": "duotone off: features are plain template icons", "featureDuotone": False},
-        {"op": "expect", "label": "settings.json has duotoneSymbols false", "iconControls": ["phosphor", "auto", False]},
+        {"op": "settingsControls", "label": "the switch shows it", "want": {"duotoneSymbols": False}},
         *close_ups("icons-03-no-duotone"),
 
         # The weight, from settings.json: Regular everywhere.
@@ -1876,15 +1848,15 @@ def icons_suite(fx: dict) -> list:
         {"op": "settings", "set": {"iconWeight": "auto"}},
 
         # The SF Symbols set: Apple's icons everywhere, no duotone.
-        {"op": "iconSet", "set": "system", "label": "Settings > Icons: SF Symbols"},
+        {"op": "settingsSet", "key": "iconSet", "value": "system", "label": "Settings > Look: Apple's icons"},
         {"op": "expect", "label": "SF Symbols set", "iconSet": "system", "featureDuotone": False},
         {"op": "shots", "name": "icons-05-sf-symbols"},
         *close_ups("icons-05-sf-symbols"),
 
         # And back: Phosphor with duotone.
-        {"op": "iconSet", "set": "phosphor", "duotone": True, "label": "back to Phosphor, duotone on"},
-        {"op": "expect", "label": "Phosphor and duotone again", "iconSet": "phosphor", "featureDuotone": True,
-         "iconControls": ["phosphor", "auto", True]},
+        {"op": "settingsSet", "key": "iconSet", "value": "phosphor", "label": "back to Filee's own"},
+        {"op": "settingsSet", "key": "duotoneSymbols", "value": True, "label": "soft fill on"},
+        {"op": "expect", "label": "Phosphor and duotone again", "iconSet": "phosphor", "featureDuotone": True},
         {"op": "command", "id": "viewSizes"},
         {"op": "wait", "ms": 800},
         {"op": "shots", "name": "icons-06-size-browser"},
@@ -1963,7 +1935,7 @@ def topbar_suite(fx: dict) -> list:
         {"op": "barLayout", "label": "with labels at 1400 px: no capsule over another"},
         *shots("topbar-03-labels"),
         {"op": "settingsSet", "key": "toolbarLabels", "value": False},
-        {"op": "expect", "label": "Settings > Window > Show toolbar labels off: icons only again", "toolbarLabels": False},
+        {"op": "expect", "label": "Settings > Window > Words under toolbar icons off: icons only again", "toolbarLabels": False},
         {"op": "settingsSet", "key": "toolbarLabels", "value": True},
         {"op": "expect", "label": "and on", "toolbarLabels": True},
         {"op": "command", "id": "toggleToolbarLabels"},
@@ -2012,7 +1984,7 @@ def topbar_suite(fx: dict) -> list:
 def navigation_suite(fx: dict) -> list:
     """Navigation (SPEC 3 and 6; DJ's Keep list, PR 5): the drive bar above each pane's tabs, Locations (cloud folders,
     disks, the Trash), Recent folders in the sidebar and Go > Recent Folders, Tags, the path bar's ▾ folder menus, and a
-    Settings > Navigation switch for each. Made-up drives and cloud folders (demoVolumes): no real disk or account shows.
+    Settings switch for each. Made-up drives and cloud folders (demoVolumes): no real disk or account shows.
     The tag search runs on the whole Mac, so no screenshot is taken of its results."""
     A, B = fx["A"], fx["B"]
     if not A:
@@ -2032,7 +2004,7 @@ def navigation_suite(fx: dict) -> list:
                    {"provider": "iCloud Drive", "account": "", "path": str(clouds / "iCloud")},
                    {"provider": "Old iCloud", "account": "8-2-26 5:34 PM", "path": str(clouds / old_copy)}]
     sections = ["Favourites", "Workspaces", "Locations", "Recent", "Tags", "Drop Stack"]
-    on = {"driveBar": True, "pathFolderMenus": True, "sidebarLocations": True, "locationProviderIcons": False,
+    on = {"driveBar": True, "sidebarLocations": True, "locationProviderIcons": False,
           "sidebarRecent": True, "sidebarTags": True}
     return [
         {"op": "settings", "set": on},
@@ -2108,11 +2080,20 @@ def navigation_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
 
         # Tags: a click lists the files with that tag, from Spotlight, on the whole Mac.
-        {"op": "sidebarMenu", "section": "Tags", "row": "Red", "items": ["Show Files Tagged “Red”", "Show Them in the Other Pane"]},
+        {"op": "sidebarMenu", "section": "Tags", "row": "Red", "items": ["Show Files Tagged “Red”", "Show Them in the Other Pane", "Tags Settings…"]},
         {"op": "sidebarOpen", "section": "Tags", "row": "Red"},
         {"op": "expect", "label": "a click on Red: a Spotlight search for tag:Red on the whole Mac", "isSearch": True,
          "searchText": "tag:Red", "searchEngine": "spotlight", "searchScopeTitle": "Whole Mac"},
         {"op": "navigate", "pane": 0, "path": A},
+
+        # The way to the setting itself (item 76): a tag's menu, and each section title's.
+        {"op": "sidebarMenu", "section": "Tags", "row": "Red", "pick": "Tags Settings…"},
+        {"op": "settingsAt", "setting": "sidebarTags", "pane": "sidebar", "label": "a tag's right-click > Tags Settings… opens Settings on Tags"},
+        {"op": "sidebarMenu", "section": "Locations", "items": ["Locations Settings…"], "pick": "Locations Settings…"},
+        {"op": "settingsAt", "setting": "sidebarLocations", "pane": "sidebar", "label": "right-click the Locations title: Settings on Locations"},
+        {"op": "shots", "target": "settings", "name": "nav-07-settings-from-menu"},
+        {"op": "sidebarMenu", "section": "Favourites", "items": ["Favourites Settings…"], "pick": "Favourites Settings…"},
+        {"op": "settingsAt", "setting": "favourites", "pane": "sidebar", "label": "and the Favourites title: Settings on the favourites"},
 
         # The Trash in Locations takes drops.
         {"op": "sidebarDrop", "paths": [A + "/beta.md"], "row": "~/.Trash"},
@@ -2126,28 +2107,25 @@ def navigation_suite(fx: dict) -> list:
         {"op": "expect", "label": "the › after a parent lists the folders beside this one", "path": A + "/sub"},
         {"op": "shots", "name": "nav-03-path-menus"},
 
-        # A Settings > Navigation switch for each.
-        {"op": "settingsShots", "pane": "navigation", "name": "nav-04-settings"},
+        # A Settings switch for each.
+        {"op": "settingsShots", "pane": "sidebar/sidebarLocations", "name": "nav-04-settings"},
         {"op": "settingsSet", "key": "driveBar", "value": False},
-        {"op": "expect", "label": "Settings > Navigation: the drive bar off, the tabs move up", "driveBar": False},
-        {"op": "settingsSet", "key": "pathFolderMenus", "value": False},
-        {"op": "expect", "label": "Settings > Navigation: no › after the current folder", "trailingArrow": False},
+        {"op": "expect", "label": "Settings > Window: the drive bar off, the tabs move up", "driveBar": False},
         {"op": "settingsSet", "key": "sidebarLocations", "value": False},
-        {"op": "expect", "label": "Settings > Navigation: Volumes (the disks only) instead of Locations",
+        {"op": "expect", "label": "Settings > Sidebar: Volumes (the disks only) instead of Locations",
          "sidebarRows": {"Volumes": ["Macintosh HD", "Backup"]}},
         {"op": "settingsSet", "key": "sidebarRecent", "value": False},
         {"op": "settingsSet", "key": "sidebarTags", "value": False},
-        {"op": "expect", "label": "Settings > Navigation: Recent and Tags off",
+        {"op": "expect", "label": "Settings > Sidebar: Recent and Tags off",
          "sidebarSections": ["Favourites", "Workspaces", "Volumes", "Drop Stack"]},
         {"op": "shots", "name": "nav-05-all-off"},
-        {"op": "settingsShots", "pane": "navigation", "name": "nav-06-settings-off"},
+        {"op": "settingsShots", "pane": "sidebar/sidebarLocations", "name": "nav-06-settings-off"},
         {"op": "settingsSet", "key": "sidebarLocations", "value": True},
         {"op": "settingsSet", "key": "locationProviderIcons", "value": True},
-        {"op": "expect", "label": "Provider icons in Locations: the icon macOS gives the folder, not the accent cloud",
+        {"op": "expect", "label": "macOS icons for cloud folders: the icon macOS gives the folder, not the accent cloud",
          "cloudCell": {"name": "Google Drive", "accent": False}},
         {"op": "settingsSet", "key": "locationProviderIcons", "value": False},
         {"op": "settingsSet", "key": "driveBar", "value": True},
-        {"op": "settingsSet", "key": "pathFolderMenus", "value": True},
         {"op": "settingsSet", "key": "sidebarRecent", "value": True},
         {"op": "settingsSet", "key": "sidebarTags", "value": True},
         {"op": "expect", "label": "all back on from Settings", "sidebarSections": sections, "driveBar": True, "trailingArrow": True,
@@ -2240,9 +2218,9 @@ def menus_suite(fx: dict) -> list:
         {"op": "expect", "label": "Escape hides the row again", "pathBar": False},
         {"op": "key", "keys": "alt+cmd+p"},
         {"op": "expect", "label": "⌥⌘P shows the path bar again", "pathBar": True},
-        {"op": "settingsSet", "key": "pathBar", "value": False},
-        {"op": "expect", "label": "Settings > Window > Show the path bar off hides it", "pathBar": False},
-        {"op": "settingsSet", "key": "pathBar", "value": True},
+        {"op": "settingsSet", "key": "pathBarVisible", "value": False},
+        {"op": "expect", "label": "Settings > Window > Path bar off hides it", "pathBar": False},
+        {"op": "settingsSet", "key": "pathBarVisible", "value": True},
         {"op": "expect", "label": "and on shows it", "pathBar": True},
 
         # 4. Window > Transfers (⌥⌘L): the progress panel any time, and its Settings switch.
@@ -2263,12 +2241,12 @@ def menus_suite(fx: dict) -> list:
          "transfersEmptyText": "No copies or moves running"},
         {"op": "key", "keys": "alt+cmd+l"},
         {"op": "expect", "label": "⌥⌘L closes it", "transfersShown": False},
-        {"op": "settingsSet", "key": "transfers", "value": True},
+        {"op": "settingsSet", "key": "transfersVisible", "value": True},
         {"op": "expect", "label": "Settings > Window > Keep the Transfers panel open shows it", "transfersShown": True},
-        {"op": "settingsSet", "key": "pathBar", "value": False},
+        {"op": "settingsSet", "key": "pathBarVisible", "value": False},
         {"op": "settingsShots", "pane": "window", "name": "menus-06-settings-window"},
-        {"op": "settingsSet", "key": "pathBar", "value": True},
-        {"op": "settingsSet", "key": "transfers", "value": False},
+        {"op": "settingsSet", "key": "pathBarVisible", "value": True},
+        {"op": "settingsSet", "key": "transfersVisible", "value": False},
         {"op": "expect", "label": "and off hides it", "transfersShown": False},
         {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
     ]
@@ -2312,8 +2290,8 @@ def macos27_suite(fx: dict, fallback: bool = False) -> list:
         corners("settings.json Square: the main window squares (fallback: stays rounded, no override)", "square"),
         shots("01-main-square"),
         # Every other Filee window and panel, open together with Square on.
-        {"op": "settingsShow", "pane": "appearance"},
-        {"op": "settingsShots", "pane": "appearance", "name": "macos27-" + pre + "02-settings-corners", "keepOpen": True},
+        {"op": "settingsShow", "pane": "look/windowCorners"},
+        {"op": "settingsShots", "pane": "look/windowCorners", "name": "macos27-" + pre + "02-settings-corners", "keepOpen": True},
         {"op": "select", "pane": 0, "names": ["IMG01.png"]},
         {"op": "key", "keys": "cmd+i"},
         {"op": "wait", "ms": 500},
@@ -2373,7 +2351,7 @@ def macos27_suite(fx: dict, fallback: bool = False) -> list:
 def select_suite(fx: dict) -> list:
     """Roadmap R2: Select by Pattern (Edit menu, ⌃⌘A, the empty-space right-click) and the search box's Names /
     Contents switch, with their Settings rows. Shots in light and dark (select-<n>-light.png, -dark.png). Only the
-    fixture folders: Settings > Search first keeps searches in the folder they start from, and the fixtures sit in
+    fixture folders: Settings > Browsing first keeps searches in the folder they start from, and the fixtures sit in
     $TMPDIR, which Spotlight never indexes, so a Contents search there shows its explanation."""
     A = fx["A"]
 
@@ -2416,14 +2394,12 @@ def select_suite(fx: dict) -> list:
         {"op": "menu", "path": ["Edit", "Invert Selection"], "enabled": True, "press": True, "label": "Edit > Invert Selection"},
         {"op": "expect", "label": "every item but beta.md", "selectedCount": 7},
 
-        # Settings: Browser > Select by Pattern starts with, Search > Names / Contents switch.
+        # Select by Pattern keeps the last way picked (settings.json), and Settings > Browsing says where a search looks.
         {"op": "settings", "set": {"selectPatternMode": "regex"}},
         {"op": "expect", "label": "settings.json: Select by Pattern starts with a regex", "settingsAre": {"selectPatternMode": "regex"}},
-        {"op": "settingsPane", "id": "browser", "name": "select-05-settings-browser"},
         {"op": "settings", "set": {"selectPatternMode": "wildcard"}},
-        {"op": "settingsSearch", "control": "scope", "index": 2, "shot": "select-06-settings-search", "close": True},
-        {"op": "expect", "label": "searches stay in the folder they start from",
-         "settingsAre": {"searchScope": "folder", "searchContentsSwitch": True}},
+        {"op": "settingsSet", "key": "searchScope", "value": "folder"},
+        {"op": "expect", "label": "searches stay in the folder they start from", "settingsAre": {"searchScope": "folder"}},
 
         # The Names / Contents switch beside the search box.
         {"op": "command", "id": "searchDisk", "label": "Search the Mac…: the box"},
@@ -2447,14 +2423,6 @@ def select_suite(fx: dict) -> list:
         {"op": "messageAction", "label": "Search Names Instead"},
         {"op": "waitSearch"},
         {"op": "expect", "label": "Search Names Instead: alpha by name", "searchText": "alpha", "searchHas": ["alpha.txt"]},
-        {"op": "settings", "set": {"searchContentsSwitch": False}},
-        {"op": "command", "id": "searchDisk"},
-        {"op": "expect", "label": "switch off in Settings: no switch, the box as before", "searchEditing": True,
-         "searchSwitchShown": False},
-        {"op": "key", "keys": "escape"},
-        {"op": "wait", "ms": 1500},
-        {"op": "settings", "set": {"searchContentsSwitch": True}},
-        {"op": "expect", "label": "switch back on in Settings", "settingsAre": {"searchContentsSwitch": True}},
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "expect", "label": "memory under 125 MB after the sheets and searches", "memoryBelowMB": 125},
     ]
@@ -2594,7 +2562,7 @@ def compare_suite(fx: dict) -> list:
         {"op": "contextPick", "pane": 0, "empty": True, "has": ["Compare", "Compare Panes", "Select Differences", "Differences Only"],
          "pick": "Compare > Differences Only", "label": "right-click > Compare > Differences Only, unticked"},
         {"op": "expect", "label": "every item shows again", "compareVisible": {"0": list(left) + [], "1": list(right) + ["late.txt"]}},
-        # The rules come from Settings > Compare (settings.json).
+        # The rules come from Settings > Tools and keys (settings.json).
         {"op": "settings", "set": {"compareDates": False}},
         {"op": "expect", "label": "dates off: newer.pdf is the same, same.txt differs by size",
          "compareMarks": {"0": {"newer.pdf": "same", "same.txt": "differs"}}},
@@ -2626,16 +2594,12 @@ def compare_suite(fx: dict) -> list:
         {"op": "command", "id": "singlePane"},
         {"op": "expect", "label": "1 pane: Compare Panes ends", "compareOn": False},
         {"op": "command", "id": "dualPane"},
-        # From the right-click menu, and Settings > Compare turns the feature off (and ends it).
+        # From the right-click menu.
         {"op": "contextPick", "pane": 0, "empty": True, "pick": "Compare > Compare Panes", "label": "right-click > Compare > Compare Panes"},
         {"op": "expect", "label": "on from the right-click menu", "compareOn": True},
-        {"op": "settingsShots", "pane": "compare", "name": "compare-05-settings"},
-        {"op": "settingsSet", "key": "comparePanes", "value": False},
-        {"op": "expect", "label": "Settings off: ended, the button greyed", "compareOn": False,
-         "settingsAre": {"comparePanes": False}, "barEnabled": {"comparePanes": False}},
-        {"op": "contextPick", "pane": 0, "empty": True, "lacks": ["Compare", "Compare Panes"],
-         "label": "and out of the right-click menu"},
-        {"op": "settingsSet", "key": "comparePanes", "value": True},
+        {"op": "settingsShots", "pane": "tools/compareDates", "name": "compare-05-settings"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "expect", "label": "off again", "compareOn": False},
         # Differences Only from the start (Settings).
         {"op": "settings", "set": {"compareDifferencesOnly": True}},
         {"op": "bar", "id": "comparePanes", "label": "Compare, with Differences Only from Settings"},
@@ -2689,7 +2653,7 @@ def build_sort_fixtures(base: Path) -> str:
 
 def sorts_suite(fx: dict) -> list:
     """Sort per folder (roadmap item 39, SPEC 3 Sort per folder): a folder keeps the sort a header click or Sort By gives
-    it; others follow a settings.json folderSorts rule or the default (sortBy, Settings > Browser). Sort By's grey line
+    it; others follow a settings.json folderSorts rule or the default (sortBy, Settings > Browsing). Sort By's grey line
     says which; Reset to Default Sort forgets a folder's own; Use as Default for All Folders makes it sortBy. Columns
     sort each column by its own folder. Shots in light and dark (sorts-<n>-light.png, -dark.png)."""
     S, B = fx.get("S", ""), fx["B"]
@@ -2762,15 +2726,15 @@ def sorts_suite(fx: dict) -> list:
          "label": "now the default: Use as Default greyed"},
         {"op": "navigate", "pane": 0, "path": B},
         {"op": "expect", "label": "B follows the new default: size", "sort": "size", "ascending": False, "sortSource": "default"},
-        # Settings > Browser > Sort folders by.
-        {"op": "sortSettings", "key": 4, "label": "Settings > Browser > Sort folders by: Date Modified (newest first)"},
+        # Settings > Browsing > Sort folders by.
+        {"op": "sortSettings", "key": 4, "label": "Settings > Browsing > Sort folders by: Date Modified (newest first)"},
         {"op": "expect", "label": "settings.json sortBy modified descending", "settingsAre": {"sortBy": "modified descending"}},
         {"op": "expect", "label": "B re-sorted at once", "sort": "modified", "ascending": False, "sortSource": "default"},
         {"op": "sortSettings", "key": 0, "label": "Settings: Name"},
         {"op": "expect", "label": "settings.json sortBy name ascending", "settingsAre": {"sortBy": "name ascending"}},
         {"op": "sortSettings", "order": 1, "label": "Settings: Descending"},
         {"op": "expect", "label": "settings.json sortBy name descending", "settingsAre": {"sortBy": "name descending"}},
-        {"op": "settingsPane", "id": "browser", "name": "sorts-04-settings-browser"},
+        {"op": "settingsShots", "pane": "browsing/sortBy", "name": "sorts-04-settings"},
         {"op": "sortSettings", "order": 0, "label": "Settings: Ascending again"},
         # settings.json edited by hand: a bad value falls back to the default.
         {"op": "settings", "set": {"sortBy": "added descending"}},
@@ -2932,7 +2896,7 @@ def sorts_suite(fx: dict) -> list:
 
 def groups_suite(fx: dict) -> list:
     """Group By (roadmap item 15, SPEC 3 Group By): the list's rows under collapsible headers by Kind, Date Modified,
-    Size or Tags, from View > Group By, the Sort button's menu, the right-click menus and Settings > Browser. A header
+    Size or Tags, from View > Group By, the Sort button's menu, the right-click menus and Settings > Browsing. A header
     is never a file: arrow keys and Select All pass over it, its right-click selects nothing, a drop on it goes to
     the folder. Shots in light and dark (groups-<n>-light.png, -dark.png)."""
     G, A, B, big = fx.get("G", ""), fx["A"], fx["B"], fx["big"]
@@ -3032,15 +2996,15 @@ def groups_suite(fx: dict) -> list:
         {"op": "expect", "label": "A has no Group By of its own", "groupBy": "none", "grouped": False},
         {"op": "navigate", "pane": 0, "path": G},
         {"op": "expect", "label": "G remembers Kind", "groupBy": "kind", "groups": kind},
-        # Settings > Browser: the default for folders without their own.
-        {"op": "groupHeader", "settingsIndex": 3, "label": "Settings > Browser > Group lists by: Size"},
+        # Settings > Browsing: the default for folders without their own.
+        {"op": "settingsSet", "key": "groupBy", "value": "size", "label": "Settings > Browsing > Group lists by: Size"},
         {"op": "expect", "label": "settings.json groupBy size", "settingsAre": {"groupBy": "size"}},
-        {"op": "settingsPane", "id": "browser", "name": "groups-06-settings-browser"},
+        {"op": "settingsShots", "pane": "browsing/groupBy", "name": "groups-06-settings"},
         {"op": "navigate", "pane": 0, "path": B},
         {"op": "expect", "label": "B follows the default: size", "groupBy": "size", "groups": ["Medium (1 to 100 MB) · 1"]},
         {"op": "navigate", "pane": 0, "path": G},
         {"op": "expect", "label": "G keeps its own Kind", "groupBy": "kind"},
-        {"op": "groupHeader", "settingsIndex": 0, "label": "Settings back to None"},
+        {"op": "settingsSet", "key": "groupBy", "value": "none", "label": "Settings back to None"},
         {"op": "settings", "set": {"groupBy": "kind"}},
         {"op": "expect", "label": "settings.json edited by hand: kind", "settingsAre": {"groupBy": "kind"}},
         {"op": "settings", "set": {"groupBy": "none"}},
@@ -3831,7 +3795,7 @@ def suites(fx: dict) -> dict:
             {"op": "screenshot", "name": "08b-sizes-refreshed-light"},
             {"op": "theme", "theme": "dark"},
             {"op": "screenshot", "name": "08b-sizes-refreshed-dark"},
-            # Skipped folders: A, listed in Settings > Features > "Size Browser also skips" (settings.json), stands in
+            # Skipped folders: A, listed in Settings > Tools and keys > "Also skip" (settings.json), stands in
             # for Desktop (a test can't touch the real one). The walk skips it and says so.
             {"op": "settings", "set": {"sizeSkipFolders": [A]}},
             {"op": "waitSizeWalk", "label": "the walk with A skipped ends"},
@@ -3850,10 +3814,10 @@ def suites(fx: dict) -> dict:
              "sizeSkipped": 0, "sizeRows": ["grow.bin"], "sizeStatusLacks": "skipped"},
             {"op": "settings", "set": {"sizeSkipFolders": []}},
             {"op": "waitSizeWalk", "label": "the skip list is cleared"},
-            # Every Size Browser option sits in Settings > Features (DJ, 20th December 2026).
-            {"op": "settings", "set": {"sizeSkipFolders": ["~/Library/Developer"], "sizeRefreshDelay": 2.5}},
-            {"op": "settingsPane", "id": "features", "name": "08d-settings-size-browser"},
-            {"op": "settings", "set": {"sizeSkipFolders": [], "sizeRefreshDelay": 1}},
+            # The Size Browser's settings, in Settings > Tools and keys.
+            {"op": "settings", "set": {"sizeSkipFolders": ["~/Library/Developer"]}},
+            {"op": "settingsShots", "pane": "tools/sizeSkipFolders", "name": "08d-settings-size-browser"},
+            {"op": "settings", "set": {"sizeSkipFolders": []}},
             {"op": "key", "keys": "cmd+5"},
             {"op": "expect", "label": "cmd+5 goes back to the list", "view": "list"},
         ],
@@ -4082,7 +4046,7 @@ ABSENT_DISK = "/Volumes/Filee QA Absent Disk"
 def workspaces_suite(fx: dict) -> list:
     """Workspaces (SPEC 3.7, roadmap item 7): a saved pane setup owns its tabs (folder, view, sort) and the window's
     layout (dual pane, divider, sidebar, preview). Saved and opened through Window > Workspaces, the sidebar's section
-    and Settings > Workspaces. A folder that is gone, on a disk that isn't connected (a workspace in state.json from the
+    and Settings > Window. A folder that is gone, on a disk that isn't connected (a workspace in state.json from the
     start) or refused by macOS keeps its tab with a message saying why. Light and Dark shots of each state."""
     A, B, pics = fx["A"], fx["B"], fx["pics"]
     if not A:
@@ -4201,8 +4165,8 @@ def workspaces_suite(fx: dict) -> list:
          "messageActions": ["Grant Access…", "Open Privacy Settings"]},
         {"op": "shots", "name": "workspaces-06-refused"},
         {"op": "folderAccess", "allow": P},
-        # Settings > Workspaces: the table, rename in place, order, −, Open Selected, the sidebar switch.
-        {"op": "settingsShots", "pane": "workspaces", "name": "workspaces-07-settings"},
+        # Settings > Window: the table, rename in place, order, −, Open Selected, the sidebar switch.
+        {"op": "settingsShots", "pane": "window/workspaces", "name": "workspaces-07-settings"},
         {"op": "expect", "label": "Settings lists every workspace", "settingsWorkspaceRows": ["Archive Disk", "Client Work", "Old Project", "Private"]},
         {"op": "settingsSet", "key": "workspaceRows", "value": ["Client Work", "Archive Disk", "Old Project", "Private"]},
         {"op": "expect", "label": "↑ ↓ reorder the menu and the sidebar too", "workspaces": ["Client Work", "Archive Disk", "Old Project", "Private"],
@@ -4246,7 +4210,7 @@ def menuicons_suite(fx: dict) -> list:
     """Right-click menu icons (roadmap R15, SPEC 3 Icons): every item of the menus on a file, a folder, several items,
     the empty area, a group header, a path crumb's folder, a tab, a sidebar row and a drive has a Phosphor icon (each
     through Icons.symbol), except the choices of a list (Sort By's keys, Group By's groups), which keep their check
-    mark. The menu bar stays text only. Settings > Icons > Icons in right-click menus turns them off and on. Each menu
+    mark. The menu bar stays text only. Settings > Look > Icons in right-click menus turns them off and on. Each menu
     drawn off screen with its items' own icons, in light and dark (menuicons-<n>-light.png, -dark.png); Locations'
     provider marks in a window shot."""
     A, B = fx["A"], fx["B"]
@@ -4292,9 +4256,8 @@ def menuicons_suite(fx: dict) -> list:
         *shots("menuicons-03-empty", "empty"),
         *shots("menuicons-04-tab", "tab"),
 
-        # Settings > Icons: the switch, as a click.
-        {"op": "settingsShow", "pane": "icons"},
-        {"op": "settingsShots", "pane": "icons", "name": "menuicons-06-settings"},
+        # Settings > Look: the switch, as a click.
+                {"op": "settingsShots", "pane": "look/menuIcons", "name": "menuicons-06-settings"},
         {"op": "settingsSet", "key": "menuIcons", "value": False},
         {"op": "expect", "label": "settings.json: menuIcons false", "settingsAre": {"menuIcons": False}},
         check("switched off: no icon of Filee's own in a folder's menu", "selection", 0, off=True),
@@ -4420,9 +4383,7 @@ def clash_suite(fx: dict) -> list:
         {"op": "waitTransfers"},
         {"op": "expect", "label": "Stop: the second item wasn't asked about or copied", "missing": [D + "/cover 2.png", D + "/Budget 2027 2.xlsx"]},
 
-        # Settings: the short question instead (not opened here: it's app-modal), and Keep Newer as a default.
-        {"op": "settings", "set": {"clashSheetDetails": False}, "label": "clashSheetDetails off loads"},
-        {"op": "settings", "set": {"clashSheetDetails": True}, "label": "and on again"},
+        # Settings: Keep Newer as a default.
         {"op": "settings", "set": {"defaultConflictChoice": "keepNewer"}, "label": "Keep Newer as the default policy loads"},
         {"op": "startTransfer", "mode": "copy", "paths": [S + "/Shoot"], "into": D},
         {"op": "waitTransfers"},
@@ -4529,13 +4490,13 @@ def slow_suite(fx: dict) -> list:
         {"op": "wait", "ms": 700},
         {"op": "expect", "label": "a file on this Mac previews as always", "previewOff": False, "previewShows": "IMG01.png"},
         # The switch.
-        {"op": "settingsShots", "pane": "browser", "name": "slow-06-settings"},
+        {"op": "settingsShots", "pane": "browsing/networkPreviews", "name": "slow-06-settings"},
         {"op": "settingsSet", "key": "networkPreviews", "value": True},
         {"op": "settings", "expect": {"networkPreviews": True}},
         {"op": "navigate", "pane": 0, "path": P},
         {"op": "select", "pane": 0, "names": [names[3]]},
         {"op": "wait", "ms": 900},
-        {"op": "expect", "label": "Settings > Browser on: network files preview", "previewOff": False, "previewShows": names[3]},
+        {"op": "expect", "label": "Settings > Browsing on: network files preview", "previewOff": False, "previewShows": names[3]},
         {"op": "command", "id": "viewThumbnails"},
         {"op": "wait", "ms": 900},
         {"op": "expect", "label": "and have thumbnails", "view": "thumbnails", "asksThumbnails": True},
@@ -4552,7 +4513,7 @@ def slow_suite(fx: dict) -> list:
 def access_suite(fx: dict) -> list:
     """Per-folder access (SPEC 3.6, roadmap R1a): a folder macOS privacy refuses shows a calm message with Grant Access…
     and Open Privacy Settings (Files & Folders, never the Full Disk Access link macOS 27.3 removed). A grant lists it
-    again and lands in state.json and Settings > Folder Access; − there forgets it. QA can't answer macOS's prompt, so
+    again and lands in state.json and Settings > General; − there forgets it. QA can't answer macOS's prompt, so
     the op folderAccess lists a fixture folder as refused and grants it without the panel."""
     A, B = fx["A"], fx["B"]
     if not A:
@@ -4595,12 +4556,12 @@ def access_suite(fx: dict) -> list:
         {"op": "expect", "label": "granted: the folder lists, the message goes", "pane": 0, "path": P, "visible": 2,
          "refusal": "", "messageActions": []},
         {"op": "expect", "label": "state.json keeps the granted folder", "grants": [P]},
-        {"op": "settingsShots", "pane": "access", "name": "access-02-settings"},
-        {"op": "expect", "label": "Settings > Folder Access lists it", "settingsAccessRows": [P]},
+        {"op": "settingsShots", "pane": "general/folderGrants", "name": "access-02-settings"},
+        {"op": "expect", "label": "Settings > General lists it", "settingsAccessRows": [P]},
         # − in Settings forgets it.
         {"op": "settingsSet", "key": "accessRows", "value": []},
-        {"op": "expect", "label": "− in Settings > Folder Access forgets the folder", "grants": [], "settingsAccessRows": []},
-        {"op": "settingsShots", "pane": "access", "name": "access-03-settings-empty"},
+        {"op": "expect", "label": "− in Settings > General forgets the folder", "grants": [], "settingsAccessRows": []},
+        {"op": "settingsShots", "pane": "general/folderGrants", "name": "access-03-settings-empty"},
         # A subfolder of a refused protected folder shows the same calm state; a refused folder next to it doesn't spread.
         {"op": "folderAccess", "deny": P + "/inside"},
         {"op": "navigate", "pane": 0, "path": P + "/inside"},
@@ -4617,49 +4578,61 @@ def access_suite(fx: dict) -> list:
     ]
 
 
+SETTINGS_SECTIONS = ("general", "window", "sidebar", "look", "browsing", "copies", "files", "tools")
+
+
 def settings_suite(fx: dict) -> list:
-    """Settings window: every pane drawn in light and dark (settings-<pane>-light.png, -dark.png), then each new control
-    driven as a click and checked against the window, settings.json and state.json. Only the fixture folders."""
+    """Settings (SPEC 8, items 35, 75 and 76): 8 sections, each page drawn whole in light and dark (settings-<section>-…png)
+    and as the window shows it; every setting on the list has its control, its sentence and a way to it by search and by
+    menu; then each kind of control driven as a click and checked against the window, settings.json and state.json. Only
+    the fixture folders."""
     A, B, pics = fx["A"], fx["B"], fx["pics"]
     steps = [
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": A},
+        # A file from before item 35: the keys that went load without a word, and the rest still count.
+        {"op": "settings", "set": {"transferHistory": False, "verifyAlgorithm": "md5", "dividerGrip": False, "sizeRefreshDelay": 2.5, "gitStatus": False},
+         "label": "settings.json with settings this version no longer has"},
+        {"op": "settingsControls", "want": {"gitStatus": False}, "label": "loads, and Settings shows the ones it has"},
+        {"op": "settingsSet", "key": "gitStatus", "value": True},
+        {"op": "settingsList", "label": "every setting: 1 control, 1 sentence, found by its name, opened and tinted by its id",
+         "captions": {"sidebarVisible": "(⌘B)", "searchScope": "(⌥⌘S)", "toolbarVisible": "change its buttons."}},
     ]
-    for pane in ["general", "window", "browser", "sidebar", "features", "actions", "colours", "appearance", "icons", "panes", "compare", "navigation", "cloud", "finder", "access", "workspaces"]:
-        steps.append({"op": "settingsShots", "pane": pane, "name": f"settings-{pane}"})
+    for pane in SETTINGS_SECTIONS:
+        steps += [{"op": "settingsPane", "id": pane, "name": f"settings-{pane}"},
+                  {"op": "settingsShots", "pane": pane, "name": f"settings-window-{pane}"}]
     steps += [
         # Window: the layout toggles run the window's own commands.
-        {"op": "settingsSet", "key": "commandBar", "value": False},
+        {"op": "settingsSet", "key": "toolbarVisible", "value": False},
         {"op": "expect", "label": "Settings > Window hides the toolbar", "toolbar": False},
         {"op": "shots", "name": "settings-effect-no-toolbar"},
-        {"op": "settingsSet", "key": "commandBar", "value": True},
+        {"op": "settingsSet", "key": "toolbarVisible", "value": True},
         {"op": "expect", "label": "and shows it again", "toolbar": True},
         {"op": "settingsSet", "key": "toolbarLabels", "value": True},
-        {"op": "expect", "label": "Settings > Window > Show toolbar labels puts words beside the icons", "toolbarLabels": True},
+        {"op": "expect", "label": "Settings > Window > Words under toolbar icons puts them beside the icons", "toolbarLabels": True},
         {"op": "settingsSet", "key": "toolbarLabels", "value": False},
         {"op": "expect", "label": "and takes them away", "toolbarLabels": False},
-        {"op": "settingsSet", "key": "sidebar", "value": False},
+        {"op": "settingsSet", "key": "sidebarVisible", "value": False},
         {"op": "expect", "label": "Settings > Window hides the sidebar", "sidebar": False},
-        {"op": "settingsSet", "key": "sidebar", "value": True},
+        {"op": "settingsSet", "key": "sidebarVisible", "value": True},
         {"op": "expect", "label": "and shows it again", "sidebar": True},
         {"op": "settingsSet", "key": "sidebarWidth", "value": 340},
         {"op": "expect", "label": "the sidebar width slider sets the width", "sidebarWidth": 340},
         {"op": "settingsSet", "key": "sidebarWidth", "value": 999},
         {"op": "expect", "label": "the width stops at 480", "sidebarWidth": 480},
         {"op": "settingsSet", "key": "sidebarWidth", "value": 260},
-        {"op": "settingsSet", "key": "preview", "value": True},
+        {"op": "settingsSet", "key": "previewVisible", "value": True},
         {"op": "expect", "label": "Settings > Window shows the preview pane", "preview": True},
         {"op": "shots", "name": "settings-effect-preview"},
-        {"op": "settingsSet", "key": "preview", "value": False},
+        {"op": "settingsSet", "key": "previewVisible", "value": False},
         {"op": "expect", "label": "and hides it", "preview": False},
         {"op": "settingsSet", "key": "dualPane", "value": False},
         {"op": "expect", "label": "Settings > Window: single pane", "dual": False},
         {"op": "settingsSet", "key": "dualPane", "value": True},
         {"op": "expect", "label": "and dual pane again", "dual": True},
         {"op": "dragDivider", "fraction": 0.3},
-        {"op": "settingsSet", "key": "equalPanes"},
-        {"op": "expect", "label": "Make Panes Equal Width in Settings resets the divider", "paneSplit": 0.5},
-        # Browser: list columns, the same list as the header's menu.
+        {"op": "command", "id": "equalPanes"},
+        # Browsing: list columns, the same list as the header's menu.
         {"op": "settingsSet", "key": "column.added", "value": True},
         {"op": "expect", "label": "a column checkbox adds the column", "columns": ["name", "size", "modified", "kind", "added"]},
         {"op": "shots", "name": "settings-effect-date-added-column"},
@@ -4681,12 +4654,8 @@ def settings_suite(fx: dict) -> list:
         {"op": "expect", "label": "jumps: a bad letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
         {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["k", pics]]},
         {"op": "expect", "label": "jumps: a duplicate letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
-        {"op": "settingsShots", "pane": "sidebar", "name": "settings-sidebar-edited"},
+        {"op": "settingsShots", "pane": "sidebar/favourites", "name": "settings-sidebar-edited"},
         {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["a", B]]},
-        {"op": "navigate", "pane": 0, "path": pics},
-        {"op": "navigate", "pane": 0, "path": A},
-        {"op": "settingsSet", "key": "clearRecent"},
-        {"op": "expect", "label": "Clear Recent Folders empties Recent", "recent": 0},
     ]
     steps += resizable_panels_steps(fx)
     return steps
@@ -4697,39 +4666,45 @@ def resizable_panels_steps(fx: dict) -> list:
     clipping, stops at a minimum, and keeps the size it was left at in state.json (panelSizes). Shot in light and dark."""
     A = fx["A"]
     return [
-        # Settings: a list of sections down the left (DJ's pick, option C): every section is listed and every pane
-        # can be reached at the first-open size.
+        # Settings: the 8 sections down the left: every one is listed and every page can be reached at the first-open size.
         {"op": "panelSize", "panel": "settings", "forget": True},
         {"op": "settingsShow", "pane": "general"},
-        {"op": "settingsFit", "label": "Settings lists every section, every pane whole or scrolling"},
+        {"op": "settingsFit", "label": "Settings lists every section, every page whole or scrolling"},
         {"op": "settingsShots", "pane": "general", "name": "panels-settings-default", "keepOpen": True},
-        # A click on a section's row shows its pane, and the window takes the pane's name.
-        {"op": "settingsFind", "query": "", "click": "appearance", "shown": "appearance",
-         "label": "a click on Appearance in the list shows the Appearance pane"},
-        # The search field narrows the list to the panes that hold the words, and shows the first match.
-        {"op": "settingsFind", "query": "spotlight", "listed": ["navigation", "search"], "shown": "navigation",
-         "label": "searching \"spotlight\" lists Navigation (Tags) and Search, and shows the first"},
-        {"op": "settingsShots", "pane": "search", "name": "panels-settings-search", "keepOpen": True},
-        {"op": "settingsFind", "query": "zip", "listed": ["features"], "shown": "features",
-         "label": "searching \"zip\" finds Open zips in Filee under Features"},
-        {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "features",
-         "label": "a search with no match empties the list and keeps the pane"},
-        {"op": "settingsFind", "query": "", "listed": ["general", "window", "workspaces", "appearance", "access", "browser", "sidebar", "panes", "compare",
-                                                       "navigation", "cloud", "search", "icons", "colours", "features", "actions", "finder"],
-         "label": "clearing the search lists every section again"},
+        # A click on a section's row shows its page, and the window takes its name.
+        {"op": "settingsFind", "query": "", "listed": list(SETTINGS_SECTIONS), "click": "look", "shown": "look",
+         "label": "8 sections; a click on Look shows its page"},
+        # The search field finds the settings themselves, each with where it lives; the page stays until one is picked.
+        {"op": "settingsFind", "query": "check copies", "first": "verifyCopies", "place": "Copies and moves › Safety", "shown": "look",
+         "label": "searching \"check copies\" finds the setting and says where it is"},
+        {"op": "shots", "target": "settings", "name": "panels-settings-search"},
+        {"op": "settingsFind", "query": "check copies", "click": "verifyCopies", "shown": "copies", "label": "a click opens its page"},
+        {"op": "settingsAt", "setting": "verifyCopies", "pane": "copies", "label": "on that setting, tinted"},
+        {"op": "shots", "target": "settings", "name": "panels-settings-found"},
+        {"op": "settingsFind", "query": "vim", "first": "vimKeys", "place": "Tools and keys › Keys", "return": True, "shown": "tools",
+         "label": "Return opens the first one found"},
+        {"op": "settingsAt", "setting": "vimKeys", "pane": "tools", "label": "scrolled to, at the end of a long page"},
+        {"op": "wait", "ms": 1700},
+        {"op": "settingsAt", "setting": "vimKeys", "pane": "tools", "tinted": False, "label": "the tint goes after a moment"},
+        {"op": "settingsFind", "query": "spotlight", "first": "searchEngine", "label": "a word in a menu's choices or a sentence counts too"},
+        {"op": "settingsFind", "query": "zip", "first": "openZipsInFilee", "label": "\"zip\" finds Open zips in Filee"},
+        {"op": "settingsFind", "query": "DÁRK mode", "has": ["theme"], "label": "capitals and accents don't matter"},
+        {"op": "settingsFind", "query": "no such setting", "listed": [], "shown": "tools", "label": "no match: the list says so, the page stays"},
+        {"op": "shots", "target": "settings", "name": "panels-settings-no-match"},
+        {"op": "settingsFind", "query": "", "listed": list(SETTINGS_SECTIONS), "label": "clearing the search lists the sections again"},
         # At its minimum the list and every pane still scroll to their last row (a 1280x800 laptop shows far more).
-        {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [680, 240],
-         "label": "Settings stops at its minimum, 680 x 240"},
+        {"op": "panelSize", "panel": "settings", "size": [300, 100], "expect": [700, 240],
+         "label": "Settings stops at its minimum, 700 x 240"},
         {"op": "settingsFit", "label": "at the minimum the list and every pane scroll to their last row"},
-        {"op": "settingsShots", "pane": "appearance", "name": "panels-settings-minimum", "keepOpen": True},
+        {"op": "settingsShots", "pane": "look", "name": "panels-settings-minimum", "keepOpen": True},
         # Wider and taller (sizes that fit CI's 1024 x 768 screen: AppKit keeps a window on its screen): the lists stretch, the size is kept, and every pane keeps the user's size.
         {"op": "panelSize", "panel": "settings", "size": [900, 500], "expect": [900, 500], "saved": "{900, 500}",
          "label": "Settings resizes and state.json keeps the size"},
         {"op": "settingsFit", "listsAtLeast": 600, "label": "at 900 wide the Favourites and Jumps lists stretch"},
         {"op": "settingsShots", "pane": "sidebar", "name": "panels-settings-wide-sidebar", "keepOpen": True},
-        {"op": "settingsShow", "pane": "appearance"},
+        {"op": "settingsShow", "pane": "look"},
         {"op": "panelSize", "panel": "settings", "expect": [900, 500], "label": "another pane keeps the size the user chose"},
-        {"op": "settingsShots", "pane": "colours", "name": "panels-settings-wide-colours"},
+        {"op": "settingsShots", "pane": "look/locationColours", "name": "panels-settings-wide-colours"},
         {"op": "panelSize", "panel": "settings", "forget": True},
         # Get Info.
         {"op": "navigate", "pane": 0, "path": A},
@@ -4839,32 +4814,28 @@ def actions_suite(fx: dict) -> list:
         {"op": "alertShot", "kind": "connect", "name": "actions-06-connect-recent", "defaultButton": "Connect",
          "label": "Connect to Server with the recent servers listed"},
 
-        # Settings > Actions: each switch hides its command everywhere, and brings it back.
-        {"op": "settingsShots", "pane": "actions", "name": "actions-07-settings-on"},
-        {"op": "actionSwitches", "on": {"deleteImmediately": True, "shareMenu": True, "connectToServer": True},
-         "label": "Settings > Actions: the 3 switches on by default"},
+        # Settings > Files and menus: off, Delete Immediately is hidden everywhere; on, it's back.
+        {"op": "settingsShots", "pane": "files/deleteImmediately", "name": "actions-07-settings-on"},
+        {"op": "settingsControls", "want": {"deleteImmediately": True}, "label": "Settings > Files and menus: Delete Immediately on by default"},
         {"op": "settingsSet", "key": "deleteImmediately", "value": False},
-        {"op": "settingsSet", "key": "shareMenu", "value": False},
-        {"op": "settingsSet", "key": "connectToServer", "value": False},
         {"op": "select", "pane": 0, "names": ["IMG02.png"]},
-        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share…"],
-         "label": "switches off: File menu without Delete Immediately and Share"},
-        {"op": "mainMenu", "menu": "Go", "lacks": ["Connect to Server…"], "label": "and Go without Connect to Server"},
-        {"op": "contextPick", "pane": 0, "has": ["Move to Trash"], "lacks": ["Delete Immediately…", "Share…"],
-         "label": "and the right-click menu without them"},
-        {"op": "contextPick", "pane": 0, "empty": True, "lacks": ["Connect to Server…"]},
+        {"op": "mainMenu", "menu": "File", "has": ["Move to Trash", "Share…"], "lacks": ["Delete Immediately…"],
+         "label": "switched off: File menu without Delete Immediately"},
+        {"op": "contextPick", "pane": 0, "has": ["Move to Trash"], "lacks": ["Delete Immediately…"],
+         "label": "and the right-click menu without it"},
         {"op": "noTrash", "confirm": True},
         {"op": "command", "id": "deleteNow"},
         {"op": "wait", "ms": 600},
-        {"op": "expect", "label": "⌥⌘⌫ with the switch off deletes nothing", "exists": A + "/IMG02.png",
-         "statusContains": "Settings > Actions"},
+        {"op": "expect", "label": "⌥⌘⌫ with the switch off deletes nothing, and says so", "exists": A + "/IMG02.png",
+         "statusContains": "Delete Immediately is off"},
+        {"op": "shots", "name": "actions-09-turned-off"},
+        {"op": "toastAction"},
+        {"op": "settingsAt", "setting": "deleteImmediately", "pane": "files", "label": "the message's Open Settings opens that switch"},
         {"op": "noTrash"},
-        {"op": "settingsShots", "pane": "actions", "name": "actions-08-settings-off"},
-        {"op": "actionSwitches", "on": {"deleteImmediately": False, "shareMenu": False, "connectToServer": False},
-         "label": "Settings > Actions shows them off"},
-        {"op": "settings", "set": {"deleteImmediately": True, "shareMenu": True, "connectToServer": True},
-         "label": "settings.json turns them on again"},
-        {"op": "mainMenu", "menu": "File", "has": ["Delete Immediately…", "Share…"], "label": "and the File menu has them again"},
+        {"op": "settingsShots", "pane": "files/deleteImmediately", "name": "actions-08-settings-off"},
+        {"op": "settings", "set": {"deleteImmediately": True}, "label": "settings.json turns it on again"},
+        {"op": "settingsControls", "want": {"deleteImmediately": True}, "label": "and the switch shows it"},
+        {"op": "mainMenu", "menu": "File", "has": ["Delete Immediately…", "Share…"], "label": "and the File menu has it again"},
         {"op": "mainMenu", "menu": "Go", "has": ["Connect to Server…"]},
     ]
     return steps
@@ -4974,23 +4945,6 @@ def recovery_suite(fx: dict) -> list:
         {"op": "safety", "label": "the copy finished, then the eject goes ahead", "ejected": True, "running": 0},
         {"op": "expect", "label": "both copied", "exists": [B + "/IMG02.png", B + "/IMG03.png"]},
 
-        # Settings > Actions: both switches, drawn on and off; off, quit doesn't ask.
-        {"op": "actionSwitches", "on": {"transferRecovery": True, "safeQuit": True}, "label": "Settings > Actions: both switches on by default"},
-        {"op": "settingsShots", "pane": "actions", "name": "recovery-05-settings"},
-        {"op": "settings", "set": {"safeQuit": False}},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": B, "pauseMs": 1000},
-        {"op": "wait", "ms": 400},
-        {"op": "quitAsk", "answer": "keep", "reply": "now", "label": "Ask before quitting off: Filee quits at once"},
-        {"op": "waitTransfers"},
-        {"op": "settings", "set": {"safeQuit": True, "transferRecovery": False}},
-        # 3 s: on GitHub's busy Macs a 1 s copy was over before the check, which needs it still running.
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B, "pauseMs": 3000},
-        {"op": "wait", "ms": 400},
-        {"op": "safety", "label": "Recover copies off: no record is written", "running": 1, "journalFiles": 2},
-        {"op": "waitTransfers"},
-        {"op": "settingsShots", "pane": "actions", "name": "recovery-06-settings-off"},
-        {"op": "actionSwitches", "on": {"transferRecovery": False, "safeQuit": True}, "label": "the switches follow settings.json"},
-        {"op": "settings", "set": {"transferRecovery": True}},
     ]
 
 
@@ -5015,23 +4969,21 @@ def detach_verify_disk(base: Path):
 
 
 def verify_suite(fx: dict) -> list:
-    """Copy verification (SPEC 5.9): each mode in Settings > Actions, a copy that matches, and copies made to differ
+    """Copy verification (SPEC 5.9): each mode in Settings > Copies and moves, a copy that matches, and copies made to differ
     (a byte flipped just before the check) for a plain copy, a Replace and a move to another disk (a disk image).
     The original always stays; shots in light and dark."""
     A, B, pics, disk = fx["A"], fx["B"], fx["pics"], fx.get("disk", "")
     return [
         {"op": "navigate", "pane": 0, "path": A},
         {"op": "navigate", "pane": 1, "path": disk},
-        {"op": "verifyPickers", "want": {"verifyCopies": "off", "verifyAlgorithm": "sha256", "algorithmEnabled": False},
-         "label": "Settings > Actions: Verify copies is off by default"},
+        {"op": "settingsControls", "want": {"verifyCopies": "off"}, "label": "Settings > Copies and moves: Check copies is off by default"},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": pics},
         {"op": "waitTransfers"},
         {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: a copy isn't checked"},
 
         # Every copy and move, chosen in Settings as a click would.
-        {"op": "settingsSet", "key": "verifyCopies", "value": "all", "label": "Verify copies: Every copy and move"},
-        {"op": "verifyPickers", "want": {"verifyCopies": "all", "algorithmEnabled": True}, "label": "and Verify with is enabled"},
-        {"op": "settingsShots", "pane": "actions", "name": "verify-01-settings"},
+        {"op": "settingsSet", "key": "verifyCopies", "value": "all", "label": "Check copies: Every copy and move"},
+        {"op": "settingsShots", "pane": "copies/verifyCopies", "name": "verify-01-settings"},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md", A + "/sub", A + "/IMG01.png"], "into": pics, "pauseMs": 400},
         {"op": "wait", "ms": 200},
         {"op": "shots", "name": "verify-02-running"},
@@ -5048,7 +5000,7 @@ def verify_suite(fx: dict) -> list:
 
         # Moves and replaces.
         {"op": "settings", "set": {"verifyCopies": "moves"}, "label": "settings.json: moves"},
-        {"op": "verifyPickers", "want": {"verifyCopies": "moves"}, "label": "the picker follows settings.json"},
+        {"op": "settingsControls", "want": {"verifyCopies": "moves"}, "label": "the picker follows settings.json"},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": B},
         {"op": "waitTransfers"},
         {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "moves: a plain copy isn't checked"},
@@ -5072,16 +5024,13 @@ def verify_suite(fx: dict) -> list:
         {"op": "transferRow", "contains": ", verified"},
         {"op": "expect", "label": "lets the originals go", "exists": [disk + "/IMG02.png", disk + "/sub"],
          "missing": [A + "/IMG02.png", A + "/sub"]},
-        {"op": "settingsShots", "pane": "actions", "name": "verify-04-settings-moves"},
+        {"op": "settingsShots", "pane": "copies/verifyCopies", "name": "verify-04-settings-moves"},
 
         # Off again, from the picker.
         {"op": "settingsSet", "key": "verifyCopies", "value": "off"},
-        {"op": "verifyPickers", "want": {"verifyCopies": "off", "algorithmEnabled": False}, "label": "Off greys Verify with"},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": disk, "corruptCopy": True},
         {"op": "waitTransfers"},
         {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: nothing is checked, even a copy that differs"},
-        {"op": "settingsSet", "key": "verifyAlgorithm", "value": "md5"},
-        {"op": "verifyPickers", "want": {"verifyAlgorithm": "md5"}, "label": "Verify with: MD5"},
     ]
 
 
@@ -5181,7 +5130,7 @@ def quick_suite(fx: dict) -> list:
         {"op": "expect", "label": "takes the new video away, and the row", "missing": Q + "/clip (720p) 2.mov",
          "exists": Q + "/clip (720p).mov", "transferRows": 0},
 
-        # Settings > Actions: Quick Actions off hides the submenu; Convert to JPEG and Create PDF go back to Tools.
+        # Settings > Files and menus: Quick Actions off hides the submenu; Convert to JPEG and Create PDF go back to Tools.
         {"op": "settings", "set": {"quickActions": False}},
         {"op": "wait", "ms": 600},
         *qa_menu("Quick Actions off: no submenu", ["scan.pdf"], None, ["Quick Actions", "Shrink PDF"]),
@@ -5189,12 +5138,12 @@ def quick_suite(fx: dict) -> list:
                  ["Tools", "Convert to JPEG", "Create PDF from Selection"], ["Quick Actions"]),
         {"op": "select", "pane": 0, "names": ["scan.pdf"]},
         {"op": "quick", "run": "quick.shrinkPDF", "said": "Quick Actions are off", "label": "the command says where to turn it on"},
-        {"op": "actionSwitches", "on": {"quickActions": False}, "label": "the switch follows settings.json"},
-        {"op": "settingsShots", "pane": "actions", "name": "quick-06-settings-off"},
+        {"op": "settingsControls", "want": {"quickActions": False}, "label": "the switch follows settings.json"},
+        {"op": "settingsShots", "pane": "files/quickActions", "name": "quick-06-settings-off"},
         {"op": "settings", "set": {"quickActions": True}},
         {"op": "wait", "ms": 600},
-        {"op": "actionSwitches", "on": {"quickActions": True}, "label": "Settings > Actions: Quick Actions on by default"},
-        {"op": "settingsShots", "pane": "actions", "name": "quick-07-settings"},
+        {"op": "settingsControls", "want": {"quickActions": True}, "label": "Settings > Files and menus: Quick Actions on by default"},
+        {"op": "settingsShots", "pane": "files/quickActions", "name": "quick-07-settings"},
         {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
     ]
 
@@ -5310,20 +5259,14 @@ def queue_suite(fx: dict) -> list:
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": C, "pauseMs": ms},
         {"op": "queue", "label": "Queue copies off: both run at once", "states": ["running", "running"]},
         {"op": "waitTransfers"},
-        {"op": "settings", "set": {"transferQueue": True, "transferHistory": False}},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": C, "pauseMs": ms},
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": C, "pauseMs": ms},
-        {"op": "queue", "label": "History off: no History tab, nothing kept", "tabs": ["Queue · 2"], "states": ["running", "waiting"]},
-        {"op": "waitTransfers"},
-        # Off writes nothing new; the 6 kept from before (the quit's copy, the 2 ejected, the cancelled one and the 2
-        # with the queue off) stay.
-        {"op": "queue", "label": "History off: nothing new kept", "history": 6},
-        {"op": "settingsShots", "pane": "actions", "name": "queue-06-settings-off"},
-        {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": False}, "label": "the switches follow settings.json"},
-        {"op": "settings", "set": {"transferHistory": True}},
+        {"op": "settingsControls", "want": {"transferQueue": False}, "label": "Settings > Copies and moves follows settings.json"},
+        {"op": "settings", "set": {"transferQueue": True}},
         {"op": "wait", "ms": 800},
-        {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": True}, "label": "Settings > Actions: both on by default"},
-        {"op": "settingsShots", "pane": "actions", "name": "queue-07-settings"},
+        {"op": "settingsControls", "want": {"transferQueue": True}, "label": "and back on"},
+        # The panel's gear opens Settings on the queue (item 76).
+        {"op": "queue", "header": "Settings"},
+        {"op": "settingsAt", "setting": "transferQueue", "pane": "copies", "label": "the Transfers panel's gear opens Settings > Copies and moves"},
+        {"op": "shots", "target": "settings", "name": "queue-07-settings"},
     ]
 
 
@@ -5398,13 +5341,13 @@ def menubar_suite(fx: dict) -> list:
         {"op": "queue", "press": "Pause", "row": 0, "label": "and its button works", "states": ["paused"]},
         {"op": "queue", "press": "Resume", "row": 0, "states": ["running"]},
 
-        # Settings > Actions: off, the icon goes at once; on, it's back.
+        # Settings > Copies and moves: off, the icon goes at once; on, it's back.
         {"op": "settings", "set": {"menuBarTransfers": False}},
         {"op": "menuBar", "label": "switched off: no icon while a copy runs", "shown": False},
-        {"op": "actionSwitches", "on": {"menuBarTransfers": False}, "label": "the switch follows settings.json"},
+        {"op": "settingsControls", "want": {"menuBarTransfers": False}, "label": "the switch follows settings.json"},
         {"op": "settings", "set": {"menuBarTransfers": True}},
         {"op": "menuBar", "label": "switched on: it's back", "shown": True},
-        {"op": "settingsShots", "pane": "actions", "name": "menubar-05-settings"},
+        {"op": "settingsShots", "pane": "copies/menuBarTransfers", "name": "menubar-05-settings"},
         {"op": "waitTransfers"},
         {"op": "menuBar", "allow": False, "label": "gone at the end", "shown": False},
         {"op": "expect", "label": "the copy without a window landed", "exists": [C + "/IMG02.png"]},
@@ -5449,14 +5392,16 @@ def zip_suite(fx: dict) -> list:
         {"op": "wait", "ms": 1500},
         {"op": "expect", "label": "a plain zip still extracts", "exists": Z + "/fine/readme.txt", "statusContains": "Extracted"},
         {"op": "shots", "name": "zip-05-fine"},
-        # The Settings switch (Features): off, opening a zip leaves it to Archive Utility. Only the setting is checked:
+        # The Settings switch (Files and menus): off, opening a zip leaves it to Archive Utility. Only the setting is checked:
         # QA never opens another app.
         {"op": "settings", "set": {"openZipsInFilee": False}},
-        {"op": "settingsPane", "id": "features", "name": "zip-06-settings-off", "zipSwitchOn": False,
-         "label": "Settings > Features shows Open zips in Filee off"},
+        {"op": "settingsShots", "pane": "files/openZipsInFilee", "name": "zip-06-settings-off"},
+        {"op": "settingsControls", "want": {"openZipsInFilee": False},
+         "label": "Settings > Files and menus shows Open zips in Filee off"},
         {"op": "settings", "set": {"openZipsInFilee": True}},
-        {"op": "settingsPane", "id": "features", "name": "zip-07-settings-on", "zipSwitchOn": True,
-         "label": "Settings > Features shows Open zips in Filee on"},
+        {"op": "settingsShots", "pane": "files/openZipsInFilee", "name": "zip-07-settings-on"},
+        {"op": "settingsControls", "want": {"openZipsInFilee": True},
+         "label": "Settings > Files and menus shows Open zips in Filee on"},
     ]
     return steps
 

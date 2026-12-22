@@ -1,7 +1,7 @@
 import AppKit
 import FileeCore
 
-/// The drives above a pane's tabs (SPEC 3, drive bar; settings.json `driveBar`, Settings > Navigation): every mounted
+/// The drives above a pane's tabs (SPEC 3, drive bar; settings.json `driveBar`, Settings > Window): every mounted
 /// volume as a button with its sidebar icon and colour. A click goes to the last folder the drive showed (a second
 /// click, to its top), a drop copies or moves onto it (Finder's rules: copy across volumes), the ⏏ on a removable
 /// drive ejects it, a right-click has the rest. 1 view that draws its own chips, like the path bar: no subviews.

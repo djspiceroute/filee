@@ -55,7 +55,7 @@ extension BrowserWindowController {
     }
 
     /// The right-click menu's Quick Actions submenu: only the actions that work on every selected item, nil when
-    /// none does (or Settings > Actions has them off).
+    /// none does (or Settings > Files and menus has them off).
     func quickActionsItem(for items: [FileItem]) -> NSMenuItem? {
         guard Theme.settings.quickActions else { return nil }
         let actions = QuickAction.available(for: Self.quickKinds(items))
@@ -126,8 +126,7 @@ extension BrowserWindowController {
     func performQuickAction(_ id: String, args: String?) -> Bool {
         guard id.hasPrefix("quick."), let action = QuickAction(rawValue: String(id.dropFirst(6))) else { return false }
         guard Theme.settings.quickActions else {
-            showMessage("Quick Actions are off: turn them on in Settings > Actions")
-            return true
+            return turnedOff("Quick Actions are off", setting: "quickActions")
         }
         let sel = activePane.selectedItems
         let kinds = Self.quickKinds(sel)

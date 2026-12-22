@@ -115,10 +115,8 @@ final class SelectAndContentsTests: XCTestCase {
 
     func testSettings() throws {
         let d = Settings()
-        XCTAssertTrue(d.searchContentsSwitch)
         XCTAssertEqual(d.selectPatternMode, "wildcard")
-        let read = try JSONDecoder().decode(Settings.self, from: Data(#"{"searchContentsSwitch": false, "selectPatternMode": "regex"}"#.utf8))
-        XCTAssertFalse(read.searchContentsSwitch)
+        let read = try JSONDecoder().decode(Settings.self, from: Data(#"{"selectPatternMode": "regex"}"#.utf8))
         XCTAssertEqual(read.selectPatternMode, "regex")
         // A misspelled mode falls back to wildcards.
         XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: Data(#"{"selectPatternMode": "glob"}"#.utf8)).selectPatternMode, "wildcard")

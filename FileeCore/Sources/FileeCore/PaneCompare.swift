@@ -34,7 +34,7 @@ public enum PaneCompare {
     }
 
     public struct Options: Equatable, Sendable {
-        /// Files of different sizes differ (settings.json `compareSizes`).
+        /// Files of different sizes differ.
         public var sizes: Bool
         /// Files changed at different times are newer or older (settings.json `compareDates`).
         public var dates: Bool
@@ -210,6 +210,6 @@ public enum PaneCompare {
 public extension Settings {
     /// Compare Panes' rules from settings.json.
     var compareOptions: PaneCompare.Options {
-        PaneCompare.Options(sizes: compareSizes, dates: compareDates, ignoreCase: compareIgnoreCase)
+        PaneCompare.Options(sizes: true, dates: compareDates, ignoreCase: compareIgnoreCase)
     }
 }

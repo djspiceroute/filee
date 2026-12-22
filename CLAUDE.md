@@ -25,6 +25,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
+                  SettingsCatalog (SPEC 8: every setting once, with its section, name, sentence and search words; `fileOnly`, `retired`),
                   KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),
                   GitStatus (SPEC 3.9: GitRepository finds .git and reads HEAD; GitRunner runs `git status` with the
                   repository's own commands switched off; GitStatus parses it into tags),
@@ -57,7 +58,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
                   NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
                   FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
-                  SettingsWindow (⌘,: the sidebar of sections with search, every pane),
+                  SettingsWindow (⌘,: 8 sections, each page built from FileeCore's SettingsCatalog; `buildControls` gives every setting its
+                  control; `show(setting:)` opens and tints one, for the menus that lead to it),
                   DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
@@ -171,7 +173,7 @@ cd FileeCore && swift test
 - Screenshots come from `screenshots.py` only, never from DJ's real Filee: real folders, volumes and favourites must not show. The demo shows fake volumes (`demoVolumes`) for the same reason.
 - Builds sign with the identity in `.private/signing.env` when it's there (hardened runtime), else ad hoc. DJ's Mac has no `.private/signing.env` yet (22nd December 2026), so its builds are ad hoc: fine for QA and screenshots, but macOS may ask for folder access again after a rebuild. A stable signature keeps the Files and Folders grants. The bundle id is still upstream's `com.nicolasdeville.filee` (`project.yml`): changing it resets folder grants and the toolbar layout, so leave it unless builds are published.
 - The app icon is the Path chevrons on indigo (DJ, 20th December 2026, final): no edelweiss, no name, no NicAI layout. Don't redraw it. The title bar shows the same chevrons as a template symbol, not the icon.
-- Every configuration window or panel is resizable, scrolls instead of clipping, has a minimum size, and remembers its size in `state.json` (`panelSizes`, via `AppDelegate.panelSize` and `rememberPanelSize`). Settings lists its panes in a sidebar of sections with a search field (DJ, 21st December 2026: no toolbar tabs, which hid behind »); a new pane joins a group in `sectionGroups`.
+- Every configuration window or panel is resizable, scrolls instead of clipping, has a minimum size, and remembers its size in `state.json` (`panelSizes`, via `AppDelegate.panelSize` and `rememberPanelSize`). Settings lists its 8 sections in a sidebar with a search field (DJ, 21st December 2026: no toolbar tabs, which hid behind »). A new setting: a key in `Settings`, 1 `Item` in `SettingsCatalog`, 1 control in `SettingsWindow.buildControls`; never a new section. Add one only for something visible or a matter of taste (DJ, 22nd December 2026).
 - ⌘H goes to the home folder, not Hide Filee (kept from upstream, 13th October 2026): the Hide menu item has no key.
 - ⌘↓ selects the last item (kept from upstream, 14th October 2026), not Open: ↩ opens.
 - ⌘O opens the path bar, like ⌘L and ⌘G (kept from upstream, 27th October 2026): a folder path opens the folder, a file path selects the file in its folder. ↩ alone opens the selection.

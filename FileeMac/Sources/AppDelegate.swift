@@ -261,6 +261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             w.refreshCommandBar()
         }
         if KeyboardShortcutsWindowController.created { KeyboardShortcutsWindowController.shared.refreshIfVisible() }
+        // Settings' sentences name the keys as they are now.
+        if SettingsWindowController.created { SettingsWindowController.shared.keysChanged() }
     }
 
     /// Refreshes every open window after a settings change — from the file watcher (above) or from a
@@ -272,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Icons.symbolSettingsChanged()
         DuplicatesWindow.current?.styleChanged()
         applyFeatureMenus()
-        // The transfer queue on or off, History on or off (SPEC 5.7).
+        // The transfer queue on or off (SPEC 5.7).
         OperationCenter.shared.pumpQueue()
         for w in windows {
             w.transfers.historyChanged()
@@ -284,10 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 p.styleChanged()
             }
             w.sidebar.reload()
-            // Compare Panes: its rules changed, or it was turned off.
-            if Theme.settings.comparePanes { w.compare?.refresh() } else { w.endCompare() }
+            // Compare Panes: its rules changed.
+            w.compare?.refresh()
             w.selectionChanged(in: w.activePane)
-            // dividerGrip, on or off.
             w.layoutAll()
         }
     }
@@ -479,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleSave()
     }
 
-    /// Settings > Sidebar: forgets the recent folders.
+    /// Clear Menu, in the Go menu and the sidebar: forgets the recent folders.
     func clearRecent() {
         state.recent = []
         for w in windows { w.sidebar.reload() }
@@ -874,7 +875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return state.workspaces[i]
     }
 
-    /// The new list (saved with state.json): the menu, every sidebar and Settings > Workspaces follow.
+    /// The new list (saved with state.json): the menu, every sidebar and Settings > Window > Workspaces follow.
     func setWorkspaces(_ list: [Workspace], current: String?) {
         state.workspaces = list
         state.currentWorkspace = current.flatMap { c in WorkspaceList.index(of: c, in: list).map { list[$0].name } }
@@ -884,14 +885,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if SettingsWindowController.created { SettingsWindowController.shared.workspacesChanged() }
     }
 
-    /// Menu items a Settings switch turns off (Settings > Actions) are hidden, not greyed.
+    /// Menu items a Settings switch turns off (Settings > Files and menus) are hidden, not greyed.
     func applyFeatureMenus() {
         for top in NSApp.mainMenu?.items ?? [] {
             for it in top.submenu?.items ?? [] {
-                if it.tag == ShareMenu.tag { it.isHidden = !Theme.settings.shareMenu; continue }
                 guard let id = (it.representedObject as? [String])?.first else { continue }
-                if ["deleteNow", "connectServer", "cloudDownload", "cloudRemoveDownload", "comparePanes", "compareSelectDifferences",
-                    "compareDifferencesOnly"].contains(id) { it.isHidden = CommandCatalog.isTurnedOff(id) }
+                if id == "deleteNow" { it.isHidden = CommandCatalog.isTurnedOff(id) }
             }
         }
     }

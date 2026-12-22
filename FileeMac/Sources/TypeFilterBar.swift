@@ -12,7 +12,7 @@ final class TypeFilterBar: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         for (i, f) in FileTypeFilter.allCases.enumerated() {
-            let b = NSButton(image: Self.image(for: f, size: (Theme.settings.largeTypeFilter ? max(28, Theme.tabHeight - 2) : Theme.tabHeight - 4) - 4), target: self, action: #selector(clicked(_:)))
+            let b = NSButton(image: Self.image(for: f, size: max(28, Theme.tabHeight - 2) - 4), target: self, action: #selector(clicked(_:)))
             b.tag = i
             b.isBordered = false
             b.bezelStyle = .regularSquare
@@ -36,8 +36,8 @@ final class TypeFilterBar: FlippedView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// Buttons fill the tab strip's height, which follows the file list's font size (⌘+ and ⌘-).
-    /// `largeTypeFilter`: at least 28 px, nearly the row's full height, easier to hit with the mouse.
-    private var size: CGFloat { Theme.settings.largeTypeFilter ? max(28, Theme.tabHeight - 2) : Theme.tabHeight - 4 }
+    /// At least 28 px, nearly the row's full height, easier to hit with the mouse.
+    private var size: CGFloat { max(28, Theme.tabHeight - 2) }
     /// Room between 2 buttons.
     private let gap = Theme.Space.xs
     /// The button under the pointer (`largeTypeFilter`): a soft grey behind it.
@@ -79,10 +79,6 @@ final class TypeFilterBar: FlippedView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard Theme.settings.largeTypeFilter else {
-            hovered = nil
-            return
-        }
         let p = convert(event.locationInWindow, from: nil)
         hovered = buttons.firstIndex { $0.frame.contains(p) }
     }
@@ -234,7 +230,7 @@ final class TypeFilterBar: FlippedView {
             for (i, b) in buttons.enumerated() {
                 let on = FileTypeFilter.allCases[i] == selected
                 b.setAccessibilityValue(on ? 1 : 0)
-                let hover = !on && hovered == i && Theme.settings.largeTypeFilter
+                let hover = !on && hovered == i
                 b.layer?.backgroundColor = (on ? Self.onFill(paneTint) : hover ? Theme.surface2 : NSColor.clear).cgColor
                 b.alphaValue = on || hover || selected == .all ? 1 : 0.5
                 b.contentTintColor = on ? (paneTint?.fillText ?? Theme.accentFillText) : Theme.muted

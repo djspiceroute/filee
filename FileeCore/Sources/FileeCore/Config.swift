@@ -65,8 +65,6 @@ public struct Settings: Codable, Equatable, Sendable {
     public var sizeSkipPrivateFolders: Bool
     /// Size Browser: more folders every walk leaves out ("~/Library/Developer"), unless the walk starts inside one.
     public var sizeSkipFolders: [String]
-    /// Size Browser: seconds of quiet after a change on disk before the changed folders are read again (0.2-10).
-    public var sizeRefreshDelay: Double
     /// Disk search (SPEC 7.3) without `in:`: "mac" (every local disk), "home" or "folder" (the folder it starts from).
     public var searchScope: String
     /// "spotlight" (the walk only where Spotlight doesn't look: temporary folders, network shares) or "walk" (always walk
@@ -74,14 +72,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var searchEngine: String
     /// Results shown at most (1,000 to 20,000): the count says when there are more.
     public var searchLimit: Int
-    /// The search field's Names / Contents switch (roadmap item 5): Contents sends plain words as `text:`.
-    public var searchContentsSwitch: Bool
     /// Edit > Select by Pattern… starts with "wildcard" (`*.pdf`) or "regex" (a regular expression).
     public var selectPatternMode: String
-    /// Compare Panes (roadmap item 8, SPEC 3.8) in the menus, the top bar and the right-click menu.
-    public var comparePanes: Bool
-    /// Compare Panes: files of different sizes differ.
-    public var compareSizes: Bool
     /// Compare Panes: files changed at different times (more than 2 s apart) are newer or older.
     public var compareDates: Bool
     /// Compare Panes: "Report.pdf" and "report.pdf" are the same name (APFS's default).
@@ -109,16 +101,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The list's Size column: always 3 significant digits (8.40, 84.0, 625), the unit in its own grey column.
     /// Off: "8.4 MB" as before. Other places (status bar, Get Info) keep the short form.
     public var sizeThreeDigits: Bool
-    /// Type-filter buttons 28 px high with a hover highlight, easier to hit with the mouse. Off: the old 26 px.
-    public var largeTypeFilter: Bool
     /// Calm motion (150 ms, no bounce): a dragged row lifts, the spring-loading ring pulses, a copied row fills with
     /// the copy's progress. Always off while System Settings > Accessibility > Display > Reduce motion is on.
     public var calmMotion: Bool
-    /// An empty folder shows an icon, "Drop files here, or" and 2 buttons: New Folder, and Paste (N items) while the
-    /// clipboard holds files. Off: "Empty folder" and New Folder alone.
-    public var emptyFolderHelp: Bool
-    /// 3 dots in the middle of the line between the 2 panes: it can be dragged (↔), a double-click splits 50/50.
-    public var dividerGrip: Bool
     /// Git (SPEC 3.9): the branch in the path bar and a small tag on changed files. Read only, in the background.
     public var gitStatus: Bool
     /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
@@ -134,46 +119,23 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The top bar (Window > toolbar): words under its icons ("Icon and Text"). Off: icons only, each with its tooltip.
     /// The toolbar's own right-click menu (Icon Only, Icon and Text) writes it too.
     public var toolbarLabels: Bool
-    /// Get Info's Checksum row: a digest worked out only when asked (a click on Calculate), with Copy and a match
-    /// against the clipboard. Off: no row.
-    public var infoChecksums: Bool
     /// The digest Get Info works out first: "sha256" (default), "sha1" or "md5". The row's ▾ menu picks another.
     public var infoChecksumAlgorithm: String
-    /// Get Info's Permissions rows (Owner, Group, Everyone) can be changed with a click: that 1 item's mode, never what
-    /// is inside a folder, never ownership or ACLs, with Undo. Off: the permissions are shown, not edited.
-    public var infoEditPermissions: Bool
     /// File > Delete Immediately (⌥⌘⌫) and its right-click item. It always asks first, Cancel being the default; off: hidden.
     public var deleteImmediately: Bool
-    /// The Share submenu (AirDrop, Mail, Messages…) in the right-click menu and the File menu.
-    public var shareMenu: Bool
     /// Quick Actions (SPEC 5.10) in the right-click menu: Shrink PDF, Resize Images, Make Video Smaller and the rest,
     /// each only for the files it works on. Off: the submenu is gone.
     public var quickActions: Bool
-    /// Go > Connect to Server… (⌘K): mounts SMB, AFP, NFS and FTP shares through macOS.
-    public var connectToServer: Bool
-    /// Transfers (SPEC 5.6): each copy and move keeps a record in `run/journal/`; after a crash the next launch
-    /// offers to remove the half-copied item or resume.
-    public var transferRecovery: Bool
-    /// Quitting, ejecting or disconnecting while a copy or move runs asks first: wait, or cancel cleanly.
-    public var safeQuit: Bool
     /// Copy verification (SPEC 5.9): off, moves (a move to another disk and a Replace, before the original or the
-    /// replaced item goes) or all (every copy too). Checks with SHA-256 by default (`verifyAlgorithm`).
+    /// replaced item goes) or all (every copy too). Checks with SHA-256.
     public var verifyCopies: String
-    public var verifyAlgorithm: String
-    /// The name-clash sheet (SPEC 5.8) shows both items side by side: preview, kind, date and size, which one is newer.
-    /// Off: a short question with the same answers.
-    public var clashSheetDetails: Bool
     /// The transfer queue (SPEC 5.7): 1 copy or move per disk at a time, the others wait in order. Off: all at once.
     public var transferQueue: Bool
-    /// Window > Transfers keeps the last 100 transfers in a History tab, with Retry (`run/transfer-history.json`).
-    public var transferHistory: Bool
     /// While copies and moves run, an icon in the menu bar with their progress, Pause, Cancel and Show in Filee.
     public var menuBarTransfers: Bool
-    /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings > Navigation:
+    /// Navigation (SPEC 3 and 6, DJ's Keep list PR 5), each with a switch in Settings:
     /// the row of drives above each pane's tabs. A click goes to the drive's last folder, a drop copies onto it.
     public var driveBar: Bool
-    /// The path bar's ▾ menus: a click on the arrow after a folder lists the folders inside it.
-    public var pathFolderMenus: Bool
     /// The sidebar's Locations (cloud folders, disks, the Trash) instead of the plain Volumes list.
     public var sidebarLocations: Bool
     /// Locations: each cloud folder with the icon macOS gives it (the provider's) instead of 1 cloud in the accent colour.
@@ -187,9 +149,6 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Cloud folders (iCloud Drive and every File Provider cloud: Dropbox, Google Drive, OneDrive…): a badge after the
     /// name says cloud-only, downloading, uploading, in conflict, failing or shared (SPEC 3, Cloud status).
     public var cloudBadges: Bool
-    /// Download Now and Remove Download in the right-click menu, the File menu and the top bar. Remove Download only
-    /// frees the local copy (macOS evicts it); it never deletes the file.
-    public var cloudDownloads: Bool
 
     public init() {
         fontName = "System"
@@ -225,14 +184,10 @@ public struct Settings: Codable, Equatable, Sendable {
         hideSingleTabBar = false
         sizeSkipPrivateFolders = true
         sizeSkipFolders = []
-        sizeRefreshDelay = 1
         searchScope = "mac"
         searchEngine = "spotlight"
         searchLimit = 5000
-        searchContentsSwitch = true
         selectPatternMode = "wildcard"
-        comparePanes = true
-        compareSizes = true
         compareDates = true
         compareIgnoreCase = true
         compareDifferencesOnly = false
@@ -244,40 +199,26 @@ public struct Settings: Codable, Equatable, Sendable {
         openZipsInFilee = true
         activePaneEdge = true
         sizeThreeDigits = true
-        largeTypeFilter = true
         calmMotion = true
-        emptyFolderHelp = true
-        dividerGrip = true
         gitStatus = true
         iconSet = "phosphor"
         iconWeight = "auto"
         duotoneSymbols = true
         menuIcons = true
         deleteImmediately = true
-        shareMenu = true
         quickActions = true
-        connectToServer = true
-        transferRecovery = true
-        safeQuit = true
         verifyCopies = VerifyMode.off.rawValue
-        verifyAlgorithm = ChecksumAlgorithm.sha256.rawValue
-        clashSheetDetails = true
         transferQueue = true
-        transferHistory = true
         menuBarTransfers = true
         driveBar = true
-        pathFolderMenus = true
         sidebarLocations = true
         locationProviderIcons = false
         sidebarRecent = true
         sidebarTags = true
         sidebarWorkspaces = true
         cloudBadges = true
-        cloudDownloads = true
         toolbarLabels = false
-        infoChecksums = true
         infoChecksumAlgorithm = ChecksumAlgorithm.sha256.rawValue
-        infoEditPermissions = true
     }
 
     public init(from decoder: Decoder) throws {
@@ -311,15 +252,11 @@ public struct Settings: Codable, Equatable, Sendable {
         hideSingleTabBar = try c.decodeIfPresent(Bool.self, forKey: .hideSingleTabBar) ?? d.hideSingleTabBar
         sizeSkipPrivateFolders = try c.decodeIfPresent(Bool.self, forKey: .sizeSkipPrivateFolders) ?? d.sizeSkipPrivateFolders
         sizeSkipFolders = try c.decodeIfPresent([String].self, forKey: .sizeSkipFolders) ?? d.sizeSkipFolders
-        sizeRefreshDelay = min(10, max(0.2, try c.decodeIfPresent(Double.self, forKey: .sizeRefreshDelay) ?? d.sizeRefreshDelay))
         let scope = try c.decodeIfPresent(String.self, forKey: .searchScope)
         searchScope = ["mac", "home", "folder"].contains(scope ?? "") ? scope! : d.searchScope
         searchEngine = try c.decodeIfPresent(String.self, forKey: .searchEngine) == "walk" ? "walk" : d.searchEngine
         searchLimit = min(20000, max(1000, try c.decodeIfPresent(Int.self, forKey: .searchLimit) ?? d.searchLimit))
-        searchContentsSwitch = try c.decodeIfPresent(Bool.self, forKey: .searchContentsSwitch) ?? d.searchContentsSwitch
         selectPatternMode = try c.decodeIfPresent(String.self, forKey: .selectPatternMode) == "regex" ? "regex" : d.selectPatternMode
-        comparePanes = try c.decodeIfPresent(Bool.self, forKey: .comparePanes) ?? d.comparePanes
-        compareSizes = try c.decodeIfPresent(Bool.self, forKey: .compareSizes) ?? d.compareSizes
         compareDates = try c.decodeIfPresent(Bool.self, forKey: .compareDates) ?? d.compareDates
         compareIgnoreCase = try c.decodeIfPresent(Bool.self, forKey: .compareIgnoreCase) ?? d.compareIgnoreCase
         compareDifferencesOnly = try c.decodeIfPresent(Bool.self, forKey: .compareDifferencesOnly) ?? d.compareDifferencesOnly
@@ -331,10 +268,7 @@ public struct Settings: Codable, Equatable, Sendable {
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
         activePaneEdge = try c.decodeIfPresent(Bool.self, forKey: .activePaneEdge) ?? d.activePaneEdge
         sizeThreeDigits = try c.decodeIfPresent(Bool.self, forKey: .sizeThreeDigits) ?? d.sizeThreeDigits
-        largeTypeFilter = try c.decodeIfPresent(Bool.self, forKey: .largeTypeFilter) ?? d.largeTypeFilter
         calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
-        emptyFolderHelp = try c.decodeIfPresent(Bool.self, forKey: .emptyFolderHelp) ?? d.emptyFolderHelp
-        dividerGrip = try c.decodeIfPresent(Bool.self, forKey: .dividerGrip) ?? d.dividerGrip
         gitStatus = try c.decodeIfPresent(Bool.self, forKey: .gitStatus) ?? d.gitStatus
         iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
@@ -342,32 +276,20 @@ public struct Settings: Codable, Equatable, Sendable {
         duotoneSymbols = try c.decodeIfPresent(Bool.self, forKey: .duotoneSymbols) ?? d.duotoneSymbols
         menuIcons = try c.decodeIfPresent(Bool.self, forKey: .menuIcons) ?? d.menuIcons
         deleteImmediately = try c.decodeIfPresent(Bool.self, forKey: .deleteImmediately) ?? d.deleteImmediately
-        shareMenu = try c.decodeIfPresent(Bool.self, forKey: .shareMenu) ?? d.shareMenu
         quickActions = try c.decodeIfPresent(Bool.self, forKey: .quickActions) ?? d.quickActions
-        connectToServer = try c.decodeIfPresent(Bool.self, forKey: .connectToServer) ?? d.connectToServer
-        transferRecovery = try c.decodeIfPresent(Bool.self, forKey: .transferRecovery) ?? d.transferRecovery
-        safeQuit = try c.decodeIfPresent(Bool.self, forKey: .safeQuit) ?? d.safeQuit
         verifyCopies = VerifyMode(rawValue: try c.decodeIfPresent(String.self, forKey: .verifyCopies) ?? "")?.rawValue ?? d.verifyCopies
-        verifyAlgorithm = ChecksumAlgorithm(rawValue: try c.decodeIfPresent(String.self, forKey: .verifyAlgorithm) ?? "")?.rawValue
-            ?? d.verifyAlgorithm
-        clashSheetDetails = try c.decodeIfPresent(Bool.self, forKey: .clashSheetDetails) ?? d.clashSheetDetails
         transferQueue = try c.decodeIfPresent(Bool.self, forKey: .transferQueue) ?? d.transferQueue
-        transferHistory = try c.decodeIfPresent(Bool.self, forKey: .transferHistory) ?? d.transferHistory
         menuBarTransfers = try c.decodeIfPresent(Bool.self, forKey: .menuBarTransfers) ?? d.menuBarTransfers
         driveBar = try c.decodeIfPresent(Bool.self, forKey: .driveBar) ?? d.driveBar
-        pathFolderMenus = try c.decodeIfPresent(Bool.self, forKey: .pathFolderMenus) ?? d.pathFolderMenus
         sidebarLocations = try c.decodeIfPresent(Bool.self, forKey: .sidebarLocations) ?? d.sidebarLocations
         locationProviderIcons = try c.decodeIfPresent(Bool.self, forKey: .locationProviderIcons) ?? d.locationProviderIcons
         sidebarRecent = try c.decodeIfPresent(Bool.self, forKey: .sidebarRecent) ?? d.sidebarRecent
         sidebarTags = try c.decodeIfPresent(Bool.self, forKey: .sidebarTags) ?? d.sidebarTags
         sidebarWorkspaces = try c.decodeIfPresent(Bool.self, forKey: .sidebarWorkspaces) ?? d.sidebarWorkspaces
         cloudBadges = try c.decodeIfPresent(Bool.self, forKey: .cloudBadges) ?? d.cloudBadges
-        cloudDownloads = try c.decodeIfPresent(Bool.self, forKey: .cloudDownloads) ?? d.cloudDownloads
         toolbarLabels = try c.decodeIfPresent(Bool.self, forKey: .toolbarLabels) ?? d.toolbarLabels
-        infoChecksums = try c.decodeIfPresent(Bool.self, forKey: .infoChecksums) ?? d.infoChecksums
         let algorithm = try c.decodeIfPresent(String.self, forKey: .infoChecksumAlgorithm)
         infoChecksumAlgorithm = ChecksumAlgorithm(rawValue: algorithm ?? "")?.rawValue ?? d.infoChecksumAlgorithm
-        infoEditPermissions = try c.decodeIfPresent(Bool.self, forKey: .infoEditPermissions) ?? d.infoEditPermissions
     }
 
     public static var fileText: String {
@@ -375,34 +297,32 @@ public struct Settings: Codable, Equatable, Sendable {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let body = (try? enc.encode(Settings())).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         return """
-        // Filee settings (SPEC.md 8). Filee reloads this file when you save it.
+        // Filee settings (SPEC.md 8). Filee reloads this file when you save it, and leaves out names it doesn't know.
         // fontName: "System" or any installed font, for the file lists. columns: name, size, modified, kind, added, created, ext, items.
         // jumps: ⌘J then the letter goes to the folder. defaultView: list, columns or thumbnails.
         // windowCorners: rounded or square. cornerRadius: 0 (square) to 10, for the highlights inside the window.
         // searchScope: mac, home or folder. searchEngine: spotlight or walk. searchLimit: 1000 to 20000 results.
-        // searchContentsSwitch: the Names / Contents switch on the search field. selectPatternMode: wildcard or regex.
-        // comparePanes, compareSizes, compareDates, compareIgnoreCase, compareDifferencesOnly: View > Compare Panes (Settings > Compare).
-        // groupBy: the list's groups for folders without their own: none, kind, date, size or tags (Settings > Browser).
+        // selectPatternMode: wildcard or regex, what Select by Pattern starts with (it keeps your last pick).
+        // compareDates, compareIgnoreCase, compareDifferencesOnly: View > Compare Panes (Settings > Tools and keys).
+        // groupBy: the list's groups for folders without their own: none, kind, date, size or tags (Settings > Browsing).
         // sortBy: the sort of folders without their own, a key (name, kind, ext, size, modified, added, created, items) and
         // ascending or descending, with an optional second sort after a comma (e.g. "kind ascending, modified descending").
         // folderSorts: folder path -> sort, e.g. "~/Downloads": "added descending". A header click, Shift-click,
-        // or View > Sort By / Then Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browser).
-        // networkPreviews: thumbnails and the side preview for files on network drives (Settings > Browser).
+        // or View > Sort By / Then Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browsing).
+        // networkPreviews: thumbnails and the side preview for files on network drives (Settings > Browsing).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
-        // activePaneEdge, sizeThreeDigits, largeTypeFilter, calmMotion: the pane polish options (Settings > Panes).
-        // emptyFolderHelp (Paste and New Folder in an empty folder), dividerGrip (3 dots on the pane divider): Settings > Panes.
-        // gitStatus (the Git branch in the path bar, a tag on changed files): Settings > Panes.
+        // activePaneEdge, driveBar: Settings > Window. sizeThreeDigits, calmMotion: Settings > Look.
+        // gitStatus (the Git branch in the path bar, a tag on changed files): Settings > Browsing.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.
         // duotoneSymbols: Filee's own features in duotone with the accent colour.
         // menuIcons: icons in the right-click menus (the menu bar is always text only).
-        // driveBar, pathFolderMenus, sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags: Settings > Navigation.
-        // sidebarWorkspaces: the saved pane setups in the sidebar (Settings > Workspaces).
-        // cloudBadges, cloudDownloads: cloud status badges and Download Now / Remove Download (Settings > Cloud).
+        // sidebarLocations, locationProviderIcons, sidebarRecent, sidebarTags, sidebarWorkspaces: Settings > Sidebar.
+        // cloudBadges: icons after the names in cloud folders (Settings > Browsing).
         // toolbarLabels: words under the top bar's icons (Icon and Text); false: icons only.
-        // infoChecksums, infoChecksumAlgorithm (sha256, sha1 or md5), infoEditPermissions: Get Info (Settings > Features).
-        // verifyCopies: off, moves (moves to another disk and Replaces) or all (every copy too); verifyAlgorithm: sha256,
-        // sha1 or md5. A copy that doesn't match is removed and the original kept (Settings > Actions).
+        // infoChecksumAlgorithm: sha256, sha1 or md5, the checksum Get Info starts with (it keeps your last pick).
+        // verifyCopies: off, moves (moves to another disk and Replaces) or all (every copy too). A copy that
+        // doesn't match is removed and the original kept (Settings > Copies and moves).
 
         """ + body + "\n"
     }

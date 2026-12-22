@@ -66,6 +66,7 @@
     "FileeCore/Sources/FileeCore/SearchQuery.swift": ["search", "select", "navigation"],
     "FileeCore/Sources/FileeCore/SelectPattern.swift": ["select"],
     "FileeCore/Sources/FileeCore/ServerAddress.swift": ["settings", "actions"],
+    "FileeCore/Sources/FileeCore/SettingsCatalog.swift": ["settings", "actions", "shortcuts", "a11y"],
     "FileeCore/Sources/FileeCore/SizeTree.swift": ["sizes"],
     "FileeCore/Sources/FileeCore/TopBarLayout.swift": ["ux", "settings", "browse", "topbar"],
     "FileeCore/Sources/FileeCore/TransferJournal.swift": ["recovery", "queue", "clash", "verify", "ops"],

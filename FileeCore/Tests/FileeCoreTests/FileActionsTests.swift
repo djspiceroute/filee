@@ -92,10 +92,8 @@ final class FileActionsTests: XCTestCase {
         let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
         let d = try decode("{}")
         XCTAssertTrue(d.deleteImmediately)
-        XCTAssertTrue(d.shareMenu)
-        XCTAssertTrue(d.connectToServer)
-        let off = try decode(#"{"deleteImmediately": false, "shareMenu": false, "connectToServer": false}"#)
-        XCTAssertFalse(off.deleteImmediately || off.shareMenu || off.connectToServer)
+        let off = try decode(#"{"deleteImmediately": false}"#)
+        XCTAssertFalse(off.deleteImmediately)
         let state = try JSONDecoder().decode(AppState.self, from: Data(#"{"recentServers": ["smb://nas"]}"#.utf8))
         XCTAssertEqual(state.recentServers, ["smb://nas"])
         XCTAssertEqual(try JSONDecoder().decode(AppState.self, from: Data("{}".utf8)).recentServers, [])

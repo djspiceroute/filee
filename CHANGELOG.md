@@ -8,6 +8,23 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Settings in 8 sections**: General, Window, Sidebar, Look, Browsing, Copies
+  and moves, Files and menus, Tools and keys, instead of 17 panes. Every
+  setting has 1 plain sentence, and a key named in it is the key as it is now.
+- **Search in Settings finds the setting itself** and says where it is
+  ("Copies and moves › Safety"). A click or ↩ opens its page there and tints it
+  for a moment.
+- **Menus that lead to a setting open that setting**: right-click a sidebar
+  section's title or a tag, the drive bar or the Git branch, or click the
+  Transfers panel's gear.
+- **18 settings are gone**, and Filee always does what they did by default:
+  the divider's grip, help in empty folders, the larger type filter, recovery
+  after a crash, the question before quitting during a copy, both items in the
+  name-clash sheet, transfer history, Get Info's checksums and permissions,
+  SHA-256 for checked copies, Share, Connect to Server, Names / Contents,
+  Compare Panes and its sizes, Download and Remove Download, folder menus in
+  the path bar, and the Size Browser's delay. An old `settings.json` still
+  loads.
 - **Find Duplicates**: right-click a folder (Tools) or empty space to find
   files with the same contents in a folder or disk. Choose which copy stays;
   the others go to the Trash, with 1 Undo for all of them. A file that changed

@@ -30,11 +30,9 @@ final class PathCrumbs: NSView {
     private var arrangedWidth: CGFloat = -1
     private var hover: Int?
     /// The "›" after crumb i under the mouse: a click lists the folders inside crumb i (Windows Explorer). It turns
-    /// into "▾" under the mouse and while its menu is open. After the current folder too (settings.json `pathFolderMenus`).
+    /// into "▾" under the mouse and while its menu is open. After the current folder too (DJ, 15th December 2026).
     private var hoverSeparator: Int?
     private var openSeparator: Int?
-    /// The ▾ menus are on (Settings > Navigation): a "›" after the current folder too, for the folders inside it.
-    private var menusOn: Bool { Theme.settings.pathFolderMenus }
     /// The "›" after the current folder fits in the free space after it. It takes no room from the folders: they fold
     /// as they did without it, and it shows only when the path leaves room for it.
     private var trailFits = false
@@ -174,7 +172,7 @@ final class PathCrumbs: NSView {
             shown[i].rect = NSRect(x: x, y: 0, width: w, height: bounds.height)
             x += w + separatorWidth
         }
-        trailFits = menusOn && shown.last?.path != nil && x <= bounds.width + 0.5
+        trailFits = shown.last?.path != nil && x <= bounds.width + 0.5
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
         Profile.mark("path crumbs", t)
@@ -227,7 +225,7 @@ final class PathCrumbs: NSView {
             text.draw(with: NSRect(x: x, y: ((bounds.height - lineH) / 2).rounded(), width: max(0, c.rect.maxX - pad - x), height: lineH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             if !current || (trailFits && c.path != nil) {
-                let lit = menusOn && (i == hoverSeparator || i == openSeparator)
+                let lit = i == hoverSeparator || i == openSeparator
                 if lit {
                     Theme.surface2.setFill()
                     NSBezierPath(roundedRect: separatorRect(i).insetBy(dx: 1, dy: 1), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
@@ -251,11 +249,9 @@ final class PathCrumbs: NSView {
         NSRect(x: shown[i].rect.maxX, y: 0, width: separatorWidth, height: bounds.height)
     }
 
-    /// The "›" under the point, after a folder with a path (not after "…"); after the current folder too. Nil with the
-    /// menus off.
+    /// The "›" under the point, after a folder with a path (not after "…"); after the current folder too.
     private func separator(at point: NSPoint) -> Int? {
-        guard menusOn else { return nil }
-        return shown.indices.first {
+        shown.indices.first {
             separatorRect($0).contains(point) && shown[$0].path != nil && ($0 < shown.count - 1 || trailFits)
         }
     }
@@ -348,8 +344,6 @@ final class PathCrumbs: NSView {
             showChildren(of: s)
             return
         }
-        // With the menus off, a click between 2 folders does nothing (it used to open the menu).
-        if !menusOn, shown.indices.dropLast().contains(where: { separatorRect($0).contains(point) }) { return }
         guard let i = index(at: point), i < shown.count - 1 else {
             onEdit?()
             return
@@ -381,7 +375,7 @@ final class PathCrumbs: NSView {
         guard let last = shown.last else { return }
         for (i, c) in shown.dropLast().enumerated() {
             addCursorRect(c.rect, cursor: .pointingHand)
-            if c.path != nil, menusOn { addCursorRect(separatorRect(i), cursor: .pointingHand) }
+            if c.path != nil { addCursorRect(separatorRect(i), cursor: .pointingHand) }
         }
         if trailFits {
             let arrow = separatorRect(shown.count - 1)
@@ -450,7 +444,7 @@ final class PathCrumbs: NSView {
             let press = { [weak self] in _ = self?.click(at: NSPoint(x: c.rect.midX, y: c.rect.midY)) }
             out.append(.init(id: c.path ?? "…", label: name, help: current ? "Type or paste a path to go to" : c.path.map { "Go to " + $0 },
                              role: c.path == nil ? .menuButton : .button, selected: current, rect: c.rect, press: press))
-            if menusOn, c.path != nil, !current || trailFits {
+            if c.path != nil, !current || trailFits {
                 out.append(.init(id: "in:" + (c.path ?? ""), label: "Folders inside \(name)", role: .menuButton, rect: separatorRect(i)) { [weak self] in
                     self?.showChildren(of: i)
                 })
@@ -477,16 +471,16 @@ final class PathCrumbs: NSView {
     }
 
     /// The menu a click on the ">" after the crumb with this title opens: the folders inside it (the current folder's
-    /// too). Nil with the menus off, as a click on the arrow then opens nothing.
+    /// too).
     func qaChildrenMenu(after title: String) -> NSMenu? {
         layoutSubtreeIfNeeded()
-        guard menusOn, let i = shown.indices.first(where: { shown[$0].title == title }) else { return nil }
+        guard let i = shown.indices.first(where: { shown[$0].title == title }) else { return nil }
         let r = separatorRect(i)
         guard separator(at: NSPoint(x: r.midX, y: r.midY)) == i else { return nil }
         return childrenMenu(of: i)
     }
 
-    /// QA: whether a "›" follows the current folder (the ▾ menus on).
+    /// QA: whether a "›" follows the current folder (it has room).
     var qaTrailingArrow: Bool {
         layoutSubtreeIfNeeded()
         guard let last = shown.indices.last else { return false }

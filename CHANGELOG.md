@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Glass sidebar**: the desktop shows softly through the sidebar, and only
+  there. Solid with macOS's Reduce transparency or Increase contrast, and in
+  full screen.
+- **The sidebar and the preview slide** in and out in 180 ms, and turn round
+  mid-way. At once under Reduce motion.
+- **Narrow windows fold the sidebar** to a thin strip below 900 points wide. Click it
+  to open the sidebar; it comes back by itself when the window is wider.
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with
   Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.

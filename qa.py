@@ -314,7 +314,7 @@ def ux_suite(fx: dict) -> list:
         # Type menu.
         {"op": "barMenu", "id": "typeMenu", "pick": "Images"},
         {"op": "expect", "label": "Type ▾ > Images shows the images and the folders, the button says so",
-         "types": "images", "visible": 5, "barTitle": {"typeMenu": "Images"}, "barOn": {"typeMenu": True}},
+         "types": "images", "visible": 5, "barTitle": {"typeMenu": "Images"}, "barOn": {"typeMenu": True}, "pathNameWhole": True},
         shots("ux-05-type-images"),
         {"op": "barMenu", "id": "typeMenu", "pick": "All Files"},
         {"op": "expect", "label": "Type ▾ > All Files shows everything again", "types": "all", "visible": 9,
@@ -378,15 +378,22 @@ def ux_suite(fx: dict) -> list:
             {"op": "expect", "label": f"Trash ({theme}): the message offers Undo", "missing": A + "/alpha.txt",
              "toastAction": "Undo", "statusContains": "Trash"},
             {"op": "screenshot", "name": f"ux-10-undo-pill-{theme}"},
+            {"op": "toastAction"},
+            {"op": "waitIdle"},
+            {"op": "expect", "label": f"Undo on the pill ({theme}) puts the file back", "exists": A + "/alpha.txt",
+             "toastAction": ""},
+            # A second message for the theme switch: the pill stays 5 s, too short for 2 pictures and a click on a busy Mac.
+            {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+            {"op": "bar", "id": "trash"},
+            {"op": "waitIdle"},
             # The theme switches while the pill is up (macOS going dark at sunset): the pill follows, the text stays readable.
             {"op": "theme", "theme": "dark" if theme == "light" else "light", "quiet": True},
             {"op": "expect", "label": f"the pill shown in {theme} stays readable after a theme switch",
              "toastAction": "Undo", "toastContrast": 4.5},
             {"op": "screenshot", "name": f"ux-10b-pill-switched-from-{theme}"},
-            {"op": "toastAction"},
+            {"op": "key", "keys": "cmd+z"},
             {"op": "waitIdle"},
-            {"op": "expect", "label": f"Undo on the pill ({theme}) puts the file back", "exists": A + "/alpha.txt",
-             "toastAction": ""},
+            {"op": "expect", "label": f"⌘Z after the switch from {theme} puts the file back", "exists": A + "/alpha.txt"},
         ]
     steps += [
         # The path: the > after a folder lists the folders inside.

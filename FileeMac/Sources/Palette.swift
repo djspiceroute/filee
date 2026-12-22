@@ -73,7 +73,9 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
         content.addSubview(field)
         content.addSubview(line)
         content.addSubview(scroll)
-        field.frame = NSRect(x: Theme.Space.l, y: Theme.Space.m, width: 640 - 2 * Theme.Space.l, height: 24)
+        // As high as its text, centred above the line: a taller field draws its text at the top.
+        let fieldH = ceil(field.intrinsicContentSize.height)
+        field.frame = NSRect(x: Theme.Space.l, y: ((48 - fieldH) / 2).rounded(), width: 640 - 2 * Theme.Space.l, height: fieldH)
         line.frame = NSRect(x: 0, y: 48, width: 640, height: 1)
         scroll.frame = NSRect(x: 0, y: 50, width: 640, height: 370)
         // The column takes the scroll view's width: the shortcuts sit flush right, inside the panel.

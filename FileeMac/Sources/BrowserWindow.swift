@@ -829,7 +829,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let sel = pane.selectedItems.map(\.path)
             guard !sel.isEmpty else { return beep() }
             AppDelegate.shared.addToStack(sel)
-            showMessage("Drop stack: \(Format.items(AppDelegate.shared.state.dropStack.count))")
+            showMessage("Drop Stack: \(Format.items(AppDelegate.shared.state.dropStack.count))")
         case "stackCopyHere", "stackMoveHere":
             let stack = AppDelegate.shared.state.dropStack.filter { FileManager.default.fileExists(atPath: $0) }
             guard !stack.isEmpty else { return beep() }

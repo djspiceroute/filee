@@ -1,10 +1,38 @@
 import Foundation
 import UniformTypeIdentifiers
 
+/// How every size reads (settings.json `sizeUnitBase1000` and `sizeThreeDigits`): 1 choice for the lists, Get Info, the
+/// preview, the status bar and every message, so a file's size is the same number wherever it shows.
+public struct SizeStyle: Equatable, Sendable {
+    /// Base-1000 units ("1 GB" = 1000 MB) instead of base 2.
+    public var base1000: Bool
+    /// Always 3 significant digits ("8.40 MB", "84.0 KB"), else the short form ("8.4 MB").
+    public var threeDigits: Bool
+
+    public init(base1000: Bool = false, threeDigits: Bool = true) {
+        self.base1000 = base1000
+        self.threeDigits = threeDigits
+    }
+}
+
 public enum Format {
-    /// Base-2 sizes, as Path Finder shows them: "512 B", "1.2 KB", "34.5 MB", "1.07 GB".
-    /// `base1000`: base-1000 units instead ("1 GB" = 1000 MB) when the user's set that preference.
-    public static func size(_ bytes: Int64, base1000: Bool = false) -> String {
+    nonisolated(unsafe) private static var currentSizeStyle = SizeStyle()
+    private static let sizeStyleLock = NSLock()
+
+    /// The style in use. The app sets it from its settings; sizes are worded on background queues too.
+    public static var sizeStyle: SizeStyle {
+        get { sizeStyleLock.withLock { currentSizeStyle } }
+        set { sizeStyleLock.withLock { currentSizeStyle = newValue } }
+    }
+
+    /// "512 B", "1.20 KB", "34.5 MB", "1.07 GB", in the style in use. `base1000` and `threeDigits` override it.
+    public static func size(_ bytes: Int64, base1000: Bool? = nil, threeDigits: Bool? = nil) -> String {
+        let style = sizeStyle
+        let base1000 = base1000 ?? style.base1000
+        if threeDigits ?? style.threeDigits {
+            let p = sizeParts(bytes, base1000: base1000)
+            return p.unit.isEmpty ? p.number : p.number + " " + p.unit
+        }
         let base: Double = base1000 ? 1000 : 1024
         if bytes < 0 { return "--" }
         if Double(bytes) < base { return "\(bytes) B" }
@@ -22,7 +50,8 @@ public enum Format {
     /// The file list's size column (settings.json `sizeThreeDigits`): always 3 significant digits, so every number has the
     /// same width and the column is a clean edge ("8.40", "84.0", "625"), with the unit apart ("MB"), for its own grey column.
     /// Below 1,000 bytes: the byte count and "B". A value that would round to 1,000 moves up a unit ("0.98 KB", not "1000 B").
-    public static func sizeParts(_ bytes: Int64, base1000: Bool = false) -> (number: String, unit: String) {
+    public static func sizeParts(_ bytes: Int64, base1000: Bool? = nil) -> (number: String, unit: String) {
+        let base1000 = base1000 ?? sizeStyle.base1000
         if bytes < 0 { return ("--", "") }
         if bytes < 1000 { return ("\(bytes)", "B") }
         let base: Double = base1000 ? 1000 : 1024
@@ -64,6 +93,24 @@ public enum Format {
         case 2...6: return "\(Count.of(days, "day", "days")) ago"
         default: return fullFormat.string(from: d)
         }
+    }
+
+    /// `date`'s words where there's room for more (Get Info): "3 days ago" leaves the time out, so the exact date follows
+    /// it, "3 days ago (2026-10-08 14:05)".
+    public static func dateAndTime(_ seconds: Double, now: Date = Date()) -> String {
+        let short = date(seconds, now: now)
+        return short.hasSuffix(" ago") ? "\(short) (\(fullDate(seconds)))" : short
+    }
+
+    private static let exactFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
+
+    /// "2026-10-08 14:05:31": the date as the disk has it, for technical details.
+    public static func exactDate(_ seconds: Double) -> String {
+        seconds > 0 ? exactFormat.string(from: Date(timeIntervalSince1970: seconds)) : "--"
     }
 
     public static func fullDate(_ seconds: Double) -> String {

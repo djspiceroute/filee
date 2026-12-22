@@ -654,7 +654,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         if let parts = col.sizeParts(it, size: size) {
             cell.showSize(parts, font: font)
         } else {
-            cell.showText(col.text(it, size: size), font: font)
+            cell.showText(col.text(it, size: size, scopes: model?.diskSearch?.scopes ?? []), font: font)
+        }
+        if col == .folder {
+            // The searched folder's name and the last folder both say something: a narrow column drops the middle.
+            cell.text.lineBreakMode = .byTruncatingMiddle
+            cell.toolTip = it.parent.abbreviatingHome
         }
         cell.text.textColor = Theme.muted
         return cell
@@ -750,7 +755,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             default:
                 var seen = Set<String>()
                 for it in sample {
-                    let t = c.text(it, size: model.size(of: it))
+                    let t = c.text(it, size: model.size(of: it), scopes: model.diskSearch?.scopes ?? [])
                     if seen.insert(t).inserted { w = max(w, textWidth(t, font: small) + 14) }
                 }
                 if c == .size, let big = rows.max(by: { model.size(of: $0.0) < model.size(of: $1.0) }) {

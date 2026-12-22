@@ -120,9 +120,9 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         } else {
             values["Size"] = Format.size(it.size, base1000: Theme.settings.sizeUnitBase1000)
         }
-        if let c = attrs[.creationDate] as? Date { values["Created"] = Format.fullDate(c.timeIntervalSince1970) }
-        if let m = attrs[.modificationDate] as? Date { values["Modified"] = Format.fullDate(m.timeIntervalSince1970) }
-        if it.added > 0 { values["Added"] = Format.fullDate(it.added) }
+        if let c = attrs[.creationDate] as? Date { values["Created"] = Format.dateAndTime(c.timeIntervalSince1970) }
+        if let m = attrs[.modificationDate] as? Date { values["Modified"] = Format.dateAndTime(m.timeIntervalSince1970) }
+        if it.added > 0 { values["Added"] = Format.dateAndTime(it.added) }
         // The full mode (special bits too), without following a link: attributesOfItem's posixPermissions drops nothing
         // there, but lstat is what setMode reads back.
         if let m = FileOps.mode(it.path) ?? (attrs[.posixPermissions] as? Int).map({ FileMode($0) }) {
@@ -134,7 +134,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         }
         var flags: [String] = []
         if attrs[.immutable] as? Bool == true { flags.append("Locked") }
-        if it.isHidden { flags.append("Hidden") }
+        if it.isHidden { flags.append("Invisible") }
         if !flags.isEmpty { values["Flags"] = flags.joined(separator: " · ") }
         if it.kind == .symlink, let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: it.path) { values["Points to"] = dest }
     }
@@ -201,7 +201,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             rows["Volume"] = v.flatMap(URL.freeSpace).map { "\(name) · \(Format.size($0, base1000: Theme.settings.sizeUnitBase1000)) free" } ?? name
         }
         if let md = MDItemCreateWithURL(nil, url as CFURL) {
-            if let used = MDItemCopyAttribute(md, kMDItemLastUsedDate) as? Date { rows["Last opened"] = Format.fullDate(used.timeIntervalSince1970) }
+            if let used = MDItemCopyAttribute(md, kMDItemLastUsedDate) as? Date { rows["Last opened"] = Format.dateAndTime(used.timeIntervalSince1970) }
             if let from = MDItemCopyAttribute(md, kMDItemWhereFroms) as? [String], let first = from.first(where: { !$0.isEmpty }) { rows["Where from"] = first }
         }
         if it.ext == "app", let info = Bundle(url: url)?.infoDictionary {
@@ -237,9 +237,12 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             if !camera.isEmpty { rows["Camera"] = camera }
         }
         // EXIF dates read "2026:10:08 14:05:01".
-        if let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any], let taken = exif[kCGImagePropertyExifDateTimeOriginal] as? String, taken.count >= 16 {
-            let day = taken.prefix(10).replacingOccurrences(of: ":", with: "-")
-            rows["Taken"] = "\(day) \(taken.dropFirst(11).prefix(5))"
+        if let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any], let taken = exif[kCGImagePropertyExifDateTimeOriginal] as? String, taken.count >= 19 {
+            // The camera's clock has no time zone: read as this Mac's.
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            if let d = f.date(from: String(taken.prefix(19))) { rows["Taken"] = Format.dateAndTime(d.timeIntervalSince1970) }
         }
         return rows
     }

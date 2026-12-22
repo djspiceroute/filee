@@ -1016,7 +1016,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         return MenuImages.decorate(menu)
     }
 
-    /// "🔍 invoice ext:pdf  in Whole Mac": the symbol, the query, then where.
+    /// "🔍 invoice ext:pdf  in Projects · Including subfolders": the symbol, the query, then where.
     private func searchTitle(_ spec: SearchSpec) -> NSAttributedString {
         let font = Theme.listFont()
         let out = NSMutableAttributedString()
@@ -1029,7 +1029,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             out.append(NSAttributedString(string: " "))
         }
         out.append(NSAttributedString(string: spec.text.singleLine, attributes: [.font: Theme.listFont(bold: true), .foregroundColor: Theme.fg]))
-        let whereText = folderModel.diskSearch.map { "  in " + $0.scopeTitle + ($0.engine == .walk ? " (folder walk)" : "") } ?? ""
+        let whereText = folderModel.diskSearch.map { "  in " + $0.scopeTitle + ($0.scopes.isEmpty ? "" : " · Including subfolders") } ?? ""
         out.append(NSAttributedString(string: whereText, attributes: [.font: font, .foregroundColor: Theme.muted]))
         return out
     }

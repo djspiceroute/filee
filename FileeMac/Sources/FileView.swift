@@ -347,7 +347,7 @@ enum ListColumn: String, CaseIterable {
         case .size: return "Size"
         case .modified: return "Modified"
         case .kind: return "Kind"
-        case .added: return "Date Added"
+        case .added: return "Added"
         case .created: return "Created"
         case .ext: return "Extension"
         case .items: return "Items"
@@ -365,7 +365,8 @@ enum ListColumn: String, CaseIterable {
         return Format.sizeParts(bytes, base1000: Theme.settings.sizeUnitBase1000)
     }
 
-    func text(_ item: FileItem, size: Int64) -> String {
+    /// `scopes`: the folders a search looked in, for its Where column.
+    func text(_ item: FileItem, size: Int64, scopes: [String] = []) -> String {
         if let p = sizeParts(item, size: size) { return p.unit.isEmpty ? p.number : p.number + " " + p.unit }
         switch self {
         case .name: return item.name
@@ -376,7 +377,7 @@ enum ListColumn: String, CaseIterable {
         case .created: return Format.date(item.created)
         case .ext: return item.ext
         case .items: return item.entryCount >= 0 ? item.entryCount.formatted() : ""
-        case .folder: return item.parent.abbreviatingHome.singleLine
+        case .folder: return ResultPath.shown(item.parent, scopes: scopes).singleLine
         }
     }
 }

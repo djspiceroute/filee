@@ -2681,7 +2681,8 @@ final class QAHarness {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 let glass = self.wc.sidebarPanel.isGlass, clear = self.wc.window?.isOpaque == false
                 let ok = (step["isGlass"] as? Bool).map { $0 == glass && $0 == clear } ?? true
-                self.record(step, ok: ok, ["glass": glass, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
+                self.record(step, ok: ok, ["glass": glass, "macReducesTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+                                           "macIncreasesContrast": NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
                                            "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
                 done()
             }

@@ -3953,7 +3953,8 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "cmd+5 goes back to the list", "view": "list"},
         ],
         "budgets": [
-            {"op": "glass", "on": True, "isGlass": True, "label": "with the glass sidebar on, as a person has it"},
+            # Reduce transparency off, whatever the Mac says: GitHub's virtual Macs draw no glass otherwise.
+            {"op": "glass", "on": True, "reduceTransparency": False, "isGlass": True, "label": "with the glass sidebar on, as a person has it"},
             {"op": "navigate", "pane": 0, "path": big},
             {"op": "measure", "pane": 0, "query": "fl9"},
             {"op": "expect", "label": "10,000 files listed", "visible": 10000},

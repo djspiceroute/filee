@@ -310,8 +310,9 @@ final class PreviewDetailsView: FlippedView {
         guard !name.stringValue.isEmpty else { return 0 }
         let edge = Theme.Space.m, gap = Theme.Space.xs
         // Every label sets the column, folded or not: opening the technical rows moves nothing above them.
-        let labelW = (rows + technical).map { ceil($0.label.intrinsicContentSize.width) }.max() ?? 0
-        let valueX = edge + labelW + Theme.Space.m
+        // A label exactly as wide as its intrinsic size can still shorten its text ("Per…ssions"): a few points spare.
+        let labelW = ((rows + technical).map { ceil($0.label.intrinsicContentSize.width) }.max() ?? 0) + Theme.Space.xs
+        let valueX = edge + labelW + Theme.Space.s
         let valueW = max(40, width - valueX - edge)
         var y = Theme.Space.s
         func put(_ v: NSView, x: CGFloat, w: CGFloat, h: CGFloat) {
@@ -362,7 +363,8 @@ final class PreviewDetailsView: FlippedView {
         for r in shown {
             // 1 edge for the values, labels whole and left of it, rows one under the other, no value cut off.
             guard r.value.frame.minX == shown[0].value.frame.minX, labelEnd < r.value.frame.minX,
-                  r.label.frame.width >= r.label.intrinsicContentSize.width, r.value.frame.minY >= bottom,
+                  // AppKit's own answer to "is this text shortened?": an expansion frame only when it is.
+                  r.label.cell?.expansionFrame(withFrame: r.label.bounds, in: r.label).isEmpty == true, r.value.frame.minY >= bottom,
                   r.value.frame.height >= r.value.sizeThatFits(NSSize(width: r.value.frame.width, height: 10_000)).height,
                   r.value.frame.maxX <= bounds.width else { return false }
             bottom = r.value.frame.maxY

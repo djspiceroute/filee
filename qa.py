@@ -554,6 +554,7 @@ def ux_suite(fx: dict) -> list:
          "barOn": {"toggleFilter": True}},
         {"op": "type", "text": "alp"},
         {"op": "expect", "label": "typing after the Filter button filters", "query": "alp", "visible": 1},
+        {"op": "windowShot", "name": "ux-03-filter-window"},
         shots("ux-03-filter"),
         {"op": "bar", "id": "toggleFilter"},
         {"op": "expect", "label": "a 2nd click on Filter clears it", "query": "", "filterShows": "", "barOn": {"toggleFilter": False}},

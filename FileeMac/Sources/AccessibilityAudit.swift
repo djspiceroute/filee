@@ -114,7 +114,8 @@ struct AccessibilityAudit {
         guard type(of: b) == NSButton.self else { return false }
         var up = b.superview
         while let u = up {
-            if NSStringFromClass(type(of: u)).hasPrefix("NSToolbar") { return true }
+            // The field itself takes the keyboard, not the magnifier in it.
+            if u is NSSearchField || NSStringFromClass(type(of: u)).hasPrefix("NSToolbar") { return true }
             up = u.superview
         }
         return false

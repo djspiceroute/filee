@@ -314,7 +314,7 @@ def a11y_suite(fx: dict) -> list:
         # Filter, no match, search results.
         {"op": "type", "text": "alp"},
         *both("08-filter", "a filtered list"),
-        # macOS's own picture too: the open search field in the top bar (an empty circle in QA's drawings once).
+        # macOS's own picture too: the open search field in the top bar (QA's own light drawing can show it as an empty circle).
         {"op": "windowShot", "name": "a11y-08-filter-window"},
         {"op": "type", "text": "zzz"},
         *both("09-no-match", "no match: a message with its button", names=["Clear Filter"]),

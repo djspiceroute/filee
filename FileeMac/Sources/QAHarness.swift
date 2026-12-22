@@ -2145,22 +2145,17 @@ final class QAHarness {
             let name = step["name"] as? String ?? "shot-\(index)"
             let before = AppDelegate.shared.state.theme
             let frame = shotTarget(step) ?? wc.window?.contentView?.superview
-            func shoot() {
-                themed("light", frame) { light in
-                    self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
-                    self.themed("dark", frame) { dark in
-                        self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
-                        AppDelegate.shared.setTheme(before, announce: false)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            self.record(step, ok: light && dark, ["themes": [light, dark]])
-                            done()
-                        }
+            themed("light", frame) { light in
+                self.screenshot(name + "-light", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
+                self.themed("dark", frame) { dark in
+                    self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
+                    AppDelegate.shared.setTheme(before, announce: false)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        self.record(step, ok: light && dark, ["themes": [light, dark]])
+                        done()
                     }
                 }
             }
-            // QA's window is behind the others: AppKit finishes the top bar's layout there only when its colours change. Already in
-            // light, the search field that had just opened was an empty circle with its text over ». So dark first, then light.
-            if frame?.effectiveAppearance.isDark == false { themed("dark", frame) { _ in shoot() } } else { shoot() }
 
         case "settingsShots":
             // Settings window pane "pane" drawn in light, then dark: <name>-light.png and <name>-dark.png.

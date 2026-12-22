@@ -102,6 +102,8 @@ comes from `volumeIcons` in `settings.json`.
 ./build.sh --test         # run the FileeCore unit tests first
 ./release.sh              # build/release/Filee-<version>.dmg: notarised and stapled with a Developer ID, ad hoc without
 ./release.sh --check      # what's set up for a notarised release (identity, notary profile); changes nothing
+python3 qa_scope.py       # the QA suites this branch needs, and why; --all for every CI suite (see "GitHub checks")
+python3 qa_scope_test.py  # tests of the picker and of qa_map.json (1 s)
 python3 release_test.py   # release.sh against fake Apple tools (the Developer ID path, without one)
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
@@ -109,6 +111,8 @@ python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard 
 python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
+python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
+python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
@@ -138,6 +142,16 @@ cd FileeCore && swift test
 - ⌘0 resets the zoom to the default size (`fontSize`, 14 pt). ⌘B, not ⌘0, toggles the sidebar. Tab names use the file list font and zoom with it.
 - ⇧⌘F adds or removes the folder in Favourites and ⌥⌘F goes to Favourites in the sidebar (kept from upstream, whose global App Shortcuts used those keys for Find and Bring All to Front: Filee has neither menu item, so they reach the key map).
 - ⌘D and ⌘F are Copy and Paste through upstream's global App Shortcuts (macOS System Settings > Keyboard > App Shortcuts; without them the 2 keys do nothing in Filee) on the **Edit > Copy** and **Edit > Paste** menu titles. Never bind ⌘D or ⌘F in the key map, never rename those menu items.
+
+## GitHub checks
+
+A pull request runs the build, the unit tests, the release script and only the QA suites its files map to (`qa_map.json`, read by `qa_scope.py`; `.github/qa_parallel.sh` runs 3 suites at a time). A push to `main` runs every suite. The run's summary on GitHub lists each file and what it asked for.
+
+- A file that isn't in `qa_map.json` runs everything: that's what shared code (`Pane`, `BrowserWindow`, `Config`, `Transfer`…) should do, so leave it out.
+- **A new feature**: add its suite to `full` (or `mac_only` when GitHub's Macs can't run it) and its own files to `files`, with every suite that drives them. Until then its files run everything. `qa_scope_test.py` fails while a suite of `qa.py` isn't in either list, or an entry matches no file.
+- `qa.py` is compared suite by suite: new steps run their own suite, a change to the shared runner or fixtures runs everything. Added lines in `QAHarness.swift` run nothing extra; a changed or removed line runs everything.
+- A PR can't shrink its own checks: the entries on `main` count too.
+- Run the full QA on a Mac before a wave merges, including the `mac_only` suites the summary names: a smaller check can miss a side effect somewhere else.
 
 ## Syncing with upstream
 

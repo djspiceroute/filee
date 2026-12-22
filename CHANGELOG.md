@@ -14,6 +14,10 @@ this file is the human-readable summary of it.
   theme") offered an Undo that undid the copy. A finished copy or move now
   has Undo on its own row for 5 s, and a message's Undo goes once it would
   revert a newer step.
+- **Faster GitHub checks**: a pull request runs the build, the unit tests and
+  only the QA suites its files map to (`qa_map.json`); shared or unmapped files
+  still run everything, and so does `main`. The suites now run 3 at a time.
+  Docs-only PRs no longer wait for a Mac.
 - **Locations: 1 iCloud Drive**: a dated copy of iCloud Drive that macOS left
   in `~/Library/CloudStorage` showed as a second "i Cloud Drive". It's now
   "Old iCloud" with its date, and stays listed: it can hold files.

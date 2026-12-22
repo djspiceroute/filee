@@ -90,6 +90,71 @@ final class ClashTests: XCTestCase {
         XCTAssertEqual(seen, [2, 1, 0])
     }
 
+    // MARK: What happens to folders, on the sheet
+
+    func testFolderNoteForAFileClash() throws {
+        func note(_ remaining: Int, _ folders: Int, inside: Bool = false) -> String? {
+            Clash(source: .init(path: "/a/x", isFolder: false, modified: nil, size: 1),
+                  target: .init(path: "/b/x", isFolder: false, modified: nil, size: 1),
+                  remaining: remaining, remainingFolders: folders, insideMerge: inside).folderNote
+        }
+        XCTAssertNil(note(0, 0))
+        XCTAssertNil(note(4, 0), "no folder among the others: nothing to explain")
+        XCTAssertEqual(note(4, 2), "2 of the other clashes are folders. With the box ticked, Keep Newer merges them "
+            + "(newer files win inside), and Replace swaps each whole folder.")
+        XCTAssertEqual(note(4, 1), "1 of the other clashes is a folder. With the box ticked, Keep Newer merges it "
+            + "(newer files win inside), and Replace swaps the whole folder.")
+        XCTAssertTrue(try XCTUnwrap(note(1, 1)).hasPrefix("The other clash is a folder."))
+        XCTAssertTrue(try XCTUnwrap(note(3, 3)).hasPrefix("The other clashes are folders."))
+        XCTAssertTrue(try XCTUnwrap(note(0, 1, inside: true)).hasPrefix("1 of the other clashes is a folder."),
+                      "inside a merge the other files aren't counted")
+    }
+
+    func testFolderNoteForTwoFolders() throws {
+        let side = Clash.Side(path: "/a/F", isFolder: true, modified: nil, size: nil)
+        let alone = try XCTUnwrap(Clash(source: side, target: side).folderNote)
+        XCTAssertEqual(alone, "Merge adds this folder's items to the one there, which keeps its own, and asks about each clash inside.")
+        XCTAssertEqual(Clash(source: side, target: side, remaining: 2, remainingFolders: 2).folderNote, alone)
+        XCTAssertEqual(Clash(source: side, target: side, remaining: 2, remainingFolders: 1).folderNote,
+                       alone + " With the box ticked, it covers the other folders; files still ask.")
+    }
+
+    func testRemainingFoldersCountsOnlyRealFoldersThatClash() throws {
+        touch("src/a.txt"); touch("dst/a.txt")
+        touch("src/b.txt"); touch("dst/b.txt")
+        touch("src/F/x.txt"); touch("dst/F/x.txt")
+        touch("src/F/Deep/y.txt"); touch("dst/F/Deep/y.txt")
+        touch("src/New/z.txt")
+        touch("src/Half/z.txt"); touch("dst/Half")
+        for d in ["src", "dst"] { try fm.createDirectory(atPath: path("\(d)/T.app/Contents"), withIntermediateDirectories: true) }
+        let t = Transfer(mode: .copy, sources: ["a.txt", "b.txt", "New", "Half", "T.app", "F"].map { path("src/\($0)") }, into: path("dst"))
+        var seen: [String: Int] = [:]
+        t.resolveClash = { c in
+            seen[(c.target.path as NSString).lastPathComponent] = c.remainingFolders
+            return (c.bothFolders ? .merge : .skip, false)
+        }
+        _ = t.run()
+        // F is the only pair of real folders at the top; inside F, "Deep" comes before x.txt.
+        XCTAssertEqual(seen, ["a.txt": 1, "b.txt": 1, "Half": 1, "T.app": 1, "F": 0, "Deep": 0, "x.txt": 0, "y.txt": 0])
+    }
+
+    /// The note's promise: Keep Newer ticked on a file merges the folders, Replace ticked swaps them whole.
+    func testTickedAnswersDoToFoldersWhatTheNoteSays() {
+        for choice in [ConflictChoice.keepNewer, .replace] {
+            let r = choice.rawValue
+            touch("\(r)/src/a.txt", "new"); touch("\(r)/dst/a.txt", "old", age: 5)
+            touch("\(r)/src/F/both.txt", "new"); touch("\(r)/dst/F/both.txt", "old", age: 5)
+            touch("\(r)/dst/F/own.txt", "own")
+            let t = Transfer(mode: .copy, sources: [path("\(r)/src/a.txt"), path("\(r)/src/F")], into: path("\(r)/dst"))
+            var notes: [String?] = []
+            t.resolveClash = { c in notes.append(c.folderNote); return (choice, true) }
+            _ = t.run()
+            XCTAssertEqual(notes.count, 1)
+            XCTAssertEqual(text("\(r)/dst/F/both.txt"), "new")
+            XCTAssertEqual(text("\(r)/dst/F/own.txt"), choice == .keepNewer ? "own" : nil)
+        }
+    }
+
     // MARK: Keep Newer
 
     func testKeepNewerReplacesOnlyOlderItems() throws {

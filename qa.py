@@ -144,6 +144,94 @@ def system_is_dark() -> bool:
     return r.stdout.strip() == "Dark"
 
 
+def preview_suite(fx: dict) -> list:
+    """The preview follows Filee's theme, not the Mac's: made while AppKit draws in the other theme, and switched after."""
+    steps = [
+        {"op": "navigate", "pane": 0, "path": fx["A"]},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+    ]
+    for theme, other in (("light", "dark"), ("dark", "light")):
+        steps += [
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "previewRemake"},
+            {"op": "wait", "ms": 1200},
+            {"op": "expect", "label": f"the preview in {theme} on a {other} Mac: its details are readable",
+             "preview": True, "previewContains": ["IMG01.png", "Size:"], "previewContrast": 7.0},
+            {"op": "screenshot", "name": f"preview-{theme}-on-{other}-mac"},
+            {"op": "theme", "theme": other, "quiet": True},
+            {"op": "expect", "label": f"and after a switch to {other}", "previewContrast": 7.0},
+        ]
+    return steps
+
+
+def undo_suite(fx: dict) -> list:
+    """Undo belongs to its own message: a copy's is on its row, a message about something else never offers it, and it
+    goes once it would undo another step. A row shows its Undo for 5 s: no slow step between a copy and its checks."""
+    A, B = fx["A"], fx["B"]
+
+    def copy(name: str) -> list:
+        return [{"op": "select", "pane": 0, "names": [name]}, {"op": "key", "keys": "f5"}, {"op": "waitIdle"}]
+
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        *copy("alpha.txt"),
+        {"op": "queue", "label": "a finished copy offers Undo on its own row", "titles": ["Copied 1 item"], "actions": ["Undo"]},
+        {"op": "theme", "theme": "dark"},
+        {"op": "expect", "label": "the theme message after a copy has no Undo", "statusContains": "Dark theme", "toastAction": ""},
+        {"op": "queue", "press": "Undo", "label": "the copy's row kept it: a click on it"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "undoes the copy, and its row goes", "missing": B + "/alpha.txt", "exists": A + "/alpha.txt",
+         "transferRows": 0, "statusContains": "Undid"},
+        *copy("alpha.txt"),
+        {"op": "wait", "ms": 2500},
+        {"op": "queue", "label": "the row stays past 2 s while it offers Undo", "rows": 1, "actions": ["Undo"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "⌘Z undoes the copy: its row has nothing left to offer, and goes", "missing": B + "/alpha.txt", "transferRows": 0},
+        # A newer step (a copy that ends while the Trash message is up) takes the older message's Undo away.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "bar", "id": "trash"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the Trash message offers Undo", "missing": A + "/alpha.txt", "toastAction": "Undo", "statusContains": "Trash"},
+        *copy("beta.md"),
+        {"op": "expect", "label": "a copy ends: the Trash message stays, without an Undo that would undo the copy",
+         "statusContains": "Trash", "toastAction": "", "exists": B + "/beta.md"},
+        {"op": "queue", "label": "the copy has its own", "actions": ["Undo"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "⌘Z twice: the copy goes, then the trashed file is back", "exists": A + "/alpha.txt", "missing": B + "/beta.md"},
+        # A row's right-click menu open while another copy ends: its Undo no longer applies, and does nothing.
+        # (After the wait: the last row has gone.)
+        {"op": "wait", "ms": 2500},
+        *copy("alpha.txt"),
+        {"op": "rowMenu", "open": 0},
+        *copy("beta.md"),
+        {"op": "rowMenu", "pick": "Undo", "label": "the 1st copy's menu, still open: a click on its Undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "undoes nothing: the newer copy is still there", "exists": [B + "/alpha.txt", B + "/beta.md"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        # The pictures, last: they take longer than a row's 5 s.
+        {"op": "wait", "ms": 2500},
+        *copy("alpha.txt"),
+        {"op": "theme", "theme": "light"},
+        {"op": "screenshot", "name": "undo-on-its-row-light"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        *copy("alpha.txt"),
+        {"op": "theme", "theme": "dark"},
+        {"op": "screenshot", "name": "undo-on-its-row-dark"},
+        {"op": "wait", "ms": 5500},
+        {"op": "expect", "label": "the row goes after 5 s", "transferRows": 0},
+    ]
+
+
 def ux_suite(fx: dict) -> list:
     """Every mouse path the UX pass added, driven like a click, checked, and shot in light and dark (<name>-light.png,
     <name>-dark.png). Only the fixture folders. Menus are picked in code: a popped-up menu would wait for a real click."""
@@ -1463,7 +1551,7 @@ def menus_suite(fx: dict) -> list:
         {"op": "key", "keys": "f5"},
         {"op": "waitIdle"},
         {"op": "expect", "label": "a copy shows its row in the open panel", "exists": B + "/beta.md", "transferRows": 1},
-        {"op": "wait", "ms": 2500},
+        {"op": "wait", "ms": 5500},
         {"op": "expect", "label": "after the row goes the panel stays open", "transferRows": 0, "transfersShown": True,
          "transfersEmptyText": "No copies or moves running"},
         {"op": "key", "keys": "alt+cmd+l"},
@@ -1736,9 +1824,9 @@ def compare_suite(fx: dict) -> list:
     CL, CR = fx.get("CL", ""), fx.get("CR", "")
     if not CL:
         return []
-    left = {"same.txt": "same", "newer.pdf": "newer", "size.csv": "differs", "Report.PDF": "same", "Shared": "same",
+    left = {"same.txt": "same", "newer.pdf": "newer", "size.csv": "differs", "Report.PDF": "same", "Shared": "notCompared",
             "Notes": "differs", "only-left.md": "onlyHere"}
-    right = {"same.txt": "same", "newer.pdf": "older", "size.csv": "differs", "report.pdf": "same", "Shared": "same",
+    right = {"same.txt": "same", "newer.pdf": "older", "size.csv": "differs", "report.pdf": "same", "Shared": "notCompared",
              "Notes": "differs", "only-right.key": "onlyHere"}
     drawn_left = {k: ("faded" if v == "same" else v) for k, v in left.items()}
     drawn_right = {k: ("faded" if v == "same" else v) for k, v in right.items()}
@@ -1758,14 +1846,17 @@ def compare_suite(fx: dict) -> list:
         # The mouse route: the top bar's Compare button (Panes capsule).
         {"op": "bar", "id": "comparePanes", "label": "the top bar's Compare button, clicked"},
         {"op": "expect", "label": "on: a bar under each pane's path", "compareOn": True},
-        {"op": "expect", "label": "left pane: only here, newer, different, same (case and folders by name only)",
+        {"op": "expect", "label": "the message counts each pane, not both as 1 total", "statusContains": "Different items: 4 here, 4 there"},
+        {"op": "expect", "label": "left pane: only here, newer, different, matching (case ignored), a folder's contents not compared",
          "compareMarks": {"0": left}},
         {"op": "expect", "label": "right pane: the mirror image", "compareMarks": {"1": right}},
         {"op": "expect", "label": "the invisible file isn't compared", "compareMarks": {"0": {".hidden-left": "none"}}},
         {"op": "expect", "label": "each row draws its mark after the name; the same items fade",
          "compareDrawn": {"0": drawn_left, "1": drawn_right}},
         {"op": "expect", "label": "the bars count them",
-         "compareSummary": {"0": "1 only here · 1 newer · 2 differ · 3 same", "1": "1 only here · 1 older · 2 differ · 3 same"}},
+         "compareSummary": {"0": "1 only here · 1 newer · 2 differ · 2 with matching details · 1 folder, contents not compared",
+                            "1": "1 only here · 1 older · 2 differ · 2 with matching details · 1 folder, contents not compared"}},
+        {"op": "expect", "label": "both lines of each bar show whole", "compareTextFits": True},
         {"op": "expect", "label": "the top bar's Compare button is lit", "barOn": {"comparePanes": True}},
         {"op": "menu", "path": ["View", "Compare Panes"], "checked": True, "label": "View > Compare Panes is checked"},
         shots("compare-01-marks"),
@@ -2031,7 +2122,7 @@ def groups_suite(fx: dict) -> list:
         {"op": "expect", "label": "a drop on a header goes to the folder itself", "dropOnHeaderGoesHere": "Documents"},
         {"op": "expect", "label": "… and on another", "dropOnHeaderGoesHere": "Movies"},
         # The other mouse paths: the empty area's right-click, the Sort button's menu, the palette's command.
-        {"op": "contextPick", "empty": True, "has": ["Group By", "None", "Kind", "Date Modified", "Size", "Tags"],
+        {"op": "contextPick", "empty": True, "has": ["Group By", "None", "Kind", "Date Modified", "Size", "Tags"], "once": ["Group By", "Sort By"],
          "pick": "Group By > Size", "label": "right-click the empty area: Group By > Size"},
         {"op": "expect", "label": "size bands, largest first, folders first",
          "groups": ["Folders · 1", "Medium (1 to 100 MB) · 5", "Tiny (under 100 KB) · 1", "Zero bytes · 1"], "groupBy": "size"},
@@ -2418,15 +2509,22 @@ def suites(fx: dict) -> dict:
             {"op": "command", "id": "copy"},
             {"op": "expect", "label": "the real Copy (on the actual selection) still works",
              "clipboard": A + "/alpha.txt", "statusContains": "Copied 1 item"},
-            {"op": "expect", "label": "New is a submenu, not 2 flat rows, in the file menu too",
-             "menuContains": ["New"], "menuExcludes": ["New Folder", "New Text File"]},
+            {"op": "expect", "label": "no New in a file's menu: it's in the empty area's",
+             "menuContains": ["Copy to B", "Move to B"],
+             "menuExcludes": ["New", "New Folder", "New Text File", "Text File", "Copy to Other Pane", "Move to Other Pane"]},
+            {"op": "contextPick", "pane": 0, "empty": True, "has": ["New", "Text File"], "label": "the empty area's menu keeps New"},
+            {"op": "menu", "path": ["Edit", "Copy to B"], "enabled": True, "label": "Edit > Copy to B names the other pane's folder"},
+            {"op": "menu", "path": ["Edit", "Move to B"], "enabled": True, "label": "Edit > Move to B too"},
+            {"op": "command", "id": "singlePane"},
+            {"op": "contextPick", "pane": 0, "has": ["Copy to Folder…", "Move to Folder…"], "label": "1 pane: Copy to Folder… (it asks which)"},
+            {"op": "command", "id": "dualPane"},
             {"op": "select", "pane": 0, "names": ["alpha.txt"]},
             {"op": "key", "keys": "f5"},
             {"op": "waitIdle"},
             {"op": "expect", "label": "F5 copies to the other pane", "exists": [B + "/alpha.txt", A + "/alpha.txt"]},
             {"op": "expect", "label": "the copy shows a progress row above the status bar", "transferRows": 1},
-            {"op": "wait", "ms": 2500},
-            {"op": "expect", "label": "the finished row goes after 2 s", "transferRows": 0},
+            {"op": "wait", "ms": 5500},
+            {"op": "expect", "label": "the finished row goes after 5 s (it offers Undo)", "transferRows": 0},
             {"op": "transferDemo", "name": "06-transfer-progress"},
             {"op": "select", "pane": 0, "names": ["beta.md"]},
             {"op": "key", "keys": "f6"},
@@ -2734,6 +2832,8 @@ def suites(fx: dict) -> dict:
         "access": access_suite(fx),
         "cloud": cloud_suite(fx),
         "workspaces": workspaces_suite(fx),
+        "undo": undo_suite(fx),
+        "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
     }
 
@@ -2823,13 +2923,25 @@ def workspaces_suite(fx: dict) -> list:
         {"op": "expect", "label": "a gone folder keeps its tab; the message counts it", "pane": 0, "tabPaths": [A, O],
          "statusContains": "1 folder isn't there"},
         {"op": "expect", "label": "the tab says what's missing and where it was", "pane": 0, "path": O,
-         "messageContains": "“Old Project” isn't at", "messageActions": ["Try Again", "Open “" + Path(O).parent.name + "”"]},
+         "messageStarts": "Folder moved or unavailable\n", "messageContains": "/Old Project\n", "messageFits": True,
+         "messageActions": ["Try Again", "Open “" + Path(O).parent.name + "”"]},
+        {"op": "expect", "label": "no count for a gone folder: Unavailable, not 0 items", "pane": 0,
+         "countContains": ["Unavailable"], "countLacks": "0 items", "statusBar": "Unavailable"},
+        {"op": "expect", "label": "the path still names the gone folder, not …", "pane": 0, "pathNameWhole": True},
         {"op": "shots", "name": "workspaces-04-folder-gone"},
+        # The narrowest window: the message wraps, whole, with the buttons under it.
+        {"op": "window", "width": 640, "height": 900},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "label": "in a narrow pane the message still says what to do", "pane": 0,
+         "messageContains": "Try Again", "messageFits": True, "messageButtonsInside": True},
+        {"op": "shots", "name": "workspaces-04-folder-gone-narrow"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "wait", "ms": 200},
         # Try Again while it's still gone: the tab and its message stay.
         {"op": "messageAction", "pane": 0, "index": 0},
         {"op": "wait", "ms": 200},
         {"op": "expect", "label": "Try Again while gone keeps the tab and says why", "pane": 0, "path": O,
-         "messageContains": "“Old Project” isn't at"},
+         "messageStarts": "Folder moved or unavailable\n"},
         # Made again, the tab lists it (the folder's watch reloads it too).
         {"op": "workspace", "action": "restoreFolder", "path": O},
         {"op": "wait", "ms": 200},
@@ -2837,7 +2949,8 @@ def workspaces_suite(fx: dict) -> list:
         # A disk that isn't connected (the workspace state.json had at launch).
         {"op": "workspace", "action": "open", "name": "Archive Disk"},
         {"op": "expect", "label": "a disk that isn't connected: its tab stays and names the disk", "pane": 0,
-         "path": ABSENT_DISK + "/Shoots", "messageContains": "The disk “Filee QA Absent Disk” isn't connected",
+         "path": ABSENT_DISK + "/Shoots", "messageStarts": "Disk not connected\n",
+         "messageContains": "Connect “Filee QA Absent Disk”, then click Try Again", "messageFits": True, "statusBar": "Unavailable",
          "messageActions": ["Try Again", "Close Tab"], "tabs": 2},
         {"op": "shots", "name": "workspaces-05-disk-not-connected"},
         # A folder macOS refuses: the same calm Grant Access… message as anywhere else.
@@ -3014,13 +3127,23 @@ def clash_suite(fx: dict) -> list:
          "expect": {"title": "“Budget 2027.xlsx” is already in Selects", "sourceBadge": "NEWER · copying",
                     "targetBadge": "OLDER · there", "sourceSize": "22 B", "targetSize": "11 B",
                     "buttons": ["Skip", "Keep Both", "Keep Newer", "Replace", "Stop"], "defaultButton": "Keep Both",
-                    "apply": "Do this for the other 4 clashes", "attached": True, "compact": False},
+                    "apply": "Do this for the other 4 clashes", "attached": True, "compact": False, "subtitle": "Replace moves the one"},
          "shot": "clash-01-file", "press": "Skip"},
         {"op": "clash", "label": "2 folders: Merge in place of Keep Newer, item counts, no tick for a lone clash",
          "source": S + "/Shoot", "target": D + "/Shoot",
          "expect": {"buttons": ["Skip", "Keep Both", "Merge", "Replace", "Stop"], "sourceSize": "3 items",
-                    "targetSize": "3 items", "bothFolders": True, "apply": "", "compact": True},
+                    "targetSize": "3 items", "bothFolders": True, "apply": "", "compact": True, "noteFits": True,
+                    "note": "Merge adds this folder's items to the one there, which keeps its own",
+                    "subtitle": "Replace moves the whole folder already there to the Trash."},
          "shot": "clash-02-folder", "press": "Skip"},
+        {"op": "clash", "label": "a file, with folders among the others: the sheet says what the tick does to them",
+         "source": S + "/Budget 2027.xlsx", "target": D + "/Budget 2027.xlsx", "remaining": 11, "remainingFolders": 3,
+         "expect": {"note": "3 of the other clashes are folders. With the box ticked, Keep Newer merges them", "noteFits": True},
+         "shot": "clash-05-files-and-folders", "press": "Skip"},
+        {"op": "clash", "label": "a folder, with files among the others: the tick covers folders only",
+         "source": S + "/Shoot", "target": D + "/Shoot", "remaining": 11, "remainingFolders": 3,
+         "expect": {"note": "it covers the other folders; files still ask", "noteFits": True, "compact": False},
+         "shot": "clash-06-folder-ticked", "press": "Skip"},
         {"op": "clash", "label": "a move says moving; an older copy is marked older", "mode": "move",
          "source": S + "/cover.png", "target": D + "/cover.png", "remaining": 1,
          "expect": {"sourceBadge": "OLDER · moving", "targetBadge": "NEWER · there", "subtitle": "Moving from Incoming"},
@@ -3031,7 +3154,8 @@ def clash_suite(fx: dict) -> list:
         {"op": "autoConflict", "set": None},
         {"op": "startTransfer", "mode": "copy", "paths": [S + "/Budget 2027.xlsx", S + "/cover.png", S + "/Shoot"], "into": D},
         {"op": "clash", "label": "the copy waits on its sheet, attached to the window", "ms": 5000,
-         "expect": {"sourceBadge": "NEWER · copying", "apply": "Do this for the other 2 clashes", "attached": True},
+         "expect": {"sourceBadge": "NEWER · copying", "apply": "Do this for the other 2 clashes", "attached": True,
+                    "note": "1 of the other clashes is a folder. With the box ticked, Keep Newer merges it", "noteFits": True},
          "press": "Keep Newer", "all": True},
         {"op": "waitTransfers"},
         {"op": "expect", "label": "Keep Newer for all: the newer budget replaced the old, the older cover stayed",
@@ -3091,6 +3215,8 @@ def access_suite(fx: dict) -> list:
         {"op": "wait", "ms": 200},
         {"op": "expect", "label": "a folder macOS refuses: a calm message, not an error", "pane": 0, "refusal": "privacy",
          "messageContains": "can't see this folder yet", "visible": 0},
+        {"op": "expect", "label": "no count for a refused folder: Unavailable, not 0 items", "pane": 0,
+         "countContains": ["Unavailable"], "countLacks": "0 items", "statusBar": "Unavailable"},
         {"op": "expect", "label": "the message says nothing is broken and names the folder", "pane": 0,
          "messageContains": "“Private Notes” private until you allow it. Nothing is broken."},
         {"op": "expect", "label": "Grant Access… first, then Open Privacy Settings", "pane": 0,
@@ -3099,7 +3225,8 @@ def access_suite(fx: dict) -> list:
         # The narrowest window: the 2 buttons stack inside the pane instead of running past its edges.
         {"op": "window", "width": 640, "height": 900},
         {"op": "wait", "ms": 200},
-        {"op": "expect", "label": "in a narrow pane both buttons stay inside it", "pane": 0, "messageButtonsInside": True},
+        {"op": "expect", "label": "in a narrow pane the message is whole and both buttons stay inside it", "pane": 0,
+         "messageFits": True, "messageButtonsInside": True},
         {"op": "shots", "name": "access-01-refused-narrow"},
         {"op": "window", "width": 1400, "height": 900},
         {"op": "wait", "ms": 200},
@@ -3297,7 +3424,8 @@ def actions_suite(fx: dict) -> list:
         {"op": "paletteKey", "keys": "shift+cmd+p"},
         {"op": "expect", "label": "and shift+cmd+p in the palette closes it", "palette": False},
         {"op": "contextPick", "pane": 0, "has": ["Move to Trash", "Delete Immediately…", "Share…"],
-         "label": "right-click on a file: Share and Delete Immediately…"},
+         "separatorBefore": ["Delete Immediately…"],
+         "label": "right-click on a file: Share, and Delete Immediately… apart from Move to Trash"},
         {"op": "contextPick", "pane": 0, "empty": True, "has": ["Connect to Server…"],
          "label": "right-click on the empty area: Connect to Server…"},
 
@@ -3684,6 +3812,18 @@ def quick_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["clip (720p).mov"]},
         {"op": "quick", "label": "the 720p copy: 720p is now already the size",
          "videoTitles": ["1080p · already", "720p · already", "480p · about "]},
+        # 1 made, 1 skipped: the row stays with its note until dismissed, and still offers its own Undo.
+        {"op": "select", "pane": 0, "names": ["clip.mov", "clip (720p).mov"]},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720"},
+        {"op": "waitTransfers", "ms": 90000},
+        {"op": "wait", "ms": 5500},
+        {"op": "queue", "label": "a row that stays (1 video was skipped) offers Undo too", "rows": 1,
+         "titles": ["made 1 item · clip (720p).mov is already 720p"], "actions": ["Undo"]},
+        {"op": "expect", "label": "the 2nd 720p copy is there", "exists": Q + "/clip (720p) 2.mov"},
+        {"op": "queue", "press": "Undo", "row": 0, "label": "a click on its Undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "takes the new video away, and the row", "missing": Q + "/clip (720p) 2.mov",
+         "exists": Q + "/clip (720p).mov", "transferRows": 0},
 
         # Settings > Actions: Quick Actions off hides the submenu; Convert to JPEG and Create PDF go back to Tools.
         {"op": "settings", "set": {"quickActions": False}},
@@ -3728,7 +3868,7 @@ def queue_suite(fx: dict) -> list:
         {"op": "wait", "ms": 200},
         {"op": "queue", "label": "1 copy per disk: the 2nd to B waits, the copy to another disk runs",
          "states": ["running", "waiting", "running"], "rows": 3,
-         "titles": ["Copying", "Waiting · Copy 2 items to B", "Copying"], "details": ["", "waiting for Copy 3 items to B", ""],
+         "titles": ["Copying 1 of 3 to B", "Waiting · Copy 2 items to B", "Copying 1 of 2 to C"], "looks": ["filled"] * 3, "details": ["", "waiting for Copy 3 items to B", ""],
          "actions": ["Pause", "", "Pause"], "headerShown": True, "tabs": ["Queue · 3", "History · 0"]},
         {"op": "queue", "label": "a running row's right-click menu", "menu": ["Pause", "Cancel", "Show History"]},
         {"op": "shots", "name": "queue-01-waiting"},
@@ -3763,7 +3903,9 @@ def queue_suite(fx: dict) -> list:
         {"op": "queue", "header": "Queue", "showingHistory": False},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md", str(locked)], "into": C},
         {"op": "waitTransfers"},
-        {"op": "queue", "label": "the failed row offers Retry", "titles": ["❌"], "actions": ["Retry"], "history": 5},
+        {"op": "queue", "label": "the failed row: what and where to, an empty track, the reason and Retry",
+         "titles": ["Copy of 2 items to C failed: 1 of 2 done"], "details": ["locked.bin: "], "looks": ["failed"],
+         "actions": ["Retry"], "history": 5},
         {"op": "shots", "name": "queue-05-failed"},
         {"op": "queue", "header": "History", "label": "History says what failed, with Retry",
          "historyTitle": "Copy of 2 items to C failed: 1 of 2 done", "historyRetry": True},
@@ -3784,6 +3926,28 @@ def queue_suite(fx: dict) -> list:
         {"op": "waitTransfers"},
         {"op": "safety", "label": "it finished, then the quit went through", "wouldQuit": True, "running": 0},
 
+        # The finished copy's row goes first (2 s, or 5 s with an Undo on it): the next step reads every row.
+        {"op": "wait", "ms": 5600},
+        # A disk ejected outside Filee: the running copy and the waiting one both say so, and look failed.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png", A + "/IMG02.png"], "into": pics, "pauseMs": ms},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": pics, "pauseMs": ms},
+        {"op": "wait", "ms": 200},
+        {"op": "volumeGone", "path": pics},
+        {"op": "waitTransfers"},
+        # The waiting one ends first; its row keeps its place under the 2 failed copies and the running one.
+        {"op": "queue", "label": "ejected: both rows name the disk, the reason and Retry, with an empty track",
+         "titles": ["Copy of", "Copy of", "Copy of 2 items to pics stopped: 0 of 2 done", "Copy of “alpha.txt” to pics stopped: 0 of 1 done"],
+         "details": ["locked.bin", "locked.bin", "pics was ejected", "pics was ejected"], "looks": ["failed"] * 4,
+         "actions": ["Retry"] * 4},
+        {"op": "shots", "name": "queue-08-ejected"},
+        {"op": "expect", "label": "nothing half-copied stays", "missing": [pics + "/IMG01.png", pics + "/alpha.txt"]},
+
+        # Cancelled by hand isn't a failure: an empty track, no warning.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": C, "pauseMs": ms},
+        {"op": "queue", "cancel": 0},
+        {"op": "waitTransfers"},
+        {"op": "queue", "label": "cancelled: an empty track without a warning", "looks": ["failed"] * 4 + ["empty"]},
+
         # The queue off: every copy starts at once.
         {"op": "settings", "set": {"transferQueue": False}},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": C, "pauseMs": ms},
@@ -3795,8 +3959,9 @@ def queue_suite(fx: dict) -> list:
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": C, "pauseMs": ms},
         {"op": "queue", "label": "History off: no History tab, nothing kept", "tabs": ["Queue · 2"], "states": ["running", "waiting"]},
         {"op": "waitTransfers"},
-        # Off writes nothing new; the 3 kept from before (the quit's copy and the 2 with the queue off) stay.
-        {"op": "queue", "label": "History off: nothing new kept", "history": 3},
+        # Off writes nothing new; the 6 kept from before (the quit's copy, the 2 ejected, the cancelled one and the 2
+        # with the queue off) stay.
+        {"op": "queue", "label": "History off: nothing new kept", "history": 6},
         {"op": "settingsShots", "pane": "actions", "name": "queue-06-settings-off"},
         {"op": "actionSwitches", "on": {"transferQueue": True, "transferHistory": False}, "label": "the switches follow settings.json"},
         {"op": "settings", "set": {"transferHistory": True}},
@@ -4040,7 +4205,7 @@ def worst_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": fx["locked"]},
         {"op": "wait", "ms": 300},
         {"op": "expect", "label": "an unreadable folder (chmod 000) blames its permissions, not macOS privacy",
-         "messageContains": "permission", "statusBar": "0 items", "refusal": "permissions", "messageActions": []},
+         "messageContains": "permission", "statusBar": "Unavailable", "countContains": ["Unavailable"], "countLacks": "0 items", "refusal": "permissions", "messageActions": []},
         {"op": "screenshot", "name": "w-locked-light"},
         {"op": "navigate", "pane": 0, "path": fx["empty"]},
         {"op": "expect", "label": "Empty: 0 items and the empty state", "visible": 0, "countContains": ["0 items"], "messageContains": "folder is empty"},

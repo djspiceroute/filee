@@ -90,7 +90,7 @@ extension OperationCenter {
                 guard let self, let url = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
                 let volumeName = url.lastPathComponent
                 for t in self.transfers(on: url.path) where !t.cancel.isCancelled {
-                    self.stopReasons[ObjectIdentifier(t)] = "Stopped: \(volumeName) was ejected"
+                    self.stopReasons[ObjectIdentifier(t)] = "\(volumeName) was ejected"
                     t.cancel.cancel()
                 }
                 self.pumpQueue()

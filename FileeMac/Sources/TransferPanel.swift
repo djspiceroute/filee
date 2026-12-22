@@ -2,10 +2,13 @@ import AppKit
 import FileeCore
 
 /// Copy and move progress above the status bar: 1 row per transfer, with a bar, speed, time left, a cancel
-/// button and the queue's button (Pause, Resume, Move Up, Retry; SPEC 5.7). A finished row stays 2 s at 100%,
-/// then goes. With 2 or more rows, or opened from Window > Transfers, a header switches Queue and History.
+/// button and the queue's button (Pause, Resume, Move Up, Retry; SPEC 5.7). A finished row stays 2 s at 100%
+/// (5 s when it offers Undo), then goes. With 2 or more rows, or opened from Window > Transfers, a header switches Queue and History.
 final class TransferPanel: FlippedView {
     static let rowHeight: CGFloat = 56
+
+    /// How a row's transfer ended.
+    enum End { case done, failed, cancelled }
 
     final class Row: FlippedView {
         let title = label("", size: 12.5, weight: .bold, color: Theme.fg)
@@ -13,13 +16,21 @@ final class TransferPanel: FlippedView {
         let track = ColorView(Theme.line)
         let fill = ColorView(Theme.accent)
         let cancel: NSButton
+        /// A failed row's warning, beside the reason.
+        let warning = NSImageView()
         var fraction: Double = 0 { didSet { needsLayout = true } }
         let started = ProcessInfo.processInfo.systemUptime
-        var finished = false
+        /// How the transfer ended, nil while it runs or waits.
+        private(set) var end: End?
+        var finished: Bool { end != nil }
         /// Waiting or paused: progress updates don't overwrite the row's words.
         var held = false
         /// The queue's button for this row (Pause, Resume, Move Up, Retry), hidden when nil.
         private(set) var action: TitleButton?
+        /// The undo step a finished row's Undo reverts, nil when its button is something else.
+        var undoStep: Int?
+        /// Its Undo went before the row did.
+        var onUndoGone: (() -> Void)?
         /// The right-click menu: the same commands as the button, and more.
         var menuProvider: (() -> NSMenu?)?
 
@@ -40,6 +51,28 @@ final class TransferPanel: FlippedView {
 
         override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? super.menu(for: event) }
 
+        /// The row's final look. Done: a full green bar. Failed: an empty track, a warning and the reason under it.
+        /// Cancelled: an empty track. Only a finished transfer keeps a filled bar, so nothing else reads as done.
+        func finish(_ end: End, text: String, reason: String, tip: String) {
+            self.end = end
+            held = false
+            title.stringValue = text
+            title.toolTip = text
+            detail.stringValue = reason
+            detail.toolTip = tip.isEmpty ? nil : tip
+            fraction = end == .done ? 1 : 0
+            fill.color = Theme.success
+            fill.isHidden = end != .done
+            warning.isHidden = end != .failed
+            if end == .failed {
+                detail.alignment = .left
+                detail.lineBreakMode = .byTruncatingTail
+                detail.textColor = Theme.dangerText
+                detail.isSelectable = true
+            }
+            needsLayout = true
+        }
+
         /// A failed row stays until its ✕ is clicked: the same button, which cancels while the transfer runs.
         var onDismiss: (() -> Void)?
 
@@ -57,7 +90,11 @@ final class TransferPanel: FlippedView {
                 bar.layer?.cornerRadius = Theme.radius()
                 bar.layer?.masksToBounds = true
             }
-            for v in [title, detail, track, fill, cancel] as [NSView] { addSubview(v) }
+            warning.image = Icons.symbol("exclamationmark.triangle", size: 14)
+            warning.contentTintColor = Theme.danger
+            warning.setAccessibilityLabel("Failed")
+            warning.isHidden = true
+            for v in [title, detail, track, fill, warning, cancel] as [NSView] { addSubview(v) }
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -65,14 +102,26 @@ final class TransferPanel: FlippedView {
         override func layout() {
             super.layout()
             let w = bounds.width
-            let detailW = min(w * 0.45, textWidth(detail.stringValue, font: detail.font!) + 8)
-            title.frame = NSRect(x: 14, y: 9, width: w - detailW - 60, height: 17)
-            detail.frame = NSRect(x: w - detailW - 40, y: 10, width: detailW, height: 15)
+            let failed = end == .failed
+            if !failed {
+                let detailW = min(w * 0.45, textWidth(detail.stringValue, font: detail.font!) + 8)
+                title.frame = NSRect(x: 14, y: 9, width: w - detailW - 60, height: 17)
+                detail.frame = NSRect(x: w - detailW - 40, y: 10, width: detailW, height: 15)
+            }
             var barW = w - 54
             if let a = action {
                 let size = a.fittingSize
                 a.frame = NSRect(x: w - 40 - size.width, y: (36 - size.height / 2).rounded(), width: size.width, height: size.height)
                 barW -= size.width + 10
+            }
+            if failed {
+                // 3 lines: what failed and where it was going, the empty track, why.
+                title.frame = NSRect(x: 14, y: 6, width: max(20, barW), height: 17)
+                track.frame = NSRect(x: 14, y: 26, width: max(20, barW), height: 6)
+                warning.frame = NSRect(x: 14, y: 36, width: 14, height: 14)
+                detail.frame = NSRect(x: 32, y: 36, width: max(20, barW - 18), height: 15)
+                cancel.frame = NSRect(x: w - 32, y: 27, width: 18, height: 18)
+                return
             }
             track.frame = NSRect(x: 14, y: 32, width: max(20, barW), height: 8)
             fill.frame = NSRect(x: 14, y: 32, width: max(8, max(20, barW) * CGFloat(fraction)), height: 8)
@@ -474,6 +523,18 @@ final class TransferPanel: FlippedView {
         order.compactMap { id in rows[id].map { ($0.title.stringValue, $0.detail.stringValue, $0.action?.title) } }
     }
 
+    /// QA: each row's look as drawn: "failed" (empty track, warning, the reason under it), "empty" (no fill, no
+    /// warning), "filled" (a bar with something in it).
+    var qaLooks: [String] {
+        layoutSubtreeIfNeeded()
+        return order.compactMap { rows[$0] }.map { r in
+            r.layoutSubtreeIfNeeded()
+            if !r.fill.isHidden { return "filled" }
+            guard !r.warning.isHidden else { return "empty" }
+            return r.detail.frame.minY >= r.track.frame.maxY && !r.detail.stringValue.isEmpty ? "failed" : "broken"
+        }
+    }
+
     /// QA: a click on the queue's button of the row at `index`.
     func qaPressAction(row index: Int) -> String? {
         guard index < order.count, let b = rows[order[index]]?.action else { return nil }
@@ -481,6 +542,9 @@ final class TransferPanel: FlippedView {
         b.performClick(nil)
         return title
     }
+
+    /// QA: the right-click menu of the row at `index`, as it is when it opens.
+    func qaMenu(row index: Int) -> NSMenu? { index < order.count ? rows[order[index]]?.menuProvider?() : nil }
 
     /// QA: a click on a History row's Retry, a header button, or the header's switch.
     func qaPressHistoryRetry(_ index: Int) -> Bool {
@@ -524,41 +588,39 @@ final class TransferPanel: FlippedView {
         return row
     }
 
-    /// Shows or updates the row of 1 transfer. `onCancel` is used when the row is created.
-    func update(_ key: AnyObject, _ p: OperationProgress, onCancel: @escaping () -> Void) {
+    /// Shows or updates the row of 1 transfer. `place`: where it's going, named on the row. `onCancel` is used when
+    /// the row is created.
+    func update(_ key: AnyObject, _ p: OperationProgress, place: String? = nil, onCancel: @escaping () -> Void) {
         let row = ensureRow(key, onCancel: onCancel)
         guard !row.finished, !row.held else { return }
         row.fraction = p.fraction
         var title = "\(p.title) \(min(p.itemsDone + 1, p.itemsTotal).formatted()) of \(p.itemsTotal.formatted())"
+        if let place { title += " \(p.title == "Verifying" ? "in" : "to") \(place.singleLine)" }
         if !p.currentName.isEmpty { title += " · \(p.currentName)" }
         row.title.stringValue = title
         row.detail.stringValue = Self.detail(p, elapsed: ProcessInfo.processInfo.systemUptime - row.started)
         row.needsLayout = true
     }
 
-    /// Fills the bar, shows the result, removes the row after 2 s (5 s for an error).
-    /// `sticky`: a failure stays, with its full text selectable, until its ✕ is clicked.
-    /// QA: the text the last finished row showed ("✅ Copied 3 items to …, verified").
+    /// QA: the text the last finished row showed ("✅ Copied 3 items to …, verified"), a failure's reason on a 2nd line.
     private(set) var qaLastFinishedText: String?
 
+    /// Shows how the transfer ended (`Row.finish`) and removes the row after 2 s (5 s when cancelled, or while it offers Undo).
+    /// `reason`: why it failed, with `tip` the whole of it. `sticky`: the row stays until its ✕ is clicked.
     /// `retry`: a failed row offers Retry (the items not done), on the row and in its right-click menu.
-    func finish(_ key: AnyObject, text: String, error: Bool, sticky: Bool = false, retry: (() -> Void)? = nil) {
+    /// `undo`: a finished copy or move offers its own Undo (its step in UndoStack) for 5 s, while that step is the next one.
+    func finish(_ key: AnyObject, _ end: End, text: String, reason: String = "", tip: String = "", sticky: Bool = false,
+                retry: (() -> Void)? = nil, undo: (step: Int, run: () -> Void)? = nil) {
         let id = ObjectIdentifier(key)
-        qaLastFinishedText = text
+        qaLastFinishedText = reason.isEmpty ? text : text + "\n" + reason
         guard let row = rows[id] else { return }
-        row.finished = true
-        row.held = false
         row.setAction(retry == nil ? nil : "Retry", retry)
         if let retry {
             row.menuProvider = { TransferPanel.menu([("Retry", retry)]) }
         } else {
             row.menuProvider = nil
         }
-        row.fraction = error ? row.fraction : 1
-        row.fill.color = error ? Theme.danger : Theme.success
-        row.title.stringValue = text
-        row.title.textColor = error ? Theme.dangerText : Theme.fg
-        row.detail.stringValue = ""
+        row.finish(end, text: text, reason: reason, tip: tip)
         let remove = { [weak self, weak row] in
             guard let self, let row, self.rows[id] === row else { return }
             row.onDismiss = nil
@@ -568,15 +630,46 @@ final class TransferPanel: FlippedView {
             self.headerChanged()
             self.onHeightChange?()
         }
+        if let undo, OperationCenter.shared.undoStack.isNext(undo.step) {
+            // The row goes first: "Copied 3 items" is no longer true once they're undone. Asked again at the click: a
+            // right-click menu already open keeps its Undo after another copy ends, and would undo that one.
+            let run = {
+                guard OperationCenter.shared.undoStack.isNext(undo.step) else { return }
+                remove()
+                undo.run()
+            }
+            row.undoStep = undo.step
+            row.setAction("Undo", run)
+            row.menuProvider = { TransferPanel.menu([("Undo", run)]) }
+        }
         if sticky {
             row.title.isSelectable = true
-            row.title.toolTip = text
             row.cancel.toolTip = "Dismiss"
             row.onDismiss = remove
             return
         }
         row.cancel.isHidden = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 5 : 2)) { remove() }
+        // How long the row stays: an Undo adds 3 s, for as long as it's there (undoStepsChanged takes it away early).
+        let over = DispatchTime.now() + (end == .done ? 2 : 5)
+        if row.undoStep != nil {
+            row.onUndoGone = { if DispatchTime.now() >= over { remove() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { remove() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: over) { [weak row] in
+            if row?.undoStep == nil { remove() }
+        }
+    }
+
+    /// The undo steps changed: a row's Undo goes when its step is no longer the next one, and the row with it once its
+    /// own 2 s are over.
+    func undoStepsChanged() {
+        for row in rows.values {
+            guard let step = row.undoStep, !OperationCenter.shared.undoStack.isNext(step) else { continue }
+            row.undoStep = nil
+            row.setAction(nil, nil)
+            row.menuProvider = nil
+            row.onUndoGone?()
+        }
     }
 
     /// A right-click menu of closures (nil entries are separators).

@@ -22,7 +22,7 @@ final class PreviewPane: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.backgroundColor = Theme.surface.cgColor
+        paint()
         placeholder.alignment = .center
         details.font = Theme.ui(11.5)
         details.textColor = Theme.fg2
@@ -37,8 +37,33 @@ final class PreviewPane: FlippedView {
     /// QA: the file the Quick Look view is showing, nil when none.
     var qaPreviewPath: String? { preview?.isHidden == false ? (preview?.previewItem as? NSURL)?.path : nil }
 
+    /// QA: the contrast ratio between the details' text and the pane, as shown.
+    var qaContrast: Double {
+        var ratio = 0.0
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            ratio = NSColor.contrast(details.textColor, layer?.backgroundColor.flatMap { NSColor(cgColor: $0) })
+        }
+        return ratio
+    }
+
+    /// The layer's colour is a fixed CGColor: resolved in the pane's own appearance (Filee's theme), never in the one
+    /// AppKit happens to draw in. The pane is made when it first shows, so it paints again once it's in the window.
+    private func paint() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = Theme.surface.cgColor }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        paint()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
+    }
+
     func appearanceChanged() {
-        layer?.backgroundColor = Theme.surface.cgColor
+        paint()
         line.color = Theme.line
     }
 

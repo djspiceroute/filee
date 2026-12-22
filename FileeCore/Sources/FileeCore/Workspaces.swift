@@ -168,32 +168,38 @@ public enum WorkspaceList {
 
 /// Why a tab's folder can't be shown when the folder isn't there (ENOENT), and where to go instead.
 public struct MissingFolder: Equatable, Sendable {
-    /// The message under the tab: what is missing and what to do.
-    public let text: String
+    /// What happened, in a few words: the message's first line.
+    public let title: String
+    /// Where the folder was, on its own line (~ for the home folder).
+    public let path: String
+    /// What to do about it.
+    public let hint: String
     /// The disk's name when the folder is on a disk that isn't connected (/Volumes/<name> is gone).
     public let disk: String?
     /// The nearest folder above it that is there (the home folder for a disk that isn't connected).
     public let nearest: String
 
+    /// The whole message, 1 part a line.
+    public var text: String { [title, path, hint].joined(separator: "\n") }
+
     /// `exists`: whether a folder is there (FileManager in the app, a set in the tests).
     public static func explain(_ path: String, home: String = NSHomeDirectory(), exists: (String) -> Bool) -> MissingFolder {
         let p = DirectoryLister.normalised(path)
-        let name = p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine
         let shown = abbreviate(p, home: home).singleLine
         if p.hasPrefix("/Volumes/") {
             let disk = p.dropFirst(9).split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
             if !disk.isEmpty, !exists("/Volumes/" + disk) {
-                let text = "The disk “\(disk.singleLine)” isn't connected, so “\(name)” can't be shown. "
-                    + "Connect the disk, then click Try Again: the tab keeps its place."
-                return MissingFolder(text: text, disk: disk, nearest: home)
+                return MissingFolder(title: "Disk not connected", path: shown,
+                                     hint: "Connect “\(disk.singleLine)”, then click Try Again. The tab keeps its place.",
+                                     disk: disk, nearest: home)
             }
         }
         var up = (p as NSString).deletingLastPathComponent
         while up.count > 1, !exists(up) { up = (up as NSString).deletingLastPathComponent }
         if up.isEmpty { up = "/" }
-        let text = "“\(name)” isn't at \(shown) any more: it was moved, renamed or deleted. "
-            + "The tab keeps its place, so Try Again shows it if it comes back."
-        return MissingFolder(text: text, disk: nil, nearest: up)
+        return MissingFolder(title: "Folder moved or unavailable", path: shown,
+                             hint: "The tab keeps its place: Try Again shows the folder if it comes back.",
+                             disk: nil, nearest: up)
     }
 
     private static func abbreviate(_ p: String, home: String) -> String {

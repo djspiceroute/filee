@@ -72,6 +72,8 @@ final class QAHarness {
 
     /// The clash sheets' answers, for sheets a `clash` step put up itself.
     private var qaClashAnswers: [[String: Any]] = []
+    /// The menu of a transfer row, opened by the "rowMenu" step.
+    private var qaRowMenu: NSMenu?
 
     private func record(_ step: [String: Any], ok: Bool = true, _ extra: [String: Any] = [:]) {
         var r: [String: Any] = ["op": step["op"] ?? "", "label": step["label"] ?? "", "ok": ok]
@@ -515,6 +517,14 @@ final class QAHarness {
             record(step, ok: !ops.running.isEmpty)
             done()
 
+        case "volumeGone":
+            // As if the disk at "path" was ejected outside Filee (SPEC 5.6): macOS's own notification, nothing unmounted.
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [
+                NSWorkspace.volumeURLUserInfoKey: URL(fileURLWithPath: (step["path"] as? String ?? "").expandingHome),
+            ])
+            record(step)
+            done()
+
         case "waitTransfers":
             // Until no copy or move runs (at most "ms", default 10 s).
             let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 10000) / 1000)
@@ -610,6 +620,8 @@ final class QAHarness {
             }
             if let h = step["header"] as? String { ok = ok && panel.qaPressHeader(h) }
             if let n = step["retry"] as? Int { ok = ok && panel.qaPressHistoryRetry(n) }
+            // "cancel": the ✕ of job n.
+            if let n = step["cancel"] as? Int { if n < ops.jobs.count { ops.cancelJob(ops.jobs[n].id) } else { ok = false } }
             if let m = step["move"] as? [Int], m.count == 2, m[0] < ops.jobs.count { ops.moveJob(ops.jobs[m[0]].id, to: m[1]) }
             let rows = panel.qaRows
             let hist = panel.qaHistoryRows
@@ -626,6 +638,9 @@ final class QAHarness {
             ok = ok && prefixes(step["titles"] as? [String], rows.map { $0.title })
             ok = ok && prefixes(step["details"] as? [String], rows.map { $0.detail })
             if let want = step["actions"] as? [String] { ok = ok && want == rows.map { $0.action ?? "" } }
+            // "looks": "failed", "empty" or "filled" per row (TransferPanel.qaLooks).
+            let looks = panel.qaLooks
+            if let want = step["looks"] as? [String] { ok = ok && want == looks }
             if let n = step["history"] as? Int { ok = ok && ops.history.entries.count == n }
             if let t = step["historyTitle"] as? String { ok = ok && (hist.first?.title.contains(t) ?? false) }
             if let b = step["historyRetry"] as? Bool { ok = ok && (hist.first?.retry ?? false) == b }
@@ -635,9 +650,21 @@ final class QAHarness {
             }
             if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
             if let want = step["menu"] as? [String] { ok = ok && menu == want }
-            record(step, ok: ok, ["pressed": pressed, "states": states, "menu": menu, "header": header,
+            record(step, ok: ok, ["pressed": pressed, "states": states, "looks": looks, "menu": menu, "header": header,
                                   "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
+            done()
+
+        case "rowMenu":
+            // A transfer row's right-click menu, kept open across steps: "open" takes the menu of row n, "pick" clicks
+            // one of its items later, whatever happened to the row since.
+            var ok = true
+            if let n = step["open"] as? Int { qaRowMenu = wc.transfers.qaMenu(row: n) }
+            if let title = step["pick"] as? String {
+                let i = qaRowMenu?.indexOfItem(withTitle: title) ?? -1
+                if i >= 0 { qaRowMenu?.performActionForItem(at: i) } else { ok = false }
+            }
+            record(step, ok: ok && qaRowMenu != nil, ["items": qaRowMenu?.items.map(\.title) ?? []])
             done()
 
         case "actionSwitches":
@@ -671,12 +698,13 @@ final class QAHarness {
             done()
         case "clash":
             // The name-clash sheet (SPEC 5.8). "source" and "target": shows a sheet for those 2 items (nothing is
-            // copied; "mode" copy or move, "remaining" the count). Without them: waits up to "ms" for the sheet a
+            // copied; "mode" copy or move, "remaining" and "remainingFolders" the counts). Without them: waits up to "ms" for the sheet a
             // running transfer put up. "expect": values its words must contain ({"sourceBadge": "NEWER"}, "buttons"
             // a list to equal). "shot": Light and Dark pictures. "press": a button's title, "all" the tick.
             let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 5000) / 1000)
             if let src = step["source"] as? String, let dst = step["target"] as? String {
                 let c = Clash.read(source: src.expandingHome, target: dst.expandingHome, remaining: step["remaining"] as? Int ?? 0,
+                                   remainingFolders: step["remainingFolders"] as? Int ?? 0,
                                    insideMerge: step["insideMerge"] as? Bool ?? false)
                 ClashSheet.ask(c, mode: step["mode"] as? String == "move" ? .move : .copy, in: wc.window) { [weak self] choice, all in
                     self?.qaClashAnswers.append(["choice": choice.rawValue, "all": all])
@@ -1181,7 +1209,7 @@ final class QAHarness {
             // "keep": the row stays, for a capture.
             let key = NSObject()
             wc.transfers.update(key, OperationProgress(title: "Copying", currentName: step["file"] as? String ?? "260320-world-summit-keynote.mov", itemsDone: 1,
-                                                       itemsTotal: 3, bytesDone: 1_288_490_188, bytesTotal: 4_294_967_296)) {}
+                                                       itemsTotal: 3, bytesDone: 1_288_490_188, bytesTotal: 4_294_967_296), place: "Videos") {}
             if step["keep"] as? Bool == true {
                 record(step)
                 done()
@@ -1189,7 +1217,7 @@ final class QAHarness {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 self.screenshot(step["name"] as? String ?? "transfer")
-                self.wc.transfers.finish(key, text: "✅ Copied 3 items to ~/Videos", error: false)
+                self.wc.transfers.finish(key, .done, text: "✅ Copied 3 items to ~/Videos")
                 self.record(step, ok: self.wc.transfers.rows.count >= 1)
                 done()
             }
@@ -1753,6 +1781,13 @@ final class QAHarness {
             record(step, ok: ok, ["action": title])
             done()
 
+        case "previewRemake":
+            // The preview made while AppKit draws in the other theme: Filee Light on a Dark Mac, whatever this Mac uses.
+            let other: NSAppearance.Name = AppDelegate.shared.isDark ? .aqua : .darkAqua
+            wc.qaRemakePreview(drawingIn: NSAppearance(named: other)!)
+            record(step, ok: wc.previewVisible)
+            done()
+
         case "messageAction":
             // A click on a button under the message: `index` 0 (default) is the first, 1 the second (Paste).
             let p = pane(step)
@@ -1974,7 +2009,12 @@ final class QAHarness {
             let shown = visibleTitles(menu)
             let has = (step["has"] as? [String] ?? []).allSatisfy(shown.contains)
             let lacks = !(step["lacks"] as? [String] ?? []).contains(where: shown.contains)
-            let ok = pick(menu, step["pick"] as? String) && has && lacks
+            // "once": titles that show exactly 1 time, submenus included. "separatorBefore": items right under a separator.
+            let once = (step["once"] as? [String] ?? []).allSatisfy { t in shown.filter { $0 == t }.count == 1 }
+            let apart = (step["separatorBefore"] as? [String] ?? []).allSatisfy { t in
+                menu.items.firstIndex { $0.title == t }.map { $0 > 0 && menu.items[$0 - 1].isSeparatorItem } ?? false
+            }
+            let ok = pick(menu, step["pick"] as? String) && has && lacks && once && apart
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 p.folderModel.load(sync: true)
                 self.record(step, ok: ok, ["items": titles, "path": p.path])
@@ -2668,6 +2708,7 @@ final class QAHarness {
                 "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
+                "previewContrast": (wc.qaPreviewContrast * 10).rounded() / 10,
                 "sidebarSections": wc.sidebar.qaSections,
                 "cloudReads": CloudStatusCache.shared.readCount,
                 "cloudCalls": (CloudStatusCache.shared.source as? StubCloudSource)?.calls ?? [],
@@ -2790,6 +2831,9 @@ final class QAHarness {
             let tight = abs(total - room) <= 2 && (cols.last?.width ?? 0) < 260
             ok = ok && (fits || tight)
         }
+        if let s = step["messageStarts"] as? String { ok = ok && !p.messageLabel.isHidden && p.messageLabel.stringValue.hasPrefix(s) }
+        if step["messageFits"] as? Bool == true { ok = ok && p.qaMessageFits }
+        if step["pathNameWhole"] as? Bool == true { ok = ok && p.crumbs.qaCurrentWhole }
         if let s = step["statusContains"] as? String { ok = ok && wc.toast.text.contains(s) }
         if let s = step["statusBar"] as? String { ok = ok && wc.statusBar.left.stringValue.contains(s) }
         if let s = step["countLacks"] as? String { ok = ok && !p.countLabel.stringValue.contains(s) }
@@ -2992,6 +3036,7 @@ final class QAHarness {
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }
         if let m = step["toastContrast"] as? Double { ok = ok && wc.toast.qaContrast >= m }
+        if let m = step["previewContrast"] as? Double { ok = ok && wc.qaPreviewContrast >= m }
         if let t = step["messageAction"] as? String { ok = ok && p.qaMessageAction == t }
         if let t = step["messageActions"] as? [String] { ok = ok && p.qaMessageActions == t }
         if let on = step["messageIcon"] as? Bool { ok = ok && p.qaMessageIcon == on }

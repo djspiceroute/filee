@@ -18,6 +18,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   RecentFolders; FinderTags), FolderAccess (SPEC 3.6: refusal kinds, Grant Access…'s folder, the Files & Folders link),
                   MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown),
                   Workspaces (SPEC 3.7: Workspace, WorkspaceList's naming and table-edit rules, MissingFolder's words),
+                  TransferTitle (the menus' "Copy to <folder>" words for F5 and F6),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none).
                   Unit tests in FileeCore/Tests.
@@ -111,6 +112,8 @@ python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard 
 python3 qa.py --only quick  # Quick Actions: which show for which files, each action's new file, the video job in the queue
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
+python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
+python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on

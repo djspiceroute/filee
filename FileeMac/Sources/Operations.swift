@@ -43,6 +43,12 @@ final class OperationCenter {
 
     init() {
         watchUnmounts()
+        undoStack.onChange = {
+            for w in AppDelegate.shared.windows {
+                w.toast.undoStepsChanged()
+                w.transfers.undoStepsChanged()
+            }
+        }
     }
 
     var window: BrowserWindowController? { AppDelegate.shared.activeWindow }
@@ -145,7 +151,7 @@ final class OperationCenter {
     static func askConflict(_ clash: Clash, mode: Transfer.Mode) -> (ConflictChoice, Bool) {
         let alert = NSAlert()
         alert.messageText = ClashSheet.title(clash)
-        alert.informativeText = "Replace moves the existing item to the Trash."
+        alert.informativeText = [ClashSheet.replaceNote(clash), clash.folderNote].compactMap { $0 }.joined(separator: "\n\n")
         let choices: [ConflictChoice] = [.keepBoth, .replace, .skip, clash.bothFolders ? .merge : .keepNewer, .stop]
         for c in choices {
             switch c {
@@ -185,7 +191,7 @@ final class OperationCenter {
                 errors.append(error.localizedDescription)
             }
         }
-        if !pairs.isEmpty { undoStack.push(.trashed(pairs)) }
+        let step = pairs.isEmpty ? nil : undoStack.push(.trashed(pairs))
         // Like Finder: a volume without a Trash (a network share) deletes for good, after a question.
         var deleted = 0
         if !noTrash.isEmpty, confirmDelete(noTrash) {
@@ -201,9 +207,9 @@ final class OperationCenter {
         if !errors.isEmpty {
             window?.showMessage("❌ " + errors.prefix(2).joined(separator: " · "), error: true)
         } else if deleted > 0 {
-            window?.showMessage("🗑 Deleted \(Format.items(deleted)) for good" + (pairs.isEmpty ? "" : " · moved \(Format.items(pairs.count)) to the Trash"))
+            window?.showMessage("🗑 Deleted \(Format.items(deleted)) for good" + (pairs.isEmpty ? "" : " · moved \(Format.items(pairs.count)) to the Trash"), undo: step)
         } else if !pairs.isEmpty {
-            window?.showMessage("🗑 Moved \(Format.items(pairs.count)) to the Trash · ⌘Z puts back")
+            window?.showMessage("🗑 Moved \(Format.items(pairs.count)) to the Trash · ⌘Z puts back", undo: step)
         }
         touched(paths.map { ($0 as NSString).deletingLastPathComponent })
         return !pairs.isEmpty || deleted > 0
@@ -271,8 +277,8 @@ final class OperationCenter {
         do {
             let old = try FileOps.setMode(path, mode)
             if old != mode {
-                undoStack.push(.mode(path, from: old.bits, to: mode.bits))
-                window?.showMessage("🔒 Permissions of “\((path as NSString).lastPathComponent)”: \(mode.symbolic(folder: false).dropFirst()) (\(mode.octal))")
+                let step = undoStack.push(.mode(path, from: old.bits, to: mode.bits))
+                window?.showMessage("🔒 Permissions of “\((path as NSString).lastPathComponent)”: \(mode.symbolic(folder: false).dropFirst()) (\(mode.octal))", undo: step)
             }
             touched([(path as NSString).deletingLastPathComponent])
             return mode
@@ -299,8 +305,8 @@ final class OperationCenter {
         guard !refuseIfReadOnly() else { return [] }
         do {
             let pairs = try Renamer.apply(plan)
-            if !pairs.isEmpty { undoStack.push(.moved(pairs)) }
-            window?.showMessage("✅ Renamed \(Format.items(pairs.count))")
+            let step = pairs.isEmpty ? nil : undoStack.push(.moved(pairs))
+            window?.showMessage("✅ Renamed \(Format.items(pairs.count))", undo: step)
             touched(pairs.map { ($0.from as NSString).deletingLastPathComponent })
             return pairs.map(\.to)
         } catch {
@@ -377,8 +383,8 @@ final class OperationCenter {
             DispatchQueue.main.async {
                 switch result {
                 case .success(let zip):
-                    self?.undoStack.push(.created([zip]))
-                    self?.window?.showMessage("✅ \((zip as NSString).lastPathComponent)")
+                    let step = self?.undoStack.push(.created([zip]))
+                    self?.window?.showMessage("✅ \((zip as NSString).lastPathComponent)", undo: step)
                     self?.touched([(zip as NSString).deletingLastPathComponent])
                     completion(zip)
                 case .failure(let e):
@@ -397,8 +403,8 @@ final class OperationCenter {
             DispatchQueue.main.async {
                 switch result {
                 case .success(let pdf):
-                    self?.undoStack.push(.created([pdf]))
-                    self?.window?.showMessage("✅ \((pdf as NSString).lastPathComponent)")
+                    let step = self?.undoStack.push(.created([pdf]))
+                    self?.window?.showMessage("✅ \((pdf as NSString).lastPathComponent)", undo: step)
                     self?.touched([(pdf as NSString).deletingLastPathComponent])
                     completion(pdf)
                 case .failure(let e):
@@ -422,16 +428,16 @@ final class OperationCenter {
                 catch { errors.append("\((z as NSString).lastPathComponent): \(error.localizedDescription)") }
             }
             DispatchQueue.main.async {
-                if !out.isEmpty { self?.undoStack.push(.created(out)) }
+                let step = out.isEmpty ? nil : self?.undoStack.push(.created(out))
                 // Filee can't ask for a zip's password: Archive Utility can.
                 if !locked.isEmpty { OperationCenter.openInArchiveUtility(locked) }
                 if !errors.isEmpty {
                     self?.window?.showMessage("❌ " + errors.joined(separator: " · "), error: true)
                 } else if !locked.isEmpty {
                     let what = locked.count == 1 ? (locked[0] as NSString).lastPathComponent : Format.items(locked.count)
-                    self?.window?.showMessage("🔒 \(what) has a password: opened in Archive Utility")
+                    self?.window?.showMessage("🔒 \(what) has a password: opened in Archive Utility", undo: step)
                 } else {
-                    self?.window?.showMessage("✅ Extracted \(Format.items(out.count))")
+                    self?.window?.showMessage("✅ Extracted \(Format.items(out.count))", undo: step)
                 }
                 self?.touched(zips.map { ($0 as NSString).deletingLastPathComponent })
                 completion(out)
@@ -457,9 +463,9 @@ final class OperationCenter {
                 do { out.append(try ImageConvert.toJPEG(p)) } catch { errors.append(error.localizedDescription) }
             }
             DispatchQueue.main.async {
-                if !out.isEmpty { self?.undoStack.push(.created(out)) }
+                let step = out.isEmpty ? nil : self?.undoStack.push(.created(out))
                 if errors.isEmpty {
-                    self?.window?.showMessage("✅ Converted \(Format.items(out.count))")
+                    self?.window?.showMessage("✅ Converted \(Format.items(out.count))", undo: step)
                 } else {
                     self?.window?.showMessage("❌ " + errors.prefix(2).joined(separator: " · "), error: true)
                 }
@@ -496,8 +502,8 @@ final class OperationCenter {
         }
         do {
             let back = try r.revert()
-            undoStack.pushUndoKeepingRedo(back)
-            window?.showMessage("↪︎ Redid: \(back.title)")
+            let step = undoStack.pushUndoKeepingRedo(back)
+            window?.showMessage("↪︎ Redid: \(back.title)", undo: step)
             touched(foldersOf(r) + foldersOf(back))
             if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
             return back.resultPaths

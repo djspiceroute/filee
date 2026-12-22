@@ -5,8 +5,10 @@ import Foundation
 public enum PaneCompare {
     /// What 1 item is, next to the item of the same name in the other pane.
     public enum Mark: UInt8, Sendable, CaseIterable {
-        /// The same kind, size and date (within `Options.tolerance`), or 2 folders of the same name.
+        /// Files whose details match: name, size and date (within `Options.tolerance`). Their contents aren't read.
         case same
+        /// 2 folders (or packages) of the same name: what is inside them isn't compared.
+        case notCompared
         /// Nothing of that name in the other pane.
         case onlyHere
         /// Changed later than the other pane's copy.
@@ -17,11 +19,12 @@ public enum PaneCompare {
         case differs
 
         /// A difference: Select Differences picks it, Show Differences Only keeps it.
-        public var isDifference: Bool { self != .same }
+        public var isDifference: Bool { self != .same && self != .notCompared }
 
         public var title: String {
             switch self {
-            case .same: return "Same"
+            case .same: return "Matching details"
+            case .notCompared: return "Folder contents not compared"
             case .onlyHere: return "Only here"
             case .newer: return "Newer here"
             case .older: return "Older here"
@@ -49,13 +52,14 @@ public enum PaneCompare {
     }
 
     public struct Counts: Equatable, Sendable {
-        public var same = 0, onlyHere = 0, newer = 0, older = 0, differs = 0
+        public var same = 0, notCompared = 0, onlyHere = 0, newer = 0, older = 0, differs = 0
         public init() {}
         public var differences: Int { onlyHere + newer + older + differs }
-        public var total: Int { same + differences }
+        public var total: Int { same + notCompared + differences }
         mutating func add(_ m: Mark) {
             switch m {
             case .same: same += 1
+            case .notCompared: notCompared += 1
             case .onlyHere: onlyHere += 1
             case .newer: newer += 1
             case .older: older += 1
@@ -63,16 +67,28 @@ public enum PaneCompare {
             }
         }
 
-        /// "2 only here · 1 newer · 40 same": the compare bar's line. Parts that are 0 are left out.
-        public var summary: String {
+        /// The compare bar's first line: "2 only here · 1 newer". Parts that are 0 are left out.
+        public var differenceSummary: String {
+            guard total > 0 else { return "Nothing to compare" }
+            guard differences > 0 else { return "No differences" }
             var parts: [String] = []
             if onlyHere > 0 { parts.append("\(onlyHere.formatted()) only here") }
             if newer > 0 { parts.append("\(newer.formatted()) newer") }
             if older > 0 { parts.append("\(older.formatted()) older") }
             if differs > 0 { parts.append("\(differs.formatted()) \(differs == 1 ? "differs" : "differ")") }
-            if same > 0 { parts.append("\(same.formatted()) same") }
-            return parts.isEmpty ? "Nothing to compare" : parts.joined(separator: " · ")
+            return parts.joined(separator: " · ")
         }
+
+        /// Its second line: "40 with matching details · 3 folders, contents not compared". Empty with neither.
+        public var matchSummary: String {
+            var parts: [String] = []
+            if same > 0 { parts.append("\(same.formatted()) with matching details") }
+            if notCompared > 0 { parts.append("\(notCompared.formatted()) \(notCompared == 1 ? "folder" : "folders"), contents not compared") }
+            return parts.joined(separator: " · ")
+        }
+
+        /// Both lines as 1.
+        public var summary: String { [differenceSummary, matchSummary].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
 
     public struct Result: Equatable, Sendable {
@@ -85,8 +101,19 @@ public enum PaneCompare {
 
         public func marks(_ side: Int) -> [String: Mark] { side == 0 ? left : right }
         public func counts(_ side: Int) -> Counts { side == 0 ? leftCounts : rightCounts }
-        /// Same on both sides: nothing is only here, newer, older or different.
+        /// No difference found on either side: nothing is only here, newer, older or different.
         public var identical: Bool { leftCounts.differences == 0 && rightCounts.differences == 0 }
+
+        /// The message when Compare Panes starts, seen from pane `side`. Each pane counts its own items: 1 file that is
+        /// newer on one side is a difference in both, so 1 total would count it twice.
+        public func message(from side: Int) -> String {
+            let here = counts(side), there = counts(1 - side)
+            if here.total + there.total == 0 { return "Nothing to compare" }
+            if identical {
+                return here.same > 0 ? "No differences: matching details in both panes" : "No differences: the same folder names in both panes"
+            }
+            return "Different items: \(here.differences.formatted()) here, \(there.differences.formatted()) there"
+        }
     }
 
     /// The key 2 names match by: Unicode-normalised (NFD and NFC names are the same name on APFS), and case-folded
@@ -145,7 +172,7 @@ public enum PaneCompare {
     public static func marks(_ a: FileItem, _ b: FileItem, _ o: Options) -> (Mark, Mark) {
         let ca = isContainer(a), cb = isContainer(b)
         if ca != cb { return (.differs, .differs) }
-        if ca { return (.same, .same) }
+        if ca { return (.notCompared, .notCompared) }
         if o.dates, a.modified > 0, b.modified > 0, abs(a.modified - b.modified) > o.tolerance {
             return a.modified > b.modified ? (.newer, .older) : (.older, .newer)
         }
@@ -154,10 +181,15 @@ public enum PaneCompare {
     }
 
     /// The tooltip for a marked row: what differs, in words. `other` is the item of the same name in the other pane.
-    public static func detail(_ mark: Mark, item: FileItem, other: FileItem?) -> String {
+    public static func detail(_ mark: Mark, item: FileItem, other: FileItem?, options o: Options = Options()) -> String {
         guard let other else { return "Only in this pane" }
         switch mark {
-        case .same: return isContainer(item) ? "In both panes" : "The same size and date in both panes"
+        case .same:
+            // Only what the settings compare.
+            let what = ["name"] + (o.sizes ? ["size"] : []) + (o.dates ? ["date"] : [])
+            let list = what.count == 1 ? what[0] : what.dropLast().joined(separator: ", ") + " and " + what[what.count - 1]
+            return "Matching details in both panes: \(list). What's inside the file isn't compared"
+        case .notCompared: return "In both panes. Folder contents not compared"
         case .onlyHere: return "Only in this pane"
         case .newer, .older:
             var s = mark == .newer ? "Newer than the other pane's copy" : "Older than the other pane's copy"

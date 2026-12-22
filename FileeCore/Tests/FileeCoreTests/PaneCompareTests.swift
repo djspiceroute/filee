@@ -21,17 +21,34 @@ final class PaneCompareTests: XCTestCase {
         XCTAssertEqual(r.left["bigger.txt"], .differs)
         XCTAssertEqual(r.right["bigger.txt"], .differs)
         // Folders: presence only, whatever their dates.
-        XCTAssertEqual(r.left["Folder"], .same)
+        XCTAssertEqual(r.left["Folder"], .notCompared)
         XCTAssertNil(r.left["only-right.txt"])
-        XCTAssertEqual(r.leftCounts.same, 2)
+        XCTAssertEqual(r.leftCounts.same, 1)
+        XCTAssertEqual(r.leftCounts.notCompared, 1)
         XCTAssertEqual(r.leftCounts.onlyHere, 1)
         XCTAssertEqual(r.leftCounts.newer, 1)
         XCTAssertEqual(r.rightCounts.older, 1)
         XCTAssertEqual(r.leftCounts.differences, 3)
         XCTAssertEqual(r.leftCounts.total, 5)
         XCTAssertFalse(r.identical)
-        XCTAssertEqual(r.leftCounts.summary, "1 only here · 1 newer · 1 differs · 2 same")
-        XCTAssertEqual(r.rightCounts.summary, "1 only here · 1 older · 1 differs · 2 same")
+        XCTAssertEqual(r.leftCounts.summary, "1 only here · 1 newer · 1 differs · 1 with matching details · 1 folder, contents not compared")
+        XCTAssertEqual(r.rightCounts.summary, "1 only here · 1 older · 1 differs · 1 with matching details · 1 folder, contents not compared")
+        XCTAssertEqual(r.leftCounts.differenceSummary, "1 only here · 1 newer · 1 differs")
+        XCTAssertEqual(r.message(from: 0), "Different items: 3 here, 3 there")
+    }
+
+    func testMessageCountsEachPane() {
+        // Never 1 total of both panes: "newer" here and "older" there are the same file.
+        let r = PaneCompare.compare([f("a"), f("b"), f("c", size: 1)], [f("c")])
+        XCTAssertEqual(r.message(from: 0), "Different items: 3 here, 1 there")
+        XCTAssertEqual(r.message(from: 1), "Different items: 1 here, 3 there")
+        XCTAssertEqual(PaneCompare.compare([f("a"), dir("D")], [f("a"), dir("D")]).message(from: 0), "No differences: matching details in both panes")
+        XCTAssertEqual(PaneCompare.compare([dir("D")], [dir("D")]).message(from: 0), "No differences: the same folder names in both panes")
+        XCTAssertEqual(PaneCompare.compare([], []).message(from: 0), "Nothing to compare")
+        let folders = PaneCompare.compare([dir("D"), dir("E")], [dir("D"), dir("E")]).leftCounts
+        XCTAssertEqual(folders.differenceSummary, "No differences")
+        XCTAssertEqual(folders.matchSummary, "2 folders, contents not compared")
+        XCTAssertFalse(PaneCompare.Mark.notCompared.isDifference)
     }
 
     func testToleranceAndOptions() {
@@ -75,7 +92,10 @@ final class PaneCompareTests: XCTestCase {
         XCTAssertEqual(PaneCompare.detail(.differs, item: dir("Notes"), other: f("Notes")), "A folder here, a file in the other pane")
         // A package is a folder on disk: presence only.
         let app = f("Tool.app", size: -1, modified: 5, kind: .directory, package: true)
-        XCTAssertEqual(PaneCompare.compare([app], [f("Tool.app", size: -1, modified: 9_999, kind: .directory, package: true)]).left["Tool.app"], .same)
+        XCTAssertEqual(PaneCompare.compare([app], [f("Tool.app", size: -1, modified: 9_999, kind: .directory, package: true)]).left["Tool.app"], .notCompared)
+        XCTAssertEqual(PaneCompare.detail(.notCompared, item: dir("D"), other: dir("D")), "In both panes. Folder contents not compared")
+        XCTAssertTrue(PaneCompare.detail(.same, item: f("a"), other: f("a")).hasPrefix("Matching details in both panes: name, size and date."))
+        XCTAssertTrue(PaneCompare.detail(.same, item: f("a"), other: f("a"), options: PaneCompare.Options(dates: false)).contains(": name and size."))
         XCTAssertEqual(PaneCompare.detail(.newer, item: f("a", size: 20, modified: 9), other: f("a", size: 10)), "Newer than the other pane's copy, and bigger")
         XCTAssertEqual(PaneCompare.detail(.onlyHere, item: f("a"), other: nil), "Only in this pane")
         XCTAssertEqual(PaneCompare.Counts().summary, "Nothing to compare")

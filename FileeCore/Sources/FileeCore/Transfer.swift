@@ -91,18 +91,48 @@ public final class UndoStack: @unchecked Sendable {
     public private(set) var undo: [UndoRecord] = []
     public private(set) var redo: [UndoRecord] = []
     public let limit = 50
+    /// Each undo step's number, in step with `undo`: a message keeps the number of the step it reports, so its Undo
+    /// button never reverts another one. Numbers are never used twice.
+    private var steps: [Int] = []
+    private var lastStep = 0
+    /// After every change to the undo steps: buttons whose step is no longer the next to undo go.
+    public var onChange: (() -> Void)?
     public init() {}
 
-    public func push(_ r: UndoRecord) {
-        undo.append(r)
-        if undo.count > limit { undo.removeFirst() }
+    /// Adds a step and returns its number.
+    @discardableResult
+    public func push(_ r: UndoRecord) -> Int {
         redo.removeAll()
+        return add(r)
     }
 
-    public func popUndo() -> UndoRecord? { undo.popLast() }
+    /// Whether Undo would revert this step now (it's the latest one, not undone yet).
+    public func isNext(_ step: Int) -> Bool { steps.last == step }
+
+    private func add(_ r: UndoRecord) -> Int {
+        lastStep += 1
+        undo.append(r)
+        steps.append(lastStep)
+        if undo.count > limit {
+            undo.removeFirst()
+            steps.removeFirst()
+        }
+        onChange?()
+        return lastStep
+    }
+
+    public func popUndo() -> UndoRecord? {
+        guard let r = undo.popLast() else { return nil }
+        steps.removeLast()
+        onChange?()
+        return r
+    }
+
     public func popRedo() -> UndoRecord? { redo.popLast() }
     public func pushRedo(_ r: UndoRecord) { redo.append(r) }
-    public func pushUndoKeepingRedo(_ r: UndoRecord) { undo.append(r) }
+    /// Redo's step back: the other redo steps stay. Returns its number.
+    @discardableResult
+    public func pushUndoKeepingRedo(_ r: UndoRecord) -> Int { add(r) }
 }
 
 /// Copies or moves several items into 1 folder: totals, conflicts, progress, cancel, undo record.
@@ -316,7 +346,7 @@ public final class Transfer: @unchecked Sendable {
                     skipped()
                     continue
                 } else {
-                    let clash = Clash.read(source: source, target: target, remaining: item.child ? 0 : max(0, clashesLeft - 1),
+                    var clash = Clash.read(source: source, target: target, remaining: item.child ? 0 : max(0, clashesLeft - 1),
                                            insideMerge: item.child)
                     if !item.child { clashesLeft -= 1 }
                     var choice: ConflictChoice
@@ -326,6 +356,12 @@ public final class Transfer: @unchecked Sendable {
                     } else if let all = clash.bothFolders ? policies[policies.count - 1].folders : policies[policies.count - 1].items {
                         choice = all
                     } else {
+                        // The folders a ticked "Do this for the others" would answer too: the sheet says what happens to them.
+                        clash.remainingFolders = work.filter { w in
+                            guard w.endsMerge == nil, w.child == item.child, w.folder == folder else { return false }
+                            let there = (folder as NSString).appendingPathComponent((w.source as NSString).lastPathComponent)
+                            return there != w.source && Clash.Side.isRealFolder(there) && Clash.Side.isRealFolder(w.source)
+                        }.count
                         let (c, all) = resolveClash?(clash) ?? resolveConflict?(name) ?? (.keepBoth, false)
                         choice = c
                         if all {

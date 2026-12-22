@@ -8,6 +8,30 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Name clashes: the sheet says what happens to folders**: what Merge does,
+  and, when "Do this for the other clashes" would also answer folders, that
+  Keep Newer merges them and Replace swaps them whole.
+- **A failed copy looks failed**: its row names what failed and where it was
+  going, over an empty track, with a warning, the reason and Retry. Before,
+  the bar stayed full and red. Every running copy now names its destination,
+  and a copy waiting for a disk that gets ejected says so.
+- Fix: **the preview follows Filee's theme**. With Filee set to Light on a
+  Mac in Dark mode (or the reverse) its details were unreadable.
+- Fix: **Undo belongs to its own message**. The message after a copy ("Dark
+  theme") offered an Undo that undid the copy. A finished copy or move now
+  has Undo on its own row for 5 s, and a message's Undo goes once it would
+  revert a newer step.
+- **A missing folder says what to do**: "Folder moved or unavailable" (or
+  "Disk not connected"), the path on its own line, then the way on, whole in
+  a narrow pane too. A folder that is gone or refused says "Unavailable"
+  instead of "0 items".
+- **Compare Panes counts make sense**: "Different items: 4 here, 4 there"
+  instead of "8 items differ"; "matching details" instead of "same"; folders
+  both panes have are marked ⓘ, contents not compared.
+- **Copy and Move name the folder**: the right-click and Edit menus say
+  "Copy to Lisbon Offsite" instead of "Copy to Other Pane".
+- **Tidier right-click menus**: Group By shows once, New is only in the empty
+  area's menu, and a separator sits before Delete Immediately.
 - **Faster GitHub checks**: a pull request runs the build, the unit tests and
   only the QA suites its files map to (`qa_map.json`); shared or unmapped files
   still run everything, and so does `main`. The suites now run 3 at a time.

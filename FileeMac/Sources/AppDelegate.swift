@@ -918,6 +918,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "sortSource":
                 item.title = FolderSort.describe(w.activePane.sortSource)
                 return false
+            case "copyToOther", "moveToOther":
+                // Edit > Copy to Lisbon Offsite: the folder in the other pane, as it is when the menu opens.
+                item.title = w.otherPaneTitle(info[0])
+                item.toolTip = w.otherPaneTip
             case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar",
                  "comparePanes", "compareDifferencesOnly":
                 item.state = w.isOn(info[0]) ? .on : .off

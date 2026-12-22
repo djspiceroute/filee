@@ -149,6 +149,7 @@ final class TransferQueueTests: XCTestCase {
         XCTAssertEqual(failed.title, "Copy of 2 items to DJ_SSD failed: 1 of 2 done")
         XCTAssertTrue(failed.canRetry)
         XCTAssertTrue(failed.detail().hasSuffix("40 s · e1"), failed.detail())
+        XCTAssertTrue(failed.detail().hasPrefix(Format.date(failed.ended.timeIntervalSince1970) + " · "), failed.detail())
         let one = TransferHistoryEntry(mode: "move", sources: ["/a/Raw"], destination: "/b", destinationName: "Backup",
                                        outcome: .cancelled, started: Date(), ended: Date(), bytes: 0, itemsDone: 0,
                                        errors: [], unfinished: ["/a/Raw"])

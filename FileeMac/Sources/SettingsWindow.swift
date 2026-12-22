@@ -435,7 +435,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         panes["colours"] = buildColoursPane()
         panes["browser"] = paneView(title: "Browser", rows: [
             labeledSwitch(
-                title: "Show hidden files by default",
+                title: "Show invisible files by default",
                 caption: "New windows and tabs start with dotfiles visible. ⇧⌘. still toggles it per window.",
                 initial: Theme.settings.showHidden,
                 store: { self.showHiddenSwitch = $0 },
@@ -656,7 +656,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(changeSearchScope(_:))),
             labeledPicker(
                 title: "Find files with:",
-                options: [("spotlight", "Spotlight (fast)"), ("walk", "A walk of the folders (finds what Spotlight skips)")],
+                options: [("spotlight", "Spotlight (fast)"), ("walk", "Without Spotlight (slower, finds what it skips)")],
                 initial: Theme.settings.searchEngine,
                 store: { self.searchEnginePopup = $0 },
                 action: #selector(changeSearchEngine(_:))),
@@ -675,8 +675,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(toggleSearchContentsSwitch(_:))),
             captionRow("Type in the search box (⌥⌘S, or Search in the command bar): words match names, and filters narrow "
                 + "the results: ext:pdf, type:folder, in:~/Projects, size:>10mb, modified:<7d, text:word (inside files, "
-                + "Spotlight only), path:part, re:regex. A walk needs a folder: the whole Mac is always searched with Spotlight. "
-                + "Temporary folders and network shares are always walked."),
+                + "Spotlight only), path:part, re:regex. Without Spotlight needs a folder: the whole Mac always uses it. "
+                + "Temporary folders and network shares are always searched without it."),
         ])
         panes["panes"] = paneView(title: "Panes", rows: [
             labeledSwitch(
@@ -688,7 +688,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 action: #selector(toggleActivePaneEdge(_:))),
             labeledSwitch(
                 title: "Sizes: always 3 digits",
-                caption: "8.40 MB, 84.0 KB, 625 KB: every size the same width, the unit in its own grey column, "
+                caption: "8.40 MB, 84.0 KB, 625 KB, everywhere a size shows. In the list the unit has its own grey column, "
                     + "so the Size column lines up. Off: 8.4 MB, 84 KB.",
                 initial: Theme.settings.sizeThreeDigits,
                 store: { self.sizeThreeDigitsSwitch = $0 },

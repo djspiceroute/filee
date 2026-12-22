@@ -88,7 +88,9 @@ enum Theme {
     static let selectionInactive = NSColor.pair("#dcdce0", "#3a3a3c")
     static let folderIcon = NSColor.pair("#6e6e73", "#a1a1a6")
 
-    static var settings = Settings()
+    static var settings = Settings() {
+        didSet { Format.sizeStyle = SizeStyle(base1000: settings.sizeUnitBase1000, threeDigits: settings.sizeThreeDigits) }
+    }
 
     /// ⌘+ and ⌘-: each step scales the file lists by 10%.
     static var zoomSteps = 0

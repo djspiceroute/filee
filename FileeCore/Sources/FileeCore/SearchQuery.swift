@@ -451,6 +451,21 @@ public final class LocalMatcher: @unchecked Sendable {
     }
 }
 
+/// Where a search result is, from the folder searched: "Projects/2026/Q4" for a search in ~/Work/Clients/Projects. The part
+/// every result shares says nothing, and it pushed the part that differs out of the column.
+public enum ResultPath {
+    /// `folder` holds the result, `scopes` are the folders searched (empty: the whole Mac). A path outside them, or in 1 of
+    /// 2 searched folders with the same name, shows whole, with ~ for home.
+    public static func shown(_ folder: String, scopes: [String]) -> String {
+        let roots = SearchWalker.disjoint(scopes)
+        guard let root = roots.first(where: { $0 != "/" && (folder == $0 || folder.hasPrefix($0 + "/")) }),
+              root != NSHomeDirectory() else { return folder.abbreviatingHome }
+        let name = (root as NSString).lastPathComponent
+        guard !roots.contains(where: { $0 != root && ($0 as NSString).lastPathComponent == name }) else { return folder.abbreviatingHome }
+        return name + folder.dropFirst(root.count)
+    }
+}
+
 /// The folder walk for scopes Spotlight skips: breadth first, so near results come first. Doesn't enter packages,
 /// symlinks or other volumes (mount points aren't crossed, SPEC 7.1).
 public enum SearchWalker {

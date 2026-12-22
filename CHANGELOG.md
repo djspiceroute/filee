@@ -8,6 +8,16 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **One date style, one size style**: the list, Get Info, the preview, search
+  results, the clash sheet, the transfer history and every message say a date
+  and a size the same way ("3 days ago", "1.43 MB"). Get Info adds the exact
+  time. Settings > Panes > "Sizes: always 3 digits" now covers them all. The
+  words match too: "invisible files" and "Added" everywhere.
+- **Search results show the useful part of the path**: Where starts at the
+  folder you searched ("Projects/2026/Q4"), with the whole path in its
+  tooltip. "(folder walk)" is now "Including subfolders".
+- **Preview details in tidy rows**: labels and values line up, and the type
+  ID, permissions, exact dates and inode fold away under Technical details.
 - **One small set of design rules**: every view now takes its spacing (4, 8,
   12, 16, 24), text (11, 12, 13, 14, 16), corners (4, 6, 10) and animation
   times from `Design.swift`, so text sizes and margins line up across the

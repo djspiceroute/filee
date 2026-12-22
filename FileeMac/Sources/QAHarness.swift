@@ -2924,6 +2924,42 @@ final class QAHarness {
             let ok = SettingsWindowController.shared.qaPickSortBy(key: step["key"] as? Int, order: step["order"] as? Int)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["sortBy": Theme.settings.sortBy]); done() }
 
+        case "headerClick":
+            // A mouse click on a list column header ("column": "modified", "shift": true/false).
+            let p = pane(step)
+            guard let list = p.fileView as? ListView,
+                  let colId = step["column"] as? String,
+                  let colIndex = list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == colId }),
+                  let w = list.outline.window else {
+                record(step, ok: false, ["error": "no such column"]); done(); return
+            }
+            list.outline.scrollColumnToVisible(colIndex)
+            let header = list.sortHeader
+            w.contentView?.layoutSubtreeIfNeeded()
+            header.layoutSubtreeIfNeeded()
+            let rect = header.headerRect(ofColumn: colIndex)
+            let at = header.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let shift = step["shift"] as? Bool == true
+            let flags: NSEvent.ModifierFlags = shift ? [.shift] : []
+            func mouse(_ type: NSEvent.EventType) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: at, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            if shift {
+                if let down = mouse(.leftMouseDown) { header.mouseDown(with: down) }
+                if let up = mouse(.leftMouseUp) { header.mouseUp(with: up) }
+            } else {
+                if let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
+                if let down = mouse(.leftMouseDown) {
+                    // Straight to the header: the window of an inactive app drops the click.
+                    header.mouseDown(with: down)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self.record(step, ok: true, ["sort": p.folderModel.sort.text, "marks": list.qaSortMarks])
+                done()
+            }
+
         case "groupHeader":
             // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
             // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
@@ -3638,6 +3674,8 @@ final class QAHarness {
                 "drives": p.driveBar.qaNames, "drivesShown": p.driveBar.qaShown, "driveCurrent": p.driveBar.qaCurrentName ?? "",
                 "driveBar": !p.driveBar.isHidden, "crumbs": p.crumbs.titles,
                 "groups": (p.fileView as? ListView)?.qaGroups ?? [], "groupBy": p.folderModel.groupBy.rawValue,
+                "thenSort": p.folderModel.sort.then?.text ?? "none",
+                "sortMarks": (p.fileView as? ListView)?.qaSortMarks ?? [:],
                 "rows": (p.fileView as? ListView)?.outline.numberOfRows ?? -1,
                 "memoryMB": (Double(AppDelegate.memoryFootprint()) / 1_048_576 * 10).rounded() / 10,
                 "memoryHeldMB": (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10]
@@ -3746,7 +3784,8 @@ final class QAHarness {
             // takes all the room and the last column got no slack.
             let cols = list.outline.tableColumns
             let name = cols.first { $0.identifier.rawValue == "name" }?.width ?? 0
-            let gaps = CGFloat(max(0, cols.count - 1)) * list.outline.intercellSpacing.width
+            // The table adds the spacing after every column, the last one too.
+            let gaps = CGFloat(cols.count) * list.outline.intercellSpacing.width
             let total = cols.reduce(CGFloat(0)) { $0 + $1.width } + gaps
             let room = list.scroll.contentSize.width
             let longest = p.folderModel.visible.map { textWidth($0.name, font: Theme.listFont(bold: $0.isFolder)) }.max() ?? 0
@@ -3942,8 +3981,13 @@ final class QAHarness {
         if let src = step["sortSource"] as? String { ok = ok && p.sortSource.rawValue == src }
         if let saved = step["savedSort"] as? String {
             let f = AppDelegate.shared.folderView(for: p.path)
-            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { FileSortOrder($0, ascending: f?.ascending ?? true).text } == saved)
+            ok = ok && (saved == "none" ? f?.sort == nil : f?.sort.map { FileSortOrder($0, ascending: f?.ascending ?? true, then: f?.then.flatMap(FileSortOrder.Then.init(parsing:))).text } == saved)
         }
+        if let ts = step["thenSort"] as? String { ok = ok && (p.folderModel.sort.then?.text ?? "none") == ts }
+        if let want = step["sortMarks"] as? [String: String] { ok = ok && ((p.fileView as? ListView)?.qaSortMarks ?? [:]) == want }
+        if let want = step["sortSpoken"] as? [String: String] { ok = ok && ((p.fileView as? ListView)?.qaSortSpoken ?? [:]) == want }
+        // The list's rows as shown, from the top: inside groups and folders opened in place too.
+        if let want = step["rowNames"] as? [String] { ok = ok && (p.fileView as? ListView)?.qaRowNames == want }
         // The visible names in order, from the top (a prefix).
         if let want = step["visibleNames"] as? [String] {
             ok = ok && Array(p.folderModel.visible.prefix(want.count).map(\.name)) == want

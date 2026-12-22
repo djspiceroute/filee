@@ -24,6 +24,16 @@ this file is the human-readable summary of it.
   show a changed key at once, without a restart.
 - **The ▸ of a folder in the list has a name for VoiceOver**, and the
   accessibility check now reads inside table rows in every window.
+- **Sort by 2 columns**: Shift-click a second column heading to sort within
+  the first, for example by kind, then newest. A small 1 and 2 show the order.
+  View > Then Sort By, the Sort button and the empty area's right-click do the
+  same. Each folder and workspace remembers both, and `sortBy` and
+  `folderSorts` in `settings.json` take them ("kind ascending, modified
+  descending"). A first click on the Kind or Extension heading now sorts A to
+  Z, as Sort By does.
+- **Sorting reaches every row**: files inside a folder opened in place, and the
+  other pane showing the same folder, follow a new sort at once. A workspace's
+  sort no longer changes when a setting does.
 - **Copies and moves in the menu bar**: while any runs, an icon shows the
   progress of them all, even with Filee hidden. Its menu lists each one with
   Pause, Cancel and Show in Filee. Settings > Actions: `menuBarTransfers`.

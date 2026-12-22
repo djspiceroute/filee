@@ -1675,17 +1675,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return row
     }
 
-    /// A new key starts in its own direction: names A to Z, dates newest first.
+    /// A new key starts in its own direction (dropping the second sort): names A to Z, dates newest first.
     @objc private func changeSortKey(_ sender: NSPopUpButton) {
         let key = BrowserWindowController.sortTitles[max(0, sender.indexOfSelectedItem)].0
-        let order = FileSortOrder(key)
+        let order = Theme.settings.defaultSort.picking(key)
         sortOrderPopup?.selectItem(at: order.ascending ? 0 : 1)
         AppDelegate.shared.updateSettings { $0.sortBy = order.text }
     }
 
     @objc private func changeSortOrder(_ sender: NSPopUpButton) {
-        let key = Theme.settings.defaultSort.key
-        let order = FileSortOrder(key, ascending: sender.indexOfSelectedItem == 0)
+        let order = Theme.settings.defaultSort.directed(ascending: sender.indexOfSelectedItem == 0)
         AppDelegate.shared.updateSettings { $0.sortBy = order.text }
     }
 

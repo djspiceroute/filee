@@ -2649,7 +2649,9 @@ def compare_suite(fx: dict) -> list:
 
 
 def build_sort_fixtures(base: Path) -> str:
-    """Folder S for the sorts suite: names in 1 order, dates in the other, and Inbox (a folderSorts rule) the same."""
+    """Folder S for the sorts suite: names in 1 order, dates in the other, and Inbox (a folderSorts rule) the same.
+    Folder S2 beside S tests 2-column sorting: 2 kinds (Image and PDF), dates and names in different orders, and
+    2 images sharing the exact same date so name breaks the tie."""
     s = base / "S"
     if s.exists():
         shutil.rmtree(s)
@@ -2664,6 +2666,24 @@ def build_sort_fixtures(base: Path) -> str:
             os.utime(f, (t, t))
     t = now - 10 * 86400
     os.utime(s / "Inbox", (t, t))
+    s2 = base / "S2"
+    if s2.exists():
+        shutil.rmtree(s2)
+    s2.mkdir(parents=True)
+    t0 = int(now) - 5 * 86400
+    # (name, size, modified): a_img.png and m_img.png share t0 + 1*86400 so name breaks the tie.
+    two_files = [
+        ("z_img.png", 100, t0 + 4 * 86400),
+        ("a_img.png", 500, t0 + 1 * 86400),
+        ("m_img.png", 300, t0 + 1 * 86400),
+        ("c_doc.pdf", 200, t0 + 3 * 86400),
+        ("b_doc.pdf", 600, t0 + 2 * 86400),
+        ("d_doc.pdf", 400, t0),
+    ]
+    for name, size, mtime in two_files:
+        f = s2 / name
+        f.write_bytes(b"x" * size)
+        os.utime(f, (mtime, mtime))
     return str(s)
 
 
@@ -2680,7 +2700,7 @@ def sorts_suite(fx: dict) -> list:
     def shots(name: str) -> dict:
         return {"op": "shots", "name": name}
 
-    return [
+    steps = [
         {"op": "navigate", "pane": 1, "path": B},
         {"op": "navigate", "pane": 0, "path": S},
         {"op": "command", "id": "viewList"},
@@ -2758,6 +2778,156 @@ def sorts_suite(fx: dict) -> list:
         {"op": "settings", "set": {"sortBy": "name"}},
         {"op": "expect", "label": "a key alone takes its own direction", "settingsAre": {"sortBy": "name ascending"}},
     ]
+    if not S:
+        return steps
+    S2 = str(Path(S).parent / "S2")
+    kind_only = ["a_img.png", "m_img.png", "z_img.png", "b_doc.pdf", "c_doc.pdf", "d_doc.pdf"]
+    kind_mod_desc = ["z_img.png", "a_img.png", "m_img.png", "c_doc.pdf", "b_doc.pdf", "d_doc.pdf"]
+    kind_mod_asc = ["a_img.png", "m_img.png", "z_img.png", "d_doc.pdf", "b_doc.pdf", "c_doc.pdf"]
+    kind_desc_mod_asc = ["d_doc.pdf", "b_doc.pdf", "c_doc.pdf", "a_img.png", "m_img.png", "z_img.png"]
+    kind_size_desc = ["a_img.png", "m_img.png", "z_img.png", "b_doc.pdf", "d_doc.pdf", "c_doc.pdf"]
+    kind_size_asc = ["z_img.png", "m_img.png", "a_img.png", "c_doc.pdf", "d_doc.pdf", "b_doc.pdf"]
+    size_desc = ["b_doc.pdf", "a_img.png", "d_doc.pdf", "m_img.png", "c_doc.pdf", "z_img.png"]
+    steps += [
+        # Sort by 2 columns (issue #92): Kind, then Shift-click Modified.
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "command", "id": "viewList"},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind", "label": "S2: Sort ▾ > Kind"},
+        {"op": "expect", "label": "S2: 1 sort shows no rank marks", "sort": "kind", "ascending": True,
+         "thenSort": "none", "sortMarks": {}, "visibleNames": kind_only},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S2: Shift-click Modified heading"},
+        {"op": "expect", "label": "Kind asc, then Modified desc (tied date broken by name)",
+         "sort": "kind", "ascending": True, "thenSort": "modified descending",
+         "sortMarks": {"kind": "1", "modified": "2"}, "savedSort": "kind ascending, modified descending",
+         "visibleNames": kind_mod_desc},
+        shots("sorts-05-two-columns"),
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "Shift-click Modified again flips it"},
+        {"op": "expect", "label": "Modified flipped to ascending", "sort": "kind", "ascending": True,
+         "thenSort": "modified ascending", "sortMarks": {"kind": "1", "modified": "2"},
+         "savedSort": "kind ascending, modified ascending", "visibleNames": kind_mod_asc},
+        {"op": "headerClick", "column": "kind", "shift": True, "label": "Shift-click first heading flips first, keeps second"},
+        {"op": "expect", "label": "Kind desc, Modified asc kept", "sort": "kind", "ascending": False,
+         "thenSort": "modified ascending", "sortMarks": {"kind": "1", "modified": "2"},
+         "visibleNames": kind_desc_mod_asc},
+        {"op": "headerClick", "column": "kind", "shift": True, "label": "Shift-click Kind back to ascending"},
+        # Another folder and back: remembered per folder.
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B has no second sort", "sort": "name", "thenSort": "none", "sortMarks": {}},
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "expect", "label": "back in S2: both keys and marks restored", "sort": "kind", "ascending": True,
+         "thenSort": "modified ascending", "sortMarks": {"kind": "1", "modified": "2"}, "visibleNames": kind_mod_asc},
+        # View > Then Sort By: greyed first key, Size, Ascending, None, greyed directions.
+        {"op": "menu", "path": ["View", "Then Sort By", "Kind"], "enabled": False,
+         "label": "View > Then Sort By: first key is greyed"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Date Modified"], "checked": True, "enabled": True,
+         "label": "View > Then Sort By: Date Modified checked"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Size"], "press": True, "label": "View > Then Sort By > Size"},
+        {"op": "expect", "label": "second sort is now Size descending", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "visibleNames": kind_size_desc},
+        {"op": "menu", "path": ["View", "Then Sort By", "Ascending"], "press": True,
+         "label": "View > Then Sort By > Ascending"},
+        {"op": "expect", "label": "second sort flipped to Size ascending", "thenSort": "size ascending",
+         "visibleNames": kind_size_asc},
+        {"op": "menu", "path": ["View", "Then Sort By", "None"], "press": True, "label": "View > Then Sort By > None"},
+        {"op": "expect", "label": "second sort cleared, marks gone", "thenSort": "none",
+         "sortMarks": {}, "visibleNames": kind_only},
+        {"op": "menu", "path": ["View", "Then Sort By", "None"], "checked": True,
+         "label": "None checked with no second sort"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Ascending"], "enabled": False, "checked": False,
+         "label": "Ascending greyed and unchecked with no second sort"},
+        {"op": "menu", "path": ["View", "Then Sort By", "Descending"], "enabled": False, "checked": False,
+         "label": "Descending greyed and unchecked with no second sort"},
+        # Sort button menu and empty-area right-click menu.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Then Sort By > Date Modified",
+         "label": "Sort ▾ > Then Sort By > Date Modified"},
+        {"op": "expect", "label": "Sort button set second sort to Date Modified", "thenSort": "modified descending",
+         "sortMarks": {"kind": "1", "modified": "2"}, "visibleNames": kind_mod_desc},
+        {"op": "contextPick", "empty": True, "has": ["Sort By", "Then Sort By", "Group By"],
+         "pick": "Then Sort By > Size", "label": "right-click empty area > Then Sort By > Size"},
+        {"op": "expect", "label": "right-click set second sort to Size", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "visibleNames": kind_size_desc},
+        # Plain click on another heading drops the second sort.
+        {"op": "headerClick", "column": "size", "shift": False, "label": "plain click on Size heading drops second sort"},
+        {"op": "expect", "label": "plain click started over with Size descending", "sort": "size", "ascending": False,
+         "thenSort": "none", "sortMarks": {}, "visibleNames": size_desc},
+        # Reset to Default Sort and Use as Default for All Folders with 2 keys.
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "headerClick", "column": "modified", "shift": True},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "press": True,
+         "label": "Reset to Default Sort clears both keys"},
+        {"op": "expect", "label": "S2 reset to Name alone", "sort": "name", "ascending": True,
+         "thenSort": "none", "sortMarks": {}, "savedSort": "none"},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "headerClick", "column": "modified", "shift": True},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Use as Default for All Folders",
+         "label": "Use as Default for All Folders with 2 keys"},
+        {"op": "expect", "label": "settings.json sortBy holds both keys",
+         "settingsAre": {"sortBy": "kind ascending, modified descending"}},
+        {"op": "navigate", "pane": 0, "path": B},
+        {"op": "expect", "label": "B follows the 2-key default", "sort": "kind", "ascending": True,
+         "thenSort": "modified descending", "sortSource": "default"},
+        {"op": "settings", "set": {"sortBy": "name ascending"}},
+        # A folderSorts rule with 2 keys.
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "menu", "path": ["View", "Sort By", "Reset to Default Sort"], "press": True},
+        {"op": "settings", "set": {"folderSorts": {S2: "kind ascending, modified descending", "~/Downloads": "added descending"}}},
+        {"op": "expect", "label": "S2 follows its 2-key folderSorts rule", "sort": "kind", "ascending": True,
+         "thenSort": "modified descending", "sortSource": "rule", "sortMarks": {"kind": "1", "modified": "2"},
+         "visibleNames": kind_mod_desc},
+        # Group By Kind keeps the second sort inside each group.
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "Group By Kind with 2-key sort"},
+        {"op": "expect", "label": "Documents and Images keep second sort order inside",
+         "groups": ["Documents · 3", "Images · 3"], "rowNames": kind_mod_desc[3:] + kind_mod_desc[:3]},
+        shots("sorts-06-two-grouped"),
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True},
+        # Columns view respects the 2-key sort.
+        {"op": "command", "id": "viewColumns"},
+        {"op": "expect", "label": "Columns view shows S2 sorted by both keys", "columnNames": [kind_mod_desc]},
+        {"op": "command", "id": "viewList"},
+        # Workspace saved and opened with 2 keys.
+        {"op": "workspace", "action": "save", "name": "TwoSort", "label": "save workspace with 2-key sort"},
+        {"op": "settings", "set": {"folderSorts": {"~/Downloads": "added descending"}}},
+        {"op": "expect", "label": "S2 back to Name alone before opening workspace", "sort": "name", "thenSort": "none"},
+        {"op": "workspace", "action": "open", "name": "TwoSort", "label": "open workspace TwoSort"},
+        {"op": "expect", "label": "workspace restored both keys and marks", "sort": "kind", "ascending": True,
+         "thenSort": "modified descending", "sortMarks": {"kind": "1", "modified": "2"}, "visibleNames": kind_mod_desc},
+        # The workspace's sort stays through a settings change, though the folder's own is Name.
+        {"op": "settings", "set": {"sortBy": "size descending"}},
+        {"op": "expect", "label": "a settings change leaves the workspace's sort", "sort": "kind",
+         "thenSort": "modified descending", "visibleNames": kind_mod_desc},
+        {"op": "settings", "set": {"sortBy": "name ascending"}},
+        {"op": "workspace", "action": "delete", "name": "TwoSort"},
+        # The same folder in both panes: 1 sort, shown in both.
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "navigate", "pane": 1, "path": S2},
+        {"op": "navigate", "pane": 0, "path": S2},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "headerClick", "column": "size", "shift": True, "label": "S2 in both panes: Shift-click Size in one"},
+        {"op": "expect", "pane": 0, "label": "this pane: Kind, then Size", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "rowNames": kind_size_desc,
+         "sortSpoken": {"kind": "Kind, sorted first", "size": "Size, sorted second, descending"}},
+        {"op": "expect", "pane": 1, "label": "the other pane too, with its marks", "sort": "kind", "thenSort": "size descending",
+         "sortMarks": {"kind": "1", "size": "2"}, "rowNames": kind_size_desc},
+        shots("sorts-07-size-second"),
+        # Columns shown again, in another order: each heading keeps its own mark, a hidden one takes its mark along.
+        {"op": "settings", "set": {"columns": ["name", "modified", "kind"]}},
+        {"op": "expect", "label": "Size hidden: only Kind has a mark", "sortMarks": {"kind": "1"}},
+        {"op": "settings", "set": {"columns": ["name", "kind", "size", "modified"]}},
+        {"op": "expect", "label": "Size back, columns in another order", "sortMarks": {"kind": "1", "size": "2"}},
+        {"op": "settings", "set": {"columns": ["name", "size", "modified", "kind"]}},
+        {"op": "navigate", "pane": 1, "path": B},
+        # A folder opened in place: its files follow the second sort, both ways.
+        {"op": "navigate", "pane": 0, "path": S},
+        {"op": "barMenu", "id": "sortMenu", "pick": "Kind"},
+        {"op": "select", "pane": 0, "names": ["Inbox"]},
+        {"op": "command", "id": "expand"},
+        {"op": "expect", "label": "Inbox opened in place: names A to Z", "rowNames": ["Inbox"] + by_name + by_name},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S: Shift-click Modified"},
+        {"op": "expect", "label": "newest first inside Inbox too", "rowNames": ["Inbox"] + by_date + by_date},
+        {"op": "headerClick", "column": "modified", "shift": True, "label": "S: Shift-click Modified again"},
+        {"op": "expect", "label": "oldest first inside Inbox too", "rowNames": ["Inbox"] + by_name + by_name},
+    ]
+    return steps
 
 
 def groups_suite(fx: dict) -> list:
@@ -3048,7 +3218,7 @@ def duplicates_suite(fx: dict) -> list:
                                            f"Select set 1 for Trash, keeping {a}"], atLeast={"buttons": 6}),
         {"op": "duplicates", "keys": "cmd+backspace", "stays": True,
          "label": "⌘⌫ here never reaches Move to Trash, which would act on the folder selected in the window behind"},
-        {"op": "duplicates", "menuBlocked": [["File", "Move to Trash"], ["Edit", "Copy to"]], "menuAllowed": [["View", "Zoom In"]],
+        {"op": "duplicates", "menuBlocked": [["File", "Move to Trash"], ["Edit", "Copy to"], ["View", "Then Sort By", "Name"]], "menuAllowed": [["View", "Zoom In"]],
          "label": "whatever their keys, the menus' file commands are off here; Zoom stays on"},
         {"op": "duplicates", "keys": "cmd+z", "stays": False, "label": "⌘Z still goes to Undo"},
         {"op": "duplicates", "keepSet": 0, "keep": b, "kept": [b], "ticked": 0, "label": "changing Keep does not tick"},

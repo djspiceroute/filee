@@ -28,10 +28,11 @@ final class MenuIconsTests: XCTestCase {
     }
 
     func testChoiceListsHaveNoIcon() {
-        for c in ["sort", "groupBy", "typeFilter"] {
+        for c in ["sort", "thenSort", "groupBy", "typeFilter"] {
             XCTAssertNil(MenuIcons.symbol(command: c, title: "Name"))
             XCTAssertTrue(MenuIcons.isChoice(command: c))
         }
+        XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Then Sort By"), "arrow.up.arrow.down")
         XCTAssertFalse(MenuIcons.isChoice(command: "cut"))
         XCTAssertFalse(MenuIcons.isChoice(command: nil))
         XCTAssertNil(MenuIcons.symbol(command: nil, title: "Something New"))

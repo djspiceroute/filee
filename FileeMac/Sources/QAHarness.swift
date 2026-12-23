@@ -2561,7 +2561,7 @@ final class QAHarness {
                 self.themed("dark", ctl.window?.contentView) { dark in
                     shoot("-dark")
                     AppDelegate.shared.setTheme(before, announce: false)
-                    if step["keepOpen"] as? Bool != true { ctl.window?.orderOut(nil) }
+                    if step["keepOpen"] as? Bool != true { ctl.close() }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                         self.record(step, ok: light && dark, ["themes": [light, dark]])
                         done()
@@ -2584,6 +2584,162 @@ final class QAHarness {
             let ok = SettingsWindowController.shared.qaShow(pane: step["pane"] as? String ?? "general") != nil
             record(step, ok: ok)
             done()
+
+        case "settingsMemory":
+            // What Settings costs, "rounds" times over: the memory held before it opens, open, after each section's page, after
+            // it closes; and the ms to open it. Closing must drop the window ("alive" 0) and give its memory back: what is
+            // held after the last close is at most "keepsMB" over the first close (the first open also loads macOS's own parts, once).
+            // "opensUnderMB": what the window with 1 page may add. No pictures here: they are 20 MB each.
+            let rounds = step["rounds"] as? Int ?? 3
+            let sections = SettingsCatalog.sections.map(\.id)
+            var log: [[String: Any]] = []
+            var adds: [Double] = []
+            var closed: [Double] = []
+            var dropped = true
+            func held() -> Double { (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10 }
+            func later(_ then: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: then) }
+            func round(_ n: Int) {
+                guard n < rounds else {
+                    var ok = dropped
+                    if let most = step["keepsMB"] as? Double, let first = closed.first, let last = closed.last { ok = ok && last - first <= most }
+                    if let most = step["opensUnderMB"] as? Double, let last = adds.last { ok = ok && last <= most }
+                    record(step, ok: ok, ["rounds": log, "dropped": dropped])
+                    done()
+                    return
+                }
+                let before = held()
+                let start = CACurrentMediaTime()
+                _ = SettingsWindowController.shared.qaShow(pane: sections[0])
+                SettingsWindowController.shared.window?.displayIfNeeded()
+                let ms = ((CACurrentMediaTime() - start) * 1000).rounded()
+                var pages: [String] = []
+                func page(_ i: Int) {
+                    guard i < sections.count else {
+                        SettingsWindowController.shared.close()
+                        later {
+                            closed.append(held())
+                            dropped = dropped && SettingsWindowController.alive == 0
+                            log.append(["before": before, "opened": before + (adds.last ?? 0), "openMs": ms, "pages": pages, "closed": closed.last ?? 0,
+                                        "alive": SettingsWindowController.alive])
+                            round(n + 1)
+                        }
+                        return
+                    }
+                    _ = SettingsWindowController.shared.qaShow(pane: sections[i])
+                    SettingsWindowController.shared.window?.displayIfNeeded()
+                    later {
+                        pages.append("\(sections[i]) \(held())")
+                        page(i + 1)
+                    }
+                }
+                later {
+                    adds.append(held() - before)
+                    page(1)
+                }
+            }
+            if SettingsWindowController.created { SettingsWindowController.shared.close() }
+            later { round(0) }
+
+        case "settingsTimes":
+            // How long Settings takes, from the click to the drawn window (ms), "rounds" times: opening it as ⌘, does ("make" the
+            // window, "show" it with its page, "draw"), a click on each section, then on each again. "underMs": the most any
+            // of them may take after the first round (the first also loads macOS's own parts). "warm": the pages are made ahead, as
+            // in the app, and "keepFor" keeps the closed window as long as the app does. Each click has its own turn of the run loop.
+            let rounds = step["rounds"] as? Int ?? 3
+            let sections = SettingsCatalog.sections.map(\.id)
+            var log: [[String: Any]] = []
+            var slowest = 0.0
+            let usual = SettingsWindowController.keepFor
+            // macOS slows a program that isn't in front (QA never is), as the app in use never is: this asks for full speed.
+            // "cpuMs", the same sum each round, shows whether it got it: a round where that rises says nothing about Settings.
+            let fullSpeed = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Timing Settings")
+            func cpu() -> Double {
+                var x: UInt64 = 1
+                let t = ms { for i in 0..<20_000_000 { x = (x &* 6_364_136_223_846_793_005) &+ UInt64(i) } }
+                return x == 0 ? -1 : t
+            }
+            SettingsWindowController.warms = step["warm"] as? Bool ?? false
+            SettingsWindowController.keepFor = step["keepFor"] as? Double ?? 0
+            func ms(_ work: () -> Void) -> Double {
+                let start = CACurrentMediaTime()
+                work()
+                return ((CACurrentMediaTime() - start) * 10_000).rounded() / 10
+            }
+            func draw() {
+                SettingsWindowController.shared.window?.contentView?.layoutSubtreeIfNeeded()
+                SettingsWindowController.shared.window?.displayIfNeeded()
+                CATransaction.flush()
+            }
+            func later(_ then: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: then) }
+            func round(_ n: Int) {
+                guard n < rounds else {
+                    let most = step["underMs"] as? Double ?? .infinity
+                    SettingsWindowController.warms = false
+                    SettingsWindowController.keepFor = usual
+                    ProcessInfo.processInfo.endActivity(fullSpeed)
+                    record(step, ok: slowest <= most, ["rounds": log, "slowestMs": slowest])
+                    done()
+                    return
+                }
+                let cpuBefore = cpu()
+                let make = ms { _ = SettingsWindowController.shared }
+                let show = ms { SettingsWindowController.shared.show() }
+                let drawn = ms(draw)
+                let start = SettingsWindowController.shared.currentPane
+                var times: [Double] = [make + show + drawn]
+                var clicks: [String] = []
+                // Every other section, back to the first one, then all of them again.
+                let order = sections.filter { $0 != start } + [start]
+                let visits = order.map { ($0, "first") } + order.map { ($0, "again") }
+                func visit(_ i: Int) {
+                    guard i < visits.count else {
+                        let refresh = ms { SettingsWindowController.shared.refresh() }
+                        log.append(["open": times[0], "make": make, "show": show, "draw": drawn, "refreshAll": refresh, "clicks": clicks, "cpuMs": [cpuBefore, cpu()]])
+                        if n > 0 { slowest = max(slowest, times.max() ?? 0) }
+                        SettingsWindowController.shared.close()
+                        later { round(n + 1) }
+                        return
+                    }
+                    let t = ms {
+                        _ = SettingsWindowController.shared.qaClickRow(visits[i].0)
+                        draw()
+                    }
+                    times.append(t)
+                    clicks.append("\(visits[i].0) \(i == order.count - 1 ? "again" : visits[i].1) \(t)")
+                    later { visit(i + 1) }
+                }
+                // The pages made ahead come 0.15 s apart.
+                DispatchQueue.main.asyncAfter(deadline: .now() + (SettingsWindowController.warms ? 2.5 : 0.25)) { visit(0) }
+            }
+            if SettingsWindowController.created { SettingsWindowController.shared.close() }
+            later { round(0) }
+
+        case "settingsReopen":
+            // Settings closed as its red button does, then opened as ⌘, does, on the section it was left on and at the size it was
+            // left at. "keepFor": the seconds a closed window waits (the app's own: 60; QA's: 0), "after": the seconds until it's
+            // opened again; "dropped": whether that makes a new window. "field" and "typed": words typed in a field and not
+            // yet sent are kept by the close.
+            let ctl = SettingsWindowController.shared
+            var ok = true
+            if let id = step["field"] as? String { ok = ctl.qaType(id, step["typed"] as? String ?? "") }
+            let pane = ctl.currentPane, size = ctl.qaContentSize
+            let usual = SettingsWindowController.keepFor
+            if let s = step["keepFor"] as? Double { SettingsWindowController.keepFor = s }
+            ctl.window?.performClose(nil)
+            SettingsWindowController.keepFor = usual
+            DispatchQueue.main.asyncAfter(deadline: .now() + (step["after"] as? Double ?? 0.5)) {
+                let gone = !SettingsWindowController.created
+                SettingsWindowController.shared.show()
+                let again = SettingsWindowController.shared
+                var kept = ""
+                if let id = step["field"] as? String { kept = again.qaValue(id) as? String ?? "" }
+                ok = ok && gone == (step["dropped"] as? Bool ?? true)
+                ok = ok && again.currentPane == pane && again.qaContentSize == size && again.window?.isVisible == true
+                ok = ok && kept == (step["typed"] as? String ?? "")
+                self.record(step, ok: ok, ["wasDropped": gone, "pane": again.currentPane, "kept": kept,
+                                           "size": again.qaContentSize.map { [$0.width, $0.height] } ?? []])
+                done()
+            }
 
         case "keyWindow":
             // The window as key or not (QA never activates Filee, so its window counts as key by default).
@@ -3697,7 +3853,7 @@ final class QAHarness {
                 "favourites": wc.sidebar.favouritesOutline, "info": InfoPanel.shared.shownText,
                 "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? "", "sizeViewsAlive": SizeView.alive,
                 "tint": p.container.tint?.base.hex ?? "", "tintSource": p.container.tint?.source ?? "",
-                "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
+                "settingsLocations": SettingsWindowController.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
                 "previewText": wc.qaPreviewText, "previewAligned": wc.qaPreviewAligned,
@@ -3803,7 +3959,7 @@ final class QAHarness {
             for (name, hex) in v { ok = ok && wc.sidebar.qaVolumeColourHex(name) == hex.lowercased() }
         }
         if let rows = step["settingsLocations"] as? [String] {
-            ok = ok && rows.allSatisfy { SettingsWindowController.shared.qaLocationTitles.contains($0) }
+            ok = ok && rows.allSatisfy { SettingsWindowController.qaLocationTitles.contains($0) }
         }
         if let d = step["dual"] as? Bool { ok = ok && wc.dualPane == d }
         if let r = step["paneSplit"] as? NSNumber {

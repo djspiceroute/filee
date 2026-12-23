@@ -312,7 +312,7 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
             let key = CommandKey(id: entry.id, args: entry.args)
             guard seen.insert(key).inserted else { continue }
             orderedKeys.append(key)
-            catalogTitles[key] = entry.title
+            catalogTitles[key] = entry.shownTitle
         }
 
         // Also include user-written bindings from keybindings.json whose (id, args) isn't in the catalogue.

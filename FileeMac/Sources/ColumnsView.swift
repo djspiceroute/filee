@@ -172,8 +172,12 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             makeColumn(folder: model.path, items: model.visible).provisional = model.loading != .no
             focused = 0
         } else {
+            // The reload forgets the selection: with the keyboard in a deeper column nothing else puts it back, and the
+            // folder that column shows would lose its highlight here.
+            let open = columns.count > 1 ? columns[1].folder : nil
             columns[0].items = model.visible
             columns[0].table.reloadData()
+            if focused != 0, let open { reselect(columns[0], [open]) }
             // As wide as the names that have arrived, while a slow folder lists and when it's done.
             if columns[0].provisional || placeholders > 0 { columns[0].width = measure(columns[0]) }
             columns[0].provisional = placeholders > 0
@@ -271,6 +275,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     /// QA: each column's folder and its names in order.
     var qaColumns: [[String: Any]] { columns.map { ["folder": $0.folder, "names": $0.items.map(\.name)] } }
+
+    /// QA: the selected names of each column.
+    var qaSelected: [[String]] {
+        columns.map { c in c.table.selectedRowIndexes.filter { $0 < c.items.count }.map { c.items[$0].name } }
+    }
 
     /// QA: each column's table, for the row under the pointer.
     var qaTables: [ColumnTableView] { columns.map(\.table) }
@@ -565,13 +574,27 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         guard rows.count == 1, let row = rows.first, row < c.items.count else { return false }
         guard !ArchiveCache.shared.isInsideResolved(c.items[row].path) else { return false }
         c.table.scrollRowToVisible(row)
+        let spot = renameSpot(row, in: c)
+        renamer.begin(c.items[row], in: c.table, rect: spot.rect, font: spot.font)
+        return true
+    }
+
+    /// Where a row's name is typed, and in which font.
+    private func renameSpot(_ row: Int, in c: Column) -> (rect: NSRect, font: NSFont) {
         var rect = c.table.rect(ofRow: row)
         if let cell = c.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView {
+            cell.layoutSubtreeIfNeeded()
             rect = cell.convert(cell.name.frame, to: c.table).insetBy(dx: -3, dy: -2)
         }
         rect.size.width = max(rect.width, 160)
-        renamer.begin(c.items[row], in: c.table, rect: rect, font: Theme.listFont(bold: c.items[row].isFolder))
-        return true
+        return (rect, Theme.listFont(bold: c.items[row].isFolder))
+    }
+
+    /// The same for the name being typed now. nil when there is none.
+    var renameSpot: (rect: NSRect, font: NSFont)? {
+        guard let path = renamer.path else { return nil }
+        for c in columns { if let row = c.items.firstIndex(where: { $0.path == path }) { return renameSpot(row, in: c) } }
+        return nil
     }
 
     func styleChanged() {
@@ -581,6 +604,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             c.table.reloadData()
         }
         layoutColumns()
+        renamer.follow(renameSpot)
     }
 
     func sizeChanged(_ layout: () -> Void) {
@@ -603,6 +627,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         if columns.isEmpty { layout() }
         layoutColumns()
         if !atEnd, let first { strip.scroll(NSPoint(x: first.scroll.frame.minX, y: 0)) }
+        renamer.follow(renameSpot)
     }
 
     func activeChanged(_ active: Bool) {

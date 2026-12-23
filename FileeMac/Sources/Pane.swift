@@ -519,7 +519,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         self.window = window
         self.index = index
         super.init()
-        let startTabs = state?.tabs.filter { FileManager.default.fileExists(atPath: $0.path.expandingHome) } ?? []
+        // A folder that's gone, or on a disk that isn't connected yet, keeps its tab: the pane says why (SPEC 3.7).
+        let startTabs = state?.tabs ?? []
         let paths = startTabs.isEmpty ? [index == 0 ? Theme.settings.newTabPath.expandingHome : NSHomeDirectory()] : startTabs.map { $0.path.expandingHome }
         for p in paths { tabs.append(TabModel(path: canonicalFolder(p), view: AppDelegate.shared.view(for: p))) }
         activeTab = min(max(0, state?.activeTab ?? 0), tabs.count - 1)
@@ -1170,7 +1171,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         add("Open in Other Pane") { [weak self] in
             guard let self else { return }
-            self.window.otherPane.navigate(to: root)
+            self.window.showOtherPane().navigate(to: root)
         }
         add("Reveal in Finder") { [weak self] in self?.window.revealInFinder([root]) }
         if root.hasPrefix("/Volumes/") {
@@ -1279,16 +1280,24 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     // MARK: Tabs
 
-    func showTab(_ i: Int) {
-        guard i >= 0, i < tabs.count else { return }
-        if tabs.indices.contains(activeTab), i != activeTab || fileView == nil {
-            if fileView != nil { tab.savedSelection = fileView.selectedItems.map(\.path) }
-            folderModel.stopWatching()
-        }
-        activeTab = i
+    /// Keeps the shown tab's selection for its return. While its folder still lists, that's the one it waits to select.
+    private func saveSelection() {
+        guard fileView != nil, tabs.indices.contains(activeTab) else { return }
+        tab.savedSelection = pendingSelection.isEmpty ? fileView.selectedItems.map(\.path) : pendingSelection
+    }
+
+    private func refreshTabStrip() {
         tabStrip.paths = tabs.map(\.path)
         tabStrip.titles = tabs.map { $0.folder.name }
-        tabStrip.active = i
+        tabStrip.active = activeTab
+    }
+
+    func showTab(_ i: Int) {
+        guard i >= 0, i < tabs.count else { return }
+        saveSelection()
+        if tabs.indices.contains(activeTab), i != activeTab || fileView == nil { folderModel.stopWatching() }
+        activeTab = i
+        refreshTabStrip()
         typeBar.selected = tab.types
         attach(folderModel)
         setView(tab.view, focus: false)
@@ -1300,7 +1309,6 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     func newTab(path: String? = nil, select: [String] = []) {
         let p = canonicalFolder(path ?? Theme.settings.newTabPath.expandingHome)
         if let message = ArchiveUI.linkMessage(p) { window.showMessage(message, error: true); return }
-        if fileView != nil { tab.savedSelection = fileView.selectedItems.map(\.path) }
         let newTabModel = TabModel(path: p, view: AppDelegate.shared.view(for: p))
         newTabModel.savedSelection = select
         tabs.insert(newTabModel, at: activeTab + 1)
@@ -1316,10 +1324,17 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         }
         tabs[idx].archiveOpening?.cancel()
         tabs[idx].folder.stopWatching()
+        let shown = tab
         tabs.remove(at: idx)
-        let next = min(idx == activeTab ? idx : (idx < activeTab ? activeTab - 1 : activeTab), tabs.count - 1)
-        activeTab = -1
-        showTab(next)
+        if let i = tabs.firstIndex(where: { $0 === shown }) {
+            // Another tab went: the shown one stays as it is, its selection and scroll too.
+            activeTab = i
+            refreshTabStrip()
+            layout()
+        } else {
+            activeTab = -1
+            showTab(min(idx, tabs.count - 1))
+        }
         window.stateChanged()
     }
 
@@ -1330,19 +1345,23 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let t = tabs.remove(at: from)
         tabs.insert(t, at: to)
         activeTab = tabs.firstIndex { $0 === shown } ?? 0
-        tabStrip.paths = tabs.map(\.path)
-        tabStrip.titles = tabs.map { $0.folder.name }
-        tabStrip.active = activeTab
+        refreshTabStrip()
         window.stateChanged()
     }
 
     func closeOtherTabs(_ keep: Int) {
         guard tabs.indices.contains(keep), tabs.count > 1 else { return }
-        let kept = tabs[keep]
+        let kept = tabs[keep], stays = keep == activeTab
         for t in tabs where t !== kept { t.archiveOpening?.cancel(); t.folder.stopWatching() }
         tabs = [kept]
-        activeTab = -1
-        showTab(0)
+        if stays {
+            activeTab = 0
+            refreshTabStrip()
+            layout()
+        } else {
+            activeTab = -1
+            showTab(0)
+        }
         window.stateChanged()
     }
 
@@ -1381,7 +1400,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     var workspaceState: PaneState {
         PaneState(tabs: tabs.map { t in
             // A tab not shown since a workspace opened hasn't put its saved sort on its folder yet: keep that one.
-            let order = t.sortOverride.flatMap { $0.path == t.path ? $0.order : nil } ?? t.folder.sort
+            // Nor has a tab not shown since Filee started: its folder's own sort is the one it would show.
+            let order = t.sortOverride.flatMap { $0.path == t.path ? $0.order : nil }
+                ?? (t.attached ? t.folder.sort : AppDelegate.shared.sort(for: t.path).order)
             return TabState(path: ArchiveUI.savedFolder(t.path).abbreviatingHome, view: t.view, sort: order.key,
                             ascending: order.ascending, then: order.then?.text)
         }, activeTab: activeTab)
@@ -1419,6 +1440,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // Roadmap item 39: the folder's own sort, else its settings.json rule, else the default for all folders.
         let sort = AppDelegate.shared.sort(for: model.isSearch ? nil : model.path).order
         model.sort = sort
+        tab.attached = true
         // A workspace's tab shows its folder sorted as it was saved, until the tab sorts it again or goes elsewhere.
         if let o = tab.sortOverride, !model.isSearch {
             if o.path == model.path {

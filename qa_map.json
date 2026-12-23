@@ -7,7 +7,7 @@
   ],
   "full": ["browse", "filter", "ops", "rename", "sizes", "ux", "settings", "search", "budgets", "recovery", "queue", "clash",
            "verify", "quick", "menubar", "cli", "appicon", "cloud", "info", "compare", "workspaces", "sorts", "menuicons",
-           "undo", "progress", "preview", "design", "tabs", "palette", "rows", "details", "newfiles", "hide", "pathbar", "slow", "a11y", "duplicates", "shortcuts", "panels", "customactions", "customactions-readonly"],
+           "undo", "progress", "preview", "design", "tabs", "palette", "rows", "details", "newfiles", "hide", "pathbar", "slow", "a11y", "duplicates", "shortcuts", "panels", "customactions", "customactions-readonly", "leftovers"],
   "always": ["filter", "budgets"],
   "mac_only": ["glass", "textsize", "colours", "panes", "zip", "icons", "topbar", "actions", "menus", "macos27", "macos27-fallback", "navigation",
                "select", "groups", "access", "worst"],

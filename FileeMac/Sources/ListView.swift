@@ -867,9 +867,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cell.icon.alphaValue = it.isHidden || cut ? 0.5 : 1
             cell.alphaValue = cut ? Theme.fade : 1
             cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
-            cell.showCloud(CloudStatusCache.shared.badge(for: it))
-            cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
-            cell.showGit(GitCenter.shared.mark(for: it))
+            showMarks(of: it, in: cell)
             return cell
         }
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? TextCellView) ?? {
@@ -1266,6 +1264,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     var isRenaming: Bool { editingNode != nil }
 
+    /// The cloud badge, compare mark and Git tag after a name.
+    private func showMarks(of it: FileItem, in cell: NameCellView) {
+        cell.showCloud(CloudStatusCache.shared.badge(for: it))
+        cell.showCompare(it.path, owner: CompareMarks.owner(of: delegate))
+        cell.showGit(GitCenter.shared.mark(for: it))
+    }
+
     func beginInlineRename() -> Bool {
         let rows = outline.selectedRowIndexes
         guard rows.count == 1, let row = rows.first, let node = outline.item(atRow: row) as? ListNode,
@@ -1277,7 +1282,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         cell.name.isEditable = true
         cell.name.isSelectable = true
         cell.name.textColor = Theme.fg
-        // The whole column for the new name: the cloud badge comes back when the row draws again.
+        // The whole column for the new name: its marks come back when the edit ends.
         cell.showCloud(nil)
         cell.compare.show(nil, size: NameCellView.cloudSize)
         cell.showGit(nil)
@@ -1292,9 +1297,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) {
-            if let node = editingNode { (control as? NSTextField)?.stringValue = node.item.name.singleLine }
+            let node = editingNode
+            if let node { (control as? NSTextField)?.stringValue = node.item.name.singleLine }
             editingNode = nil
-            endEditing(control)
+            endEditing(control, of: node)
             runDeferredReload()
             return true
         }
@@ -1305,7 +1311,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         guard let field = obj.object as? NSTextField else { return }
         let node = editingNode
         editingNode = nil
-        endEditing(field)
+        endEditing(field, of: node)
         guard let node else { return }
         let newName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if newName.isEmpty || newName == node.item.name {
@@ -1333,11 +1339,15 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         guard row >= 0, let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: false) as? NameCellView else { return }
         cell.name.abortEditing()
         cell.name.stringValue = node.item.name.singleLine
-        endEditing(cell.name)
+        endEditing(cell.name, of: node)
     }
 
-    private func endEditing(_ control: NSControl) {
+    private func endEditing(_ control: NSControl, of node: ListNode?) {
         guard let field = control as? NSTextField else { return }
+        if let node, let cell = field.superview as? NameCellView {
+            showMarks(of: node.item, in: cell)
+            cell.needsLayout = true
+        }
         field.isEditable = false
         field.isSelectable = false
         outline.window?.makeFirstResponder(outline)

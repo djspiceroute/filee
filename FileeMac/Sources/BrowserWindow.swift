@@ -823,12 +823,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "nextTab": pane.cycleTab(1)
         case "previousTab": pane.cycleTab(-1)
         case "toggleHidden":
-            showHidden.toggle()
-            for p in panes {
-                p.folderModel.showHidden = showHidden
-                // A search left invisible files out of its results: it runs again.
-                if p.folderModel.isSearch { p.folderModel.refresh() } else { p.folderModel.resort() }
-            }
+            setShowHidden(!showHidden)
             showMessage(showHidden ? "Showing invisible files" : "Hiding invisible files")
         case "reload":
             for p in panes { p.reload() }
@@ -891,9 +886,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // Next to the selected item: in a tree list, that can be inside an expanded folder.
             if let p = ops.newFolder(in: pane.selectedItems.first?.parent ?? pane.targetFolder) { selectAndRename(p, in: pane) }
         case "newFolderWithSelection":
-            let sel = pane.selectedItems
+            // In a tree list a folder and a file inside it can both be selected: the file goes with its folder.
+            let sel = FileOps.outermost(pane.selectedItems.map(\.path))
             guard let first = sel.first else { return beep() }
-            if let p = ops.newFolder(in: first.parent, moving: sel.map(\.path)) { selectAndRename(p, in: pane) }
+            if let p = ops.newFolder(in: (first as NSString).deletingLastPathComponent, moving: sel) { selectAndRename(p, in: pane) }
         case "newFile":
             if let p = ops.newFile(in: pane.targetFolder) { selectAndRename(p, in: pane) }
         case "newWordDoc": newFromTemplate(ext: "docx", baseName: "New Document")
@@ -1109,6 +1105,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         paneSplit = PaneSplit.clamp(ws.paneSplit)
         layoutAll()
         stateChanged()
+    }
+
+    /// Invisible files, in both panes: ⇧⌘I for this window, settings.json's `showHidden` when it changes.
+    func setShowHidden(_ on: Bool) {
+        guard on != showHidden else { return }
+        showHidden = on
+        for p in panes {
+            p.folderModel.showHidden = on
+            // A search left invisible files out of its results: it runs again.
+            if p.folderModel.isSearch { p.folderModel.refresh() } else { p.folderModel.resort() }
+        }
+        refreshCommandBar()
+    }
+
+    /// The pane that isn't active, brought on screen first when only 1 shows.
+    func showOtherPane() -> PaneController {
+        if !dualPane { setDual(true) }
+        return otherPane
     }
 
     func setDual(_ dual: Bool) {

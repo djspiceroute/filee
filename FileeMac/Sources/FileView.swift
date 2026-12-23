@@ -646,8 +646,8 @@ final class CueRing: NSView {
 final class NoGapIndicator: NSView, NSCollectionViewElement {}
 
 /// Inline rename for views whose rows reload under them (columns, thumbnails): a text field laid over the name,
-/// owned by the view, not by a cell, so a reload can't take it away mid-edit. ↩ renames, Esc or a click elsewhere
-/// keeps the old name (as Finder). The name's stem is selected, not the extension.
+/// owned by the view, not by a cell, so a reload can't take it away mid-edit. ↩ or a click elsewhere renames, Esc
+/// keeps the old name. The name's stem is selected, not the extension.
 final class FloatingRename: NSObject, NSTextFieldDelegate {
     private let field = NSTextField()
     private var item: FileItem?
@@ -656,6 +656,15 @@ final class FloatingRename: NSObject, NSTextFieldDelegate {
     var onCommit: ((FileItem, String) -> Void)?
 
     var isEditing: Bool { item != nil }
+    /// The file whose name is being typed.
+    var path: String? { item?.path }
+
+    /// The text size changed under the field: over the name again, in its new size. The text typed so far stays.
+    func follow(_ spot: (rect: NSRect, font: NSFont)?) {
+        guard item != nil, let spot else { return }
+        field.font = spot.font
+        field.frame = spot.rect
+    }
 
     override init() {
         super.init()
@@ -694,18 +703,20 @@ final class FloatingRename: NSObject, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        // ↩ (or Tab) ends with a rename; leaving the field any other way keeps the name.
+        // ↩, Tab or a click elsewhere: the typed name is kept, as in the list. Only Esc drops it.
         let movement = (obj.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
-        end(commit: !cancelled && (movement == .return || movement == .tab))
+        end(commit: !cancelled, refocus: movement == .return || movement == .tab)
     }
 
-    private func end(commit: Bool) {
+    /// `refocus` false: a click took the keyboard elsewhere, and it stays there.
+    private func end(commit: Bool, refocus: Bool = true) {
         guard let it = item else { return }
         item = nil
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let host = self.host
         field.removeFromSuperview()
-        if commit, !name.isEmpty, name != it.name { onCommit?(it, name) }
-        if let host { host.window?.makeFirstResponder(host) }
+        if refocus, let host { host.window?.makeFirstResponder(host) }
+        // The rename reloads the view: never inside the click or the table update that ended this edit.
+        if commit, !name.isEmpty, name != it.name { DispatchQueue.main.async { [onCommit] in onCommit?(it, name) } }
     }
 }

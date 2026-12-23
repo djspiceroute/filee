@@ -367,6 +367,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
                 cell.view.needsLayout = true
             }
         }
+        renamer.follow(renameSpot)
     }
 
     func item(at i: Int) -> FileItem? { i >= 0 && i < items.count ? items[i] : nil }
@@ -484,11 +485,24 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         guard ips.count == 1, let ip = ips.first, let it = item(at: ip.item) else { return false }
         guard !ArchiveCache.shared.isInsideResolved(it.path) else { return false }
         grid.scrollToItems(at: [ip], scrollPosition: .nearestHorizontalEdge)
-        guard let cell = grid.item(at: ip) as? ThumbItem else { return false }
+        guard let spot = renameSpot(ip, it) else { return false }
+        renamer.begin(it, in: grid, rect: spot.rect, font: spot.font, alignment: .center)
+        return true
+    }
+
+    /// Where a tile's name is typed, and in which font.
+    private func renameSpot(_ ip: IndexPath, _ it: FileItem) -> (rect: NSRect, font: NSFont)? {
+        guard let cell = grid.item(at: ip) as? ThumbItem else { return nil }
+        cell.view.layoutSubtreeIfNeeded()
         let r = cell.view.convert(cell.name.frame, to: grid)
         let rect = NSRect(x: r.minX - 6, y: r.minY, width: max(r.width + 12, 140), height: max(22, Theme.listSize + 9))
-        renamer.begin(it, in: grid, rect: rect, font: Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1)), alignment: .center)
-        return true
+        return (rect, ThumbItem.font(for: it))
+    }
+
+    /// The same for the name being typed now. nil when there is none.
+    var renameSpot: (rect: NSRect, font: NSFont)? {
+        guard let path = renamer.path, let i = items.firstIndex(where: { $0.path == path }) else { return nil }
+        return renameSpot(IndexPath(item: i, section: 0), items[i])
     }
     func expandSelected(_ expand: Bool) -> Bool { false }
     func expandAll(_ expand: Bool) -> Bool { false }
@@ -496,6 +510,9 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func styleChanged() {
         updateSize()
         grid.reloadData()
+        guard renamer.isEditing else { return }
+        grid.layoutSubtreeIfNeeded()
+        renamer.follow(renameSpot)
     }
 
     /// QA: the badge of each tile on screen, by name ("" for none).

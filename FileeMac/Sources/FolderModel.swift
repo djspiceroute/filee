@@ -408,6 +408,8 @@ final class TabModel {
     var placeSelection: [String: [String]] = [:]
     /// A workspace's saved sort for its folder (SPEC 3.7): wins over the folder's memory until the tab sorts or moves on.
     var sortOverride: (path: String, order: FileSortOrder)?
+    /// The tab was shown at least once: its folder has its sort. Before that it has the default one.
+    var attached = false
     /// The folder whose view a workspace set: the automatic thumbnails view leaves it alone.
     var viewPinnedPath: String?
 

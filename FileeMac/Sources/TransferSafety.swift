@@ -142,9 +142,13 @@ extension OperationCenter {
                         let again = try r.prepareResume()
                         done()
                         self.touched([r.plan.destinationFolder])
-                        if again.isEmpty {
+                        if let kept = r.originalKept {
+                            window?.showMessage("✅ Replaced “\((kept as NSString).lastPathComponent.singleLine)”. The original wasn't removed",
+                                                detail: "It's still at \(kept.singleLine)")
+                        } else if again.isEmpty {
                             window?.showMessage("✅ Finished the stopped transfer")
-                        } else {
+                        }
+                        if !again.isEmpty {
                             self.transfer(r.plan.mode == "move" ? .move : .copy, again, into: r.plan.destinationFolder)
                         }
                     } catch {

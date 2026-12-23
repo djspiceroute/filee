@@ -33,21 +33,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case field(Choose?, get: () -> String, set: (String) -> Void)
         case buttons([(String, Selector)])
         /// A view of its own under the name; a list stretches with the window.
-        case view(NSView, stretches: Bool, refresh: () -> Void)
+        case view(() -> NSView, stretches: Bool, refresh: () -> Void)
     }
 
     private var controls: [String: Control] = [:]
+    /// The pages made so far: each is made when it's first shown (`page(for:)`), so a visit to 1 doesn't cost the memory of 8.
     private var pages: [String: SettingsPane] = [:]
     private var rows: [String: SettingsRow] = [:]
     /// The control itself, by setting: a switch, a menu, a slider or a field.
     private var inputs: [String: NSControl] = [:]
     private var captions: [String: NSTextField] = [:]
     private var sliderValues: [String: NSTextField] = [:]
-    /// The words of each control (a menu's choices, a button's title), for search.
-    private var controlWords: [String: String] = [:]
 
     /// The line under the Window corners menu on a macOS where Square isn't tested; nil where it is.
-    private(set) var windowCornersNote: NSTextField?
+    private var windowCornersNote: NSTextField?
     private var sortByPopup: NSPopUpButton?
     private var sortOrderPopup: NSPopUpButton?
     private var columnChecks: [ListColumn: NSButton] = [:]
@@ -94,8 +93,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             window.setContentSize(saved)
         }
         buildControls()
-        for section in SettingsCatalog.sections { pages[section.id] = page(section) }
-        refresh()
         reloadList()
         showPane("general")
     }
@@ -152,7 +149,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         controls["hideDesktop"] = .toggle(get: { FinderIntegration.isDesktopHidden() }, set: { Self.hideDesktop($0) })
         controls["quitFinderOnLaunch"] = .toggle(get: { Theme.settings.quitFinderOnLaunch },
                                                  set: { AppDelegate.shared.setQuitFinderOnLaunch($0); return $0 })
-        controls["folderGrants"] = .view(accessEditor(), stretches: true, refresh: { [weak self] in
+        controls["folderGrants"] = .view({ [unowned self] in self.accessEditor() }, stretches: true, refresh: { [weak self] in
             self?.accessTable?.rows = FolderGrants.shared.paths.map { [$0.abbreviatingHome] }
         })
         controls["settingsFile"] = .buttons([("Edit settings.json…", #selector(editSettingsFile(_:))),
@@ -167,7 +164,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         layout("dualPane", \.dualPane, on: "dualPane", off: "singlePane")
         toggle("activePaneEdge", \.activePaneEdge)
         toggle("driveBar", \.driveBar)
-        controls["workspaces"] = .view(workspacesEditor(), stretches: true, refresh: { [weak self] in self?.fillWorkspacesTable() })
+        controls["workspaces"] = .view({ [unowned self] in self.workspacesEditor() }, stretches: true, refresh: { [weak self] in self?.fillWorkspacesTable() })
         // Sidebar
         // Not the command: in a narrow window that folds the sidebar to its strip, or opens it, and leaves this choice alone.
         controls["sidebarVisible"] = .toggle(get: { AppDelegate.shared.activeWindow?.sidebarVisible ?? false }, set: { wanted in
@@ -184,7 +181,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                           ("sidebarRecent", \.sidebarRecent), ("sidebarTags", \.sidebarTags), ("sidebarWorkspaces", \.sidebarWorkspaces)] {
             toggle(id, key)
         }
-        controls["favourites"] = .view(favouritesEditor(), stretches: true, refresh: { [weak self] in
+        controls["favourites"] = .view({ [unowned self] in self.favouritesEditor() }, stretches: true, refresh: { [weak self] in
             self?.favouritesTable?.rows = Theme.settings.favourites.map { [$0.name, $0.path] }
         })
         // Look
@@ -192,7 +189,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                get: { AppDelegate.shared.state.theme }, set: { AppDelegate.shared.setTheme($0) })
         controls["accentColour"] = .buttons([("Open macOS Appearance…", #selector(openAppearanceSettings(_:)))])
         picker("colourTheme", [("accent", "Accent colour"), ("location", "Colour of the place")], \.colourTheme)
-        controls["locationColours"] = .view(locationColoursEditor(), stretches: true, refresh: { [weak self] in self?.refreshColours() })
+        controls["locationColours"] = .view({ [unowned self] in self.locationColoursEditor() }, stretches: true, refresh: { [weak self] in self?.refreshColours() })
         picker("windowCorners", [("rounded", "Rounded"), ("square", "Square")], \.windowCorners)
         slider("cornerRadius", 0...10, \.cornerRadius)
         toggle("calmMotion", \.calmMotion)
@@ -210,10 +207,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         slider("thumbnailSize", 64...384, \.thumbnailSize)
         // Browsing
         toggle("showHidden", \.showHidden)
-        controls["columns"] = .view(columnsGrid(), stretches: false, refresh: { [weak self] in
+        controls["columns"] = .view({ [unowned self] in self.columnsGrid() }, stretches: false, refresh: { [weak self] in
             for (c, b) in self?.columnChecks ?? [:] { b.state = Theme.settings.columns.contains(c.rawValue) ? .on : .off }
         })
-        controls["sortBy"] = .view(sortByMenus(), stretches: false, refresh: { [weak self] in
+        controls["sortBy"] = .view({ [unowned self] in self.sortByMenus() }, stretches: false, refresh: { [weak self] in
             let sort = Theme.settings.defaultSort
             self?.sortByPopup?.selectItem(at: BrowserWindowController.sortTitles.firstIndex { $0.0 == sort.key } ?? 0)
             self?.sortOrderPopup?.selectItem(at: sort.ascending ? 0 : 1)
@@ -252,7 +249,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                                              set: { v in AppDelegate.shared.updateSettings { $0.sizeSkipFolders = Self.folders(v) } })
         controls["keybindings"] = .buttons([("Keyboard Shortcuts…", #selector(openKeyboardShortcuts(_:))),
                                             ("Edit keybindings.json…", #selector(editKeybindings(_:)))])
-        controls["jumps"] = .view(jumpsEditor(), stretches: true, refresh: { [weak self] in
+        controls["jumps"] = .view({ [unowned self] in self.jumpsEditor() }, stretches: true, refresh: { [weak self] in
             self?.jumpsTable?.rows = Theme.settings.jumps.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
         })
         toggle("vimKeys", \.vimKeys)
@@ -292,9 +289,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     // MARK: Refresh
 
-    /// Every control from the live settings, state and OS values.
+    /// Every control on the pages made so far, from the live settings, state and OS values.
     func refresh() {
-        for id in controls.keys { refresh(id) }
+        for id in rows.keys { refresh(id) }
         refreshEnabled()
     }
 
@@ -334,7 +331,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         SettingsCatalog.text(item.caption) { Keymap.shared.binding(for: $0)?.symbols }
     }
 
+    /// The words of a control (a menu's choices, a button's title), for search: its page may not be made yet.
+    private func words(of id: String) -> String {
+        switch controls[id] {
+        case .picker(_, let titles, _, _): return titles.joined(separator: " ")
+        case .buttons(let list): return list.map(\.0).joined(separator: " ")
+        case .view where id == "columns": return ListColumn.allCases.map(\.title).joined(separator: " ")
+        case .view where id == "sortBy": return (BrowserWindowController.sortTitles.map(\.1) + Self.sortDirections).joined(separator: " ")
+        default: return ""
+        }
+    }
+
     // MARK: Pages
+
+    /// A section's page, made the first time it's asked for, with the live values in its controls.
+    private func page(for id: String) -> SettingsPane? {
+        if let made = pages[id] { return made }
+        guard let section = SettingsCatalog.sections.first(where: { $0.id == id }) else { return nil }
+        let new = page(section)
+        pages[id] = new
+        for item in section.groups.flatMap(\.items) { refresh(item.id) }
+        refreshEnabled()
+        return new
+    }
 
     /// 1 section's page: its name, then each group's heading and settings.
     private func page(_ section: SettingsCatalog.Section) -> SettingsPane {
@@ -428,7 +447,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let p = NSPopUpButton(frame: .zero, pullsDown: false)
             p.addItems(withTitles: titles)
             input(p, #selector(picked(_:)))
-            controlWords[item.id] = titles.joined(separator: " ")
             views = [line([named, p]), caption]
             if item.id == "windowCorners", let note = greyOutSquare(p) { views.append(note) }
         case .slider(let range, let get, _):
@@ -466,9 +484,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                 b.bezelStyle = .rounded
                 return b
             }
-            controlWords[item.id] = list.map(\.0).joined(separator: " ")
             views = [name, caption, line(buttons)]
-        case .view(let v, let stretches, _):
+        case .view(let make, let stretches, _):
+            let v = make()
             views = [name, caption, v]
             if stretches { stretched = v }
         }
@@ -589,7 +607,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let column = grid.column(at: i)
             column.width = (0..<column.numberOfCells).compactMap { column.cell(at: $0).contentView?.fittingSize.width }.max() ?? 0
         }
-        controlWords["columns"] = ListColumn.allCases.map(\.title).joined(separator: " ")
         return grid
     }
 
@@ -600,6 +617,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         AppDelegate.shared.saveColumns(cols)
     }
 
+    private static let sortDirections = ["Ascending", "Descending"]
+
     /// Sort folders by: a key and its direction (roadmap item 39).
     private func sortByMenus() -> NSView {
         let key = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -607,14 +626,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         key.target = self
         key.action = #selector(changeSortKey(_:))
         let order = NSPopUpButton(frame: .zero, pullsDown: false)
-        order.addItems(withTitles: ["Ascending", "Descending"])
+        order.addItems(withTitles: Self.sortDirections)
         order.target = self
         order.action = #selector(changeSortOrder(_:))
         key.setAccessibilityLabel("Sort folders by")
         order.setAccessibilityLabel("Sort direction")
         sortByPopup = key
         sortOrderPopup = order
-        controlWords["sortBy"] = (key.itemTitles + order.itemTitles).joined(separator: " ")
         let row = NSStackView(views: [key, order])
         row.orientation = .horizontal
         row.spacing = Theme.Space.s
@@ -759,7 +777,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     /// QA: the names Settings lists.
-    var qaWorkspaceRows: [String] { workspacesTable?.rows.map { $0.first ?? "" } ?? [] }
+    var qaWorkspaceRows: [String] {
+        qaMake("workspaces")
+        return workspacesTable?.rows.map { $0.first ?? "" } ?? []
+    }
+    /// QA: the line under the Window corners menu.
+    var qaCornersLine: String? {
+        qaMake("windowCorners")
+        return windowCornersNote?.stringValue
+    }
     /// QA: a row selected as a click would, then Open Selected Workspace.
     func qaOpenWorkspaceRow(_ index: Int) -> Bool {
         guard let t = workspacesTable, workspaceRowNames.indices.contains(index) else { return false }
@@ -1053,7 +1079,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// Shows a section's page right of the list and selects its row.
     private func showPane(_ id: String) {
-        guard let pane = pages[id], let section = SettingsCatalog.sections.first(where: { $0.id == id }) else { return }
+        guard let pane = page(for: id), let section = SettingsCatalog.sections.first(where: { $0.id == id }) else { return }
         currentPane = id
         if pane.superview !== detail {
             detail.subviews.forEach { $0.removeFromSuperview() }
@@ -1068,7 +1094,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// A setting's page, scrolled so the setting stands clear of the top, and the tint that points at it. `focus` hands
     /// its control the keyboard (from a menu, or ↩), so it can be changed at once.
     private func goTo(setting id: String, focus: Bool = false) {
-        guard let place = SettingsCatalog.place(id), let row = rows[id], let pane = pages[place.section.id] else { return }
+        guard let place = SettingsCatalog.place(id), let pane = page(for: place.section.id), let row = rows[id] else { return }
         showPane(place.section.id)
         lastSetting = id
         detail.layoutSubtreeIfNeeded()
@@ -1103,7 +1129,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         reloading = true
         defer { reloading = false }
         if searching {
-            let found = SettingsCatalog.search(searchField.stringValue) { self.controlWords[$0] ?? "" }
+            let found = SettingsCatalog.search(searchField.stringValue) { self.words(of: $0) }
             listRows = found.isEmpty ? [.nothing] : found.map { .result($0.item.id) }
         } else {
             listRows = SettingsCatalog.sections.map { .section($0.id) }
@@ -1215,7 +1241,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// QA (qa.py): shows a page, or "page/setting", without taking the focus (QA never activates Filee); returns the view to draw.
     func qaShow(pane id: String) -> NSView? {
         let parts = id.split(separator: "/").map(String.init)
-        guard let page = parts.first, pages[page] != nil, let window, let root = window.contentView else { return nil }
+        guard let page = parts.first, self.page(for: page) != nil, let window, let root = window.contentView else { return nil }
         refresh()
         window.orderFront(nil)
         showPane(page)
@@ -1227,8 +1253,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return root
     }
 
+    /// QA: makes the page a setting is on, as opening it does.
+    private func qaMake(_ setting: String) {
+        if let place = SettingsCatalog.place(setting) { _ = page(for: place.section.id) }
+    }
+
     /// QA: sets 1 control as a click would, and sends its action. False when there's no such setting, value, or it's greyed.
     func qaSet(_ key: String, _ value: Any) -> Bool {
+        qaMake(key.hasPrefix("column.") ? "columns" : ["workspaceRows": "workspaces", "accessRows": "folderGrants"][key] ?? key)
         if let control = controls[key], let input = inputs[key], let action = input.action {
             guard input.isEnabled else { return false }
             switch control {
@@ -1261,6 +1293,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// QA: a control as drawn: a switch's state, a menu's value, a slider's number, a field's text.
     func qaValue(_ id: String) -> Any? {
+        qaMake(id)
         guard let control = controls[id], let input = inputs[id] else { return nil }
         switch control {
         case .toggle: return (input as? NSSwitch)?.state == .on
@@ -1280,7 +1313,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         out += Set(controls.keys).subtracting(listed).sorted().map { "\($0): not in SettingsCatalog" }
         let commands = Set(CommandCatalog.all.map(\.id))
         for p in SettingsCatalog.places {
-            if let page = pages[p.section.id], rows[p.item.id]?.isDescendant(of: page) != true { out.append("\(p.item.id): not on its page") }
+            if let page = self.page(for: p.section.id), rows[p.item.id]?.isDescendant(of: page) != true { out.append("\(p.item.id): not on its page") }
             for c in SettingsCatalog.commands(in: p.item.caption) where !commands.contains(c) { out.append("\(p.item.id): no command \(c)") }
             let shown = captions[p.item.id]?.stringValue ?? ""
             if shown.isEmpty || shown.contains("[") { out.append("\(p.item.id): sentence \"\(shown)\"") }
@@ -1289,7 +1322,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     /// QA: a setting's sentence as drawn.
-    func qaCaption(_ id: String) -> String? { captions[id]?.stringValue }
+    func qaCaption(_ id: String) -> String? {
+        qaMake(id)
+        return captions[id]?.stringValue
+    }
 
     /// QA: whether a setting is on screen in the page shown, and tinted.
     func qaPointsAt(_ id: String) -> (visible: Bool, glowing: Bool) {
@@ -1342,6 +1378,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// QA: Sort folders by, picked as a click does (key index, then 0 ascending / 1 descending).
     func qaPickSortBy(key: Int?, order: Int?) -> Bool {
+        qaMake("sortBy")
         if let key {
             guard let p = sortByPopup, key >= 0, key < p.numberOfItems else { return false }
             p.selectItem(at: key)
@@ -1356,6 +1393,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     func qaSetLocationColour(key: String, hex: String) -> Bool {
+        qaMake("locationColours")
         guard let well = wells.first(where: { $0.identifier?.rawValue == key }) else { return false }
         well.color = NSColor(hex: hex)
         locationColourChanged(well)
@@ -1365,12 +1403,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     var qaLocationTitles: [String] { locationEntries.map(\.title) }
     /// QA: the folders Folder access lists, as paths.
-    var qaAccessRows: [String] { accessTable?.rows.map { $0[0].expandingHome } ?? [] }
+    var qaAccessRows: [String] {
+        qaMake("folderGrants")
+        return accessTable?.rows.map { $0[0].expandingHome } ?? []
+    }
 
     /// QA: a whole page laid out off screen, as tall as its content (QA never brings Filee forward). `qaPaneDone` puts
     /// the window's page back.
     func qaPane(_ id: String) -> SettingsPane? {
-        guard let pane = pages[id] else { return nil }
+        guard let pane = page(for: id) else { return nil }
         refresh()
         pane.removeFromSuperview()
         pane.autoresizingMask = []
@@ -1388,7 +1429,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         detail.layoutSubtreeIfNeeded()
         let size = detail.bounds.size
         var out: [String: Bool] = [:]
-        for (id, pane) in pages {
+        for id in SettingsCatalog.sections.map(\.id) {
+            guard let pane = page(for: id) else { continue }
             if pane.superview !== detail { pane.setFrameSize(size) }
             pane.layoutSubtreeIfNeeded()
             let need = pane.stack.fittingSize
@@ -1420,7 +1462,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         guard window != nil else { return [] }
         detail.layoutSubtreeIfNeeded()
         for id in ["sidebar", "tools"] {
-            guard let pane = pages[id] else { continue }
+            guard let pane = page(for: id) else { continue }
             if pane.superview !== detail { pane.setFrameSize(detail.bounds.size) }
             pane.layoutSubtreeIfNeeded()
         }

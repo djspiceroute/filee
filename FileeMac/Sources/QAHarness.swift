@@ -975,7 +975,7 @@ final class QAHarness {
             if let v = step["effective"] as? String { ok = ok && (WindowCorners.square ? "square" : "rounded") == v }
             // The note's words, and (once Settings exists) the line under the menu.
             let note = WindowCorners.unavailableNote
-            let line = SettingsWindowController.shared.windowCornersNote?.stringValue
+            let line = SettingsWindowController.shared.qaCornersLine
             if let v = step["note"] as? Bool { ok = ok && (note != nil) == v && (line == nil || line == note) }
             record(step, ok: ok, ["windows": mine.map { String(describing: type(of: $0)) + " " + $0.title }, "wrong": wrong,
                                   "installed": WindowCorners.installed, "macOS": WindowCorners.system.description,

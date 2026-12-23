@@ -2605,11 +2605,13 @@ final class QAHarness {
 
         case "slide":
             // A command that opens or shuts the sidebar or the preview, with its slide as a person sees it (other steps move
-            // the panels at once). "again": ms after which the command runs a 2nd time, which turns the slide round.
+            // the panels at once). With a display on, a slide from end to end draws 8 frames or more; not asked of a step with
+            // a "shot", which stops the slide while it draws, nor of GitHub's Macs. "again": ms after which the command runs
+            // a 2nd time, which turns the slide round.
             // "moves" false: Reduce motion, so there at once. "shot": a picture of the window on its way.
             let id = step["command"] as? String ?? "toggleSidebar"
             func edge() -> CGFloat { id == "togglePreview" ? wc.qaPreviewEdge : wc.panesX }
-            let start = edge(), began = PanelSlides.now
+            let start = edge(), began = PanelSlides.now, linkBefore = wc.slides.qaLinkFrames
             var seen: [(ms: Double, x: CGFloat)] = [], turnedAt: CGFloat?, shot = step["shot"] as? String
             let onFrame = wc.slides.onFrame
             wc.slides.onFrame = {
@@ -2634,7 +2636,10 @@ final class QAHarness {
                 self.wc.slides.onFrame = onFrame
                 let end = edge(), moves = step["moves"] as? Bool ?? true
                 let between = seen.filter { abs($0.x - start) > 1 && (step["again"] != nil || abs($0.x - end) > 1) }
-                let last = seen.last?.ms ?? 0
+                let last = seen.last?.ms ?? 0, linked = self.wc.slides.qaLinkFrames - linkBefore
+                let gaps = zip(seen.dropFirst(), seen).map { $0.ms - $1.ms }
+                let smooth = linked > 0 && CGDisplayIsAsleep(CGMainDisplayID()) == 0 && step["shot"] == nil
+                    && ProcessInfo.processInfo.environment["CI"] == nil
                 var ok = shot == nil || step["shot"] == nil
                 if !moves {
                     ok = ok && seen.isEmpty && abs(first - end) < 1 && abs(end - start) > 30
@@ -2642,16 +2647,17 @@ final class QAHarness {
                     // Back where it started, never having reached the other end.
                     ok = ok && !between.isEmpty && abs(end - start) < 1 && turnedAt.map { abs($0 - start) > 1 } == true && last < 700
                 } else {
-                    ok = ok && between.count >= 2 && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
+                    ok = ok && between.count >= (smooth ? 8 : 2) && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
                 }
                 self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
+                                           "linkFrames": linked, "longestGapMs": (gaps.max() ?? 0).rounded(),
                                            "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
                 done()
             }
 
         case "glass":
             // The sidebar's glass ("on"), which other steps leave solid: their pictures can't draw it. "reduceTransparency"
-            // stands in for macOS's own switch. "behind": a plain window under Filee's (white, black or stripes), so a
+            // stands in for macOS's own switch. "behind": a plain window under Filee's (white, black, stripes or a picture), so a
             // windowShot shows the worst a desktop picture can do. "isGlass": what must be there after.
             if let on = step["on"] as? Bool { SidebarPanel.qaGlass = on }
             if step.keys.contains("reduceTransparency") { SidebarPanel.qaReduceTransparency = step["reduceTransparency"] as? Bool }
@@ -2664,6 +2670,8 @@ final class QAHarness {
                 let under = NSWindow(contentRect: w.frame.insetBy(dx: -20, dy: -20), styleMask: [.borderless], backing: .buffered, defer: false)
                 under.isReleasedWhenClosed = false
                 under.contentView = QABackdrop(what)
+                // Both whole on screen, behind the person's windows, also under Stage Manager and beside a full screen app.
+                for each in [w, under] { each.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .fullScreenAuxiliary] }
                 under.order(.below, relativeTo: w.windowNumber)
                 qaBehind = under
             }
@@ -4347,6 +4355,17 @@ private final class QABackdrop: NSView {
     override func draw(_ dirtyRect: NSRect) {
         (what == "black" ? NSColor.black : .white).setFill()
         bounds.fill()
+        if what == "picture" {
+            // Like a desktop picture: a bright sky over dark hills, with a sun and a lake.
+            NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])?.draw(in: bounds, angle: 60)
+            NSColor.systemYellow.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 60, y: bounds.height * 0.6, width: 160, height: 160)).fill()
+            NSColor.systemTeal.setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height * 0.2).fill()
+            NSColor(hex: "#10301c").setFill()
+            NSBezierPath(ovalIn: NSRect(x: -200, y: bounds.height * 0.1, width: bounds.width * 0.7, height: bounds.height * 0.35)).fill()
+            return
+        }
         guard what == "stripes" else { return }
         for (i, c) in [NSColor.systemRed, .systemBlue, .black, .systemYellow, .systemGreen].enumerated() {
             c.setFill()

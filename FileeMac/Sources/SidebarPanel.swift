@@ -12,6 +12,9 @@ final class PanelSlides: NSObject {
     /// A covered window gets no display link frames: this ends the slide all the same.
     private var timer: Timer?
 
+    /// QA: frames that came from the display link, not the timer. None on a Mac without a display (GitHub's).
+    private(set) var qaLinkFrames = 0
+
     /// QA scripts read the layout right after a command, so there panels move at once, unless a step asks for the slide.
     static var qaSlides = false
 
@@ -44,7 +47,10 @@ final class PanelSlides: NSObject {
         timer = t
     }
 
-    @objc private func frame(_ link: CADisplayLink) { tick() }
+    @objc private func frame(_ link: CADisplayLink) {
+        qaLinkFrames += 1
+        tick()
+    }
 
     private func tick() {
         guard timer != nil else { return }

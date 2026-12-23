@@ -491,15 +491,19 @@ def panels_suite(fx: dict) -> list:
 
         {"op": "slide", "command": "toggleSidebar", "label": "the sidebar slides shut"},
         {"op": "expect", "label": "and is hidden after", "sidebarShape": "hidden", "sidebarSaved": False},
-        {"op": "slide", "command": "toggleSidebar", "label": "it slides open", "shot": "panels-01-sidebar-half-way"},
+        {"op": "slide", "command": "toggleSidebar", "label": "it slides open"},
         {"op": "expect", "label": "whole again", "sidebarShape": "open", "sidebarSaved": True},
+        {"op": "slide", "command": "toggleSidebar", "label": "shut again"},
+        {"op": "slide", "command": "toggleSidebar", "label": "open, with a picture on the way", "shot": "panels-01-sidebar-half-way"},
         {"op": "slide", "command": "toggleSidebar", "again": 60, "label": "a 2nd click half way turns it round"},
         {"op": "expect", "label": "open, as it was", "sidebarShape": "open"},
-        {"op": "slide", "command": "togglePreview", "label": "the preview slides open", "shot": "panels-02-preview-half-way"},
+        {"op": "slide", "command": "togglePreview", "label": "the preview slides open"},
         {"op": "expect", "label": "the preview is there", "preview": True},
         {"op": "slide", "command": "togglePreview", "again": 60, "label": "the preview turns round too"},
         {"op": "slide", "command": "togglePreview", "label": "and slides shut"},
         {"op": "expect", "label": "the preview is gone", "preview": False},
+        {"op": "slide", "command": "togglePreview", "label": "open, with a picture on the way", "shot": "panels-02-preview-half-way"},
+        {"op": "slide", "command": "togglePreview", "label": "and shut"},
         {"op": "reduceMotion", "value": True},
         {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: shut at once"},
         {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: open at once"},
@@ -549,7 +553,7 @@ def panels_suite(fx: dict) -> list:
 
 def glass_suite(fx: dict) -> list:
     """The glass sidebar (item 73): only the sidebar, solid under Reduce transparency, its memory. The windowShot pictures are
-    macOS's own, over a white, a black and a striped window: they need an unlocked screen, so this suite runs on a Mac."""
+    macOS's own, over a white, a black, a striped and a picture-like window: they need an unlocked screen, so this suite runs on a Mac."""
     A, B = fx["A"], fx["B"]
     return [
         {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
@@ -561,7 +565,7 @@ def glass_suite(fx: dict) -> list:
         {"op": "glass", "reduceTransparency": True, "isGlass": False, "label": "Reduce transparency: solid, at once"},
         {"op": "windowShot", "name": "glass-00-solid"},
         {"op": "glass", "reduceTransparency": False, "isGlass": True, "label": "and glass again"},
-        *[s for theme in ("light", "dark") for behind in ("white", "black", "stripes") for s in (
+        *[s for theme in ("light", "dark") for behind in ("white", "black", "stripes", "picture") for s in (
             {"op": "theme", "theme": theme, "quiet": True},
             {"op": "glass", "behind": behind, "isGlass": True, "label": f"glass over {behind}, {theme}"},
             {"op": "windowShot", "name": f"glass-{theme}-{behind}"})],
@@ -569,6 +573,9 @@ def glass_suite(fx: dict) -> list:
         {"op": "expect", "label": "hidden", "sidebarShape": "hidden"},
         {"op": "windowShot", "name": "glass-hidden"},
         {"op": "command", "id": "toggleSidebar"},
+        {"op": "glass", "isGlass": True, "label": "nothing behind but the desktop"},
+        {"op": "wait", "ms": 3000},
+        {"op": "expect", "label": "memory under 125 MB after both themes", "memoryBelowMB": 125},
         {"op": "glass", "on": False, "isGlass": False, "label": "solid again"},
     ]
 
@@ -5853,17 +5860,60 @@ def worst_suite(fx: dict) -> list:
     return steps
 
 
-def window_shots(out: Path, stop: threading.Event):
+# window id, png: the window as macOS composites it over the other windows of its own app (the glass suite's backdrop), and
+# no other app's. `screencapture -l` takes a window alone: its glass then has nothing behind it, and paints a grey patch.
+COMPOSITE_SOURCE = """
+import AppKit
+import ScreenCaptureKit
+
+@main struct Composite {
+    static func main() async throws {
+        guard CGPreflightScreenCaptureAccess(), let id = CGWindowID(CommandLine.arguments[1]) else { exit(1) }
+        _ = await MainActor.run { NSApplication.shared }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: { $0.windowID == id }), let app = window.owningApplication,
+              let display = content.displays.first(where: { $0.frame.contains(window.frame) }) else { exit(1) }
+        let own = content.windows.filter { $0.owningApplication?.processID == app.processID }
+        let shot = SCStreamConfiguration()
+        shot.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        shot.width = Int(window.frame.width * 2)
+        shot.height = Int(window.frame.height * 2)
+        shot.showsCursor = false
+        let image: CGImage = try await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(display: display, including: own), configuration: shot)
+        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+    }
+}
+"""
+
+
+def composite_tool(folder: Path) -> list:
+    """The command that runs COMPOSITE_SOURCE, compiled once. Empty without a Swift compiler: then no picture, not a false one."""
+    tool = folder / f"composite-{hashlib.sha1(COMPOSITE_SOURCE.encode()).hexdigest()[:8]}"
+    if not tool.exists():
+        source = tool.with_suffix(".swift")
+        source.write_text(COMPOSITE_SOURCE, encoding="utf-8")
+        try:
+            subprocess.run(["swiftc", "-parse-as-library", str(source), "-o", str(tool)], check=True, capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return []
+    return [str(tool)]
+
+
+def window_shots(out: Path, stop: threading.Event, tool: "list | None" = None):
     """The windowShot op: macOS's own picture of the window (the toolbar's glass, the traffic lights), which the app's
     cacheDisplay can't draw. The app writes <name>.capture with its window number; this writes <name>.png and removes
-    the request. Without Screen Recording permission screencapture fails and the step reports captured: false."""
+    the request. "tool": what takes the picture, instead of screencapture. Without Screen Recording permission, or with the
+    screen locked, no picture comes and the step reports captured: false."""
+    tool = ["screencapture", "-x", "-o", "-l"] if tool is None else tool
     while not stop.is_set():
         for req in out.glob("*.capture"):
             try:
                 wid = req.read_text(encoding="utf-8").strip()
                 png = req.with_suffix(".png")
-                subprocess.run(["screencapture", "-x", "-o", "-l", wid, str(png)], timeout=10,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if tool:
+                    subprocess.run([*tool, wid, str(png)], timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.TimeoutExpired):
                 pass
             req.unlink(missing_ok=True)
@@ -5885,7 +5935,8 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     env.pop("PYTHONPATH", None)
     start = time.time()
     stop = threading.Event()
-    shooter = threading.Thread(target=window_shots, args=(out, stop), daemon=True)
+    tool = composite_tool(home) if name == "glass" else None
+    shooter = threading.Thread(target=window_shots, args=(out, stop, tool), daemon=True)
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.

@@ -11,9 +11,8 @@ final class ActionRunner {
     func load(_ actions: [CustomAction]) {
         self.actions = actions
         Keymap.shared.actionBindings = actions.compactMap { a in
-            guard let key = a.key else { return nil }
-            let chords = key.split(separator: " ").compactMap { KeyChord(String($0)) }
-            return chords.isEmpty ? nil : KeyBinding(chords: chords, command: "action:" + a.name, args: a.name)
+            guard let chords = a.keyPresses else { return nil }
+            return KeyBinding(chords: chords, command: "action:" + a.name, args: a.name)
         }
     }
 
@@ -89,7 +88,7 @@ final class ActionRunner {
         var env = ProcessInfo.processInfo.environment
         // ~/.zshenv's PYTHONPATH shadows packages in Nic's scripts.
         env.removeValue(forKey: "PYTHONPATH")
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = ActionCheck.searchPath
         p.environment = env
         let pipe = Pipe()
         p.standardOutput = pipe

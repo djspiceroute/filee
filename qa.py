@@ -731,6 +731,9 @@ def a11y_suite(fx: dict) -> list:
         {"op": "selectPattern", "text": "*.png"},
         *both("14-pattern", "Select by Pattern", target="sheet"),
         {"op": "selectPattern", "cancel": True},
+        {"op": "actionOpen"},
+        *both("17-action-sheet", "the custom action sheet", target="sheet"),
+        {"op": "actionCancel"},
         {"op": "clash", "source": A + "/alpha.txt", "target": A + "/beta.md", "remaining": 2, "label": "a clash sheet"},
         *both("15-clash", "the name-clash sheet", target="sheet"),
         {"op": "clash", "press": "Skip"},
@@ -4063,10 +4066,187 @@ def suites(fx: dict) -> dict:
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
         "shortcuts": shortcuts_suite(fx),
+        "customactions": customactions_suite(fx),
+        "customactions-readonly": customactions_readonly_suite(fx),
         "details": details_suite(fx),
         "newfiles": newfiles_suite(fx),
         "hide": hide_suite(fx),
     }
+
+
+def customactions_suite(fx: dict) -> list:
+    """Custom actions editor (item 41, issue #95): Settings > Files and menus list, ActionSheet live checks and fixes,
+    key recording, comments/unknown members kept, disk conflicts, invalid files, ⌘⌫ safety, and Light/Dark shots."""
+    A = fx["A"]
+    if not A:
+        return []
+    comment = "// keep this actions comment"
+    seeded = (
+        f"{comment}\n[\n"
+        '  {\n'
+        '    "name": "Mark done",\n'
+        '    "command": ["/usr/bin/touch", "{path}.done"],\n'
+        '    "extensions": ["txt", "md"],\n'
+        '    "key": "ctrl+cmd+m",\n'
+        '    "extraMeta": "keep me"\n'
+        '  },\n'
+        '  {\n'
+        '    "name": "Back up",\n'
+        '    "command": ["/bin/cp", "{path}", "{path}.bak"],\n'
+        '    "extensions": ["png", "jpg"]\n'
+        '  }\n'
+        ']\n'
+    )
+    bad_json = '[\n  {\n    "name": "Broken"\n  }\n]\n'
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "actionRead", "write": seeded},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "names": ["Mark done", "Back up"], "label": "list light shot", "screenshot": "customactions-list-light"},
+        {"op": "theme", "theme": "dark", "quiet": True},
+        {"op": "actionRead", "label": "list dark shot", "screenshot": "customactions-list-dark"},
+        {"op": "theme", "theme": "light", "quiet": True},
+        # 1. Create a new action using controls only, save, run from right-click menu and by its key.
+        {"op": "actionOpen", "label": "open new action sheet"},
+        {"op": "actionSet", "field": "name", "value": "Stamp"},
+        {"op": "actionSet", "field": "command", "value": "/usr/bin/touch "},
+        {"op": "actionSet", "field": "insert", "value": "{path}"},
+        {"op": "actionSet", "field": "command", "value": "/usr/bin/touch {path}.stamp"},
+        {"op": "actionSet", "field": "appliesTo", "value": "types"},
+        {"op": "actionSet", "field": "types", "value": "txt, .MD"},
+        {"op": "actionKey", "start": True, "keys": "ctrl+cmd+y", "key": "ctrl+cmd+y", "recording": False},
+        {"op": "actionRead", "label": "sheet light shot", "saveEnabled": True, "previewContains": "/usr/bin/touch",
+         "screenshot": "customactions-sheet-light", "target": "sheet"},
+        {"op": "theme", "theme": "dark", "quiet": True},
+        {"op": "actionRead", "label": "sheet dark shot", "screenshot": "customactions-sheet-dark", "target": "sheet"},
+        {"op": "actionRead", "label": "sheet minimum size dark", "size": [520, 420],
+         "screenshot": "customactions-sheet-min-dark", "target": "sheet"},
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "actionRead", "label": "sheet minimum size light", "size": [520, 420],
+         "screenshot": "customactions-sheet-min-light", "target": "sheet"},
+        {"op": "actionSave", "label": "save new action"},
+        {"op": "actionRead", "names": ["Mark done", "Back up", "Stamp"], "label": "a new action is in the list, comments and unknown fields kept", "statusContains": "Added “Stamp”",
+         "textContains": [comment, '"extraMeta": "keep me"', '"ctrl+cmd+y"']},
+        # Types decide where it shows; Custom Actions… appears when at least 1 fits.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "contextPick", "pane": 0, "has": ["Stamp", "Custom Actions…"], "pick": "Stamp",
+         "label": "run Stamp from right-click menu"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "Stamp ran from menu", "exists": A + "/alpha.txt.stamp"},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "expect", "label": "Stamp hidden for png", "menuContains": ["Back up", "Custom Actions…"],
+         "menuExcludes": ["Stamp"]},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "key", "keys": "ctrl+cmd+y"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "Stamp ran from its key", "exists": A + "/beta.md.stamp"},
+        # 2. Rename and change command keep hand-written comment and unknown member.
+        {"op": "actionOpen", "name": "Mark done"},
+        {"op": "actionSet", "field": "name", "value": "Mark finished"},
+        {"op": "actionSet", "field": "command", "value": "/usr/bin/touch {path}.fin"},
+        {"op": "actionSave"},
+        {"op": "actionRead", "textContains": [comment, '"extraMeta": "keep me"', '"Mark finished"', '{path}.fin'],
+         "label": "an edit changes only its own fields", "textLacks": ['"Mark done"']},
+        # 3. Live checks and fixes: double name, open quote, missing program, bare program fix, pipe fix, reserved key, command clash.
+        {"op": "actionOpen"},
+        {"op": "actionSet", "field": "name", "value": "Back up"},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "Another action has this name", "label": "a name already taken blocks Save"},
+        {"op": "actionSet", "field": "name", "value": "Check test"},
+        {"op": "actionSet", "field": "command", "value": '/bin/echo "oops'},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "quote", "label": "an open quote blocks Save"},
+        {"op": "actionSet", "field": "command", "value": "/no/such/program {path}"},
+        {"op": "actionRead", "saveEnabled": True, "findingWarning": "not found", "label": "a missing program is a warning"},
+        {"op": "actionSet", "field": "command", "value": "echo {path}"},
+        {"op": "actionRead", "saveEnabled": False, "findingFix": "Use /bin/echo", "label": "a bare program offers its full path"},
+        {"op": "actionFix", "title": "Use /bin/echo", "label": "fix bare program"},
+        {"op": "actionRead", "saveEnabled": True},
+        {"op": "actionSet", "field": "command", "value": "/bin/echo {path} | /usr/bin/wc"},
+        {"op": "actionRead", "findingWarning": "only works through the shell", "findingFix": "Turn Shell on", "label": "a pipe offers the shell"},
+        {"op": "actionFix", "title": "Turn Shell on", "label": "fix shell warning"},
+        {"op": "actionSet", "field": "shell", "value": True},
+        {"op": "actionKey", "start": True, "keys": "cmd+d"},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "Edit > Copy", "label": "⌘D is refused"},
+        {"op": "actionKey", "start": True, "keys": "cmd+r"},
+        {"op": "actionRead", "saveEnabled": True, "findingWarning": "runs instead", "label": "a command's key is a warning"},
+        # ⌘⌫ inside the sheet leaves the selected file behind alone.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},
+        {"op": "expect", "label": "⌘⌫ in sheet keeps alpha.txt", "exists": A + "/alpha.txt"},
+        # Edit Action… in Keyboard Shortcuts, and the command: both lead here.
+        {"op": "actionCancel"},
+        {"op": "actionOpen", "name": "Mark finished", "via": "shortcuts", "label": "Edit Action… from Keyboard Shortcuts"},
+        {"op": "actionRead", "open": True, "saveEnabled": True},
+        {"op": "actionCancel"},
+        {"op": "command", "id": "customActions"},
+        {"op": "actionRead", "open": False, "addEnabled": True},
+        {"op": "actionOpen"},
+        # 4. File changed on disk while the sheet is open.
+        {"op": "actionCancel"},
+        {"op": "actionOpen", "name": "Back up"},
+        {"op": "actionSet", "field": "name", "value": "Back up 2"},
+        # Closing Settings drops its window: an action half made keeps it open.
+        {"op": "actionKey", "close": True, "settingsOpen": True, "label": "Settings can't close over an unfinished action"},
+        {"op": "actionKey", "keys": "cmd+w", "settingsOpen": True, "label": "nor by ⌘W"},
+        {"op": "actionRead", "open": True, "saveEnabled": True, "previewContains": "/bin/cp", "label": "the unfinished action is still there"},
+        {"op": "actionRead", "write": seeded.replace('"Back up"', '"Back up disk"')},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "changed in actions.json", "label": "a change on disk meanwhile is not written over"},
+        {"op": "actionCancel"},
+        # A new action whose name came into the file meanwhile: 2 with 1 name would run the wrong one.
+        {"op": "actionRead", "write": seeded},
+        {"op": "actionOpen"},
+        {"op": "actionSet", "field": "name", "value": "Late"},
+        {"op": "actionSet", "field": "command", "value": "/bin/echo {path}"},
+        {"op": "actionRead", "write": seeded.replace('"Back up"', '"Late"')},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "has this name now", "label": "a name added on disk meanwhile is refused"},
+        # Cancel right after Save: nothing is saved behind it.
+        {"op": "actionSet", "field": "name", "value": "Too late"},
+        {"op": "actionCancel", "saveFirst": True},
+        {"op": "actionRead", "names": ["Mark done", "Late"], "textLacks": ["Too late"], "label": "Cancel right after Save saves nothing"},
+        # ⌘⌫ in Settings (no sheet) also leaves the selected file behind alone.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},
+        {"op": "expect", "label": "⌘⌫ in Settings keeps alpha.txt", "exists": A + "/alpha.txt"},
+        # 5. Remove and Undo.
+        {"op": "actionRead", "write": seeded},
+        {"op": "actionRemove", "name": "Back up", "statusContains": "Removed “Back up”", "canUndo": True},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True},
+        # Closed and opened again soon: the same window (the app keeps it 60 s). Later: a new one. Undo is there in both.
+        {"op": "settingsReopen", "keepFor": 30, "after": 0.3, "dropped": False, "label": "Settings opened again soon is the same window"},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True, "label": "Undo is still there in the same window"},
+        {"op": "actionKey", "close": True, "settingsOpen": False},
+        {"op": "wait", "ms": 300},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True, "label": "Undo is still there after Settings closed and opened"},
+        {"op": "actionUndo", "label": "Undo restores Back up"},
+        {"op": "actionRead", "names": ["Mark done", "Back up"], "canUndo": False},
+        # 6. File with a mistake stays byte for byte the same; + and Edit… disabled.
+        {"op": "actionRead", "write": bad_json, "count": 0, "addEnabled": False, "editEnabled": False,
+         "statusContains": "has no command", "textEquals": bad_json, "label": "a file with a mistake shows it and stays as it is"},
+        # ⌘W closes Settings, not a tab of the window behind it.
+        {"op": "actionKey", "keys": "cmd+w", "handled": True, "settingsOpen": False, "label": "⌘W closes Settings"},
+        {"op": "actionRead", "write": seeded},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "count": 2, "label": "opened again, the list is as the file is now"},
+    ]
+
+
+def customactions_readonly_suite(fx: dict) -> list:
+    """Custom actions editor under FILEE_READONLY=1: refuses Save and Remove without changing actions.json."""
+    A = fx["A"]
+    if not A:
+        return []
+    seeded = '[\n  { "name": "Mark done", "command": ["/usr/bin/touch", "{path}.done"] }\n]\n'
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "actionRead", "write": seeded},
+        {"op": "actionOpen", "name": "Mark done"},
+        {"op": "actionSet", "field": "name", "value": "Renamed"},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "Read-only", "label": "read-only refuses Save"},
+        {"op": "actionCancel"},
+        {"op": "actionRemove", "name": "Mark done", "expectOk": True, "statusContains": "Read-only", "label": "read-only refuses Remove"},
+        {"op": "actionRead", "textEquals": seeded, "label": "read-only leaves the file as it is"},
+    ]
 
 
 def shortcuts_suite(fx: dict) -> list:
@@ -6168,7 +6348,8 @@ def window_shots(out: Path, stop: threading.Event, tool: "list | None" = None):
 # Extra environment for a suite. macos27-fallback: Filee acts as on macOS 27.4, a release the square-corner override
 # isn't tested on (QA only: MacOSCompat.current reads FILEE_QA_MACOS only under FILEE_QA).
 # glass: its window is on screen in every space, for the pictures.
-SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "glass": {"FILEE_QA_EVERY_SPACE": "1"}}
+SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "customactions-readonly": {"FILEE_READONLY": "1"},
+             "glass": {"FILEE_QA_EVERY_SPACE": "1"}}
 
 
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:

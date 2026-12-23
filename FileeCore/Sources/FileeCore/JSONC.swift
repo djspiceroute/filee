@@ -33,7 +33,11 @@ public enum JSONC {
             }
             if c == "/", i + 1 < chars.count, chars[i + 1] == "*" {
                 i += 2
-                while i + 1 < chars.count, !(chars[i] == "*" && chars[i + 1] == "/") { i += 1 }
+                while i + 1 < chars.count, !(chars[i] == "*" && chars[i + 1] == "/") {
+                    // Keep line breaks so JSONSerialization reports the right line number.
+                    if chars[i] == "\n" { out.append("\n") }
+                    i += 1
+                }
                 i += 2
                 continue
             }

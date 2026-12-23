@@ -2640,6 +2640,63 @@ final class QAHarness {
             if SettingsWindowController.created { SettingsWindowController.shared.close() }
             later { round(0) }
 
+        case "settingsTimes":
+            // How long Settings takes, from the click to the drawn window (ms), "rounds" times: opening it as ⌘, does ("make" the
+            // window, "show" it with its page, "draw"), a click on each section, then on each again. "underMs": the most any
+            // of them may take after the first round (the first also loads macOS's own parts). Each click has its own turn of the run loop.
+            let rounds = step["rounds"] as? Int ?? 3
+            let sections = SettingsCatalog.sections.map(\.id)
+            var log: [[String: Any]] = []
+            var slowest = 0.0
+            func ms(_ work: () -> Void) -> Double {
+                let start = CACurrentMediaTime()
+                work()
+                return ((CACurrentMediaTime() - start) * 10_000).rounded() / 10
+            }
+            func draw() {
+                SettingsWindowController.shared.window?.contentView?.layoutSubtreeIfNeeded()
+                SettingsWindowController.shared.window?.displayIfNeeded()
+                CATransaction.flush()
+            }
+            func later(_ then: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: then) }
+            func round(_ n: Int) {
+                guard n < rounds else {
+                    let most = step["underMs"] as? Double ?? .infinity
+                    record(step, ok: slowest <= most, ["rounds": log, "slowestMs": slowest])
+                    done()
+                    return
+                }
+                let make = ms { _ = SettingsWindowController.shared }
+                let show = ms { SettingsWindowController.shared.show() }
+                let drawn = ms(draw)
+                let start = SettingsWindowController.shared.currentPane
+                var times: [Double] = [make + show + drawn]
+                var clicks: [String] = []
+                // Every other section, back to the first one, then all of them again.
+                let order = sections.filter { $0 != start } + [start]
+                let visits = order.map { ($0, "first") } + order.map { ($0, "again") }
+                func visit(_ i: Int) {
+                    guard i < visits.count else {
+                        let refresh = ms { SettingsWindowController.shared.refresh() }
+                        log.append(["open": times[0], "make": make, "show": show, "draw": drawn, "refreshAll": refresh, "clicks": clicks])
+                        if n > 0 { slowest = max(slowest, times.max() ?? 0) }
+                        SettingsWindowController.shared.close()
+                        later { round(n + 1) }
+                        return
+                    }
+                    let t = ms {
+                        _ = SettingsWindowController.shared.qaClickRow(visits[i].0)
+                        draw()
+                    }
+                    times.append(t)
+                    clicks.append("\(visits[i].0) \(i == order.count - 1 ? "again" : visits[i].1) \(t)")
+                    later { visit(i + 1) }
+                }
+                later { visit(0) }
+            }
+            if SettingsWindowController.created { SettingsWindowController.shared.close() }
+            later { round(0) }
+
         case "settingsReopen":
             // Settings closed as its red button does, then opened as ⌘, does: a new window, on the section it was left on, at the
             // size it was left at. "field" and "typed": words typed in a field and not yet sent are kept by the close.

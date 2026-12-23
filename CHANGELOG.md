@@ -6,6 +6,13 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-24
+
+- **Smoother panel slides in large folders**: with 10,000 files in both
+  panes, the sidebar and the preview slide in 9 to 16 steps, not 4 to 6.
+  Dragging the line between the panes gains the same: the columns fit
+  again without going through every file.
+
 ## 2026-12-23
 
 - **No more freezes**: Undo and Redo of a move between 2 disks, New Folder

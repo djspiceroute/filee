@@ -7,7 +7,7 @@ import FileeCore
 /// for typing. 1 view that draws its own text: no subviews, no disk access, a new layout only when the path or the
 /// width changes.
 final class PathCrumbs: NSView {
-    struct Crumb {
+    struct Crumb: Equatable {
         let title: String
         /// Nil for "…": the folders that don't fit.
         let path: String?
@@ -50,12 +50,25 @@ final class PathCrumbs: NSView {
 
     init() {
         super.init(frame: .zero)
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layerContentsPlacement = .topLeft
         // Views don't clip since macOS 14: a current folder wider than the room drew over the pane's count.
         clipsToBounds = true
         registerForDraggedTypes([.fileURL])
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
         setAccessibilityLabel("Path")
+    }
+
+    // What shows starts at the left edge, whatever the width: only `arrange()` or a new height draws it again.
+    override func setFrameSize(_ size: NSSize) {
+        if size.height != frame.height { needsDisplay = true }
+        super.setFrameSize(size)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -141,6 +154,7 @@ final class PathCrumbs: NSView {
     /// Folds the folders after the root into "…", from the top down, until the rest fits.
     private func arrange() {
         let t = Profile.now
+        let before = shown, trail = trailFits, forced = arrangedWidth < 0
         arrangedWidth = bounds.width
         let widths = all.enumerated().map { width($0.element, current: $0.offset == all.count - 1) }
         let ellipsis = Crumb(title: "…", path: nil)
@@ -174,8 +188,11 @@ final class PathCrumbs: NSView {
             x += w + separatorWidth
         }
         trailFits = shown.last?.path != nil && x <= bounds.width + 0.5
-        window?.invalidateCursorRects(for: self)
-        needsDisplay = true
+        // Another width that shows the same path at the same place draws nothing again.
+        if forced || shown != before || trailFits != trail {
+            window?.invalidateCursorRects(for: self)
+            needsDisplay = true
+        }
         Profile.mark("path crumbs", t)
     }
 

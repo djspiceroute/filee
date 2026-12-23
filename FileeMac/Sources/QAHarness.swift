@@ -872,6 +872,8 @@ final class QAHarness {
             if let want = step["states"] as? [String] { ok = ok && states == want }
             if let n = step["rows"] as? Int { ok = ok && rows.count == n }
             ok = ok && prefixes(step["titles"] as? [String], rows.map { $0.title })
+            // "anyTitle": 1 of the rows has it, wherever it is (failed rows from before stay above).
+            if let t = step["anyTitle"] as? String { ok = ok && rows.contains { $0.title.contains(t) } }
             ok = ok && prefixes(step["details"] as? [String], rows.map { $0.detail })
             if let want = step["actions"] as? [String] { ok = ok && want == rows.map { $0.action ?? "" } }
             // "looks": "failed", "empty" or "filled" per row (TransferPanel.qaLooks).

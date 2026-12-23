@@ -14,7 +14,60 @@ this file is the human-readable summary of it.
 - **A copy flows across**: while files go from one pane to the other, the
   line between them fills from top to bottom in the accent colour. Its row
   in the Transfers panel stays, for Pause, Cancel and Undo.
-
+- **Text size sliders change the text as you drag**: File list > Text size
+  and Sidebar > Text size show every size before you let go, about 5 times
+  faster than before with 10,000 files. After a zoom, Settings shows the size
+  you see, and the slider ends the zoom. The list keeps your place: the
+  selected file, or the first one on screen, stays where it is (⌘+ and ⌘-
+  too).
+- **Large text leaves names their room**: above 14 pt, Kind hides first, then
+  the date, then the size, always whole columns. File icons and column titles
+  grow with the text. In a large sidebar, free space gives way to the disk's
+  name.
+- **Long names under thumbnails** show "…" in the middle and keep their whole
+  extension. Before, the letters that didn't fit were dropped without a sign.
+- **Nothing lost** (bug hunt, 1 to 6): a typing mistake in `settings.json` no
+  longer lets the next change in Settings wipe your settings. An Undo that
+  can't finish stays the next step instead of being thrown away. New Folder
+  with Selection can always be undone. Move and Replace to another disk removes
+  the original last. A rename never replaces a broken link, nor `FOO.txt` with
+  `foo.txt` on a case-sensitive disk. Undo of a batch rename that passes names
+  on (1 to 2, 2 to 3) works.
+- **Small things that went wrong** (bug hunt, 7 to 22): Replace on a disk
+  without a Trash says that it deletes, then works; Stop inside a merge leaves
+  that folder for Retry. Closing another tab keeps your selection. **Open in
+  Other Pane** brings a hidden second pane on screen. A name typed in columns or
+  thumbnails is kept when you click elsewhere. ⌘↑ and ⇧⌘⌫ stay with the text
+  while you type a path. The interface font you pick is used. Invisible files
+  follow Settings at once. Tabs whose folder is gone stay, with the reason. A
+  workspace keeps the sort of tabs not shown yet. **Points to** in Get Info
+  opens relative links. **Select by Pattern** takes the pattern on screen.
+  Cloud, compare and Git marks return after Esc in a rename. Columns keep the
+  open folder marked. The Go menu names your terminal. Files from several
+  folders open in 1 tab each, in order.
+- **Nothing lost, part 2** (bug hunt, 34, 35, 37, 39): a file that an app saves
+  into a folder while Filee moves it to another disk is never deleted: the
+  original stays, and the row says why. After a crash, a half-copied file is
+  never taken for the whole one because the original's disk is away: Filee
+  asks for that disk. An item that was copied but whose original can't be
+  removed isn't offered for Retry, which made a second copy. A damaged zip no
+  longer makes Filee quit.
+- **More small things that went wrong** (bug hunt, 23 to 44): a click on a tab
+  in the other pane gives it the keyboard, so ⌘⌫ never acts on the files you
+  left. **Move Here** keeps skipped files in the Drop Stack. A drop on a search
+  tab's name is refused. Folders opened in place follow invisible files. Invert
+  Selection with everything selected works in columns, and a deleted folder's
+  column gives the keyboard back. A custom action's name is only text in the
+  terminal. **Calculate Folder Sizes** stops when you leave the folder or choose
+  it again. Details of the last file don't return once nothing is selected.
+  Thumbnails appear in both panes. Speed and time left leave out waits and
+  pauses. A cancelled video job doesn't say it did everything. Back finds a
+  search in a folder with a line break in its name. Settings on screen follows
+  `settings.json`, and a workspace's **Holds** isn't a field.
+- **Glass strength changes what you see**: the 5 steps are further apart, so
+  each one shows. Before, one step could change the sidebar's colour by 2 of
+  255. The step's name (Standard, More see-through) is beside the setting,
+  live, and Standard looks as it did.
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal
@@ -24,9 +77,21 @@ this file is the human-readable summary of it.
 - **Scrolling gives its memory back**: rows that scroll out of a list or the
   sidebar are used again. Each one stayed in memory before, about 7 MB for
   every 600 rows.
+- **Location colours: 1 colour picker, not 2**: picking a colour from the
+  small grid in Settings > Look no longer opens the round colour window too.
+  **Show Colors…** in the grid still opens it.
 
 ## 2026-12-22
 
+- **Custom actions editor**: Settings > Files and menus > Your own actions now
+  lists every action from `actions.json` with a sheet to add or edit one
+  (name, command, file types, run mode, shell, refresh and key). It checks the
+  command, placeholders, file types and key live as you type, offers one-click
+  fixes for bare program names, `.app` bundles and shell operators, and shows a
+  preview of what will run. Edits keep hand-written comments and unknown fields,
+  never overwrite a file with a mistake, and support Undo. **Filee > Custom
+  Actions…** and the right-click menu open it, and Keyboard Shortcuts adds
+  **Edit Action…** for action keys.
 - **Open zips like folders**: browse a zip in a read-only tab, preview its
   files and copy or drag them out. Extract All keeps the usual extraction
   and Undo. Paths show the zip's name, and Up returns to its real folder.

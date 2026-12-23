@@ -139,6 +139,12 @@ final class SidebarPanel: FlippedView {
         return a
     }
 
+    /// QA: the veil as set, as its layer has it and as the screen is drawn from, 0 to 1, and how far the solid cover is over it.
+    var qaDrawn: [String: Double] {
+        ["set": qaVeil, "layer": Double(veil.layer?.backgroundColor?.alpha ?? -1),
+         "shown": Double(veil.layer?.presentation()?.backgroundColor?.alpha ?? -1), "cover": Double(cover.layer?.presentation()?.opacity ?? -1)]
+    }
+
     /// QA: solid because another app is in front.
     var qaCovered: Bool { isGlass && cover.alphaValue == 1 }
 
@@ -147,7 +153,10 @@ final class SidebarPanel: FlippedView {
     @objc func refresh() {
         let want = Self.wantsGlass && !solid
         if want { veil.color = Theme.sidebarVeil(Theme.settings.glassStrength) }
-        guard want != isGlass else { return }
+        guard want != isGlass else {
+            if want { rowsFollow() }
+            return
+        }
         if want {
             let g = NSGlassEffectView(frame: bounds)
             g.style = .regular
@@ -170,8 +179,14 @@ final class SidebarPanel: FlippedView {
         // Anything opaque in the sidebar would hide the glass.
         content.drawsBackground = !isGlass
         outline?.backgroundColor = isGlass ? .clear : Theme.surface
+        rowsFollow()
         needsLayout = true
         onChange?()
+    }
+
+    /// The rows' tints depend on the glass and its strength.
+    private func rowsFollow() {
+        outline?.enumerateAvailableRowViews { row, _ in (row as? SidebarRowView)?.glassChanged() }
     }
 
     override func layout() {

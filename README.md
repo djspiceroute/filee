@@ -108,7 +108,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 ### Custom actions
 
-Run any program or script on the selection from a key, the palette or the right-click menu:
+Run any program or script on the selection from a key, the palette or the right-click menu. Edit them in **Settings > Files and menus > Your own actions** (or **Filee > Custom Actions…**), with live checks and a preview, or edit `~/.filee/actions.json` by hand:
 
 ```json
 {
@@ -225,7 +225,7 @@ Settings (⌘,) has 8 sections, and its search field finds each setting by name.
 | -                  | -                                                                         |
 | `settings.json`    | Fonts, favourites, jumps, columns, views, sorts, colours, icons, corners  |
 | `keybindings.json` | Your keys, in the VS Code format, on top of the defaults                  |
-| `actions.json`     | Custom actions                                                            |
+| `actions.json`     | Custom actions (also edited in Settings > Files and menus)                |
 | `state.json`       | Windows, tabs, views and sorts per folder, workspaces, the drop stack     |
 
 ## Agent interface

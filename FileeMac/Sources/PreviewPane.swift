@@ -73,6 +73,11 @@ final class PreviewPane: FlippedView {
     var qaPreviewPath: String? { preview?.isHidden == false ? (preview?.previewItem as? NSURL)?.path : nil }
 
     var qaDetails: PreviewDetailsView { details }
+    /// QA: a file chosen and let go before its details are read. They arrive later: nothing may show them.
+    func qaSelectThenNothing(_ item: FileItem) {
+        render([item])
+        render([])
+    }
     var qaOff: Bool { offItem != nil && !showButton.isHidden && !placeholder.isHidden && bounds.contains(showButton.frame) }
     func qaClickShow() { showButton.performClick(nil) }
 
@@ -112,6 +117,7 @@ final class PreviewPane: FlippedView {
         if shown && isHidden { placeholder.isHidden = true }
         isHidden = !shown
         if !shown {
+            ask += 1
             details.finishComment()
             pendingEdit = nil
             debounce?.cancel()
@@ -138,6 +144,8 @@ final class PreviewPane: FlippedView {
 
     private func render(_ items: [FileItem]) {
         guard !isHidden else { return }
+        // What is still being read for the last file is out of date from here on, whatever shows next.
+        ask += 1
         guard let item = items.first else {
             noPreview("Select a file to preview it", for: nil)
             details.show(nil)
@@ -164,7 +172,6 @@ final class PreviewPane: FlippedView {
         if details.path != item.path || details.selected != count {
             details.show(PreviewDetails(name: item.name.singleLine), selected: count)
         }
-        ask += 1
         let n = ask
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let read = PreviewDetails.read(item, content: content)

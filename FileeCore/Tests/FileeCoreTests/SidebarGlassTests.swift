@@ -7,7 +7,9 @@ final class SidebarGlassTests: XCTestCase {
             let veils = SidebarGlass.notches.map { SidebarGlass.veil($0, dark: dark) }
             XCTAssertEqual(veils, veils.sorted())
             XCTAssertEqual(Set(veils).count, 5)
-            XCTAssertTrue(veils.allSatisfy { $0 > 0.5 && $0 < 1 })
+            XCTAssertTrue(veils.allSatisfy { $0 >= 0.5 && $0 < 1 })
+            // A smaller step can't be seen, even over the backdrop that shows it most.
+            for (a, b) in zip(veils, veils.dropFirst()) { XCTAssertGreaterThanOrEqual(b - a, 0.06 - 1e-9) }
         }
     }
 

@@ -106,7 +106,10 @@ final class ColumnTableView: NSTableView, NSSpringLoadingDestination {
 final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewDelegate {
     final class Column {
         let folder: String
-        var items: [FileItem]
+        var items: [FileItem] { didSet { longest = nil } }
+        /// The 120 longest names, for the column's width: found once, whatever the text size.
+        var longest: [FileItem]?
+        let place = ListPlace()
         let scroll = NSScrollView()
         let table = ColumnTableView()
         var watchID: UUID?
@@ -169,8 +172,12 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             makeColumn(folder: model.path, items: model.visible).provisional = model.loading != .no
             focused = 0
         } else {
+            // The reload forgets the selection: with the keyboard in a deeper column nothing else puts it back, and the
+            // folder that column shows would lose its highlight here.
+            let open = columns.count > 1 ? columns[1].folder : nil
             columns[0].items = model.visible
             columns[0].table.reloadData()
+            if focused != 0, let open { reselect(columns[0], [open]) }
             // As wide as the names that have arrived, while a slow folder lists and when it's done.
             if columns[0].provisional || placeholders > 0 { columns[0].width = measure(columns[0]) }
             columns[0].provisional = placeholders > 0
@@ -269,6 +276,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     /// QA: each column's folder and its names in order.
     var qaColumns: [[String: Any]] { columns.map { ["folder": $0.folder, "names": $0.items.map(\.name)] } }
 
+    /// QA: the selected names of each column.
+    var qaSelected: [[String]] {
+        columns.map { c in c.table.selectedRowIndexes.filter { $0 < c.items.count }.map { c.items[$0].name } }
+    }
+
     /// QA: each column's table, for the row under the pointer.
     var qaTables: [ColumnTableView] { columns.map(\.table) }
 
@@ -282,15 +294,16 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     private func measure(_ c: Column) -> CGFloat {
         let bold = Theme.listFont(bold: true), regular = Theme.listFont()
-        let longest = c.items.sorted { $0.name.count > $1.name.count }.prefix(120)
+        let longest = c.longest ?? c.items.map { ($0, $0.name.count) }.sorted { $0.1 > $1.1 }.prefix(120).map(\.0)
+        c.longest = longest
         var w: CGFloat = placeholders > 0 && columns.first.map { $0 === c } ?? true ? 240 : 140
         let owner = CompareMarks.owner(of: delegate), cloud = CloudStatusCache.shared.showsBadges(in: c.folder) ? 1 : 0
         for it in longest {
             let badges = cloud + (CompareMarks.hasBadge(it.path, owner: owner) ? 1 : 0) + (GitCenter.shared.mark(for: it) == nil ? 0 : 1)
             w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + NameCellView.badgeRoom(badges))
         }
-        let icon = min(18, (Theme.listSize * 1.3).rounded())
-        return min(520, ceil(w + NameCellView.iconX + icon + NameCellView.iconGap + 28))
+        // The widest a column gets grows with larger text, as the list's names do.
+        return min(520 * max(1, Theme.listSize / 14), ceil(w + NameCellView.iconX + Theme.listIcon + NameCellView.iconGap + 28))
     }
 
     private var separators: [ColorView] = []
@@ -319,11 +332,18 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     }
 
     private func truncate(after index: Int) {
+        let hadKeys = columns.indices.contains(focused) && columns[focused].table.window?.firstResponder === columns[focused].table
         while columns.count > index + 1 {
             let c = columns.removeLast()
             FolderWatch.shared.unsubscribe(c.watchID)
             c.scroll.removeFromSuperview()
         }
+        // The column with the keys closed (its folder was deleted or renamed): the last one left has them now.
+        guard focused >= columns.count, let last = columns.last else { return }
+        focused = columns.count - 1
+        if hadKeys { last.table.window?.makeFirstResponder(last.table) }
+        refreshSelectionStyle()
+        delegate?.fileViewSelectionChanged()
     }
 
     // MARK: Table
@@ -391,7 +411,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             return c
         }()
         cell.name.stringValue = it.name.singleLine
-        cell.name.font = Theme.listFont(bold: it.isFolder, italic: it.kind == .symlink)
+        cell.name.font = NameCellView.font(for: it)
         cell.icon.image = Icons.icon(for: it)
         let cut = CutState.contains(it.path)
         cell.icon.alphaValue = it.isHidden || cut ? 0.5 : 1
@@ -516,7 +536,14 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     }
 
     func select(paths: [String], scroll doScroll: Bool) {
-        guard let first = paths.first else { return }
+        guard let first = paths.first else {
+            // Nothing: the column with the keys has no selection then (Invert Selection with everything selected).
+            guard columns.indices.contains(focused), !columns[focused].table.selectedRowIndexes.isEmpty else { return }
+            let c = columns[focused]
+            reselect(c, [])
+            tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: c.table))
+            return
+        }
         let folder = (first as NSString).deletingLastPathComponent
         guard let i = columns.firstIndex(where: { $0.folder == folder }) else { return }
         let c = columns[i]
@@ -561,13 +588,27 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         guard rows.count == 1, let row = rows.first, row < c.items.count else { return false }
         guard !ArchiveCache.shared.isInsideResolved(c.items[row].path) else { return false }
         c.table.scrollRowToVisible(row)
+        let spot = renameSpot(row, in: c)
+        renamer.begin(c.items[row], in: c.table, rect: spot.rect, font: spot.font)
+        return true
+    }
+
+    /// Where a row's name is typed, and in which font.
+    private func renameSpot(_ row: Int, in c: Column) -> (rect: NSRect, font: NSFont) {
         var rect = c.table.rect(ofRow: row)
         if let cell = c.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView {
+            cell.layoutSubtreeIfNeeded()
             rect = cell.convert(cell.name.frame, to: c.table).insetBy(dx: -3, dy: -2)
         }
         rect.size.width = max(rect.width, 160)
-        renamer.begin(c.items[row], in: c.table, rect: rect, font: Theme.listFont(bold: c.items[row].isFolder))
-        return true
+        return (rect, Theme.listFont(bold: c.items[row].isFolder))
+    }
+
+    /// The same for the name being typed now. nil when there is none.
+    var renameSpot: (rect: NSRect, font: NSFont)? {
+        guard let path = renamer.path else { return nil }
+        for c in columns { if let row = c.items.firstIndex(where: { $0.path == path }) { return renameSpot(row, in: c) } }
+        return nil
     }
 
     func styleChanged() {
@@ -577,6 +618,30 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             c.table.reloadData()
         }
         layoutColumns()
+        renamer.follow(renameSpot)
+    }
+
+    func sizeChanged(_ layout: () -> Void) {
+        // The columns stay where they are too: the last one in full view, or the first one on screen at the left.
+        let seen = strip.visibleRect, atEnd = columns.last.map { $0.scroll.frame.maxX <= seen.maxX + 1 } ?? true
+        let first = columns.first { $0.scroll.frame.maxX > seen.minX + 1 }
+        for (i, c) in columns.enumerated() {
+            c.place.keep(in: c.table) {
+                if i == 0 { layout() }
+                c.scroll.frame.size.height = scroll.contentSize.height
+                c.table.rowHeight = Theme.rowHeight
+                c.table.enumerateAvailableRowViews { rv, row in
+                    guard rv.numberOfColumns > 0 else { return }
+                    if c.items.indices.contains(row) { (rv.view(atColumn: 0) as? NameCellView)?.resize(for: c.items[row]) }
+                    (rv.view(atColumn: 0) as? PlaceholderCell)?.needsDisplay = true
+                }
+            }
+            c.width = measure(c)
+        }
+        if columns.isEmpty { layout() }
+        layoutColumns()
+        if !atEnd, let first { strip.scroll(NSPoint(x: first.scroll.frame.minX, y: 0)) }
+        renamer.follow(renameSpot)
     }
 
     func activeChanged(_ active: Bool) {

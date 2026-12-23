@@ -42,15 +42,17 @@ final class TransferJournalTests: XCTestCase {
 
     /// A transfer an earlier process (pid 999999, not running) left at `phase` on item `cursor`.
     func crashed(mode: String = "copy", sources: [String], cursor: Int, phase: JournalState.Phase,
-                 target: String = "", landing: String = "", failed: [Int] = [], volume: String? = "VOL-1") -> InterruptedTransfer {
-        let plan = JournalPlan(mode: mode, sources: sources.map(path), destinationFolder: path("dst"), destinationVolume: volume,
+                 target: String = "", landing: String = "", failed: [Int] = [], volume: String? = "VOL-1",
+                 crossVolume: Bool? = nil) -> InterruptedTransfer {
+        let plan = JournalPlan(mode: mode, sources: sources.map { $0.hasPrefix("/") ? $0 : path($0) }, destinationFolder: path("dst"), destinationVolume: volume,
                                destinationVolumeName: "DJ_SSD", pid: 999_999)
         let w = journal.writer(plan)
         for i in failed {
             w.begin(item: i, target: "", landing: "")
             w.finishItem(failed: true)
         }
-        w.begin(item: cursor, target: target.isEmpty ? "" : path(target), landing: landing.isEmpty ? "" : path(landing))
+        w.begin(item: cursor, target: target.isEmpty ? "" : path(target), landing: landing.isEmpty ? "" : path(landing),
+                crossVolume: crossVolume)
         if phase != .copying { w.phase(phase) }
         w.progress(done: 1_200_000_000, total: 1_900_000_000)
         let found = journal.interrupted { _ in false }
@@ -147,6 +149,69 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(r.title, "Filee quit while moving")
     }
 
+    /// Bug 35: the original's disk is away after the crash. That says nothing about the copy, which stopped part way.
+    func testACutOffMoveIsPartialWhileItsOriginalsDiskIsAway() throws {
+        let gone = "/Volumes/FileeNoSuchDisk/a.txt"
+        touch("dst/a.txt", "half")
+        let r = crashed(mode: "move", sources: [gone], cursor: 0, phase: .copying, target: "dst/a.txt", landing: "dst/a.txt", crossVolume: true)
+        XCTAssertEqual(r.partial, path("dst/a.txt"))
+        XCTAssertTrue(r.sourceProblem?.contains("connect FileeNoSuchDisk") ?? false, r.sourceProblem ?? "nil")
+        XCTAssertTrue(r.summary().contains("connect FileeNoSuchDisk"), r.summary())
+    }
+
+    func testACutOffReplaceIsNeverFinishedWhileItsOriginalsDiskIsAway() throws {
+        touch("dst/a.txt", "old")
+        touch("dst/.filee-replace-1234", "half")
+        let r = crashed(mode: "move", sources: ["/Volumes/FileeNoSuchDisk/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt",
+                        landing: "dst/.filee-replace-1234", crossVolume: true)
+        XCTAssertNil(r.unfinishedReplace)
+        XCTAssertEqual(r.partial, path("dst/.filee-replace-1234"))
+    }
+
+    /// The same, in the record of a Filee that didn't say which kind of move it was.
+    func testAnOlderRecordWithItsDiskAwayIsPartialToo() throws {
+        touch("dst/a.txt", "half")
+        let r = crashed(mode: "move", sources: ["/Volumes/FileeNoSuchDisk/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt", landing: "dst/a.txt")
+        XCTAssertEqual(r.partial, path("dst/a.txt"))
+    }
+
+    /// An older record, and the original's folder is gone too: the item may be the only one left.
+    func testAnOlderRecordThatCantTellKeepsTheItem() throws {
+        for resume in [false, true] {
+            touch("dst/a.txt", "whole")
+            touch("src/b.txt")
+            let r = crashed(mode: "move", sources: ["gone/a.txt", "src/b.txt"], cursor: 0, phase: .copying, target: "dst/a.txt",
+                            landing: "dst/a.txt")
+            XCTAssertNil(r.partial)
+            XCTAssertNil(r.unfinishedReplace)
+            XCTAssertNil(r.sourceProblem)
+            XCTAssertTrue(r.summary().contains("so it's kept"), r.summary())
+            if resume {
+                XCTAssertEqual(try r.prepareResume(trash: trash), [path("src/b.txt")])
+            } else {
+                try r.cleanUp(trash: trash)
+            }
+            XCTAssertEqual(trashed, [])
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "whole")
+        }
+    }
+
+    func testAnOlderReplaceThatCantTellKeepsBothItems() throws {
+        for resume in [false, true] {
+            try? fm.removeItem(atPath: path("dst"))
+            touch("dst/a.txt", "old")
+            touch("dst/.filee-replace-1234", "whole")
+            let r = crashed(mode: "move", sources: ["gone/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt",
+                            landing: "dst/.filee-replace-1234")
+            if resume { XCTAssertEqual(try r.prepareResume(trash: trash), []) } else { try r.cleanUp(trash: trash) }
+            XCTAssertEqual(trashed, [])
+            let texts = try fm.contentsOfDirectory(atPath: path("dst")).map { try String(contentsOfFile: path("dst/" + $0)) }
+            XCTAssertEqual(texts.sorted(), ["old", "whole"])
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "old")
+            XCTAssertFalse(exists("dst/.filee-replace-1234"), "the kept item has a name you can see")
+        }
+    }
+
     func testMoveRemovingItsOriginalKeepsTheCopy() throws {
         touch("dst/a/1.bin")
         touch("dst/a/2.bin")
@@ -183,6 +248,38 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "new")
         XCTAssertEqual(trashed, [path("dst/a.txt")], "the old item goes to the Trash, as chosen")
         XCTAssertFalse(exists("dst/.filee-replace-1234"))
+    }
+
+    func testRecoveryWorksOnADiskWithoutATrash() throws {
+        let none: (String) throws -> String = { throw OperationError.noTrash(($0 as NSString).lastPathComponent) }
+        touch("src/a.txt", "new")
+        touch("dst/a.txt", "old")
+        touch("dst/.filee-replace-1234", "new")
+        let r = crashed(sources: ["src/a.txt"], cursor: 0, phase: .replacing, target: "dst/a.txt", landing: "dst/.filee-replace-1234")
+        XCTAssertThrowsError(try r.prepareResume(trash: none, hasTrash: { _ in true }), "a Trash that refuses isn't no Trash")
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "old")
+        XCTAssertEqual(try r.prepareResume(trash: none, hasTrash: { _ in false }), [])
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "new", "finished as the sheet said: the old one deleted")
+        XCTAssertFalse(exists("dst/.filee-replace-1234"))
+
+        touch("dst/b.txt", "hal")
+        touch("src/b.txt", "half")
+        let half = crashed(sources: ["src/b.txt"], cursor: 0, phase: .copying, target: "dst/b.txt", landing: "dst/b.txt")
+        try half.cleanUp(trash: none)
+        XCTAssertFalse(exists("dst/b.txt"), "Remove Partial Copy works there too")
+    }
+
+    /// A move to another disk removes its original last: after a crash before that, Filee says it's still there.
+    func testResumeOfAMovesReplaceSaysTheOriginalStayed() throws {
+        touch("src/a.txt", "new")
+        touch("dst/a.txt", "old")
+        touch("dst/.filee-replace-1234", "new")
+        let r = crashed(mode: "move", sources: ["src/a.txt"], cursor: 0, phase: .replacing, target: "dst/a.txt", landing: "dst/.filee-replace-1234")
+        XCTAssertTrue(r.summary(base1000: true).contains("The original is still in “src”"), r.summary(base1000: true))
+        XCTAssertEqual(try r.prepareResume(trash: trash), [])
+        XCTAssertEqual(r.originalKept, path("src/a.txt"))
+        XCTAssertEqual(try String(contentsOfFile: path("src/a.txt")), "new", "never removed after a crash")
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "new")
     }
 
     func testSameVolumeMoveReplaceAfterItsRenameIsFinishedOrPutBack() throws {

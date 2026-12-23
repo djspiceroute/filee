@@ -187,7 +187,7 @@ final class MenuBarTransfers: NSObject, NSMenuDelegate {
         case .waiting: return "Waiting for its turn"
         case .running:
             guard let p, p.bytesTotal > 0 else { return percent }
-            return percent + " · " + TransferPanel.detail(p, elapsed: job.startedAt.map { Date().timeIntervalSince($0) } ?? 0)
+            return percent + " · " + TransferPanel.detail(p, elapsed: job.elapsed)
         }
     }
 

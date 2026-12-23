@@ -58,7 +58,7 @@ final class PlaceholderCell: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let h = Placeholder.barHeight, y = ((bounds.height - h) / 2).rounded()
         if isName {
-            let icon = min(18, (Theme.listSize * 1.3).rounded())
+            let icon = Theme.listIcon
             Placeholder.bar(NSRect(x: NameCellView.iconX, y: ((bounds.height - icon) / 2).rounded(), width: icon, height: icon))
             let x = NameCellView.iconX + icon + NameCellView.iconGap + Theme.Space.xs
             Placeholder.bar(NSRect(x: x, y: y, width: Placeholder.width(index, in: bounds.width - x - Theme.Space.s), height: h))

@@ -75,7 +75,7 @@ public enum Renamer {
     static func check(_ input: [RenamePlan.Entry]) -> RenamePlan {
         var entries = input
         var seen: [String: Int] = [:]
-        let renamedAway = Set(entries.map { $0.path.lowercased() })
+        let renamedAway = Dictionary(grouping: entries.map(\.path)) { $0.lowercased() }
         for i in entries.indices {
             let e = entries[i]
             let folder = (e.path as NSString).deletingLastPathComponent
@@ -88,8 +88,9 @@ public enum Renamer {
                 entries[i].problem = "Name too long"
             } else if let j = seen[target.lowercased()] {
                 entries[i].problem = "Same name as \(entries[j].oldName)"
-            } else if e.newName != e.oldName, FileManager.default.fileExists(atPath: target),
-                      !renamedAway.contains(target.lowercased()) {
+            } else if e.newName != e.oldName, FileOps.itemExists(target),
+                      // Not taken when what's there is renamed too. On a case-sensitive disk "FOO" isn't "foo".
+                      !(renamedAway[target.lowercased()] ?? []).contains(where: { FileOps.sameItem($0, target) }) {
                 entries[i].problem = "Exists already"
             }
             seen[target.lowercased()] = i
@@ -118,7 +119,7 @@ public enum Renamer {
             // Put every item back under its old name.
             for (e, t) in temps {
                 let folder = (e.path as NSString).deletingLastPathComponent
-                let current = FileManager.default.fileExists(atPath: t) ? t : (folder as NSString).appendingPathComponent(e.newName)
+                let current = FileOps.itemExists(t) ? t : (folder as NSString).appendingPathComponent(e.newName)
                 _ = try? FileOps.rename(current, to: e.oldName)
             }
             throw error

@@ -181,7 +181,8 @@ public enum SettingsCatalog {
                 Item("quickActions", "Quick Actions", "Shrink a PDF, convert or resize images, make a video smaller; the original stays as it is.",
                      words: "context convert jpeg combine"),
                 Item("deleteImmediately", "Delete Immediately", "Deletes for good, past the Trash, and always asks first[deleteNow].", words: "permanently erase"),
-                Item("actionsFile", "Your own actions", "Scripts and apps you add to the right-click menu, in actions.json.", words: "custom script"),
+                Item("actionsFile", "Your own actions", "Scripts and apps you add to the right-click menu, each with its own key if you like.",
+                     words: "custom script actions.json key shortcut command"),
             ]),
             Group("Opening files", [
                 Item("openZipsInFilee", "Open zips in Filee", "A double-click opens a zip as a read-only folder; off, its default app opens it.", words: "archive extract unzip"),

@@ -300,9 +300,7 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
             readOnly.append(ReadOnlyRow(title: "Jump: \(path.abbreviatingHome)", binding: kb, sourceFile: "settings.json"))
         }
         for action in ActionRunner.shared.actions {
-            guard let key = action.key else { continue }
-            let chords = key.split(separator: " ").compactMap { KeyChord(String($0)) }
-            guard !chords.isEmpty else { continue }
+            guard let chords = action.keyPresses else { continue }
             let kb = KeyBinding(chords: chords, command: "action:" + action.name, args: action.name)
             readOnly.append(ReadOnlyRow(title: action.name, binding: kb, sourceFile: "actions.json"))
         }
@@ -314,7 +312,7 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
             let key = CommandKey(id: entry.id, args: entry.args)
             guard seen.insert(key).inserted else { continue }
             orderedKeys.append(key)
-            catalogTitles[key] = entry.title
+            catalogTitles[key] = entry.shownTitle
         }
 
         // Also include user-written bindings from keybindings.json whose (id, args) isn't in the catalogue.
@@ -894,6 +892,12 @@ final class KeyboardShortcutsWindowController: NSWindowController, NSWindowDeleg
         case .group:
             return
         case .readOnly(let ro):
+            if ro.sourceFile == "actions.json" {
+                menu.addItem(ClosureMenuItem(title: "Edit Action…") {
+                    SettingsWindowController.shared.editAction(named: ro.title)
+                })
+                menu.addItem(.separator())
+            }
             let item = NSMenuItem(title: "Set in \(ro.sourceFile)", action: nil, keyEquivalent: "")
             item.isEnabled = false
             menu.addItem(item)
@@ -1134,7 +1138,7 @@ private final class ShortcutMenuDelegate: NSObject, NSMenuDelegate {
     }
 }
 
-private struct KeyCapDescriptor {
+struct KeyCapDescriptor {
     let title: String
     let muted: Bool
     let isRecording: Bool
@@ -1261,7 +1265,7 @@ private final class ShortcutCommandCell: NSTableCellView {
 }
 
 /// A rounded key-cap button drawn directly so Light/Dark switches and `cacheDisplay` stay exact.
-private final class KeyCapButton: NSButton {
+final class KeyCapButton: NSButton {
     let isRecordingCap: Bool
     private let mutedCap: Bool
     private let clickHandler: () -> Void

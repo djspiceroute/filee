@@ -2051,6 +2051,12 @@ final class QAHarness {
             record(step)
             done()
 
+        case "ticks":
+            DifferenceTicksQA.run(step, window: wc) { ok, extra in
+                self.record(step, ok: ok, extra)
+                done()
+            }
+
         case "spine":
             // The Spine (SPEC 3). First "press": "copy" or "move", a click where the button is drawn. Then the checks, tried
             // until they hold or "ms" (default 0) is over: "offered", "toLeft", "copyTip"/"moveTip" (contains), "canMove",

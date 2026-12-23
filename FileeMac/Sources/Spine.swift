@@ -26,6 +26,7 @@ final class SpineView: NSView {
             oldValue?.removeFromSuperview()
             if let map { addSubview(map, positioned: .below, relativeTo: capsule) }
             needsLayout = true
+            if let handle { window?.invalidateCursorRects(for: handle) }
         }
     }
 
@@ -76,6 +77,9 @@ final class SpineView: NSView {
         showCapsule()
     }
 
+    /// What the buttons' card covers of the map: no tick is clicked, or names itself, under it.
+    var covered: NSRect? { capsule.isHidden ? nil : capsule.frame }
+
     // MARK: Copy and Move
 
     struct Offer {
@@ -107,6 +111,7 @@ final class SpineView: NSView {
             capsule.isHidden = true
         }
         handle?.keepClear = show ? [copyButton, moveButton] : []
+        (map as? DifferenceTicksView)?.coverChanged()
     }
 
     @objc private func clicked(_ b: SpineButton) { onCommand?(b.command) }
@@ -164,7 +169,10 @@ final class SpineView: NSView {
         bar.isHidden = true
     }
 
-    func appearanceChanged() { bar.recolour() }
+    func appearanceChanged() {
+        bar.recolour()
+        map?.needsDisplay = true
+    }
 
     // MARK: QA
 

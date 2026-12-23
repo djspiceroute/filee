@@ -122,6 +122,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         }
     }
 
+    /// For the columns opened later (`leaveScrollBarRoom`).
+    private var scrollBarRoom: CGFloat = 0
     let scroll = NSScrollView()
     let strip = FlippedView()
     weak var delegate: FileViewDelegate?
@@ -226,6 +228,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         c.scroll.documentView = c.table
         c.scroll.hasVerticalScroller = true
         c.scroll.autohidesScrollers = true
+        c.scroll.leaveScrollBarRoom(scrollBarRoom)
         c.scroll.borderType = .noBorder
         c.scroll.drawsBackground = true
         c.scroll.backgroundColor = Theme.bg
@@ -432,10 +435,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             layoutColumns()
         }
         for c in columns {
-            let visible = c.table.rows(in: c.table.visibleRect)
-            guard visible.length > 0 else { continue }
             var rows = IndexSet()
-            for r in visible.location..<NSMaxRange(visible) where r < c.items.count && paths.contains(c.items[r].path) { rows.insert(r) }
+            // Also the rows AppKit keeps ready just out of view: they scroll in as they are.
+            c.table.enumerateAvailableRowViews { _, r in
+                if c.items.indices.contains(r), paths.contains(c.items[r].path) { rows.insert(r) }
+            }
             if !rows.isEmpty { c.table.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
         }
     }
@@ -533,6 +537,28 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         guard columns.indices.contains(focused) else { return [] }
         let c = columns[focused]
         return c.table.selectedRowIndexes.compactMap { $0 < c.items.count ? c.items[$0] : nil }
+    }
+
+    func selectedComparisonRow(in map: DifferenceMap) -> Int? {
+        columns.first?.table.selectedRowIndexes.first
+    }
+
+    func leaveScrollBarRoom(_ width: CGFloat) {
+        scrollBarRoom = width
+        for c in columns { c.scroll.leaveScrollBarRoom(width) }
+    }
+
+    @discardableResult func reveal(path: String, select: Bool) -> Bool {
+        guard let model = delegate?.folderModel, let c = columns.first, c.folder == model.path,
+              let row = c.items.firstIndex(where: { $0.path == path }) else { return false }
+        if select {
+            focused = 0
+            reselect(c, [path])
+            tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: c.table))
+        }
+        strip.scrollToVisible(c.scroll.frame)
+        c.scroll.revealFileRect(c.table.rect(ofRow: row))
+        return true
     }
 
     func select(paths: [String], scroll doScroll: Bool) {

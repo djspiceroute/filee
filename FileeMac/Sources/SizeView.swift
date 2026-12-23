@@ -417,6 +417,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             if selectedItems.count != selected.count { delegate?.fileViewSelectionChanged() }
         }
         updateStatus()
+        delegate?.fileViewRowsChanged()
     }
 
     private var folderTotal: Int64 = 0
@@ -542,6 +543,21 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
 
     var selectedItems: [FileItem] { table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].item : nil } }
     var hasSelection: Bool { !table.selectedRowIndexes.isEmpty }
+
+    func comparisonRows(in model: FolderModel, marks: [String: PaneCompare.Mark]) -> DifferenceMap {
+        DifferenceMap(rowCount: rows.count, items: rows.enumerated().map {
+            .init(name: $0.element.item.name, row: $0.offset, mark: marks[$0.element.item.name])
+        })
+    }
+
+    func leaveScrollBarRoom(_ width: CGFloat) { scroll.leaveScrollBarRoom(width) }
+
+    @discardableResult func reveal(path: String, select: Bool) -> Bool {
+        guard let row = rows.firstIndex(where: { $0.item.path == path }) else { return false }
+        if select { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        scroll.revealFileRect(table.rect(ofRow: row))
+        return true
+    }
 
     func select(paths: [String], scroll: Bool) {
         let wanted = Set(paths)

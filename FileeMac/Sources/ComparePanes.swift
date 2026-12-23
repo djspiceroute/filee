@@ -217,6 +217,88 @@ final class CompareSession {
         m.showHidden ? m.items : m.items.filter { !$0.isHidden }
     }
 
+    private(set) var maps = [DifferenceMap(rowCount: 0, items: []), DifferenceMap(rowCount: 0, items: [])]
+    private(set) var ticks: DifferenceTicksView?
+    private var rowsDirty = true
+    private var scheduled = false
+    /// QA: how often the rows were walked, and what the last walk cost.
+    private(set) var mapBuilds = 0
+    private(set) var mapMilliseconds = 0.0
+
+    /// Several model and outline changes in one turn need just one snapshot.
+    /// `rows`: which rows show, or their order. Without it only the map's height is looked at.
+    func invalidate(rows: Bool = false) {
+        rowsDirty = rowsDirty || rows
+        guard !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window.compare === self else { return }
+            self.flushMap()
+        }
+    }
+
+    func flushMap() {
+        scheduled = false
+        guard window.compare === self else { return }
+        guard window.dualPane, note == nil else {
+            removeTicks()
+            return
+        }
+        if rowsDirty {
+            let started = Profile.now
+            maps = window.panes.enumerated().map { side, pane in
+                pane.fileView.comparisonRows(in: pane.folderModel, marks: result.marks(side))
+            }
+            rowsDirty = false
+            mapBuilds += 1
+            mapMilliseconds = (Profile.now - started) * 1000
+            if maps.allSatisfy({ $0.differences.isEmpty }) {
+                removeTicks()
+            } else {
+                if ticks == nil {
+                    ticks = DifferenceTicksView(session: self)
+                    window.spine.map = ticks
+                }
+                window.panes[0].scrollBarRoom = DifferenceTicksView.scrollBarRoom
+                ticks?.frame = window.spine.bounds
+                ticks?.reproject(force: true)
+            }
+        } else {
+            ticks?.reproject()
+        }
+    }
+
+    private func removeTicks() {
+        window.spine.map = nil
+        ticks = nil
+        window.panes.first?.scrollBarRoom = 0
+    }
+
+    /// A tick's click, and Next and Previous Difference: the item selected in its pane, its twin in the other. One that is
+    /// only here keeps the other pane's selection, and scrolls it to where the item would be.
+    func jump(side: Int, name: String) {
+        guard note == nil, window.dualPane, maps.indices.contains(side), maps[side].row(of: name) != nil else { return }
+        let pane = window.panes[side], other = window.panes[1 - side]
+        let herePath = (pane.path as NSString).appendingPathComponent(name)
+        window.activate(pane: side)
+        guard pane.fileView.reveal(path: herePath, select: true) else { return }
+        if let twin = result.twin(of: name, side: side) {
+            if maps[1 - side].row(of: twin) != nil {
+                other.fileView.reveal(path: (other.path as NSString).appendingPathComponent(twin), select: true)
+            }
+        } else if let anchor = maps[side].neighbour(of: name, in: maps[1 - side], result: result, side: side) {
+            other.fileView.reveal(path: (other.path as NSString).appendingPathComponent(anchor), select: false)
+        }
+        pane.focusContent()
+    }
+
+    func step(forward: Bool) {
+        flushMap()
+        let pane = window.activePane, map = maps[pane.index]
+        let row = pane.fileView.selectedComparisonRow(in: map)
+        if let item = map.difference(after: row, forward: forward) { jump(side: pane.index, name: item.name) }
+    }
+
     private var refreshing = false
 
     func refresh() {
@@ -243,12 +325,11 @@ final class CompareSession {
             let o = Theme.settings.compareOptions
             result = PaneCompare.compare(left, right, options: o)
             for (side, items, others) in [(0, left, right), (1, right, left)] {
-                var otherByKey: [String: FileItem] = [:]
-                for it in others { otherByKey[PaneCompare.key(it.name, ignoreCase: o.ignoreCase)] = it }
+                let otherByName = Dictionary(others.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
                 let ms = result.marks(side)
                 for it in items {
                     guard let m = ms[it.name] else { continue }
-                    let other = m == .onlyHere ? nil : otherByKey[PaneCompare.key(it.name, ignoreCase: o.ignoreCase)]
+                    let other = result.twin(of: it.name, side: side).flatMap { otherByName[$0] }
                     marks[it.path] = CompareMarks.Entry(mark: m, detail: PaneCompare.detail(m, item: it, other: other, options: o))
                 }
             }
@@ -263,6 +344,7 @@ final class CompareSession {
             p.compareBar.show(counts: note == nil ? result.counts(i) : nil, note: note, differencesOnly: differencesOnly)
             p.layout()
         }
+        invalidate(rows: true)
     }
 
     /// The paths a pane's Select Differences picks: what is only there, newer, older or different, as the pane shows it.
@@ -272,6 +354,7 @@ final class CompareSession {
     }
 
     func end() {
+        removeTicks()
         CompareMarks.set([:], owner: window)
         for p in window.panes {
             for t in p.tabs { t.folder.compareHide = [] }

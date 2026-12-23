@@ -1017,6 +1017,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let filterH: CGFloat = (filterBar.isHidden ? 0 : 34) + compareH
         filterBar.frame = NSRect(x: 0, y: top + compareH, width: b.width, height: filterH - compareH)
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
+        window.compare?.invalidate()
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
         let iconShown = !messageIcon.isHidden
@@ -2033,6 +2034,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     // MARK: Views
 
+    /// How far the scroll bars move in from the right edge (`FileView.leaveScrollBarRoom`), whichever view shows.
+    var scrollBarRoom: CGFloat = 0 {
+        didSet { if scrollBarRoom != oldValue { fileView?.leaveScrollBarRoom(scrollBarRoom) } }
+    }
+
     func setView(_ mode: ViewMode, focus: Bool = true) {
         let had = fileView != nil && tab.view == mode && views[mode] === fileView
         tab.view = mode
@@ -2054,6 +2060,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 views[mode] = v
             }
             fileView = v
+            v.leaveScrollBarRoom(scrollBarRoom)
             contentHost.addSubview(v.root)
             v.root.frame = contentHost.bounds
             v.root.autoresizingMask = [.width, .height]
@@ -2065,6 +2072,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             }
         }
         if focus { focusContent() }
+        window.compare?.invalidate(rows: true)
         layout()
     }
 
@@ -2148,6 +2156,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let selected = fileView.selectedItems.map(\.path)
         for v in views.values { v.styleChanged() }
         fileView.modelChanged(reloaded: false)
+        window.compare?.invalidate(rows: true)
         if !fileView.hasSelection && !selected.isEmpty { fileView.select(paths: selected, scroll: false) }
         updatePathLabel()
         crumbs.styleChanged()
@@ -2456,6 +2465,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     // MARK: FileViewDelegate
 
     func fileView(open item: FileItem) { open(item) }
+
+    func fileViewRowsChanged() { window.compare?.invalidate(rows: true) }
 
     func fileViewSelectionChanged() {
         window.selectionChanged(in: self)

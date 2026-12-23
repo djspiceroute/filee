@@ -2830,6 +2830,179 @@ def build_compare_fixtures(base: Path) -> tuple:
     return str(cl), str(cr)
 
 
+def build_ticks_fixtures(base: Path) -> dict:
+    """Separate sparse, dense and timing pairs keep compare's fixtures and checks intact."""
+    out = {}
+    when = time.time() - 86400
+    for prefix, count in (("T", 400), ("D", 400), ("M", 10_000)):
+        for side in ("L", "R"):
+            folder = base / ("Ticks " + prefix) / side
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True)
+            out[prefix + side] = str(folder)
+            for i in range(count):
+                name = f"file-{i:05d}.txt"
+                size = 20 + (1 if side == "R" and (prefix == "D" or prefix == "M" and i % 2) else 0)
+                stamp = when
+                if prefix == "T":
+                    if i == 0:
+                        name = "a-only-left.md" if side == "L" else "a-only-right.md"
+                    elif i == count - 1:
+                        name = "Report.PDF" if side == "L" else "report.pdf"
+                        stamp += 100 if side == "L" else 0
+                path = folder / name
+                path.write_bytes(b"x" * size)
+                os.utime(path, (stamp, stamp))
+    return out
+
+
+def ticks_suite(fx: dict) -> list:
+    """Both folders on the divider: geometry, real hit targets, jumps, row changes and resize forwarding."""
+    if not fx.get("TL"):
+        return []
+    CL, CR = fx["CL"], fx["CR"]
+    TL, TR, DL, DR, ML, MR = [fx[k] for k in ("TL", "TR", "DL", "DR", "ML", "MR")]
+    steps = [
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "command", "id": "viewList"},
+        {"op": "ticks", "on": False, "label": "no ticks before Compare Panes"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "ticks", "counts": [4, 4], "label": "each side's marks and row-centre positions",
+         "marks": {"0": {"newer.pdf": "newer", "only-left.md": "onlyHere", "size.csv": "differs", "Notes": "differs"},
+                   "1": {"newer.pdf": "older", "only-right.key": "onlyHere", "size.csv": "differs", "Notes": "differs"}},
+         "positions": {"0": {"size.csv": 6.5 / 7}, "1": {"size.csv": 6.5 / 7}}},
+        {"op": "shots", "name": "ticks-01-marks-and-selection"},
+        {"op": "settings", "set": {"dividerButtons": False}},
+        {"op": "ticks", "side": 0, "name": "size.csv", "words": "The same date, but smaller"},
+        {"op": "ticks", "action": "hover", "side": 1, "name": "newer.pdf", "label": "older is short and a pointed tick grows"},
+        {"op": "ticks", "action": "offTick", "label": "the empty central lane still hits ResizeHandle"},
+        {"op": "ticks", "action": "coalesce", "label": "several row invalidations build once in one turn"},
+        {"op": "select", "pane": 0, "names": ["Shared"]},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "expand"},
+        {"op": "ticks", "action": "changed", "counts": [4, 4], "label": "open-folder children count as unmarked rows"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "touch", "path": CL + "/Shared/child-late.txt", "bytes": 3},
+        {"op": "wait", "ms": 1500},
+        {"op": "ticks", "action": "changed", "counts": [4, 4], "label": "an expanded child's disk change updates the row map"},
+        {"op": "command", "id": "collapse"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "query", "pane": 0, "text": "only"},
+        {"op": "ticks", "action": "changed", "counts": [1, 4], "label": "text filter rebuilds row positions"},
+        {"op": "query", "pane": 0, "text": ""},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "sort", "args": "descending"},
+        {"op": "ticks", "action": "changed", "label": "sorting moves the map"},
+        {"op": "command", "id": "sort", "args": "ascending"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "groupBy", "args": "kind"},
+        {"op": "ticks", "action": "changed", "label": "Group By includes headers"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "collapseGroups"},
+        {"op": "ticks", "action": "changed", "counts": [4, 4], "label": "folded differences move to their headers"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "Notes", "label": "a tick opens its folded group first"},
+        {"op": "ticks", "selected": {"0": ["Notes"], "1": ["Notes"]}, "visible": {"0": ["Notes"], "1": ["Notes"]}},
+        {"op": "command", "id": "groupBy", "args": "none"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "compareDifferencesOnly"},
+        {"op": "ticks", "action": "changed", "label": "Differences Only uses the rows that remain"},
+        {"op": "command", "id": "compareDifferencesOnly"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "touch", "path": CL + "/z-new.txt", "bytes": 8},
+        {"op": "wait", "ms": 1500},
+        {"op": "ticks", "action": "changed", "counts": [5, 4], "label": "a disk change moves ticks without restarting Compare"},
+        {"op": "navigate", "pane": 1, "path": TR},
+        {"op": "navigate", "pane": 0, "path": TL},
+        {"op": "ticks", "counts": [2, 2], "offscreen": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+        {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": "drawn-point hitTest jump from outside both viewports"},
+        {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]},
+         "visible": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+        {"op": "ticks", "action": "scrollBar", "label": "the left pane's scroll bar is clear of the ticks"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "ticks", "action": "scroll", "label": "scrolling never rebuilds the map"},
+        {"op": "ticks", "action": "unchanged"},
+        {"op": "ticks", "action": "drag", "side": 0, "name": "Report.PDF", "label": "dragging a tick moves the divider without rebuilding rows"},
+        {"op": "ticks", "action": "doubleClick", "side": 0, "name": "Report.PDF", "label": "a double-click on a tick leaves the divider where it is"},
+        {"op": "command", "id": "equalPanes"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "a-only-left.md", "label": "only-here selects here and scrolls the other to a neighbour"},
+        {"op": "ticks", "selected": {"0": ["a-only-left.md"], "1": ["report.pdf"]}, "visible": {"1": ["file-00001.txt"]}},
+        {"op": "key", "keys": "alt+cmd+]"},
+        {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]}, "label": "Next Difference"},
+        {"op": "command", "id": "nextDifference"},
+        {"op": "ticks", "selected": {"0": ["a-only-left.md"]}, "label": "next wraps to the first row"},
+        {"op": "key", "keys": "alt+cmd+["},
+        {"op": "ticks", "selected": {"0": ["Report.PDF"]}, "label": "previous wraps to the last row"},
+        {"op": "command", "id": "previousDifference"},
+        {"op": "ticks", "selected": {"0": ["a-only-left.md"]}, "label": "Previous Difference"},
+        {"op": "menu", "path": ["View", "Next Difference"], "enabled": True},
+        {"op": "contextPick", "pane": 0, "empty": True, "has": ["Next Difference", "Previous Difference"]},
+        {"op": "paletteOpen", "text": "Next Difference"},
+        {"op": "paletteList", "first": "Next Difference", "key": "⌥⌘]", "countAtLeast": 1},
+        {"op": "key", "keys": "escape"},
+        {"op": "query", "pane": 1, "text": "file"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": "a filtered twin does not select or scroll"},
+        {"op": "ticks", "counts": [2, 0]},
+        {"op": "query", "pane": 1, "text": ""},
+        {"op": "settings", "set": {"dividerButtons": True}},
+        {"op": "shots", "name": "ticks-02-400-files"},
+        {"op": "settings", "set": {"dividerButtons": False}},
+    ]
+    for mode in ("viewColumns", "viewThumbnails", "viewSizes", "viewList"):
+        steps += [
+            {"op": "navigate", "pane": 1, "path": TR},
+            {"op": "command", "id": mode},
+            {"op": "navigate", "pane": 0, "path": TL},
+            {"op": "command", "id": mode},
+            {"op": "wait", "ms": 600},
+            {"op": "ticks", "counts": [2, 2], "label": mode + " uses its own rows"},
+            {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": mode + " reveals both copies"},
+            {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]},
+             "visible": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+            {"op": "ticks", "action": "scrollBar", "label": mode + ": the scroll bar is clear of the ticks"},
+        ]
+    steps += [
+        {"op": "command", "id": "typeFilter", "args": "pdf"},
+        {"op": "ticks", "counts": [1, 2], "label": "type filtering changes rows and counts"},
+        {"op": "command", "id": "typeFilter", "args": "all"},
+        {"op": "navigate", "pane": 1, "path": DR},
+        {"op": "navigate", "pane": 0, "path": DL},
+        {"op": "ticks", "counts": [400, 400], "mergedWords": "differences, from “file-", "label": "merged ticks describe their first and last items"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "file-00000.txt", "label": "a merged tick jumps to its first item"},
+        {"op": "ticks", "selected": {"0": ["file-00000.txt"], "1": ["file-00000.txt"]}},
+        {"op": "ticks", "action": "click", "side": 0, "index": 40, "halfHidden": True,
+         "label": "a row half under the column headings comes out whole"},
+        {"op": "settings", "set": {"dividerButtons": True}},
+        {"op": "shots", "name": "ticks-03-dense-400"},
+        {"op": "navigate", "pane": 1, "path": MR},
+        {"op": "navigate", "pane": 0, "path": ML},
+        {"op": "ticks", "action": "measure", "mapBudgetMs": 10, "label": "10,000-file refresh and map cost"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "window", "width": 1400, "height": 760},
+        {"op": "ticks", "action": "changed", "label": "height changes reproject cached positions"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "query", "pane": 0, "text": "file-00000"},
+        {"op": "query", "pane": 1, "text": "file-00000"},
+        {"op": "ticks", "on": False, "label": "matching represented rows leave no map"},
+        {"op": "menu", "path": ["View", "Next Difference"], "enabled": False},
+        {"op": "query", "pane": 0, "text": ""},
+        {"op": "query", "pane": 1, "text": ""},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "ticks", "on": False, "unmarked": True, "label": "ending Compare removes the map, and the marks of rows just out of view"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "command", "id": "singlePane"},
+        {"op": "ticks", "on": False, "label": "one pane removes the map"},
+        {"op": "command", "id": "dualPane"},
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "navigate", "pane": 0, "path": CR},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "ticks", "on": False, "label": "the same folder cannot show ticks"},
+        {"op": "command", "id": "comparePanes"},
+    ]
+    return steps
+
+
 def compare_suite(fx: dict) -> list:
     """Compare Panes (roadmap item 8, SPEC 3.8): the 2 panes' folders by name, presence, size and date, metadata only.
     Turned on from the top bar, View > Compare Panes and the empty-space right-click menu; each row marked only here,
@@ -4221,6 +4394,7 @@ def suites(fx: dict) -> dict:
         "groups": groups_suite(fx),
         "rows": rows_suite(fx),
         "compare": compare_suite(fx),
+        "ticks": ticks_suite(fx),
         "sorts": sorts_suite(fx),
         "recovery": recovery_suite(fx),
         "verify": verify_suite(fx),
@@ -7274,6 +7448,12 @@ def main():
                 write_workspace_state(home, fx)
             if name in ("compare", "a11y"):
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+            if name == "ticks":
+                fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+                fx.update(build_ticks_fixtures(base / "fixtures"))
+                for root in (fx["CL"], fx["CR"]):
+                    for i in range(8):
+                        Path(root, "Shared", f"child-{i}.txt").write_text("child", encoding="utf-8")
             if name == "duplicates":
                 fx["duplicates"] = build_duplicate_fixtures(base / "fixtures")
             if name == "textsize":

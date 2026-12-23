@@ -105,13 +105,16 @@ final class ResizeHandle: NSView {
     /// Buttons that lie over the strip: the pointer is an arrow there, not ↔.
     var keepClear: [NSView] = [] { didSet { if keepClear != oldValue { window?.invalidateCursorRects(for: self) } } }
 
+    /// Additional clear regions, supplied by the Spine's drawn map in this view's coordinates.
+    var mapClearRects: (() -> [NSRect])?
+
     override func resetCursorRects() {
-        var y = bounds.minY
-        for r in keepClear.map({ convert($0.bounds, from: $0) }).sorted(by: { $0.minY < $1.minY }) {
-            addCursorRect(NSRect(x: 0, y: y, width: bounds.width, height: max(0, r.minY - y)), cursor: .resizeLeftRight)
-            y = r.maxY
+        let clear = keepClear.map { convert($0.bounds, from: $0) } + (mapClearRects?() ?? [])
+        var remaining = [bounds]
+        for rect in clear {
+            remaining = remaining.flatMap { $0.subtracting(rect) }
         }
-        addCursorRect(NSRect(x: 0, y: y, width: bounds.width, height: max(0, bounds.maxY - y)), cursor: .resizeLeftRight)
+        for rect in remaining { addCursorRect(rect, cursor: .resizeLeftRight) }
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -379,6 +382,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
         paneHandle.onHover = { [weak self] on in self?.paneGrip.hot = on }
         spine.handle = paneHandle
+        paneHandle.mapClearRects = { [weak self] in
+            guard let self, let map = self.spine.map as? DifferenceTicksView else { return [] }
+            return map.hitRects.map { self.paneHandle.convert($0, from: map) }
+        }
         spine.onCommand = { [weak self] id in
             self?.perform(id)
             self?.activePane.focusContent()
@@ -1008,6 +1015,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             pane.focusContent()
             NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: pane.fileView.focusTarget, from: nil)
         case "comparePanes": toggleCompare()
+        case "nextDifference", "previousDifference":
+            guard canRun(id), let compare else { return beep() }
+            compare.step(forward: id == "nextDifference")
         case "compareSelectDifferences":
             guard compare != nil else { return beep() }
             compareSelectDifferences(in: pane)
@@ -1573,6 +1583,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "compareSelectDifferences":
             guard let c = compare, c.note == nil else { return false }
             return c.result.counts(activePaneIndex).differences > 0
+        case "nextDifference", "previousDifference":
+            guard let c = compare, c.note == nil, dualPane else { return false }
+            return !c.maps[activePaneIndex].differences.isEmpty
         case "compareDifferencesOnly": return compare != nil
         case "groupBy": return activePane.tab.view == .list
         case "sortReset": return !activePane.folderModel.isSearch && activePane.sortSource == .own
@@ -1892,6 +1905,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Compare Panes", "comparePanes", to: compare)
             compare.items.last?.state = isOn("comparePanes") ? .on : .off
             add("Select Differences", "compareSelectDifferences", to: compare)
+            add("Next Difference", "nextDifference", to: compare)
+            add("Previous Difference", "previousDifference", to: compare)
             add("Differences Only", "compareDifferencesOnly", to: compare)
             compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
             submenu("Compare", compare)

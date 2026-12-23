@@ -2474,7 +2474,7 @@ final class QAHarness {
             // Rename in place (the command bar's Rename, a slow click): the field opens over the name. With "name":
             // the new name typed and Return pressed; with "cancel": Esc.
             // "start": false types into a field that is already open (New Folder opens one). "leave": the name typed, then a
-            // click in the other pane: the keyboard stays there.
+            // click in the other pane: the keyboard stays there. "reload": false leaves the folder as the view shows it.
             let ok = step["start"] as? Bool == false ? true : wc.perform("rename")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 let editor = self.wc.window?.firstResponder as? NSTextView
@@ -2511,7 +2511,9 @@ final class QAHarness {
                                       "visible": NSStringFromRect(field.visibleRect)]
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    for p in self.wc.panes { p.folderModel.load(sync: true) }
+                    if step["reload"] as? Bool != false {
+                        for p in self.wc.panes { p.folderModel.load(sync: true) }
+                    }
                     self.record(step, ok: opened, extra)
                     done()
                 }

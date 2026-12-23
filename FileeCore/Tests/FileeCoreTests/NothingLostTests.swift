@@ -381,8 +381,15 @@ final class NothingLostTests: XCTestCase {
         }
         try write(path("src/B.txt"), "b")
         let t = Transfer(mode: .copy, sources: [path("src/A"), path("src/B.txt")], into: path("dst"))
-        t.resolveClash = { c in (c.bothFolders ? .merge : .stop, false) }
+        // Stop at the last clash: nothing is left in the folder that could show that it isn't done.
+        var files = 0
+        t.resolveClash = { c in
+            if c.bothFolders { return (.merge, false) }
+            files += 1
+            return (files == 2 ? .stop : .skip, false)
+        }
         _ = t.run()
+        XCTAssertEqual(files, 2)
         XCTAssertEqual(t.unfinished, [path("src/A"), path("src/B.txt")], "the folder isn't done")
         XCTAssertEqual(t.results, [])
     }

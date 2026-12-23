@@ -27,7 +27,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   SidebarGlass (SPEC 3: the 5 notches of Settings > Look > Glass strength, as the veil's opacity in dark and light),
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts and actual twin spellings; metadata only),
-                  DifferenceMap (SPEC 3.8: cached row positions, merged ticks, neighbour anchors and next/previous differences),
+                  DifferenceMap (SPEC 3.8: cached row positions, merged ticks, an only-here item's neighbour and next/previous differences),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
                   SettingsCatalog (SPEC 8: every setting once, with its section, name, sentence and search words; `fileOnly`, `retired`),
                   KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),

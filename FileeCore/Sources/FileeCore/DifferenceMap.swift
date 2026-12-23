@@ -34,7 +34,7 @@ public struct DifferenceMap: Sendable {
         differences = items.filter { $0.mark?.isDifference == true }
     }
 
-    /// Single-item jumps can scan the cached names; refreshes need no second index of a large folder.
+    /// A jump looks up 1 name: no index to build at each refresh.
     public func row(of name: String) -> Int? { items.first { $0.name == name }?.row }
 
     /// Merge into the first drawn position, so a dense run still makes a map down the whole line.
@@ -67,34 +67,15 @@ public struct DifferenceMap: Sendable {
         }
     }
 
-    /// Only visible twins anchor a jump. A preceding anchor wins even if the following one is nearer.
-    public func neighbourRows(in other: DifferenceMap, result: PaneCompare.Result, side: Int) -> [String: Int] {
-        guard differences.contains(where: { $0.mark == .onlyHere }) else { return [:] }
-        let otherRows = Dictionary(other.items.map { ($0.name, $0.row) }, uniquingKeysWith: { a, _ in a })
-        var out: [String: Int] = [:]
-        var before: Int?
-        var waiting: [String] = []
-        for item in items {
-            if item.mark == .onlyHere {
-                if let before { out[item.name] = before } else { waiting.append(item.name) }
-            } else if let twin = result.twin(of: item.name, side: side), let row = otherRows[twin] {
-                before = row
-                // Before the first usable twin, the following anchor is the only choice.
-                for name in waiting { out[name] = row }
-                waiting.removeAll(keepingCapacity: true)
-            }
+    /// Where the other pane scrolls for an item it hasn't got: the twin of the nearest item before it that shows there,
+    /// else of the nearest after it. Asked for at a click, so a refresh never pays for it.
+    public func neighbour(of name: String, in other: DifferenceMap, result: PaneCompare.Result, side: Int) -> String? {
+        guard let at = items.firstIndex(where: { $0.name == name }) else { return nil }
+        let shown = Set(other.items.map(\.name))
+        func anchor(_ item: Item) -> String? {
+            result.twin(of: item.name, side: side).flatMap { shown.contains($0) ? $0 : nil }
         }
-        return out
-    }
-
-    /// A neighbour row may be a folded header with several items. Its first item can reveal it.
-    public func firstItem(at row: Int) -> String? {
-        var low = 0, high = items.count
-        while low < high {
-            let mid = (low + high) / 2
-            if items[mid].row < row { low = mid + 1 } else { high = mid }
-        }
-        return low < items.count && items[low].row == row ? items[low].name : nil
+        return items[..<at].reversed().lazy.compactMap(anchor).first ?? items[(at + 1)...].lazy.compactMap(anchor).first
     }
 
     public func nextRow(after row: Int?) -> Int? { difference(after: row, forward: true)?.row }

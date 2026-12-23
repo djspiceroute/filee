@@ -46,13 +46,21 @@ final class DifferenceTicksView: NSView {
         ticks = (0..<2).map { session.maps[$0].ticks(height: Double(intervals[$0].height)) }
         pointed = nil
         needsDisplay = true
+        coverChanged()
+    }
+
+    /// The ticks moved, or Copy and Move came or went over them: the tooltips and the pointer follow.
+    func coverChanged() {
         removeAllToolTips()
-        _ = addToolTip(bounds, owner: self, userData: nil)
+        for rect in hitRects { addToolTip(rect, owner: self, userData: nil) }
         window?.invalidateCursorRects(for: self)
         if let handle = session.window.spine.handle { window?.invalidateCursorRects(for: handle) }
     }
 
-    override func layout() { super.layout(); reproject() }
+    override func layout() {
+        super.layout()
+        reproject()
+    }
 
     private func lane(_ side: Int) -> NSRect {
         NSRect(x: side == 0 ? Metrics.left : Metrics.right, y: intervals[side].minY,
@@ -78,17 +86,18 @@ final class DifferenceTicksView: NSView {
     }
 
     func hit(at point: NSPoint) -> Hit? {
-        guard bounds.contains(point) else { return nil }
+        guard bounds.contains(point), session.window.spine.covered?.contains(point) != true else { return nil }
         let side = point.x < (bounds.width - 1) / 2 ? 0 : 1
         let area = lane(side)
         guard area.contains(point), !ticks[side].isEmpty else { return nil }
         let y = point.y - area.minY, at = lowerBound(y, side: side)
         var best: Hit?, distance = CGFloat.greatestFiniteMagnitude
         for index in (at - 2)...(at + 1) where ticks[side].indices.contains(index) {
-            let h = Hit(side: side, index: index), rect = drawnRect(h)
-            guard point.x >= rect.minX, point.x < rect.maxX else { continue }
             let d = abs(CGFloat(ticks[side][index].centre) - y)
-            if d < distance { distance = d; best = h }
+            if d < distance {
+                distance = d
+                best = Hit(side: side, index: index)
+            }
         }
         return distance <= CGFloat(DifferenceMap.tickHeight) / 2 + Metrics.slack ? best : nil
     }
@@ -119,20 +128,15 @@ final class DifferenceTicksView: NSView {
             let area = lane(side)
             for tick in ticks[side] {
                 let half = CGFloat(DifferenceMap.tickHeight) / 2 + Metrics.slack
-                let width = tick.mark == .older ? area.width / 2 : area.width
-                let x = side == 0 ? area.maxX - width : area.minX
-                let r = NSRect(x: x, y: area.minY + CGFloat(tick.centre) - half,
-                               width: width, height: 2 * half).intersection(area)
+                let r = NSRect(x: area.minX, y: area.minY + CGFloat(tick.centre) - half,
+                               width: area.width, height: 2 * half).intersection(area)
                 if let last = out.last, last.minX == r.minX, last.width == r.width, last.maxY >= r.minY {
                     out[out.count - 1] = last.union(r)
                 } else { out.append(r) }
             }
         }
-        if session.window.spine.qaOffered {
-            let card = convert(session.window.spine.qaCapsule, from: session.window.spine)
-            return out.flatMap { $0.subtracting(card) }
-        }
-        return out
+        guard let card = session.window.spine.covered else { return out }
+        return out.flatMap { $0.subtracting(card) }
     }
 
     override func resetCursorRects() {
@@ -153,11 +157,6 @@ final class DifferenceTicksView: NSView {
     override func mouseExited(with event: NSEvent) { pointed = nil; needsDisplay = true }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 {
-            pressed = nil
-            session.window.spine.handle?.mouseDown(with: event)
-            return
-        }
         guard let hit = hit(at: convert(event.locationInWindow, from: nil)) else { return }
         pressed = (hit, ticks[hit.side][hit.index].first, event)
         dragging = false
@@ -180,8 +179,11 @@ final class DifferenceTicksView: NSView {
         }
         defer { pressed = nil; dragging = false }
         guard let pressed else { return }
-        if dragging { session.window.spine.handle?.mouseUp(with: event) }
-        else { session.jump(side: pressed.hit.side, name: pressed.item) }
+        if dragging {
+            session.window.spine.handle?.mouseUp(with: event)
+        } else {
+            session.jump(side: pressed.hit.side, name: pressed.item)
+        }
     }
 
     func words(for hit: Hit) -> String {
@@ -200,7 +202,6 @@ final class DifferenceTicksView: NSView {
         "Differences: \(session.maps[0].differences.count.formatted()) in the left pane, \(session.maps[1].differences.count.formatted()) in the right"
     }
 }
-
 
 /// QA enters through hitTest and the same mouse events as a person; it never calls jump directly.
 enum DifferenceTicksQA {
@@ -334,7 +335,7 @@ enum DifferenceTicksQA {
             wc.root.layoutSubtreeIfNeeded()
             session.flushMap()
             if action == "drag" { ok = ok && wc.paneSplit != before && session.mapBuilds == builds }
-            if action == "doubleClick" { ok = ok && abs(wc.paneSplit - PaneSplit.equal) < 0.001 }
+            if action == "doubleClick" { ok = ok && wc.paneSplit == before }
             if action == "click" {
                 let pane = wc.panes[side]
                 ok = ok && wc.activePaneIndex == side && pane.selectedItems.map(\.name) == [tick.first]
@@ -364,7 +365,6 @@ enum DifferenceTicksQA {
         if action == "measure" {
             let start = Profile.now
             for p in wc.panes { p.folderModel.load(sync: true) }
-            session.invalidate(comparison: true)
             session.flushMap()
             extra["refresh_ms"] = (Profile.now - start) * 1000
             extra["map_ms"] = session.mapMilliseconds

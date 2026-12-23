@@ -219,17 +219,16 @@ final class CompareSession {
 
     private(set) var maps = [DifferenceMap(rowCount: 0, items: []), DifferenceMap(rowCount: 0, items: [])]
     private(set) var ticks: DifferenceTicksView?
-    private var neighbours: [[String: Int]] = [[:], [:]]
     private var rowsDirty = true
-    private var compareDirty = false
     private var scheduled = false
+    /// QA: how often the rows were walked, and what the last walk cost.
     private(set) var mapBuilds = 0
     private(set) var mapMilliseconds = 0.0
 
     /// Several model and outline changes in one turn need just one snapshot.
-    func invalidate(rows: Bool = false, comparison: Bool = false) {
+    /// `rows`: which rows show, or their order. Without it only the map's height is looked at.
+    func invalidate(rows: Bool = false) {
         rowsDirty = rowsDirty || rows
-        compareDirty = compareDirty || (comparison && !refreshing)
         guard !scheduled else { return }
         scheduled = true
         DispatchQueue.main.async { [weak self] in
@@ -241,7 +240,6 @@ final class CompareSession {
     func flushMap() {
         scheduled = false
         guard window.compare === self else { return }
-        if compareDirty { compareDirty = false; refresh() }
         guard window.dualPane, note == nil else {
             window.spine.map = nil
             ticks = nil
@@ -252,7 +250,6 @@ final class CompareSession {
             maps = window.panes.enumerated().map { side, pane in
                 pane.fileView.comparisonRows(in: pane.folderModel, marks: result.marks(side))
             }
-            neighbours = (0..<2).map { maps[$0].neighbourRows(in: maps[1 - $0], result: result, side: $0) }
             rowsDirty = false
             mapBuilds += 1
             mapMilliseconds = (Profile.now - started) * 1000
@@ -267,10 +264,13 @@ final class CompareSession {
                 ticks?.frame = window.spine.bounds
                 ticks?.reproject(force: true)
             }
-            window.refreshCommandBar()
-        } else { ticks?.reproject() }
+        } else {
+            ticks?.reproject()
+        }
     }
 
+    /// A tick's click, and Next and Previous Difference: the item selected in its pane, its twin in the other. One that is
+    /// only here keeps the other pane's selection, and scrolls it to where the item would be.
     func jump(side: Int, name: String) {
         guard note == nil, window.dualPane, maps.indices.contains(side), maps[side].row(of: name) != nil else { return }
         let pane = window.panes[side], other = window.panes[1 - side]
@@ -281,7 +281,7 @@ final class CompareSession {
             if maps[1 - side].row(of: twin) != nil {
                 other.fileView.reveal(path: (other.path as NSString).appendingPathComponent(twin), select: true)
             }
-        } else if let row = neighbours[side][name], let anchor = maps[1 - side].firstItem(at: row) {
+        } else if let anchor = maps[side].neighbour(of: name, in: maps[1 - side], result: result, side: side) {
             other.fileView.reveal(path: (other.path as NSString).appendingPathComponent(anchor), select: false)
         }
         pane.focusContent()

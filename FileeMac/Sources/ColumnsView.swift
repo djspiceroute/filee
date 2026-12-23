@@ -516,8 +516,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     }
 
     func selectedComparisonRow(in map: DifferenceMap) -> Int? {
-        guard columns.indices.contains(focused), focused == 0 else { return nil }
-        return columns[0].table.selectedRowIndexes.first
+        columns.first?.table.selectedRowIndexes.first
     }
 
     @discardableResult func reveal(path: String, select: Bool) -> Bool {

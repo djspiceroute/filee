@@ -585,7 +585,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func paneContentChanged(_ pane: PaneController) {
         guard panes.count == 2 else { return }
-        compare?.invalidate(rows: true, comparison: true)
+        compare?.refresh()
         if pane === activePane {
             updateTitle()
             refreshCommandBar()

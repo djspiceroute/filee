@@ -77,7 +77,6 @@ final class DifferenceMapTests: XCTestCase {
             .init(name: "c", row: 8, mark: .onlyHere)])
         XCTAssertEqual(folded.ticks(height: 100).first?.count, 2)
         XCTAssertEqual(folded.nextRow(after: 2), 8)
-        XCTAssertEqual(folded.firstItem(at: 2), "a")
         XCTAssertEqual(folded.difference(after: 8, forward: false)?.name, "a")
         let oneHeader = DifferenceMap(rowCount: 1, items: [
             .init(name: "same", row: 0, mark: .same), .init(name: "a", row: 0, mark: .older),
@@ -95,10 +94,12 @@ final class DifferenceMapTests: XCTestCase {
         })
         let right = DifferenceMap(rowCount: 12, items: [
             .init(name: "report.pdf", row: 3, mark: .same), .init(name: "BEFORE", row: 10, mark: .same)])
-        XCTAssertEqual(left.neighbourRows(in: right, result: result, side: 0), ["alone": 10, "tail": 3])
+        XCTAssertEqual(left.neighbour(of: "alone", in: right, result: result, side: 0), "BEFORE")
+        XCTAssertEqual(left.neighbour(of: "tail", in: right, result: result, side: 0), "report.pdf")
         let filtered = DifferenceMap(rowCount: 1, items: [.init(name: "report.pdf", row: 0, mark: .same)])
-        XCTAssertEqual(left.neighbourRows(in: filtered, result: result, side: 0), ["alone": 0, "tail": 0])
-        XCTAssertTrue(left.neighbourRows(in: map([]), result: result, side: 0).isEmpty)
+        XCTAssertEqual(left.neighbour(of: "alone", in: filtered, result: result, side: 0), "report.pdf")
+        XCTAssertNil(left.neighbour(of: "alone", in: map([]), result: result, side: 0))
+        XCTAssertNil(left.neighbour(of: "absent", in: right, result: result, side: 0))
     }
 
     func testTwinsKeepSpellingAndExactCasePairs() {

@@ -21,6 +21,7 @@ protocol FileView: AnyObject {
     func comparisonRows(in model: FolderModel, marks: [String: PaneCompare.Mark]) -> DifferenceMap
     func selectedComparisonRow(in map: DifferenceMap) -> Int?
     /// Keep an on-screen item still; otherwise bring it near the middle, without animation.
+    /// `select` false: only scrolls, and opens nothing.
     @discardableResult func reveal(path: String, select: Bool) -> Bool
     /// The folder new items, pastes and drops go to. Columns: the deepest folder in focus.
     var targetFolder: String { get }
@@ -636,18 +637,19 @@ final class FloatingRename: NSObject, NSTextFieldDelegate {
     }
 }
 
-
 extension NSScrollView {
     /// The same jump in tables and tiles; scrolling the clip view avoids implicit animation.
     func revealFileRect(_ rect: NSRect) {
-        guard let documentView, !rect.intersects(documentView.visibleRect) else { return }
-        let clip = contentView
-        let y = max(0, min(rect.midY - clip.bounds.height / 2, documentView.bounds.height - clip.bounds.height))
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+        let clip = contentView, inset = clip.contentInsets
+        // What the column headings cover isn't in view.
+        let top = clip.bounds.minY + inset.top, height = clip.bounds.height - inset.top - inset.bottom
+        guard height > 0, rect.minY < top || rect.maxY > top + height else { return }
+        // A tile higher than the pane shows its top.
+        let y = min(rect.minY, rect.midY - height / 2) - inset.top
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: y), size: clip.bounds.size)).origin)
         reflectScrolledClipView(clip)
     }
 }
-
 
 extension NSRect {
     /// Non-overlapping cursor regions left after a button or a tick takes its part.

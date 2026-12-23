@@ -880,7 +880,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 self.select(paths: Array(selected), scroll: false)
             }
         }
-        if !restoringExpansion { autosize(); delegate?.fileViewRowsChanged() }
+        if !restoringExpansion {
+            autosize()
+            delegate?.fileViewRowsChanged()
+        }
     }
 
     func outlineViewItemDidCollapse(_ notification: Notification) {
@@ -1105,6 +1108,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     @discardableResult func reveal(path: String, select: Bool) -> Bool {
         guard let node = nodeCache[path], roots.contains(where: { $0 === node }) else { return false }
         if let header = headers.first(where: { h in collapsedGroups.contains(h.id) && h.nodes.contains { $0 === node } }) {
+            guard select else {
+                scroll.revealFileRect(outline.rect(ofRow: outline.row(forItem: header)))
+                return true
+            }
             toggleGroup(header)
         }
         let row = outline.row(forItem: node)

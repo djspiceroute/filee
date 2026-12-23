@@ -69,7 +69,15 @@ final class HoverTint {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        row.effectiveAppearance.performAsCurrentDrawingAppearance { layer.backgroundColor = Theme.rowHover.cgColor }
+        // On the sidebar's glass the tint lies on the sidebar's own colour: a tint alone took the small text below 4.5:1.
+        let onGlass = row is SidebarRowView && row.enclosingScrollView?.drawsBackground == false
+        row.effectiveAppearance.performAsCurrentDrawingAppearance {
+            var colour = Theme.rowHover
+            if onGlass, let tint = colour.usingColorSpace(.sRGB), let under = Theme.surface.usingColorSpace(.sRGB) {
+                colour = under.blended(withFraction: tint.alphaComponent, of: tint.withAlphaComponent(1)) ?? under
+            }
+            layer.backgroundColor = colour.cgColor
+        }
         CATransaction.commit()
     }
 

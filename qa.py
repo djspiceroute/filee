@@ -604,7 +604,7 @@ def glass_suite(fx: dict) -> list:
             {"op": "windowShot", "name": f"glass-{theme}-white-behind"},
             {"op": "glass", "behind": "white", "appActive": True, "isGlass": True, "label": f"Filee in front: glass again, {theme}"})],
         # Settings > Look: the switch, and the slider's 5 notches, live in both themes.
-        *[s for n, dark, light in ((1, .66, .70), (2, .70, .78), (4, .85, .90), (5, .92, .95), (3, .75, .85)) for s in (
+        *[s for n, dark, light in ((1, .50, .55), (2, .62, .70), (4, .87, .92), (5, .97, .98), (3, .75, .85)) for s in (
             {"op": "settingsSet", "key": "glassStrength", "value": n},
             {"op": "theme", "theme": "dark", "quiet": True},
             {"op": "glass", "behind": "white", "isGlass": True, "veil": dark, "label": f"Glass strength {n}, dark"},
@@ -612,6 +612,23 @@ def glass_suite(fx: dict) -> list:
             {"op": "theme", "theme": "light", "quiet": True},
             {"op": "glass", "behind": "black", "isGlass": True, "veil": light, "label": f"Glass strength {n}, light"},
             *([{"op": "windowShot", "name": f"glass-light-black-notch{n}"}] if n == 1 else []))],
+        # The slider under a hand, 1 theme each: every step reaches the screen at once, is a colour of its own, and stays once
+        # Settings is closed. No theme change in between: that draws everything again and hid a sidebar left behind.
+        *[s for theme, behind in (("light", "black"), ("dark", "white")) for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "glass", "behind": behind, "isGlass": True, "label": f"the slider, {theme} over {behind}"},
+            {"op": "settingsShow", "pane": "look"},
+            {"op": "windowShot", "name": f"slider-{theme}-3", "sidebar": {}},
+            *[u for n, last in ((2, 3), (1, 2), (3, 1), (4, 3), (5, 4)) for u in (
+                {"op": "glassSlider", "to": n, "label": f"{last} to {n}, {theme}"},
+                {"op": "windowShot", "name": f"slider-{theme}-{n}", "sidebar": {"apart": f"slider-{theme}-{last}", "by": 3}, "label": f"strength {n} looks different, {theme}"})],
+            {"op": "glassSlider", "to": 1, "close": True, "label": f"5 to 1, then Settings closes, {theme}"},
+            {"op": "windowShot", "name": f"slider-{theme}-closed", "sidebar": {"same": f"slider-{theme}-1"}, "label": f"and it stays, {theme}"},
+            {"op": "pointer", "sidebar": "Macintosh HD"},
+            {"op": "windowShot", "name": f"slider-{theme}-hover"},
+            {"op": "pointer"},
+            {"op": "settingsShow", "pane": "look"},
+            {"op": "glassSlider", "to": 3, "label": f"back to Standard, {theme}"})],
         {"op": "settingsControls", "want": {"glassSidebar": True, "glassStrength": 3}, "hidden": {"glassStrength": False}, "glassNote": "",
          "spoken": {"glassStrength": ["Glass strength", "Standard"]}, "label": "the slider shows, with a name and a value for VoiceOver"},
         # Settings closed (QA drops its window at once) and opened again: new controls, the same answers.
@@ -6509,7 +6526,8 @@ import ScreenCaptureKit
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == id }), let app = window.owningApplication,
               let display = content.displays.first(where: { $0.frame.contains(window.frame) }) else { exit(1) }
-        let own = content.windows.filter { $0.owningApplication?.processID == app.processID }
+        // The backdrop has no title: Settings, open over the window, stays out.
+        let own = content.windows.filter { $0.windowID == id || $0.owningApplication?.processID == app.processID && ($0.title ?? "").isEmpty }
         let shot = SCStreamConfiguration()
         shot.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         shot.width = Int(window.frame.width * 2)

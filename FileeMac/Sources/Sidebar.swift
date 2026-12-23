@@ -872,7 +872,39 @@ final class SidebarRowView: NSTableRowView, PointedRow {
         updateHover(animated: false)
     }
 
-    override var isSelected: Bool { didSet { updateHover(animated: false) } }
+    override var isSelected: Bool {
+        didSet {
+            updateHover(animated: false)
+            liftText()
+        }
+    }
+
+    override var isEmphasized: Bool { didSet { liftText() } }
+
+    var onGlass: Bool { enclosingScrollView?.drawsBackground == false }
+
+    /// Under the pointer, or in the grey selection, the glass is lighter (dark) or darker (light): the small text goes with it.
+    func liftText() {
+        let on = onGlass && (hoverTint.isShown || (isSelected && !isEmphasized))
+        for case let cell as SidebarCell in subviews { cell.lifted = on }
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        if subview is SidebarCell { liftText() }
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        liftText()
+    }
+
+    /// The glass came, went or changed its strength.
+    func glassChanged() {
+        hoverTint.colour(in: self)
+        liftText()
+        if isSelected { needsDisplay = true }
+    }
 
     override func layout() {
         super.layout()
@@ -886,7 +918,7 @@ final class SidebarRowView: NSTableRowView, PointedRow {
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        (isEmphasized ? Theme.accentFill : Theme.selectionInactive).setFill()
+        (isEmphasized ? Theme.accentFill : onGlass ? Theme.selectionOnGlass(Theme.settings.glassStrength) : Theme.selectionInactive).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: Theme.Space.xs, dy: 1), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
     }
 
@@ -918,24 +950,30 @@ final class SidebarCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The colours set by the sidebar, kept while the row is selected.
+    /// The colours set by the sidebar, kept while the row is selected or its text lifted.
     private var normal: (name: NSColor?, detail: NSColor?, tint: NSColor?)?
 
     /// Selected-text colour (white) on the accent selection.
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet {
-            if backgroundStyle == .emphasized {
-                if normal == nil { normal = (name.textColor, detail?.textColor, icon.contentTintColor) }
-                name.textColor = Theme.accentFillText
-                detail?.textColor = Theme.accentFillText
-                if normal?.tint != nil { icon.contentTintColor = Theme.accentFillText }
-            } else if let n = normal {
-                name.textColor = n.name
-                detail?.textColor = n.detail
-                icon.contentTintColor = n.tint
-                normal = nil
-            }
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { recolour() } }
+
+    /// On a tint over the glass: grey text 1 shade stronger, for 4.5:1.
+    var lifted = false { didSet { if lifted != oldValue { recolour() } } }
+
+    private func recolour() {
+        if backgroundStyle == .emphasized || lifted {
+            if normal == nil { normal = (name.textColor, detail?.textColor, icon.contentTintColor) }
         }
+        guard let n = normal else { return }
+        if backgroundStyle == .emphasized {
+            name.textColor = Theme.accentFillText
+            detail?.textColor = Theme.accentFillText
+            if n.tint != nil { icon.contentTintColor = Theme.accentFillText }
+            return
+        }
+        name.textColor = lifted && n.name == Theme.muted ? Theme.fg2 : n.name
+        detail?.textColor = lifted && n.detail == Theme.muted ? Theme.fg2 : n.detail
+        icon.contentTintColor = n.tint
+        if !lifted { normal = nil }
     }
 
     func setExpanded(_ expanded: Bool) {

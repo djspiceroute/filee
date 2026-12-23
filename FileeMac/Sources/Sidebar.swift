@@ -845,6 +845,7 @@ extension SidebarController: NSMenuDelegate {
             add("Add to Favourites") { AppDelegate.shared.addFavourites([row.path]) }
         case .volume:
             add("Add to Favourites") { AppDelegate.shared.addFavourites([row.path]) }
+            menu.addItem(DiskColourMenu.item(disk: row.name, root: row.path))
             if Self.isEjectable(row) { add("Eject") { [weak self] in self?.window.eject(row.path) } }
         case .trash:
             add("Empty Trash…") { [weak self] in _ = self?.window.perform("emptyTrash") }

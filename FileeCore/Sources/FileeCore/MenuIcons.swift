@@ -73,6 +73,7 @@ public enum MenuIcons {
         "Reveal in Finder": "macwindow.on.rectangle",
         "Close Tab": "xmark", "Close Other Tabs": "xmark.square", "Duplicate Tab": "square.on.square",
         "Eject": "eject.fill",
+        "Disk Colour": "paintpalette", "Colour Panes by Disk": "rectangle.split.2x1",
         "Show Sidebar": "sidebar.left", "Hide Sidebar": "eye.slash",
         "Empty Trash": "trash",
         "Remove from Drop Stack": "xmark", "Remove from Recent": "xmark",

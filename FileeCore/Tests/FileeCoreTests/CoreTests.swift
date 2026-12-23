@@ -914,6 +914,21 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(m("/tmp", ["Macintosh HD": "pink"]), .custom(RGB(hex: "#d63384")!, key: "Macintosh HD"))
     }
 
+    func testDiskColourMenu() {
+        // Every colour the menu offers is one settings.json knows.
+        for c in LocationColours.choices { XCTAssertNotNil(LocationColours.colour(c), c) }
+        let root = "/Volumes/Backup"
+        let o = ["/Volumes/Backup/": "red", "/Volumes/Backup/Old": "grey", "Other": "pink"]
+        XCTAssertEqual(LocationColours.chosen(disk: "Backup", root: root, in: o), RGB(hex: "#e5484d"))
+        XCTAssertNil(LocationColours.chosen(disk: "Backup", root: root, in: ["Other": "pink"]))
+        // A pick replaces an entry by the disk's path, which would win over its name; folders and other disks stay.
+        let teal = LocationColours.choosing("teal", disk: "Backup", root: root, in: o)
+        XCTAssertEqual(teal, ["Backup": "teal", "/Volumes/Backup/Old": "grey", "Other": "pink"])
+        XCTAssertEqual(LocationColours.chosen(disk: "Backup", root: root, in: teal), RGB(hex: "#16a085"))
+        XCTAssertEqual(LocationColours.choosing(nil, disk: "Backup", root: root, in: teal), ["/Volumes/Backup/Old": "grey", "Other": "pink"])
+        XCTAssertEqual(LocationColours.choosing("pink", disk: "Macintosh HD", root: "/", in: ["/": "teal"]), ["Macintosh HD": "pink"])
+    }
+
     func testQuitFinderOnLaunchDefaultsFalse() throws {
         let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
         XCTAssertEqual(try decode("{}").quitFinderOnLaunch, false)

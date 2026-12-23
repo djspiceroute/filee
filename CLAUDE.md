@@ -39,6 +39,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
                   SidebarPanel (SPEC 3: the glass sidebar and its solid fallback; PanelSlides, the frames of the sidebar's and preview's
                   slide; SidebarStrip, what a narrow window shows),
+                  DiskColourMenu (SPEC 3, Location colours: Disk Colour in a disk's right-click menu),
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files),
                   PathSuggestions (SPEC 4.4: the folder list under the path field, in the window's content view; the field keeps the keys),
                   GitBadges (SPEC 3.9: GitCenter reads each pane's repository in the background; GitBranchView in the path

@@ -8,6 +8,10 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Each disk has a colour**: with Location colours on, the line over a pane,
+  the disk in the drive bar and the icon at the start of the path are 1 colour.
+  Right-click a disk in the drive bar or the sidebar > Disk Colour to pick it.
+  A zip now takes the colour of the disk it is on.
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

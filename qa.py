@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zipfile
 import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -1483,8 +1484,12 @@ def colours_suite(fx: dict) -> list:
     (Path(backup) / "report.pdf").write_bytes(b"%PDF")
     (Path(acme) / "contract.pdf").write_bytes(b"%PDF")
     (Path(acme) / "brief.md").write_text("# brief", encoding="utf-8")
+    with zipfile.ZipFile(Path(backup) / "Letters.zip", "w") as z:
+        z.writestr("Letters/may.txt", "may")
     volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
                {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
+    disk_menu = [c.capitalize() for c in ("red", "orange", "yellow", "green", "blue", "purple", "pink", "teal", "grey")] \
+        + ["", "Automatic", "", "Colour Panes by Disk", "Location Colours Settings…"]
     return [
         {"op": "demoVolumes", "volumes": volumes},
         {"op": "navigate", "pane": 1, "path": backup},
@@ -1512,11 +1517,33 @@ def colours_suite(fx: dict) -> list:
          "fillContrast": 4.5, "sidebarVolumeColour": {"Backup": "#e08a1e"}},
         {"op": "shots", "name": "colours-02-backup-orange"},
 
+        # Each disk has 1 colour (roadmap item 30): the line over a pane, the disk in its drive bar and the disk's icon at
+        # the start of its path are the same shade, in both panes, in Light and in Dark.
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "expect", "label": "Light: this Mac's line, drive and path icon are 1 blue", "thread": True, "diskInk": "#2f6fdb"},
+        {"op": "expect", "label": "Light: Backup's are 1 orange", "pane": 1, "thread": True, "diskInk": "#e08a1e"},
+        {"op": "theme", "theme": "dark", "quiet": True},
+        {"op": "expect", "label": "Dark: this Mac's line, drive and path icon are 1 blue", "thread": True, "diskInk": "#2f6fdb"},
+        {"op": "expect", "label": "Dark: Backup's are 1 orange", "pane": 1, "thread": True, "diskInk": "#e08a1e"},
+        {"op": "theme", "theme": "light", "quiet": True},
+        # A zip on Backup keeps Backup's colour: its browsing copy is on the startup disk.
+        {"op": "navigate", "pane": 0, "path": backup},
+        {"op": "select", "pane": 0, "names": ["Letters.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "expect", "label": "inside a zip: still the colour and the drive of the disk it is on", "thread": True,
+         "tint": "#e08a1e", "diskInk": "#e08a1e", "driveCurrent": "Backup"},
+        {"op": "shots", "name": "colours-02b-zip-on-backup"},
+        {"op": "command", "id": "closeTab"},
+        {"op": "navigate", "pane": 0, "path": A},
+
         # Add Folder…: a client folder gets its own colour (green, the 1st free one), for everything inside it.
         {"op": "addLocationFolder", "path": clients, "label": "Settings > Look > Add Folder… (Clients)"},
         {"op": "navigate", "pane": 0, "path": acme},
         {"op": "select", "pane": 0, "names": ["contract.pdf"]},
         {"op": "expect", "label": "a folder inside the added one is green", "tint": "#2f8a3a", "fillContrast": 4.5},
+        {"op": "expect", "label": "its line is the folder's green; the disk keeps its blue in the drive bar and the path",
+         "thread": False, "diskInk": "#2f6fdb"},
         {"op": "expect", "label": "Settings lists the folder", "settingsLocations": ["Backup", clients]},
         {"op": "shots", "name": "colours-03-client-folder"},
         {"op": "key", "keys": "tab"},
@@ -1533,6 +1560,26 @@ def colours_suite(fx: dict) -> list:
         {"op": "expect", "label": "back to the accent theme: no colours", "noTint": True},
         {"op": "expect", "label": "back to the accent theme: the other pane neither", "pane": 1, "noTint": True},
         {"op": "shots", "name": "colours-06-accent-again"},
+
+        # The mouse way, in 1 right-click: a disk's Disk Colour menu, in the drive bar and in the sidebar.
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "checked": ["Purple"],
+         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "Disk Colour"] + disk_menu
+         + ["", "Drive Bar Settings…"], "label": "a drive's right-click has Disk Colour, purple checked"},
+        {"op": "menuShot", "name": "colours-07-drive-menu", "menu": "drive", "drive": "Backup"},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "pick": "Disk Colour > Teal"},
+        {"op": "expect", "label": "Teal: the panes take their disk's colour at once", "pane": 1, "tint": "#16a085", "thread": True,
+         "diskInk": "#16a085", "sidebarVolumeColour": {"Backup": "#16a085"}},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "checked": ["Teal", "Colour Panes by Disk"]},
+        {"op": "shots", "name": "colours-08-backup-teal"},
+        {"op": "sidebarMenu", "section": "Locations", "row": "Backup", "pick": "Disk Colour > Automatic"},
+        {"op": "expect", "label": "Automatic, from the sidebar: Backup's own colour again", "pane": 1, "tintSource": "Backup",
+         "tintMatchesSidebar": "Backup", "thread": True},
+        {"op": "drive", "pane": 0, "name": "Macintosh HD", "action": "menu", "pick": "Disk Colour > Pink"},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "this Mac can be pink too", "pane": 0, "tint": "#d63384", "thread": True, "diskInk": "#d63384"},
+        {"op": "drive", "pane": 0, "name": "Macintosh HD", "action": "menu", "pick": "Disk Colour > Automatic"},
+        {"op": "drive", "pane": 0, "name": "Macintosh HD", "action": "menu", "pick": "Disk Colour > Colour Panes by Disk"},
+        {"op": "expect", "label": "Colour Panes by Disk off: the accent look again, no colours", "noTint": True},
     ]
 
 
@@ -2228,7 +2275,9 @@ def navigation_suite(fx: dict) -> list:
         {"op": "drive", "pane": 0, "name": "Backup", "action": "drop", "paths": [backup + "/alpha.txt"], "refused": True},
         {"op": "expect", "label": "a drop onto the folder that already holds the file is refused", "exists": backup + "/alpha.txt"},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu",
-         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "", "Drive Bar Settings…"]},
+         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "Disk Colour",
+                   "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Pink", "Teal", "Grey", "", "Automatic", "",
+                   "Colour Panes by Disk", "Location Colours Settings…", "", "Drive Bar Settings…"]},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "pick": "Open in Other Pane"},
         {"op": "expect", "label": "a drive's right-click Open in Other Pane", "pane": 1, "path": backup, "driveCurrent": "Backup"},
         {"op": "shots", "name": "nav-02-drive-bar"},

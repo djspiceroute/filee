@@ -119,7 +119,9 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         outline.dataSource = self
         outline.setAccessibilityLabel("Sidebar")
         outline.delegate = self
-        outline.style = .sourceList
+        // Not .sourceList: macOS halves the opacity of its text and icons in a window behind another app's, down to 2:1.
+        outline.style = .inset
+        outline.draggingDestinationFeedbackStyle = .sourceList
         outline.backgroundColor = Theme.surface
         outline.floatsGroupRows = false
         outline.rowSizeStyle = .custom

@@ -2658,9 +2658,14 @@ final class QAHarness {
         case "glass":
             // The sidebar's glass ("on"), which other steps leave solid: their pictures can't draw it. "reduceTransparency"
             // stands in for macOS's own switch. "behind": a plain window under Filee's (white, black, stripes or a picture), so a
-            // windowShot shows the worst a desktop picture can do. "isGlass": what must be there after.
+            // windowShot shows the worst a desktop picture can do. "isGlass": what must be there after. "appActive" false:
+            // another app is in front, so the sidebar must be solid; true: glass again. Its text must never be dimmed.
             if let on = step["on"] as? Bool { SidebarPanel.qaGlass = on }
             if step.keys.contains("reduceTransparency") { SidebarPanel.qaReduceTransparency = step["reduceTransparency"] as? Bool }
+            if let active = step["appActive"] as? Bool {
+                SidebarPanel.qaAppActive = active
+                wc.sidebarPanel.appActiveChanged()
+            }
             let heldBefore = Double(AppDelegate.memoryHeld()) / 1_048_576, footBefore = Double(AppDelegate.memoryFootprint()) / 1_048_576
             wc.sidebarPanel.refresh()
             wc.layoutAll()
@@ -2676,8 +2681,16 @@ final class QAHarness {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 let glass = self.wc.sidebarPanel.isGlass, clear = self.wc.window?.isOpaque == false
-                let ok = (step["isGlass"] as? Bool).map { $0 == glass && $0 == clear } ?? true
-                self.record(step, ok: ok, ["glass": glass, "macReducesTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+                var ok = (step["isGlass"] as? Bool).map { $0 == glass && $0 == clear } ?? true
+                let covered = self.wc.sidebarPanel.qaCovered
+                if let active = step["appActive"] as? Bool, glass { ok = ok && covered != active }
+                // macOS dims through the layers of a row's text and icons (a source list in a window behind another app's).
+                var dimmed = 0
+                self.wc.sidebar.outline.enumerateAvailableRowViews { row, _ in
+                    for cell in row.subviews { dimmed += cell.subviews.filter { ($0 as? NSTextField)?.layer.map { $0.opacity < 1 } ?? false }.count }
+                }
+                ok = ok && dimmed == 0
+                self.record(step, ok: ok, ["glass": glass, "covered": covered, "dimmedTexts": dimmed, "macReducesTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
                                            "macIncreasesContrast": NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
                                            "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
                 done()

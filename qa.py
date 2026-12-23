@@ -569,6 +569,11 @@ def glass_suite(fx: dict) -> list:
             {"op": "theme", "theme": theme, "quiet": True},
             {"op": "glass", "behind": behind, "isGlass": True, "label": f"glass over {behind}, {theme}"},
             {"op": "windowShot", "name": f"glass-{theme}-{behind}"})],
+        *[s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "glass", "behind": "white", "appActive": False, "isGlass": True, "label": f"another app in front: solid, {theme}"},
+            {"op": "windowShot", "name": f"glass-{theme}-white-behind"},
+            {"op": "glass", "behind": "white", "appActive": True, "isGlass": True, "label": f"Filee in front: glass again, {theme}"})],
         {"op": "command", "id": "toggleSidebar"},
         {"op": "expect", "label": "hidden", "sidebarShape": "hidden"},
         {"op": "windowShot", "name": "glass-hidden"},

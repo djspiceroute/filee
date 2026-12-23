@@ -50,9 +50,9 @@ extension NSColor {
 enum Theme {
     static let bg = NSColor.pair("#ffffff", "#1e1e1e")
     static let surface = NSColor.pair("#f5f5f7", "#252527")
-    /// Over the sidebar's glass (SidebarPanel), under its text: neutral, never a tint. 50% is the least that keeps the
-    /// small text at 4.5:1 in the front window, over white, black, stripes and a picture (45% gave 4.3; qa.py's glass suite).
-    static let sidebarVeil = NSColor.pair("#f5f5f780", "#25252780")
+    /// Over the sidebar's glass (SidebarPanel), under its text: neutral, never a tint. 85% in light, 75% in dark: less, and a
+    /// white window behind turned the dark sidebar grey beside the near-black files (50% gave #404041).
+    static let sidebarVeil = NSColor.pair("#f5f5f7d9", "#252527bf")
     static let surface2 = NSColor.pair("#ececef", "#2c2c2e")
     static let line = NSColor.pair("#e5e5ea", "#38383a")
     static let line2 = NSColor.pair("#d1d1d6", "#48484a")

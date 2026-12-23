@@ -73,6 +73,9 @@ final class SidebarPanel: FlippedView {
     private var glass: NSGlassEffectView?
     /// Between the glass and the text: enough of the sidebar's own neutral colour for 4.5:1 on any desktop picture.
     private let veil = LayerColorView(.clear)
+    /// Over the veil while another app is in front: the sidebar is solid then, exactly as without glass. It fades, so the
+    /// glass itself never comes and goes.
+    private let cover = LayerColorView(Theme.surface)
     private let holder = FlippedView()
     /// Glass brightens or darkens along its own edges: they lie this far outside the panel, which cuts them off.
     private static let rim: CGFloat = 40
@@ -83,6 +86,10 @@ final class SidebarPanel: FlippedView {
     static var qaReduceTransparency: Bool?
     /// QA's own pictures (cacheDisplay) can't draw glass: its scripts keep the solid sidebar unless a step asks for glass.
     static var qaGlass = false
+    /// QA never brings Filee to the front, so there it counts as the front app unless a step says otherwise.
+    static var qaAppActive: Bool?
+    private static var appActive: Bool { qaAppActive ?? (isQA || NSApp.isActive) }
+
     /// Not `QAHarness.isRunning`: the window, and its sidebar, are made before the script starts.
     private static let isQA = ProcessInfo.processInfo.environment["FILEE_QA"] != nil
 
@@ -105,8 +112,20 @@ final class SidebarPanel: FlippedView {
         addSubview(content)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
                                                           name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(appActiveChanged), name: name, object: nil)
+        }
         refresh()
     }
+
+    /// Filee came to the front, or another app did. Its own Settings and sheets change nothing.
+    @objc func appActiveChanged() {
+        guard isGlass else { return }
+        Theme.animate(.feedback) { cover.animator().alphaValue = Self.appActive ? 0 : 1 }
+    }
+
+    /// QA: solid because another app is in front.
+    var qaCovered: Bool { isGlass && cover.alphaValue == 1 }
 
     required init?(coder: NSCoder) { fatalError() }
 
@@ -120,7 +139,9 @@ final class SidebarPanel: FlippedView {
             g.cornerRadius = 0
             holder.frame = bounds
             veil.color = Theme.sidebarVeil
+            cover.alphaValue = Self.appActive ? 0 : 1
             holder.addSubview(veil)
+            holder.addSubview(cover)
             holder.addSubview(content)
             g.contentView = holder
             addSubview(g)
@@ -147,6 +168,7 @@ final class SidebarPanel: FlippedView {
         glass.frame = bounds.insetBy(dx: -Self.rim, dy: -Self.rim)
         holder.frame = glass.bounds
         veil.frame = holder.bounds
+        cover.frame = holder.bounds
         content.frame = bounds.offsetBy(dx: Self.rim, dy: Self.rim)
     }
 }

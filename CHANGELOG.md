@@ -6,6 +6,14 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-23
+
+- **Settings gives its memory back**: a minute after it's closed, the window
+  and its pages go. The next open is as it was left (section and size).
+- **Settings opens and changes section faster**: it no longer runs 2 Terminal
+  commands each time it opens or comes forward, and the other sections' pages
+  are made ahead while it's open.
+
 ## 2026-12-22
 
 - **Open zips like folders**: browse a zip in a read-only tab, preview its

@@ -8,9 +8,27 @@ import UniformTypeIdentifiers
 /// and settings.json use: settings.json keys go through `AppDelegate.updateSettings`, the window layout (state.json)
 /// through the active window's own commands, so a menu item and its Settings control never disagree.
 final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
-    static let shared = SettingsWindowController()
-    /// Whether the window was made yet: a change elsewhere (Workspaces, the keys) doesn't build it just to refresh it.
-    private(set) static var created = false
+    /// The window while it is open, and for `keepFor` after: opening it again soon is instant. Then the window, its pages and
+    /// their controls are dropped, so Settings costs memory only around its use; the next open makes it again, on the
+    /// page and at the size it was left.
+    private static var live: SettingsWindowController?
+    static var shared: SettingsWindowController {
+        if let live { return live }
+        let made = SettingsWindowController()
+        live = made
+        return made
+    }
+    /// Whether there is a window now: a change elsewhere (Workspaces, the keys) doesn't build it just to refresh it.
+    static var created: Bool { live != nil }
+    /// The section shown when the window was last closed.
+    private static var lastPane = "general"
+    /// How long a closed window waits before it's dropped. QA drops it at once, so other steps' memory doesn't include it,
+    /// except where a step sets this.
+    static var keepFor: TimeInterval = QAHarness.isRunning ? 0 : 60
+    /// Whether the other sections' pages are made ahead while the window is open (`warmNext`). QA: only where a step asks.
+    static var warms = !QAHarness.isRunning
+    /// For QA: the Settings windows alive. Dropping must free it.
+    private(set) static var alive = 0
 
     /// The sections' list down the left: wide enough for a search result's place.
     static let sidebarWidth: CGFloat = 220
@@ -76,6 +94,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private(set) var lastSetting: String?
     /// The list is being rebuilt: its selection changes aren't the user's.
     private var reloading = false
+    /// The wait of a closed window; showing it again cancels it.
+    private var dropWork: DispatchWorkItem?
 
     private init() {
         let window = FileeWindow(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
@@ -86,23 +106,31 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         // leaves it at is kept in state.json (`panelSizes.settings`).
         window.contentMinSize = Self.minSize
         super.init(window: window)
-        Self.created = true
+        Self.alive += 1
         window.delegate = self
         window.contentView = buildRoot()
         if let saved = AppDelegate.shared.panelSize("settings", min: Self.minSize, window: window) {
             window.setContentSize(saved)
         }
         buildControls()
+        currentPane = Self.lastPane
         reloadList()
-        showPane("general")
     }
+
+    deinit { Self.alive -= 1 }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// Shows the window, bringing it forward if already open, with every control from the live settings and OS state
     /// (another app, or Terminal, may have changed it while the window was closed).
-    func show() {
+    func show() { open(on: currentPane) }
+
+    /// A new window has no page yet: it starts on `pane`, so opening it on 1 setting makes 1 page, not 2.
+    private func open(on pane: String) {
+        dropWork?.cancel()
+        // The new page comes with live values: only pages made earlier need them again.
         refresh()
+        if detail.subviews.isEmpty { showPane(pane) }
         let wasVisible = window?.isVisible == true
         if QAHarness.isRunning {
             // QA never takes the front.
@@ -113,12 +141,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             NSApp.activate(ignoringOtherApps: true)
         }
         if !wasVisible { window?.center() }
+        warmSoon()
     }
 
     /// Opens Settings on 1 setting, by its id in `SettingsCatalog`: its page, scrolled to it, tinted for a moment (item 76).
     func show(setting id: String) {
-        guard SettingsCatalog.place(id) != nil else { return show() }
-        show()
+        guard let place = SettingsCatalog.place(id) else { return show() }
+        open(on: place.section.id)
         searchField.stringValue = ""
         reloadList()
         goTo(setting: id, focus: true)
@@ -127,6 +156,56 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     func windowDidEndLiveResize(_ notification: Notification) {
         guard let window else { return }
         AppDelegate.shared.rememberPanelSize("settings", window.contentRect(forFrameRect: window.frame).size)
+    }
+
+    /// Closing drops the window and everything in it. What was being changed is kept first: words typed in a field, a
+    /// colour picked a moment ago. The colour and font panels go too: they would change a window that is no more.
+    func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(commitColours), object: nil)
+        if wells.contains(where: \.isActive) {
+            wells.forEach { $0.deactivate() }
+            NSColorPanel.shared.close()
+        }
+        commitColours()
+        if fontTarget != nil {
+            fontTarget = nil
+            NSFontManager.shared.target = nil
+            if NSFontPanel.sharedFontPanelExists { NSFontPanel.shared.close() }
+        }
+        Self.lastPane = currentPane
+        // The green button's size too: `windowDidEndLiveResize` only hears of a drag.
+        if let window, !window.styleMask.contains(.fullScreen) {
+            let size = window.contentRect(forFrameRect: window.frame).size
+            if size != AppDelegate.shared.panelSize("settings", min: Self.minSize, window: window) ?? Self.defaultSize {
+                AppDelegate.shared.rememberPanelSize("settings", size)
+            }
+        }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(warmNext), object: nil)
+        dropWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, Self.live === self, self.window?.isVisible != true else { return }
+            Self.live = nil
+            AppDelegate.shared.scheduleMemoryRelief()
+        }
+        dropWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keepFor, execute: work)
+    }
+
+    /// Makes the other sections' pages, 1 at a time, once the window is up: a click on any of them is then as quick as a
+    /// second visit. `perform` waits for a quiet moment: never during a drag, a scroll or an open menu.
+    private func warmSoon() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(warmNext), object: nil)
+        guard Self.warms, pages.count < SettingsCatalog.sections.count else { return }
+        perform(#selector(warmNext), with: nil, afterDelay: 0.15)
+    }
+
+    @objc private func warmNext() {
+        guard window?.isVisible == true, let next = SettingsCatalog.sections.first(where: { pages[$0.id] == nil }),
+              let pane = page(for: next.id) else { return }
+        pane.setFrameSize(detail.bounds.size)
+        pane.layoutSubtreeIfNeeded()
+        warmSoon()
     }
 
     /// Settings can change behind the window's back (a menu item, a toolbar button, a drag of the
@@ -896,7 +975,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     /// The places to colour: the mounted volumes (from the sidebar), then every entry in settings.json's locationColours.
-    private var locationEntries: [(key: String, title: String, colour: NSColor, custom: Bool, isVolume: Bool)] {
+    private static var locationEntries: [(key: String, title: String, colour: NSColor, custom: Bool, isVolume: Bool)] {
         let volumes = AppDelegate.shared.activeWindow?.sidebar?.volumeColours ?? []
         let overrides = Theme.settings.locationColours
         var out: [(key: String, title: String, colour: NSColor, custom: Bool, isVolume: Bool)] = []
@@ -915,7 +994,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     /// Rebuilds the rows from settings.json and the mounted volumes: on show, and after every change.
     func refreshColours() {
         locationRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for e in locationEntries {
+        for e in Self.locationEntries {
             let well = NSColorWell(style: .minimal)
             well.color = e.colour
             well.identifier = NSUserInterfaceItemIdentifier(e.key)
@@ -1242,6 +1321,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     func qaShow(pane id: String) -> NSView? {
         let parts = id.split(separator: "/").map(String.init)
         guard let page = parts.first, self.page(for: page) != nil, let window, let root = window.contentView else { return nil }
+        dropWork?.cancel()
         refresh()
         window.orderFront(nil)
         showPane(page)
@@ -1289,6 +1369,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let rows = value as? [String], key == "workspaceRows", let t = workspacesTable { t.commit(rows.map { [$0, ""] }); return true }
         if let rows = value as? [String], key == "accessRows", let t = accessTable { t.commit(rows.map { [$0.abbreviatingHome] }); return true }
         return false
+    }
+
+    /// QA: words typed in a field, with no ↩ after them.
+    func qaType(_ id: String, _ words: String) -> Bool {
+        guard let place = SettingsCatalog.place(id), let window else { return false }
+        showPane(place.section.id)
+        guard let field = inputs[id] as? NSTextField, window.makeFirstResponder(field), let editor = field.currentEditor() else { return false }
+        editor.selectAll(nil)
+        editor.insertText(words)
+        return true
     }
 
     /// QA: a control as drawn: a switch's state, a menu's value, a slider's number, a field's text.
@@ -1401,7 +1491,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return Theme.settings.locationColours[key] == hex.lowercased()
     }
 
-    var qaLocationTitles: [String] { locationEntries.map(\.title) }
+    /// QA: the places Look > Colours lists. No window is made for it: every QA step reads this.
+    static var qaLocationTitles: [String] { locationEntries.map(\.title) }
     /// QA: the folders Folder access lists, as paths.
     var qaAccessRows: [String] {
         qaMake("folderGrants")
@@ -1693,8 +1784,9 @@ final class SettingsSectionsTable: NSTableView {
 
 /// 1 setting on a page: its control, its sentence, and the tint behind it when search or a menu brought the user here.
 final class SettingsRow: NSView {
-    /// Hidden, not just clear, while it isn't lit: a clear view keeps its bitmap, 4 MB for 1 page's settings.
-    private let glow = SettingsGlow()
+    /// Made the first time it's lit. Hidden, not just clear, while it isn't: a clear view keeps its bitmap, 4 MB for 1
+    /// page's settings.
+    private var glow: SettingsGlow?
     /// Counts the glows: only the last one's timer ends it.
     private var turn = 0
     private(set) var isGlowing = false
@@ -1703,21 +1795,29 @@ final class SettingsRow: NSView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         column.translatesAutoresizingMaskIntoConstraints = false
-        glow.translatesAutoresizingMaskIntoConstraints = false
-        glow.isHidden = true
-        addSubview(glow)
         addSubview(column)
-        let out = Theme.Space.s
         NSLayoutConstraint.activate([
             column.leadingAnchor.constraint(equalTo: leadingAnchor),
             column.trailingAnchor.constraint(equalTo: trailingAnchor),
             column.topAnchor.constraint(equalTo: topAnchor),
             column.bottomAnchor.constraint(equalTo: bottomAnchor),
-            glow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: -out),
-            glow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: out),
-            glow.topAnchor.constraint(equalTo: topAnchor, constant: -out),
-            glow.bottomAnchor.constraint(equalTo: bottomAnchor, constant: out),
         ])
+    }
+
+    private func makeGlow() -> SettingsGlow {
+        if let glow { return glow }
+        let new = SettingsGlow()
+        new.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(new, positioned: .below, relativeTo: nil)
+        let out = Theme.Space.s
+        NSLayoutConstraint.activate([
+            new.leadingAnchor.constraint(equalTo: leadingAnchor, constant: -out),
+            new.trailingAnchor.constraint(equalTo: trailingAnchor, constant: out),
+            new.topAnchor.constraint(equalTo: topAnchor, constant: -out),
+            new.bottomAnchor.constraint(equalTo: bottomAnchor, constant: out),
+        ])
+        glow = new
+        return new
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -1728,21 +1828,22 @@ final class SettingsRow: NSView {
     func stopGlow() {
         turn += 1
         isGlowing = false
-        glow.isHidden = true
+        glow?.isHidden = true
     }
 
     func startGlow() {
         turn += 1
         let mine = turn
         isGlowing = true
+        let glow = makeGlow()
         glow.isHidden = false
         glow.alphaValue = 1
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.glowTime) { [weak self] in
             guard let self, self.turn == mine else { return }
             self.isGlowing = false
-            Theme.animate(.panel, { self.glow.animator().alphaValue = 0 }, done: { [weak self] in
+            Theme.animate(.panel, { glow.animator().alphaValue = 0 }, done: { [weak self] in
                 guard let self, self.turn == mine else { return }
-                self.glow.isHidden = true
+                glow.isHidden = true
             })
         }
     }

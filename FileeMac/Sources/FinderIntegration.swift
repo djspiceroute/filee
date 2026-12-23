@@ -6,7 +6,7 @@ enum FinderIntegration {
     static var filleeBundleID: String { Bundle.main.bundleIdentifier ?? "com.nicolasdeville.filee" }
 
     static func isDefaultFileViewer() -> Bool {
-        defaultsRead(["read", "-g", "NSFileViewer"]) == filleeBundleID
+        preference("NSFileViewer", kCFPreferencesAnyApplication) as? String == filleeBundleID
     }
 
     static func setDefaultFileViewer(_ on: Bool) {
@@ -18,7 +18,8 @@ enum FinderIntegration {
     }
 
     static func isDesktopHidden() -> Bool {
-        defaultsRead(["read", "com.apple.finder", "CreateDesktop"]) == "0"
+        let v = preference("CreateDesktop", "com.apple.finder" as CFString)
+        return (v as? NSNumber)?.boolValue == false || ["0", "false", "no"].contains((v as? String)?.lowercased())
     }
 
     static func setDesktopHidden(_ hidden: Bool) {
@@ -38,20 +39,11 @@ enum FinderIntegration {
         p.waitUntilExit()
     }
 
-    /// Returns stdout trimmed, or nil if the key isn't set / the command failed.
-    private static func defaultsRead(_ args: [String]) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
-        p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        guard (try? p.run()) != nil else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else { return nil }
-        let s = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return s.isEmpty ? nil : s
+    /// What another program (or Terminal) set, as it is now; nil if it isn't set. Read in this process: Settings asks each time
+    /// it opens or comes forward, and running `defaults` for each answer kept the window waiting.
+    private static func preference(_ key: String, _ app: CFString) -> Any? {
+        CFPreferencesSynchronize(app, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        return CFPreferencesCopyValue(key as CFString, app, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
     }
 
     private static func defaultsRun(_ args: [String]) {

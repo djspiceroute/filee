@@ -143,6 +143,10 @@ enum Theme {
 
     static var listSize: CGFloat { (CGFloat(settings.fontSize) * zoom).rounded() }
     static var rowHeight: CGFloat { (listSize * 1.7).rounded() }
+    /// A file's icon beside its name.
+    static var listIcon: CGFloat { (listSize * 1.3).rounded() }
+    /// The columns' headings: macOS's own size, larger when the list's text is larger than it comes.
+    static var headingFont: NSFont { .systemFont(ofSize: max(TextSize.caption.rawValue, (listSize * 0.79).rounded())) }
     /// The pane's tab strip: the tab names use the file list's font and size.
     static var tabHeight: CGFloat { max(30, (listSize * 2.1).rounded()) }
 
@@ -167,8 +171,19 @@ enum Theme {
     /// The interface font at a size worked out from another one. Fixed sizes: `ui(_: TextSize)` (Design.swift).
     static func ui(points size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
         let bold = weight == .bold || weight == .semibold || weight == .heavy || weight == .black
-        let name = settings.uiFontName + (bold ? "-Bold" : "-Regular")
-        return NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size, weight: weight)
+        let key = settings.uiFontName + (bold ? "-Bold" : "-Regular")
+        if uiFontNames[key] == nil { uiFontNames[key] = resolveFont(settings.uiFontName, bold: bold) ?? "" }
+        return uiFontNames[key].flatMap { $0.isEmpty ? nil : NSFont(name: $0, size: size) } ?? NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    /// PostScript names already found for `uiFontName`: every label asks. "" is a font this Mac doesn't have.
+    private static var uiFontNames: [String: String] = [:]
+
+    /// A family ("Lato") or one font of it as the font panel gives it ("Avenir-Medium"), regular or bold.
+    private static func resolveFont(_ name: String, bold: Bool) -> String? {
+        if let f = NSFont(name: name + (bold ? "-Bold" : "-Regular"), size: 13) { return f.fontName }
+        guard let f = NSFont(name: name, size: 13) else { return nil }
+        return bold ? NSFontManager.shared.convert(f, toHaveTrait: .boldFontMask).fontName : f.fontName
     }
 
     /// Numbers that line up: the font with tabular (fixed-width) digits, for the Size column.

@@ -46,8 +46,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         /// `set` returns the state the switch ends in (a question can be cancelled).
         case toggle(get: () -> Bool, set: (Bool) -> Bool)
         case picker(values: [String], titles: [String], get: () -> String, set: (String) -> Void)
-        /// Whole numbers; set when the mouse button is let go, not on every step of a drag.
-        case slider(ClosedRange<Double>, get: () -> Double, set: (Double) -> Void)
+        /// Whole numbers; set when the mouse button is let go, not on every step of a drag. `live`: at every new number.
+        case slider(ClosedRange<Double>, live: Bool = false, get: () -> Double, set: (Double) -> Void)
         /// A few steps with a word at each end, set live while it's dragged. `name`: a step in words, for VoiceOver.
         case steps(ClosedRange<Int>, ends: (String, String), name: (Int) -> String, get: () -> Int, set: (Int) -> Void)
         case field(Choose?, get: () -> String, set: (String) -> Void)
@@ -153,6 +153,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         dropWork?.cancel()
         // The new page comes with live values: only pages made earlier need them again.
         refresh()
+        showProblem(AppDelegate.shared.settingsProblem)
         if detail.subviews.isEmpty { showPane(pane) }
         let wasVisible = window?.isVisible == true
         if QAHarness.isRunning {
@@ -165,6 +166,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
         if !wasVisible { window?.center() }
         warmSoon()
+    }
+
+    /// Under the title while settings.json has a mistake in it: no change is saved until it's fixed.
+    func showProblem(_ problem: String?) {
+        window?.subtitle = problem == nil ? "" : "Changes aren’t saved: settings.json has a mistake"
     }
 
     /// Opens Settings on 1 setting, by its id in `SettingsCatalog`: its page, scrolled to it, tinted for a moment (item 76).
@@ -314,7 +320,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         controls["sidebarWidth"] = .slider(Double(widths.lowerBound)...Double(widths.upperBound),
                                            get: { Double(AppDelegate.shared.activeWindow?.sidebarWidth ?? widths.lowerBound) },
                                            set: { AppDelegate.shared.activeWindow?.setSidebarWidth(CGFloat($0)) })
-        slider("sidebarFontSize", 10...24, \.sidebarFontSize)
+        controls["sidebarFontSize"] = .slider(10...24, live: true, get: { Theme.settings.sidebarFontSize }, set: { AppDelegate.shared.setSidebarSize($0) })
         for (id, key) in [("sidebarLocations", \Settings.sidebarLocations), ("locationProviderIcons", \.locationProviderIcons),
                           ("sidebarRecent", \.sidebarRecent), ("sidebarTags", \.sidebarTags), ("sidebarWorkspaces", \.sidebarWorkspaces)] {
             toggle(id, key)
@@ -339,7 +345,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                                            get: { Theme.settings.glassStrength },
                                            set: { n in AppDelegate.shared.updateGlass { $0.glassStrength = n } })
         text("fontName", \.fontName, choose: .font)
-        slider("fontSize", 9...28, \.fontSize)
+        // The size drawn, zoom included.
+        controls["fontSize"] = .slider(9...28, live: true, get: { Double(Theme.listSize) }, set: { AppDelegate.shared.setListSize($0) })
         text("uiFontName", \.uiFontName, choose: .font)
         picker("sizeUnitBase1000", [("true", "1 GB = 1,000 MB"), ("false", "1 GB = 1,024 MB")],
                get: { String(Theme.settings.sizeUnitBase1000) }, set: { v in AppDelegate.shared.updateSettings { $0.sizeUnitBase1000 = v == "true" } })
@@ -405,7 +412,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func toggle(_ id: String, _ key: WritableKeyPath<Settings, Bool>) {
         controls[id] = .toggle(get: { Theme.settings[keyPath: key] }, set: { on in
             AppDelegate.shared.updateSettings { $0[keyPath: key] = on }
-            return on
+            // Not `on`: a settings.json with a mistake in it takes no change.
+            return Theme.settings[keyPath: key]
         })
     }
 
@@ -446,10 +454,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         switch controls[id] {
         case .toggle(let get, _): (inputs[id] as? NSSwitch)?.state = get() ? .on : .off
         case .picker(let values, _, let get, _): (inputs[id] as? NSPopUpButton)?.selectItem(at: values.firstIndex(of: get()) ?? 0)
-        case .slider(_, let get, _):
+        case .slider(_, _, let get, _):
             inputs[id]?.doubleValue = get()
             sliderValues[id]?.stringValue = "\(Int(get().rounded()))"
-        case .steps(_, _, _, let get, _): inputs[id]?.integerValue = get()
+        case .steps(_, _, let name, let get, _):
+            inputs[id]?.integerValue = get()
+            sliderValues[id]?.stringValue = name(get())
         case .field(_, let get, _):
             // Not while it's being typed in: a change elsewhere would take the words away.
             if let f = inputs[id], f.currentEditor() == nil { f.stringValue = get() }
@@ -607,9 +617,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             input(p, #selector(picked(_:)))
             views = [line([named, p]), caption]
             if item.id == "windowCorners", let note = greyOutSquare(p) { views.append(note) }
-        case .slider(let range, let get, _):
+        case .slider(let range, let live, let get, _):
             let s = NSSlider(value: get(), minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
-            s.isContinuous = false
+            s.isContinuous = live
             s.translatesAutoresizingMaskIntoConstraints = false
             s.widthAnchor.constraint(equalToConstant: 180).isActive = true
             input(s, #selector(slid(_:)))
@@ -627,8 +637,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             s.translatesAutoresizingMaskIntoConstraints = false
             s.widthAnchor.constraint(equalToConstant: 180).isActive = true
             input(s, #selector(stepped(_:)))
+            // The step in words, on the name's line: it can't move the slider or widen the row. VoiceOver has it from the slider.
+            let step = NSTextField(labelWithString: name(get()))
+            step.textColor = Theme.fg2
+            step.setAccessibilityElement(false)
+            sliderValues[item.id] = step
             // The slider with its 2 ends under the name: beside it they wouldn't fit the smallest window.
-            views = [named, line([captionLabel(ends.0), s, captionLabel(ends.1)]), caption]
+            views = [line([named, step]), line([captionLabel(ends.0), s, captionLabel(ends.1)]), caption]
         case .field(let kind, _, _):
             let f = NSTextField(string: "")
             f.translatesAutoresizingMaskIntoConstraints = false
@@ -708,8 +723,34 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if id == "colourTheme" { refreshColours() }
     }
 
+    /// ⌘+, ⌘- or ⌘0 while Settings is open.
+    func listSizeChanged() { refresh("fontSize") }
+
+    /// The number a live slider was moved to last, until it is set.
+    private var moved: [String: Double] = [:]
+
+    /// Sent for every move of a drag: only a new number counts. It shows at once; the change itself comes right after, for the
+    /// newest number, so a change slower than the mouse skips numbers and never lags behind.
+    private func slidLive(_ sender: NSSlider, _ id: String, _ get: @escaping () -> Double, _ set: @escaping (Double) -> Void) {
+        let n = sender.doubleValue.rounded()
+        // A zoomed size can be past the slider's end: a click on the knob there isn't a new number.
+        let now = moved[id] ?? min(max(get().rounded(), sender.minValue), sender.maxValue)
+        sender.doubleValue = n
+        guard n != now else { return }
+        let waiting = moved[id] != nil
+        moved[id] = n
+        sliderValues[id]?.stringValue = "\(Int(n))"
+        sliderValues[id]?.displayIfNeeded()
+        CATransaction.flush()
+        guard !waiting else { return }
+        RunLoop.main.add(Timer(timeInterval: 0, repeats: false) { [weak self] _ in
+            if let last = self?.moved.removeValue(forKey: id) { set(last) }
+        }, forMode: .common)
+    }
+
     @objc private func slid(_ sender: NSSlider) {
-        guard let id = sender.identifier?.rawValue, case .slider(_, _, let set)? = controls[id] else { return }
+        guard let id = sender.identifier?.rawValue, case .slider(_, let live, let get, let set)? = controls[id] else { return }
+        if live { return slidLive(sender, id, get, set) }
         sender.doubleValue = sender.doubleValue.rounded()
         sliderValues[id]?.stringValue = "\(Int(sender.doubleValue))"
         set(sender.doubleValue)
@@ -717,8 +758,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// Sent for every move of a drag: only a new step counts.
     @objc private func stepped(_ sender: NSSlider) {
-        guard let id = sender.identifier?.rawValue, case .steps(_, _, _, let get, let set)? = controls[id] else { return }
+        guard let id = sender.identifier?.rawValue, case .steps(_, _, let name, let get, let set)? = controls[id] else { return }
         let step = Int(sender.doubleValue.rounded())
+        sliderValues[id]?.stringValue = name(step)
         if step != get() { set(step) }
     }
 
@@ -899,7 +941,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// Workspaces: name (renamed in place) and what it holds; + saves the front window, ↑ ↓ order, − deletes.
     private func workspacesEditor() -> NSView {
-        let t = SettingsListTable(title: "Saved workspaces", columns: [("Name", 220), ("Holds", 180)], reorderable: true)
+        let t = SettingsListTable(title: "Saved workspaces", columns: [("Name", 220), ("Holds", 180)], reorderable: true, readOnlyColumns: [1])
         t.onAdd = { [weak self] in
             guard let w = AppDelegate.shared.activeWindow else { return }
             w.saveWorkspace(named: w.suggestedWorkspaceName)
@@ -1415,41 +1457,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return out
     }
 
-    /// Rebuilds the rows from settings.json and the mounted volumes: on show, and after every change.
+    /// The rows follow settings.json and the mounted volumes: on show, and after every change. A place keeps its row, so
+    /// a well keeps its colour grid or the colour panel while its colour is picked: a new well could only get it back with
+    /// `activate`, which opens the colour panel.
     func refreshColours() {
-        locationRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for e in Self.locationEntries {
-            let well = NSColorWell(style: .minimal)
-            well.color = e.colour
-            well.identifier = NSUserInterfaceItemIdentifier(e.key)
-            well.target = self
-            well.action = #selector(locationColourChanged(_:))
-            well.toolTip = "Click to choose the colour for \(e.title)"
-            well.setAccessibilityLabel("Colour for \(e.title)")
-            well.translatesAutoresizingMaskIntoConstraints = false
-            well.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            well.heightAnchor.constraint(equalToConstant: 24).isActive = true
-            let name = NSTextField(labelWithString: e.title)
-            name.lineBreakMode = .byTruncatingHead
-            name.toolTip = e.title
-            name.translatesAutoresizingMaskIntoConstraints = false
-            name.widthAnchor.constraint(equalToConstant: 260).isActive = true
-            var views: [NSView] = [well, name]
-            if e.custom {
-                let key = e.key
-                let b = NSButton(title: e.isVolume ? "Reset" : "Remove", target: nil, action: nil)
-                b.bezelStyle = .rounded
-                b.controlSize = .small
-                b.toolTip = e.isVolume ? "Back to the sidebar's colour for this volume" : "This folder takes its volume's colour again"
-                b.identifier = NSUserInterfaceItemIdentifier(key)
-                b.target = self
-                b.action = #selector(removeLocationColour(_:))
-                views.append(b)
+        let entries = Self.locationEntries
+        let old = locationRows.arrangedSubviews.compactMap { $0 as? LocationColourRow }
+        for row in old where !entries.contains(where: { $0.key == row.key }) {
+            if row.well.isActive {
+                row.well.deactivate()
+                if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.close() }
             }
-            let row = NSStackView(views: views)
-            row.orientation = .horizontal
-            row.spacing = Theme.Space.s
-            locationRows.addArrangedSubview(row)
+            row.removeFromSuperview()
+        }
+        for (i, e) in entries.enumerated() {
+            let row = old.first { $0.key == e.key } ?? LocationColourRow(
+                key: e.key, target: self, colourAction: #selector(locationColourChanged(_:)), resetAction: #selector(removeLocationColour(_:)))
+            row.show(title: e.title, custom: e.custom, isVolume: e.isVolume)
+            // A colour picked a moment ago isn't in settings.json yet: the well is right.
+            if pendingColours[e.key] == nil, row.well.color.rgb?.hex != e.colour.rgb?.hex { row.well.color = e.colour }
+            let shown = locationRows.arrangedSubviews
+            if i >= shown.count || shown[i] !== row { locationRows.insertArrangedSubview(row, at: i) }
         }
         locationRows.layoutSubtreeIfNeeded()
         locationScrollHeight?.constant = min(locationRows.fittingSize.height, locationRowsMaxHeight)
@@ -1472,23 +1500,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let changes = pendingColours
         pendingColours = [:]
         guard !changes.isEmpty else { return }
-        // The well still tied to the open colour panel: the rebuilt row's well takes over, so the panel keeps working.
-        let activeKey = wells.first { $0.isActive }?.identifier?.rawValue
         AppDelegate.shared.updateSettings { s in
             for (k, v) in changes { s.locationColours[k] = v }
         }
         refreshColours()
-        if let activeKey, let well = wells.first(where: { $0.identifier?.rawValue == activeKey }) { well.activate(true) }
     }
 
     /// Every colour well in the rows.
-    private var wells: [NSColorWell] {
-        func find(_ v: NSView) -> [NSColorWell] { (v as? NSColorWell).map { [$0] } ?? v.subviews.flatMap(find) }
-        return find(locationRows)
-    }
+    private var wells: [NSColorWell] { locationRows.arrangedSubviews.compactMap { ($0 as? LocationColourRow)?.well } }
 
     @objc private func removeLocationColour(_ sender: NSButton) {
         guard let key = sender.identifier?.rawValue else { return }
+        pendingColours[key] = nil
         AppDelegate.shared.updateSettings { $0.locationColours[key] = nil }
         refreshColours()
     }
@@ -1764,6 +1787,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let place = SettingsCatalog.place(setting) { _ = page(for: place.section.id) }
     }
 
+    /// QA: which columns of the workspaces table can be typed in.
+    var qaWorkspaceColumnsEditable: [Bool] {
+        qaMake("workspaces")
+        return workspacesTable?.qaEditable ?? []
+    }
+
     /// QA: sets 1 control as a click would, and sends its action. False when there's no such setting, value, or it's greyed.
     func qaSet(_ key: String, _ value: Any) -> Bool {
         qaMake(key.hasPrefix("column.") ? "columns" : ["workspaceRows": "workspaces", "accessRows": "folderGrants"][key] ?? key)
@@ -1823,6 +1852,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .buttons, .view: return nil
         }
     }
+
+    /// QA: a setting's control, to move with mouse events, and a stepped slider's words beside its name.
+    func qaInput(_ id: String) -> NSControl? {
+        qaMake(id)
+        return inputs[id]
+    }
+    func qaStepName(_ id: String) -> String { sliderValues[id]?.stringValue ?? "" }
 
     /// QA: whether a setting's row is hidden, what its control tells VoiceOver, and the line on why the sidebar is solid.
     func qaHidden(_ id: String) -> Bool {
@@ -1932,6 +1968,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return Theme.settings.locationColours[key] == hex.lowercased()
     }
 
+    /// QA: a click on a well, a colour from its grid, and what is open once settings.json has it: the same well, never the
+    /// colour panel.
+    func qaPickLocationColour(key: String, hex: String, done: @escaping (Bool, [String: Any]) -> Void) {
+        qaMake("locationColours")
+        guard let well = wells.first(where: { $0.identifier?.rawValue == key }) else { return done(false, [:]) }
+        func after(_ delay: TimeInterval, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
+        well.performClick(nil)
+        after(0.5) { [self] in
+            let active = well.isActive
+            well.color = NSColor(hex: hex)
+            locationColourChanged(well)
+            after(0.8) { [self] in
+                let saved = Theme.settings.locationColours[key] == hex.lowercased()
+                let same = wells.contains { $0 === well }
+                let panel = NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible
+                well.deactivate()
+                for child in well.window?.childWindows ?? [] { child.close() }
+                if panel { NSColorPanel.shared.close() }
+                done(active && saved && same && !panel, ["gridOpened": active, "saved": saved, "sameWell": same, "colourPanel": panel])
+            }
+        }
+    }
+
     /// QA: the places Look > Colours lists. No window is made for it: every QA step reads this.
     static var qaLocationTitles: [String] { locationEntries.map(\.title) }
     /// QA: the folders Folder access lists, as paths.
@@ -2024,7 +2083,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         set { addButton.isEnabled = newValue }
     }
 
-    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true, addToolTip: String = "Add a folder…") {
+    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true, readOnlyColumns: Set<Int> = [], addToolTip: String = "Add a folder…") {
         addButton = NSButton(title: "+", target: nil, action: nil)
         removeButton = NSButton(title: "−", target: nil, action: nil)
         super.init(frame: .zero)
@@ -2033,7 +2092,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
             let c = NSTableColumn(identifier: .init("c\(i)"))
             c.title = name
             c.width = width
-            c.isEditable = editable
+            c.isEditable = editable && !readOnlyColumns.contains(i)
             table.addTableColumn(c)
         }
         table.dataSource = self
@@ -2094,6 +2153,9 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// QA: which columns can be typed in.
+    var qaEditable: [Bool] { table.tableColumns.map(\.isEditable) }
 
     /// The selected row, if any.
     var selectedRow: Int? { table.selectedRow >= 0 ? table.selectedRow : nil }
@@ -2366,4 +2428,48 @@ private final class SettingsGlow: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A place in Look > Location colours: its colour well, its name and, once it has a colour of its own, Reset or Remove.
+private final class LocationColourRow: NSStackView {
+    let key: String
+    let well = NSColorWell(style: .minimal)
+    private let name = NSTextField(labelWithString: "")
+    private let reset = NSButton(title: "Reset", target: nil, action: nil)
+
+    init(key: String, target: AnyObject, colourAction: Selector, resetAction: Selector) {
+        self.key = key
+        super.init(frame: .zero)
+        orientation = .horizontal
+        spacing = Theme.Space.s
+        well.identifier = NSUserInterfaceItemIdentifier(key)
+        well.target = target
+        well.action = colourAction
+        name.lineBreakMode = .byTruncatingHead
+        reset.bezelStyle = .rounded
+        reset.controlSize = .small
+        reset.identifier = NSUserInterfaceItemIdentifier(key)
+        reset.target = target
+        reset.action = resetAction
+        for v in [well, name, reset] { addArrangedSubview(v) }
+        well.translatesAutoresizingMaskIntoConstraints = false
+        name.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            well.widthAnchor.constraint(equalToConstant: 44),
+            well.heightAnchor.constraint(equalToConstant: 24),
+            name.widthAnchor.constraint(equalToConstant: 260),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(title: String, custom: Bool, isVolume: Bool) {
+        well.toolTip = "Click to choose the colour for \(title)"
+        well.setAccessibilityLabel("Colour for \(title)")
+        name.stringValue = title
+        name.toolTip = title
+        reset.title = isVolume ? "Reset" : "Remove"
+        reset.toolTip = isVolume ? "Back to the sidebar's colour for this volume" : "This folder takes its volume's colour again"
+        reset.isHidden = !custom
+    }
 }

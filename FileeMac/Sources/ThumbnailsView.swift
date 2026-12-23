@@ -6,7 +6,8 @@ import QuickLookThumbnailing
 final class ThumbnailCache {
     static let shared = ThumbnailCache()
     private let cache = NSCache<NSString, NSImage>()
-    private var inFlight = Set<String>()
+    /// Everyone who waits for a picture being made: 2 panes on 1 folder, or a tile scrolled away and back.
+    private var inFlight: [String: [(NSImage) -> Void]] = [:]
 
     init() {
         cache.totalCostLimit = 40 * 1024 * 1024
@@ -16,16 +17,16 @@ final class ThumbnailCache {
         guard !ArchiveCache.shared.leavesArchive(item.path) else { return nil }
         let key = "\(item.path)|\(Int(size))|\(Int(item.modified))" as NSString
         if let img = cache.object(forKey: key) { return img }
-        guard !inFlight.contains(key as String) else { return nil }
-        inFlight.insert(key as String)
+        inFlight[key as String, default: []].append(done)
+        guard inFlight[key as String]?.count == 1 else { return nil }
         let req = QLThumbnailGenerator.Request(fileAt: item.url, size: CGSize(width: size, height: size), scale: scale, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { [weak self] rep, _ in
             DispatchQueue.main.async {
-                self?.inFlight.remove(key as String)
+                let waiting = self?.inFlight.removeValue(forKey: key as String) ?? []
                 guard let cg = rep?.cgImage else { return }
                 let img = NSImage(cgImage: cg, size: NSSize(width: CGFloat(cg.width) / scale, height: CGFloat(cg.height) / scale))
                 self?.cache.setObject(img, forKey: key, cost: cg.bytesPerRow * cg.height)
-                done(img)
+                waiting.forEach { $0(img) }
             }
         }
         return nil
@@ -48,6 +49,53 @@ final class ThumbItem: NSCollectionViewItem {
     var path = ""
     var activePane = true
 
+    /// The name under the picture: folders bold.
+    static func font(for it: FileItem?) -> NSFont { Theme.listFont(bold: it?.isFolder == true, size: max(10, Theme.listSize - 1)) }
+
+    /// 2 lines of it.
+    static var nameHeight: CGFloat {
+        let f = font(for: nil)
+        return max(34, 2 * ceil(f.ascender - f.descender + f.leading) + 2)
+    }
+
+    /// The whole name. The label shows it in 2 lines, or with "…" in its middle: AppKit drops what doesn't fit, without a sign.
+    private(set) var fullName = ""
+    private var isFolder = false
+    private var fitted: (name: String, font: NSFont, width: CGFloat)?
+
+    func show(_ it: FileItem) {
+        fullName = it.name.singleLine
+        isFolder = it.isFolder
+        name.font = Self.font(for: it)
+        fitName()
+    }
+
+    func fitName() {
+        guard let font = name.font, name.frame.width > 0 else { return name.stringValue = fullName }
+        if let f = fitted, f.name == fullName, f.font == font, f.width == name.frame.width { return }
+        fitted = (fullName, font, name.frame.width)
+        name.stringValue = NameCut.middle(fullName, keepsExtension: !isFolder) { Self.fits($0, font: font, width: name.frame.width) }
+    }
+
+    /// Measured by a label like the one that draws it: anything else breaks the lines elsewhere.
+    private static let ruler: NSTextField = {
+        let l = NSTextField(labelWithString: "")
+        l.alignment = .center
+        l.lineBreakMode = .byWordWrapping
+        l.maximumNumberOfLines = 0
+        l.cell?.wraps = true
+        return l
+    }()
+
+    private static func fits(_ s: String, font: NSFont, width: CGFloat) -> Bool {
+        guard textWidth(s, font: font) > width - 8 else { return true }
+        ruler.font = font
+        ruler.stringValue = s
+        func height(_ w: CGFloat) -> CGFloat { ruler.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 10_000)).height ?? 0 }
+        // Against 1 line of this very text: other scripts' lines are taller.
+        return height(width) <= 2.5 * height(100_000)
+    }
+
     override func loadView() {
         let v = ThumbTile()
         v.wantsLayer = true
@@ -61,7 +109,7 @@ final class ThumbItem: NSCollectionViewItem {
         name.lineBreakMode = .byTruncatingMiddle
         name.maximumNumberOfLines = 2
         name.cell?.wraps = true
-        name.font = Theme.listFont(size: max(10, Theme.listSize - 1))
+        name.font = Self.font(for: nil)
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 4
         v.addSubview(thumb)
@@ -86,9 +134,10 @@ final class ThumbItem: NSCollectionViewItem {
     override func viewDidLayout() {
         super.viewDidLayout()
         let b = view.bounds
-        let labelH: CGFloat = 34, pad = Theme.Space.xs
+        let labelH = Self.nameHeight, pad = Theme.Space.xs
         thumb.frame = NSRect(x: pad, y: pad, width: b.width - 2 * pad, height: b.height - labelH - 2 * pad)
         name.frame = NSRect(x: pad, y: b.height - labelH, width: b.width - 2 * pad, height: labelH - 2)
+        fitName()
         compare.frame = NSRect(x: pad, y: pad, width: 16, height: 16)
         dot.frame = NSRect(x: compare.isHidden ? 2 * pad : pad + 16 + pad, y: 2 * pad, width: 8, height: 8)
         cloud.frame = NSRect(x: b.width - pad - 16, y: pad, width: 16, height: 16)
@@ -323,7 +372,41 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
 
     private func updateSize() {
         let s = thumbSize
-        layout.itemSize = NSSize(width: s + 12, height: s + 44)
+        layout.itemSize = NSSize(width: s + 12, height: s + 10 + ThumbItem.nameHeight)
+    }
+
+    /// Runs `change` and puts the first tile on screen, or the selected one, back at its height.
+    private func keepingPlace(_ change: () -> Void) {
+        let clip = scroll.contentView
+        func frame(_ ip: IndexPath) -> NSRect? { layout.layoutAttributesForItem(at: ip)?.frame }
+        let onScreen = grid.indexPathsForVisibleItems().filter { frame($0).map { $0.maxY > clip.bounds.minY + 1 && $0.minY < clip.bounds.maxY } ?? false }
+        guard let kept = onScreen.filter({ grid.selectionIndexPaths.contains($0) }).min() ?? onScreen.min(), let old = frame(kept) else { return change() }
+        let below = old.minY - clip.bounds.minY, selected = grid.selectionIndexPaths
+        change()
+        // reloadData loses the selection.
+        if grid.selectionIndexPaths != selected { grid.selectionIndexPaths = selected }
+        grid.layoutSubtreeIfNeeded()
+        guard let new = frame(kept) else { return }
+        var to = clip.bounds
+        to.origin.y = new.minY - below
+        clip.scroll(to: clip.constrainBoundsRect(to).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    func sizeChanged(_ pane: () -> Void) {
+        keepingPlace {
+            pane()
+            let old = layout.itemSize.width
+            updateSize()
+            // The pictures stay unless the zoom changed their size too.
+            guard layout.itemSize.width == old else { return grid.reloadData() }
+            for case let cell as ThumbItem in grid.visibleItems() {
+                guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
+                cell.name.font = ThumbItem.font(for: items[ip.item])
+                cell.view.needsLayout = true
+            }
+        }
+        renamer.follow(renameSpot)
     }
 
     func item(at i: Int) -> FileItem? { i >= 0 && i < items.count ? items[i] : nil }
@@ -366,8 +449,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let it = items[indexPath.item]
         cell.path = it.path
         cell.canStartGlow = delegate?.folderModel.isSearch != true
-        cell.name.stringValue = it.name.singleLine
-        cell.name.font = Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1))
+        cell.show(it)
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.view.alphaValue = CutState.contains(it.path) ? Theme.fade : 1
@@ -445,11 +527,24 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         guard ips.count == 1, let ip = ips.first, let it = item(at: ip.item) else { return false }
         guard !ArchiveCache.shared.isInsideResolved(it.path) else { return false }
         grid.scrollToItems(at: [ip], scrollPosition: .nearestHorizontalEdge)
-        guard let cell = grid.item(at: ip) as? ThumbItem else { return false }
+        guard let spot = renameSpot(ip, it) else { return false }
+        renamer.begin(it, in: grid, rect: spot.rect, font: spot.font, alignment: .center)
+        return true
+    }
+
+    /// Where a tile's name is typed, and in which font.
+    private func renameSpot(_ ip: IndexPath, _ it: FileItem) -> (rect: NSRect, font: NSFont)? {
+        guard let cell = grid.item(at: ip) as? ThumbItem else { return nil }
+        cell.view.layoutSubtreeIfNeeded()
         let r = cell.view.convert(cell.name.frame, to: grid)
         let rect = NSRect(x: r.minX - 6, y: r.minY, width: max(r.width + 12, 140), height: max(22, Theme.listSize + 9))
-        renamer.begin(it, in: grid, rect: rect, font: Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1)), alignment: .center)
-        return true
+        return (rect, ThumbItem.font(for: it))
+    }
+
+    /// The same for the name being typed now. nil when there is none.
+    var renameSpot: (rect: NSRect, font: NSFont)? {
+        guard let path = renamer.path, let i = items.firstIndex(where: { $0.path == path }) else { return nil }
+        return renameSpot(IndexPath(item: i, section: 0), items[i])
     }
     func expandSelected(_ expand: Bool) -> Bool { false }
     func expandAll(_ expand: Bool) -> Bool { false }
@@ -457,13 +552,16 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func styleChanged() {
         updateSize()
         grid.reloadData()
+        guard renamer.isEditing else { return }
+        grid.layoutSubtreeIfNeeded()
+        renamer.follow(renameSpot)
     }
 
     /// QA: the badge of each tile on screen, by name ("" for none).
     var qaCloudBadges: [String: String] {
         var out: [String: String] = [:]
         for case let cell as ThumbItem in grid.visibleItems() {
-            out[cell.name.stringValue] = cell.cloud.isHidden ? "" : (cell.cloud.badge?.rawValue ?? "")
+            out[cell.fullName] = cell.cloud.isHidden ? "" : (cell.cloud.badge?.rawValue ?? "")
         }
         return out
     }
@@ -525,7 +623,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let current = AppDelegate.shared.folderView(for: path)?.thumbnailSize ?? Theme.settings.thumbnailSize
         let next = step == 0 ? Theme.settings.thumbnailSize : min(384, max(64, current * (step > 0 ? 1.25 : 0.8)))
         AppDelegate.shared.rememberThumbnailSize(for: path, next)
-        styleChanged()
+        keepingPlace { styleChanged() }
     }
 
     func screenFrame(of path: String) -> NSRect? {

@@ -75,7 +75,8 @@ final class ClashSheet: NSObject {
     }
 
     static func replaceNote(_ clash: Clash) -> String {
-        "Replace moves the \(clash.bothFolders ? "whole folder" : "one") already there to the Trash."
+        clash.deletesTarget ? "No Trash here: Replace deletes the \(clash.bothFolders ? "whole folder" : "one") there for good."
+            : "Replace moves the \(clash.bothFolders ? "whole folder" : "one") already there to the Trash."
     }
 
     /// "NEWER · copying", "OLDER · there", or the side alone when the times are the same.
@@ -120,12 +121,13 @@ final class ClashSheet: NSObject {
         case .keepBoth: return "\(mode == .copy ? "Copy" : "Move") this one under a new name: “\(FileOps.uniqueName(clash.name, in: (clash.target.path as NSString).deletingLastPathComponent))”"
         case .keepNewer:
             switch clash.sourceIsNewer {
-            case .some(true): return "This one is newer: it replaces the one there (which goes to the Trash)"
+            case .some(true): return "This one is newer: it replaces the one there (which \(clash.deletesTarget ? "is deleted for good: there is no Trash here" : "goes to the Trash"))"
             case .some(false): return "The one there is newer: it stays, this one is skipped"
             case .none: return "Same time: the one there stays, this one is skipped"
             }
         case .merge: return "Put this folder's items into the one there. Each clash inside is asked about"
-        case .replace: return "The one there goes to the Trash, once this one is complete"
+        case .replace: return clash.deletesTarget ? "The one there is deleted for good, once this one is complete: there is no Trash here"
+            : "The one there goes to the Trash, once this one is complete"
         case .stop: return "Stop the \(mode == .copy ? "copy" : "move") here. What's done stays done"
         }
     }
@@ -154,6 +156,7 @@ final class ClashSheet: NSObject {
                         size: .body, color: Theme.muted)
         sub.frame = NSRect(x: edge, y: 40, width: inner, height: 16)
         sub.autoresizingMask = [.width]
+        sub.toolTip = sub.stringValue
         labels["subtitle"] = sub
         v.addSubview(title)
         v.addSubview(sub)

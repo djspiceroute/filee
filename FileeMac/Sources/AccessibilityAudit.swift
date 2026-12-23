@@ -341,6 +341,20 @@ struct AccessibilityAudit {
                     found.append((on(ink, bar).contrast(with: bar), "\(what) on a \(name) bar"))
                 }
             }
+            // The glass sidebar, at every strength: macOS's glass at its lightest and darkest in this look (over a white and a
+            // black window, measured on screen, 23rd December 2026), under the veil.
+            for base in look.isDark ? [93, 20] : [165, 244] as [CGFloat] {
+                guard let glass = NSColor(srgbRed: base / 255, green: base / 255, blue: base / 255, alpha: 1).rgb else { continue }
+                for n in SidebarGlass.notches {
+                    let at = on(Theme.sidebarVeil(n), glass), name = "the glass sidebar at strength \(n), glass \(Int(base))"
+                    found.append((on(Theme.muted, at).contrast(with: at), "small text on " + name))
+                    for (what, tint) in [("a hovered row", Theme.rowHoverOnGlass(n)), ("the grey selection", Theme.selectionOnGlass(n))] {
+                        let row = on(tint, at)
+                        found.append((on(Theme.fg2, row).contrast(with: row), "small text on \(what), \(name)"))
+                        if row.contrast(with: at) < 1.08 { fail("\(what) can't be told from its neighbours: \(name)") }
+                    }
+                }
+            }
             for (what, ink, behind) in pairs {
                 let c = on(ink, behind)
                 found.append((c.contrast(with: behind), what))

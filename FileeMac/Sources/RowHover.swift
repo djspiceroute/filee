@@ -1,11 +1,18 @@
 import AppKit
+import FileeCore
 
 extension Theme {
     /// The tint under the pointer: neutral, so it never reads as a selection (the accent, or grey in the other pane).
     static let rowHover = NSColor.pair("#1d1d1f12", "#f2f2f71a")
-    /// The same on the sidebar's glass: opaque, so the small text reads at 4.5:1 whatever is behind the window, and a step
-    /// away from the glass at its lightest (dark, over white) and its darkest (light, over black).
-    static let rowHoverOnGlass = NSColor.pair("#d4d4d7", "#414143")
+    /// The same on the sidebar's glass. From the standard strength up: opaque, a step away from the glass whatever is behind
+    /// the window. More see-through than that, the glass over a white or black window has that very colour, so there it's a
+    /// tint: always a step away from what shows through. The row's small text is `fg2` then (`SidebarCell.lifted`).
+    static func rowHoverOnGlass(_ notch: Int) -> NSColor { notch < SidebarGlass.standard ? glassHoverTint : glassHover }
+    private static let glassHover = NSColor.pair("#d4d4d7", "#414143")
+    private static let glassHoverTint = NSColor.pair("#1d1d1f1f", "#f2f2f717")
+    /// The sidebar's grey selection there, for the same reason: stronger than the tint under the pointer.
+    static func selectionOnGlass(_ notch: Int) -> NSColor { notch < SidebarGlass.standard ? glassSelectionTint : selectionInactive }
+    private static let glassSelectionTint = NSColor.pair("#1d1d1f29", "#f2f2f71f")
 }
 
 /// A row that can show the pointer is on it.
@@ -34,6 +41,7 @@ final class HoverTint {
 
     func show(_ on: Bool, in row: NSTableRowView, animated: Bool) {
         guard on || layer != nil else { return }
+        defer { (row as? SidebarRowView)?.liftText() }
         let shown = layer.map { !$0.isHidden } ?? false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -77,15 +85,16 @@ final class HoverTint {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let onGlass = row is SidebarRowView && row.enclosingScrollView?.drawsBackground == false
+        let onGlass = (row as? SidebarRowView)?.onGlass == true
         row.effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer.backgroundColor = (onGlass ? Theme.rowHoverOnGlass : Theme.rowHover).cgColor
+            layer.backgroundColor = (onGlass ? Theme.rowHoverOnGlass(Theme.settings.glassStrength) : Theme.rowHover).cgColor
         }
         CATransaction.commit()
     }
 
-    /// QA: the tint shows, and whether it came with a fade.
-    var qaShown: Bool { layer.map { !$0.isHidden } ?? false }
+    var isShown: Bool { layer.map { !$0.isHidden } ?? false }
+
+    /// QA: the tint came with a fade.
     var qaFading: Bool { layer?.animation(forKey: "hover") != nil }
 }
 

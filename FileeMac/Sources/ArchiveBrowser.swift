@@ -60,19 +60,14 @@ enum ArchiveUI {
 final class ArchiveBar: NSView {
     let background = ColorView(Theme.accentSoft)
     let text = label("", size: .body, color: Theme.fg)
-    let extractButton = NSButton(title: "Extract All", target: nil, action: nil)
+    /// Made when the bar first shows, like the Compare bar's buttons.
+    lazy var extractButton = NSButton(title: "Extract All", target: nil, action: nil)
     var onExtract: (() -> Void)?
     var height: CGFloat { Theme.ui(.body).pointSize + Theme.Space.l + Theme.Space.s }
 
     init() {
         super.init(frame: .zero)
         text.lineBreakMode = .byTruncatingMiddle
-        extractButton.bezelStyle = .rounded
-        extractButton.font = Theme.ui(.body)
-        extractButton.target = self
-        extractButton.action = #selector(extract)
-        extractButton.setAccessibilityLabel("Extract All")
-        for view in [background, text, extractButton] as [NSView] { addSubview(view) }
         isHidden = true
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -80,6 +75,24 @@ final class ArchiveBar: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private var built = false
+
+    override var isHidden: Bool {
+        didSet { if !isHidden { build() } }
+    }
+
+    private func build() {
+        guard !built else { return }
+        built = true
+        extractButton.bezelStyle = .rounded
+        extractButton.font = Theme.ui(.body)
+        extractButton.target = self
+        extractButton.action = #selector(extract)
+        extractButton.setAccessibilityLabel("Extract All")
+        for view in [background, text, extractButton] as [NSView] { addSubview(view) }
+        needsLayout = true
+    }
 
     func show(_ path: String) {
         let mount = ArchiveCache.shared.mount(for: path)
@@ -94,6 +107,7 @@ final class ArchiveBar: NSView {
 
     override func layout() {
         super.layout()
+        guard built else { return }
         background.frame = bounds
         extractButton.sizeToFit()
         let gap = Theme.Space.s

@@ -407,6 +407,41 @@ enum Icons {
 
     private static var customIcons: [String: NSImage?] = [:]
 
+    /// Where a folder's own icon comes from.
+    private enum OwnIcon { case none, file(String), finder }
+
+    /// A lookup under way on another thread. `wait` before `result`.
+    private final class IconLookup {
+        private var result = OwnIcon.none
+        private let done = DispatchGroup()
+        init(_ path: String) {
+            DispatchQueue.global(qos: .userInteractive).async(group: done) { self.result = Icons.ownIcon(of: path) }
+        }
+        func wait() -> OwnIcon {
+            done.wait()
+            return result
+        }
+    }
+
+    private static var iconLookups: [String: IconLookup] = [:]
+
+    /// Starts looking for these folders' own icons while the window is made. A cloud folder can take 10 ms to answer, and
+    /// the sidebar asked them 1 after another on the main thread.
+    static func lookUpFolderIcons(_ paths: [String]) {
+        for p in paths where customIcons[p] == nil && iconLookups[p] == nil { iconLookups[p] = IconLookup(p) }
+    }
+
+    /// File system calls only: runs on any thread. Skipped under /Volumes: network shares can be slow.
+    private static func ownIcon(of path: String) -> OwnIcon {
+        guard !path.hasPrefix("/Volumes/") else { return .none }
+        for name in folderIconFiles {
+            let file = (path as NSString).appendingPathComponent(name)
+            if access(file, R_OK) == 0 { return .file(file) }
+        }
+        var info = [UInt8](repeating: 0, count: 32)
+        return getxattr(path, "com.apple.FinderInfo", &info, 32, 0, 0) == 32 && info[8] & 0x04 != 0 ? .finder : .none
+    }
+
     /// The folder's own icon, else nil: an image in the folder named `.filee-icon.svg` or `.filee-icon.png` (it syncs with the
     /// folder), the Dropbox logo for a folder named Dropbox, else the folder's Finder icon (kHasCustomIcon in the Finder flags).
     /// Cached as a small bitmap. Skipped under /Volumes: network shares can be slow.
@@ -414,14 +449,14 @@ enum Icons {
         if let hit = customIcons[path] { return hit }
         var icon: NSImage?
         if !path.hasPrefix("/Volumes/") {
-            var info = [UInt8](repeating: 0, count: 32)
-            if let own = folderIconFiles.lazy.compactMap({ NSImage(contentsOfFile: (path as NSString).appendingPathComponent($0)) }).first {
+            let found = iconLookups.removeValue(forKey: path)?.wait() ?? ownIcon(of: path)
+            if case .file(let file) = found, let own = NSImage(contentsOfFile: file) {
                 icon = small(own)
             } else if (path as NSString).lastPathComponent == "Dropbox",
                let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.getdropbox.dropbox") {
                 // The folder's own icon is a folder with a small Dropbox mark, unreadable at sidebar size.
                 icon = small(NSWorkspace.shared.icon(forFile: app.path))
-            } else if getxattr(path, "com.apple.FinderInfo", &info, 32, 0, 0) == 32, info[8] & 0x04 != 0 {
+            } else if case .finder = found {
                 icon = small(NSWorkspace.shared.icon(forFile: path))
             }
         }

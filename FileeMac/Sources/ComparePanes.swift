@@ -107,9 +107,10 @@ final class CompareBar: NSView {
     let text = label("", size: .body, color: Theme.fg)
     /// What doesn't: matching details, and the folders whose contents aren't compared. Under it, the bar's whole width.
     let matches = label("", size: .caption, color: Theme.fg2)
-    let selectButton = NSButton(title: "Select Differences", target: nil, action: nil)
-    let onlyButton = NSButton(checkboxWithTitle: "Differences Only", target: nil, action: nil)
-    let endButton = iconButton("xmark.circle.fill", tip: "End Compare", target: nil, action: #selector(CompareBar.clickEnd))
+    // Made when the bar first shows: macOS draws each button through a view tree of its own, in every pane, at every start.
+    lazy var selectButton = NSButton(title: "Select Differences", target: nil, action: nil)
+    lazy var onlyButton = NSButton(checkboxWithTitle: "Differences Only", target: nil, action: nil)
+    lazy var endButton = iconButton("xmark.circle.fill", tip: "End Compare", target: nil, action: #selector(CompareBar.clickEnd))
     var onSelect: (() -> Void)?
     var onOnly: ((Bool) -> Void)?
     var onEnd: (() -> Void)?
@@ -126,6 +127,23 @@ final class CompareBar: NSView {
         icon.skippedByVoiceOver()
         text.lineBreakMode = .byTruncatingTail
         matches.lineBreakMode = .byTruncatingTail
+        isHidden = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Compare Panes")
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var built = false
+
+    override var isHidden: Bool {
+        didSet { if !isHidden { build() } }
+    }
+
+    private func build() {
+        guard !built else { return }
+        built = true
         selectButton.bezelStyle = .rounded
         selectButton.controlSize = .small
         selectButton.font = Theme.ui(.caption)
@@ -139,13 +157,8 @@ final class CompareBar: NSView {
         onlyButton.toolTip = "Hide files with matching details, and folders both panes have"
         endButton.target = self
         for v in [background, stripe, icon, text, matches, selectButton, onlyButton, endButton] as [NSView] { addSubview(v) }
-        isHidden = true
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel("Compare Panes")
+        needsLayout = true
     }
-
-    required init?(coder: NSCoder) { fatalError() }
 
     /// `counts` nil: the panes can't be compared now, `note` says why.
     func show(counts: PaneCompare.Counts?, note: String?, differencesOnly: Bool) {
@@ -163,6 +176,7 @@ final class CompareBar: NSView {
 
     override func layout() {
         super.layout()
+        guard built else { return }
         let b = bounds
         background.frame = b
         stripe.frame = NSRect(x: 0, y: 0, width: 3, height: b.height)

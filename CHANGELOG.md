@@ -12,6 +12,10 @@ this file is the human-readable summary of it.
   with Selection and New from a template run in the transfer queue when files
   have to be copied, with progress and Cancel. Group By Tags reads a big
   folder's tags in the background.
+- **Less to build at start**: the buttons of the Compare and archive bars, the
+  Transfers header, the search switch and the message buttons are made when
+  they first show. The top bar's icons and the favourites' own icons are read
+  on other threads, and a two-colour icon is painted once.
 - **Finished copies leave the memory**: each one stayed until Filee quit.
 - **Differences on the line between the panes**: Compare Panes puts a small
   tick beside each changed item's place in its folder, even off screen.

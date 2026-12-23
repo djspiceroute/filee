@@ -288,7 +288,7 @@ final class TransferPanel: FlippedView {
     private lazy var settingsButton = ClosureButton(symbol: "gearshape", tip: "Settings for copies and moves…") {
         SettingsWindowController.shared.show(setting: "transferQueue")
     }
-    private let historyScroll: NSScrollView = {
+    private lazy var historyScroll: NSScrollView = {
         let s = NSScrollView()
         s.hasVerticalScroller = true
         s.drawsBackground = false
@@ -297,7 +297,7 @@ final class TransferPanel: FlippedView {
         return s
     }()
     private(set) var historyRows: [HistoryRow] = []
-    private let historyEmpty = label("No copies or moves yet", size: .body, color: Theme.muted)
+    private lazy var historyEmpty = label("No copies or moves yet", size: .body, color: Theme.muted)
 
     private func smallButton(_ title: String, _ run: @escaping () -> Void) -> TitleButton {
         let b = TitleButton(title: title, handler: run)
@@ -306,6 +306,20 @@ final class TransferPanel: FlippedView {
         b.bezelStyle = .rounded
         b.sizeToFit()
         return b
+    }
+
+    /// The header's controls and History's list are made when the header first shows, not at every start.
+    private var headerBuilt = false
+
+    private func buildHeader() {
+        guard !headerBuilt else { return }
+        headerBuilt = true
+        // Behind the rows, right above the top line.
+        let views: [NSView] = [tabs, pauseAllButton, resumeAllButton, clearHistoryButton, settingsButton, headerClose, historyScroll, historyEmpty]
+        for v in views.reversed() {
+            v.isHidden = true
+            addSubview(v, positioned: .above, relativeTo: topLine)
+        }
     }
 
     var headerShown: Bool { pinned || order.count >= 2 || showingHistory }
@@ -344,6 +358,11 @@ final class TransferPanel: FlippedView {
     func headerChanged() {
         if closing { return }
         let shown = headerShown
+        if shown { buildHeader() }
+        guard headerBuilt else {
+            for r in rows.values { r.isHidden = false }
+            return emptyChanged()
+        }
         let counts = queueCounts()
         tabs.setLabel("Queue · \(counts.active.formatted())", forSegment: 0)
         tabs.setLabel("History · \(historyEntries().count.formatted())", forSegment: 1)
@@ -489,19 +508,13 @@ final class TransferPanel: FlippedView {
 
     private let topLine = ColorView(Theme.line)
     private let emptyLabel = label("No copies or moves running", size: .body, color: Theme.muted)
-    private lazy var closeButton: ClosureButton = {
-        let b = ClosureButton(symbol: "xmark.circle.fill", tip: "Close Transfers") { [weak self] in self?.onClose?() }
-        KeyTips.set(b, "Close Transfers (⌥⌘L)", "toggleTransfers")
-        return b
-    }()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         // Half open, its rows end at the status bar.
         clipsToBounds = true
-        for v in [topLine, emptyLabel, closeButton, tabs, pauseAllButton, resumeAllButton, clearHistoryButton, settingsButton, headerClose,
-                  historyScroll, historyEmpty] as [NSView] { addSubview(v) }
+        for v in [topLine, emptyLabel] as [NSView] { addSubview(v) }
         headerChanged()
         appearanceChanged()
     }
@@ -510,8 +523,6 @@ final class TransferPanel: FlippedView {
         if closing { return }
         let shown = pinned && !showingHistory && order.isEmpty && recoveryOrder.isEmpty
         emptyLabel.isHidden = !shown
-        // The header has its own ✕ while it shows.
-        closeButton.isHidden = !shown || headerShown
         needsLayout = true
     }
 
@@ -547,7 +558,6 @@ final class TransferPanel: FlippedView {
             y += Self.headerHeight
         }
         emptyLabel.frame = NSRect(x: edge, y: y + ((Self.emptyHeight - 16) / 2).rounded(), width: max(0, closeX - Theme.Space.s - edge), height: 16)
-        closeButton.frame = NSRect(x: closeX, y: y + ((Self.emptyHeight - 18) / 2).rounded(), width: 18, height: 18)
         for (i, id) in recoveryOrder.enumerated() {
             recoveries[id]?.frame = NSRect(x: 0, y: y + CGFloat(i) * Self.rowHeight, width: w, height: Self.rowHeight)
         }
@@ -639,13 +649,22 @@ final class TransferPanel: FlippedView {
         historyRows.map { ($0.title.stringValue, $0.detail.stringValue, $0.retry != nil) }
     }
 
+    /// QA reads and clicks the header as it would be: made now if it never showed.
+    private func qaBuildHeader() {
+        guard !headerBuilt else { return }
+        buildHeader()
+        headerChanged()
+    }
+
     var qaHeader: [String: Any] {
-        ["shown": headerShown && !tabs.isHidden, "tabs": (0..<tabs.segmentCount).map { tabs.label(forSegment: $0) ?? "" },
+        qaBuildHeader()
+        return ["shown": headerShown && !tabs.isHidden, "tabs": (0..<tabs.segmentCount).map { tabs.label(forSegment: $0) ?? "" },
          "history": showingHistory, "pauseAll": !pauseAllButton.isHidden, "resumeAll": !resumeAllButton.isHidden,
          "clearHistory": !clearHistoryButton.isHidden]
     }
 
     func qaPressHeader(_ title: String) -> Bool {
+        qaBuildHeader()
         switch title {
         case "Queue": show(history: false)
         case "History": show(history: true)

@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state = config.loadState()
         Theme.zoomSteps = min(max(state.zoomSteps, Theme.zoomRange.lowerBound), Theme.zoomRange.upperBound)
         applyTheme()
+        // What the window waits for on the disk starts now, on other threads, while the menus and the window are made.
+        Icons.warm(TopBarLayout.defaultOrder.compactMap { TopBarLayout.group($0) }.flatMap { $0.items.map(\.symbol) }, size: 16)
+        Icons.lookUpFolderIcons(Theme.settings.favourites.map { $0.path.expandingHome })
         t = Profile.mark("launch: config", t)
         buildMenus()
         Profile.mark("launch: menus", t)
@@ -70,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !qa && Theme.settings.quitFinderOnLaunch { FinderIntegration.quitFinder() }
         w.activePane.focusContent()
         lastKey = w
+        Profile.mark("launch: on screen", t)
         launchMilliseconds = Int((ProcessInfo.processInfo.systemUptime - launchStart) * 1000)
         launched = true
         revealAll(pendingOpen)

@@ -5305,12 +5305,14 @@ final class QAHarness {
     private func checkArrivals(_ step: [String: Any], _ p: PaneController) -> Bool {
         var ok = true
         var active: [(name: String, still: Bool)] = []
+        var ringInside: [String] = []
         var undoRow = ""
         var labels: [String: String] = [:]
         func collectRows(_ table: NSTableView, _ nameAt: (Int) -> String?) {
             table.enumerateAvailableRowViews { rv, row in
                 guard let r = rv as? FileRowView, let name = nameAt(row) else { return }
                 if r.glow.qaActive { active.append((name, r.glow.qaStill)) }
+                if r.glow.qaRingInside(r.bounds.insetBy(dx: Theme.Space.xs, dy: 1)) { ringInside.append(name) }
                 if let cell = r.subviews.first(where: { $0 is NameCellView }) as? NameCellView,
                    let b = cell.undoButton, !b.isHidden {
                     undoRow = name
@@ -5330,6 +5332,7 @@ final class QAHarness {
             for case let item as ThumbItem in thumbs.grid.visibleItems() {
                 let name = (item.path as NSString).lastPathComponent
                 if item.glow.qaActive { active.append((name, item.glow.qaStill)) }
+                if item.glow.qaRingInside(item.view.bounds) { ringInside.append(name) }
                 if let w = item.view.accessibilityLabel() { labels[name] = w }
             }
         }
@@ -5338,6 +5341,9 @@ final class QAHarness {
         }
         if let want = step["glowingToo"] as? [String] {
             ok = ok && Set(want).isSubset(of: active.map(\.name))
+        }
+        if let want = step["glowRingInside"] as? [String] {
+            ok = ok && Set(ringInside) == Set(want)
         }
         if let want = step["glowStill"] as? Bool {
             ok = ok && !active.isEmpty && active.allSatisfy { $0.still == want }

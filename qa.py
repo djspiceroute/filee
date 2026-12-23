@@ -4460,7 +4460,8 @@ def arrivals_suite(fx: dict) -> list:
         {"op": "expect", "pane": 1, "label": "Thumbnails view glows", "glowing": ["thumb.png"]},
         {"op": "command", "id": "viewList"},
 
-        # Reduce Motion: still tint for 2 s.
+        # Reduce Motion: still tint for 2 s. The wait lets thumb.png's moving glow end first.
+        {"op": "wait", "ms": 2200},
         {"op": "reduceMotion", "value": True},
         {"op": "arrivals", "action": "resetCounts"},
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": B},
@@ -4477,11 +4478,15 @@ def arrivals_suite(fx: dict) -> list:
             {"op": "arrivals", "action": "activate", "pane": 0},
             {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-plain-{theme}.txt"], "into": B},
             *landed,
+            {"op": "expect", "pane": 1, "label": f"a plain row's glow fills the row, {theme}",
+             "glowing": [f"shot-plain-{theme}.txt"], "glowRingInside": []},
             {"op": "windowShot", "name": f"arrivals-plain-other-pane-{theme}"},
             {"op": "arrivals", "action": "activate", "pane": 1},
             {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-selected-{theme}.txt"], "into": B},
             *landed,
             {"op": "select", "pane": 1, "names": [f"shot-selected-{theme}.txt"]},
+            {"op": "expect", "pane": 1, "label": f"the glow's ring is inside the selected row's colour, {theme}",
+             "glowRingInside": [f"shot-selected-{theme}.txt"]},
             {"op": "pointer", "pane": 1, "name": f"shot-selected-{theme}.txt"},
             {"op": "windowShot", "name": f"arrivals-selected-undo-{theme}"},
             {"op": "pointer", "pane": 1},

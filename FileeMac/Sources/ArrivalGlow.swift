@@ -228,6 +228,10 @@ final class GlowTint {
     private var shownPath: String?
     private var shownStart: TimeInterval = 0
     private var still = false
+    /// On a selected row in the active pane the ring is white, so it's drawn inside the row's fill: on the fill's edge
+    /// it was lost against a light window.
+    private var inside = false
+    private static let insideBy: CGFloat = 2
 
     var hasLayer: Bool { layer != nil }
 
@@ -295,8 +299,9 @@ final class GlowTint {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.frame = view.bounds.insetBy(dx: inset.dx, dy: inset.dy)
-        layer.cornerRadius = Theme.radius(corner)
+        let more = inside ? Self.insideBy : 0
+        layer.frame = view.bounds.insetBy(dx: inset.dx + more, dy: inset.dy + more)
+        layer.cornerRadius = max(0, Theme.radius(corner) - more)
         CATransaction.commit()
     }
 
@@ -304,6 +309,12 @@ final class GlowTint {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if inside != (selected && activePane) {
+            inside.toggle()
+            let by = inside ? Self.insideBy : -Self.insideBy
+            layer.frame = layer.frame.insetBy(dx: by, dy: by)
+            layer.cornerRadius = max(0, layer.cornerRadius - by)
+        }
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
             if selected {
                 layer.backgroundColor = NSColor.clear.cgColor
@@ -324,6 +335,12 @@ final class GlowTint {
 
     /// QA: true when the active glow uses the still (discrete) Reduce Motion animation.
     var qaStill: Bool { qaActive && still }
+
+    /// QA: true when the active glow's ring lies wholly inside `fill`, the selected row's or tile's colour.
+    func qaRingInside(_ fill: NSRect) -> Bool {
+        guard qaActive, let layer else { return false }
+        return fill.insetBy(dx: 1, dy: 1).contains(layer.frame)
+    }
 }
 
 /// Compact opaque pill button shown on a hovered arrived row while its copy/move is still the next undo step.

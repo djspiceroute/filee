@@ -349,8 +349,8 @@ public final class Transfer: @unchecked Sendable {
     public var verifyAlgorithm: ChecksumAlgorithm = .sha256
     /// Tests and QA: runs on the copy just before it's checked (to change a byte of it).
     public var willVerify: ((String) -> Void)?
-    /// Where a Replace sends the old item. Replaced by tests.
-    var trash: (String) throws -> String = { try FileOps.trash($0) }
+    /// Where a Replace sends the old item. Replaced by tests and QA.
+    public var trash: (String) throws -> String = { try FileOps.trash($0) }
     /// Whether the volume holding a folder has a Trash (a network share often doesn't). Replaced by tests and QA.
     public var hasTrash: (String) -> Bool = FileOps.hasTrash
     /// How many items were checked and matched.

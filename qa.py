@@ -6063,6 +6063,13 @@ def spine_suite(fx: dict) -> list:
          "toLeft": False, "copyTip": "Copy to “B” in the other pane", "moveTip": "Move to “B” in the other pane", "canMove": True, "placed": True},
         {"op": "wait", "ms": 400},
         {"op": "shots", "name": "spine-01-buttons"},
+        # The largest File list text size: the buttons keep their size and their place around the grip.
+        {"op": "settingsSet", "key": "fontSize", "value": 28},
+        {"op": "wait", "ms": 600},
+        {"op": "spine", "label": "at the largest text size they stay around the grip", "offered": True, "placed": True},
+        {"op": "shots", "name": "spine-06-large-text"},
+        {"op": "settingsSet", "key": "fontSize", "value": 14},
+        {"op": "wait", "ms": 400},
     ] + audited("Copy and Move on the divider") + [
         {"op": "dragDivider", "fraction": 0.3},
         {"op": "spine", "label": "they follow the dragged divider", "placed": True},

@@ -26,6 +26,15 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Custom actions editor**: Settings > Files and menus > Your own actions now
+  lists every action from `actions.json` with a sheet to add or edit one
+  (name, command, file types, run mode, shell, refresh and key). It checks the
+  command, placeholders, file types and key live as you type, offers one-click
+  fixes for bare program names, `.app` bundles and shell operators, and shows a
+  preview of what will run. Edits keep hand-written comments and unknown fields,
+  never overwrite a file with a mistake, and support Undo. **Filee > Custom
+  Actions…** and the right-click menu open it, and Keyboard Shortcuts adds
+  **Edit Action…** for action keys.
 - **Open zips like folders**: browse a zip in a read-only tab, preview its
   files and copy or drag them out. Extract All keeps the usual extraction
   and Undo. Paths show the zip's name, and Up returns to its real folder.

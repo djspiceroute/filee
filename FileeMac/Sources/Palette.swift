@@ -284,7 +284,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
     private static let copyCommands: Set<String> = ["copy", "copyToOther", "moveToOther", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "duplicate"]
     private static let trashCommands: Set<String> = ["trash", "emptyTrash", "deleteNow"]
     private static let stackCommands: Set<String> = ["stackAdd", "stackCopyHere", "stackMoveHere", "stackClear"]
-    private static let appCommands: Set<String> = ["cancelOperation", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow"]
+    private static let appCommands: Set<String> = ["cancelOperation", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "customActions", "openActions", "showMemory", "newWindow"]
     private static let navigationCommands: Set<String> = [
         "open", "openWith", "up", "selectLast", "back", "forward", "switchPane", "editPath", "go",
         "toggleFavourite", "focusFavourites", "focusVolumes", "syncPanes", "parentInOtherPane",

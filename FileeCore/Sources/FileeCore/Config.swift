@@ -557,7 +557,8 @@ public final class ConfigStore: @unchecked Sendable {
     public func loadActions() -> ([CustomAction], String?) {
         guard let data = try? Data(contentsOf: actionsURL) else { return (DefaultActions.all, nil) }
         do {
-            return (try JSONC.decode([CustomAction].self, from: data), nil)
+            let entries = try ActionsEditor.load(String(decoding: data, as: UTF8.self))
+            return (entries.map(\.action), nil)
         } catch {
             return ([], "actions.json: \(error.localizedDescription)")
         }

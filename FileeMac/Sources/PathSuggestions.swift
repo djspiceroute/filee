@@ -350,7 +350,7 @@ private final class PathSuggestionCell: NSTableCellView {
 
     override func layout() {
         super.layout()
-        let h = bounds.height, side = min(18, (Theme.listSize * 1.2).rounded()), edge = Theme.Space.m
+        let h = bounds.height, side = (Theme.listSize * 1.2).rounded(), edge = Theme.Space.m
         icon.frame = NSRect(x: edge, y: ((h - side) / 2).rounded(), width: side, height: side)
         let x = icon.frame.maxX + Theme.Space.s
         let room = max(0, bounds.width - x - edge)

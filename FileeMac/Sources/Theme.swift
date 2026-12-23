@@ -143,6 +143,10 @@ enum Theme {
 
     static var listSize: CGFloat { (CGFloat(settings.fontSize) * zoom).rounded() }
     static var rowHeight: CGFloat { (listSize * 1.7).rounded() }
+    /// A file's icon beside its name.
+    static var listIcon: CGFloat { (listSize * 1.3).rounded() }
+    /// The columns' headings: macOS's own size, larger when the list's text is larger than it comes.
+    static var headingFont: NSFont { .systemFont(ofSize: max(TextSize.caption.rawValue, (listSize * 0.79).rounded())) }
     /// The pane's tab strip: the tab names use the file list's font and size.
     static var tabHeight: CGFloat { max(30, (listSize * 2.1).rounded()) }
 

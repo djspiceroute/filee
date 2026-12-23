@@ -146,7 +146,7 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 
 | Key | View       | Notes                                                                         |
 | -   | -          | -                                                                             |
-| ⌘3  | Thumbnails | Grid, thumbnail size 64-384 px with ⌘+ and ⌘-, per folder                     |
+| ⌘3  | Thumbnails | Grid, thumbnail size 64-384 px with ⌘+ and ⌘-, per folder. A name too long for its 2 lines shows "…" in the middle and keeps its whole extension |
 | ⌘4  | Columns    | Miller columns. → enters a folder, ← goes back. Each column fits its content  |
 | ⌘5  | List       | Tree list: → expands a folder in place, ← collapses (decision 7). ⌥⌘→ expands all folders 1 level per press, ⌥⌘← collapses all |
 | ⌘6  | Size       | Size Browser (phase 1.5, section 3.5): largest first, with a bar for each item's share of the folder |
@@ -163,6 +163,10 @@ Visible by default: name, size, modified, kind. Available: date added, created, 
 Every column fits its content, every time the folder loads or changes. The name column fits the longest name, up to the space left by the other columns. Nothing is stored per folder. Dragging a column edge is allowed but lasts only until the next folder.
 
 Names get their space first (roadmap item 9, 22nd December 2026): in a narrow pane Kind gives way before the name does, down to the width of "Archive" (`ColumnFit`). Kind uses short words (Excel, Movie, Word, Image; `Format.shortKind`), and sorting by Kind follows them; the whole kind ("Office Open XML spreadsheet") is in its tooltip and in Get Info. The Size column always has room for the widest size there is, its unit included, and can't be dragged narrower. No setting.
+
+Larger text (DJ, 23rd December 2026): above the size Filee comes with (14 pt), the name's least width grows with the text (160 pt at 14, 320 at 28; `ColumnFit.minName`), and whole columns hide to give it that room, never a cut one: Kind, then Extension, Items, Added and Created, then Modified, then Size (`ColumnFit.hidden`). In search results Where drops its middle first and never hides. A wider pane or smaller text brings them back; the columns chosen stay chosen. Up to 14 pt nothing hides: a list too wide for its pane scrolls sideways. File icons (`Theme.listIcon`) and column titles (`Theme.headingFont`) grow with the text above 14 pt.
+
+**Text sizes** (same day): both Text size sliders in Settings are live, at every whole number; the number shows first, the text right after it, and a change slower than the mouse skips to the newest number (`slidLive`). A step touches only what is on screen (`sizeChanged`): nothing is listed, sorted, reloaded or read from the disk again. Settings shows the size drawn, zoom included; moving the slider sets `fontSize` to the number picked and ends the zoom. Past the slider's ends the number is the true one and the knob waits at its end. A size change, by slider or by ⌘+, keeps the reader's place (`ListPlace`): the selected row stays at its height if it was on screen, else the first row stays first.
 
 ### 3.4 "New today" marker (decision 50)
 
@@ -522,7 +526,7 @@ Sidebar sections (decision 12):
 - **Drop stack**: a holding list. ⌃⌘D adds the selection. Drag items out, or use the palette: "Copy stack here", "Move stack here", "Clear stack". The stack survives a restart.
 
 - Drop Stack and Favourites with the mouse (DJ, 15th December 2026): the Drop Stack's title shows its count and, when it holds files, buttons to copy or move them into the active pane's folder and to clear it. A stacked file that was moved or deleted shows greyed, its tooltip says so. Favourites' title has a + that adds the active pane's folder.
-The sidebar toggles with ⌘B. Drag its right edge to change its width (160-480 px, default 260, kept in `state.json`). `sidebarFontSize` in `settings.json` sets its text size (default 14 pt); rows and icons scale with it.
+The sidebar toggles with ⌘B. Drag its right edge to change its width (160-480 px, default 260, kept in `state.json`). `sidebarFontSize` in `settings.json` sets its text size (default 14 pt); rows and icons scale with it. Above 14 pt a name comes first: the free space, a cloud's account or a section's hint hides when the whole name needs its room.
 
 ---
 

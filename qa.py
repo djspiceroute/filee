@@ -580,6 +580,117 @@ def panels_suite(fx: dict) -> list:
     ]
 
 
+def textsize_suite(fx: dict) -> list:
+    """Settings' 2 text size sliders: live, fast, the size really drawn, the reader's place, and names first at large sizes."""
+    A, B, big = fx["A"], fx["B"], fx["big"]
+    def look(page): return [{"op": "settingsShow", "pane": page}, {"op": "wait", "ms": 300}]
+    def drag(to, label, id="fontSize", **k): return {"op": "textDrag", "id": id, "to": to, "label": label, **k}
+    def shots(name): return [{"op": "wait", "ms": 200}, {"op": "shots", "name": name}]
+    def both(p, q): return [{"op": "navigate", "pane": 0, "path": p}, {"op": "navigate", "pane": 1, "path": q}, {"op": "wait", "ms": 600}]
+    side = "sidebarFontSize"
+    def named(at, cut): return {"op": "thumbNames", "label": f"names at {at}: whole, or with … and the extension", "cut": cut}
+    return [
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
+        *both(A, B),
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        *look("look"),
+        {"op": "textSize", "list": 14, "label": "14", "checkLabel": True, "knob": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
+        # Live, at every whole size, both ends.
+        drag(28, "14 to 28, live"),
+        {"op": "textSize", "list": 28, "file": 28, "label": "28", "checkLabel": True, "shown": ["name", "size"], "nameAtLeast": 320, "icon": 36, "heading": 22},
+        {"op": "expect", "label": "28: sizes whole", "sizesWhole": True},
+        *shots("textsize-list-28"),
+        drag(9, "28 to 9, live"),
+        {"op": "textSize", "list": 9, "file": 9, "label": "9", "checkLabel": True, "shown": ["name", "size", "modified", "kind"], "heading": 11},
+        *shots("textsize-list-09"),
+        drag(14, "back to 14"),
+        {"op": "textSize", "list": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
+        *shots("textsize-list-14"),
+        # A zoom: Settings shows the size drawn, and the slider ends the zoom.
+        {"op": "key", "keys": "cmd+="},
+        {"op": "textSize", "list": 15, "zoom": 1, "label": "15", "checkLabel": True, "knob": 15, "file": 14},
+        {"op": "key", "keys": "cmd+-"}, {"op": "key", "keys": "cmd+-"},
+        {"op": "textSize", "list": 13, "zoom": -1, "label": "13", "checkLabel": True, "knob": 13},
+        drag(17, "13 to 17 while zoomed out"),
+        {"op": "textSize", "list": 17, "zoom": 0, "label": "17", "checkLabel": True, "file": 17},
+        *[{"op": "key", "keys": "cmd+="} for _ in range(8)],
+        {"op": "textSize", "list": 36, "zoom": 8, "label": "36", "checkLabel": True, "knob": 28},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "textSize", "list": 17, "zoom": 0, "label": "17", "checkLabel": True, "knob": 17},
+        drag(14, "back to 14"),
+        # 10,000 files in both panes: fast, and the reader keeps their place.
+        *both(big, big),
+        {"op": "select", "pane": 0, "names": ["file-05000.txt"]},
+        {"op": "textPlace", "pane": 1, "row": 3000},
+        {"op": "wait", "ms": 500},
+        drag(20, "10,000 files: 14 to 20", maxMs=100),
+        drag(10, "10,000 files: 20 to 10", maxMs=100),
+        drag(28, "10,000 files: as fast as a mouse", fast=True),
+        drag(14, "10,000 files: and back, fast", fast=True),
+        {"op": "textPlace", "label": "zoom keeps the place", "keys": ["cmd+=", "cmd+=", "cmd+-", "cmd+-", "cmd+-", "cmd+0"]},
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "groups"},
+        {"op": "wait", "ms": 400},
+        drag(18, "10,000 files in groups"),
+        drag(14, "10,000 files in groups, back"),
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True, "label": "no groups"},
+        # The sidebar.
+        *look("sidebar"),
+        drag(24, "sidebar: 14 to 24", id=side, maxMs=100),
+        {"op": "textSize", "list": 14, "sidebar": 24, "whole": ["Macintosh HD", "WORKSPACES", "FAVOURITES", "LOCATIONS"]},
+        *shots("textsize-sidebar-24"),
+        drag(10, "sidebar: 24 to 10", id=side, maxMs=100),
+        *shots("textsize-sidebar-10"),
+        drag(14, "sidebar: back to 14", id=side),
+        {"op": "textSize", "sidebar": 14, "whole": ["Macintosh HD", "412 GB"]},
+        # Columns and Thumbnails.
+        *both(A, B),
+        *look("look"),
+        *[s for view in ("Columns", "Thumbnails") for s in (
+            *(both(fx.get("names", A), A) if view == "Thumbnails" else []),
+            {"op": "command", "id": "view" + view}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "view" + view}, {"op": "wait", "ms": 500},
+            *([named(14, 2)] if view == "Thumbnails" else []),
+            drag(28, f"{view}: 14 to 28"), *([named(28, 8)] if view == "Thumbnails" else []), *shots(f"textsize-{view}-28"),
+            drag(9, f"{view}: 28 to 9"), *([named(9, 1)] if view == "Thumbnails" else []), *shots(f"textsize-{view}-09"), drag(14, f"{view}: back to 14"))],
+        # The smallest thumbnails, and the largest text on them.
+        *[{"op": "key", "keys": "cmd+-"} for _ in range(4)], {"op": "wait", "ms": 300}, named("14, small thumbnails", 4),
+        *shots("textsize-names-small"), {"op": "key", "keys": "cmd+0"},
+        {"op": "command", "id": "viewList"}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "viewList"},
+        # A name being typed while the size changes: the text stays, its field follows the name, ↩ renames.
+        *[s for view, old, new in (("List", "alpha.txt", "one.txt"), ("Columns", "one.txt", "two.txt"), ("Thumbnails", "two.txt", "alpha.txt")) for s in (
+            {"op": "navigate", "pane": 0, "path": A}, {"op": "command", "id": "view" + view}, {"op": "wait", "ms": 400},
+            {"op": "select", "pane": 0, "names": [old]},
+            {"op": "inlineRename", "name": new, "hold": True, "reload": False, "label": f"{view}: a name typed"},
+            {"op": "key", "keys": "cmd+="}, {"op": "key", "keys": "cmd+="}, {"op": "wait", "ms": 200},
+            {"op": "renameField", "text": new, "label": f"{view}: ⌘+ keeps the typed name in place"},
+            {"op": "settingsSet", "key": "fontSize", "value": 22}, {"op": "wait", "ms": 200},
+            {"op": "renameField", "text": new, "label": f"{view}: the slider too"},
+            {"op": "settingsSet", "key": "fontSize", "value": 14}, {"op": "wait", "ms": 200},
+            {"op": "inlineRename", "start": False, "name": new, "label": f"{view}: ↩"},
+            {"op": "expect", "label": f"{view}: renamed", "exists": A + "/" + new, "missing": A + "/" + old})],
+        {"op": "command", "id": "viewList"},
+        # A mistake in settings.json: the sliders change nothing, the zoom neither, and the file stays as it is.
+        {"op": "key", "keys": "cmd+="},
+        {"op": "settingsFile", "do": "break"},
+        {"op": "settingsSet", "key": "fontSize", "value": 22}, {"op": "settingsSet", "key": side, "value": 20},
+        {"op": "textSize", "list": 15, "zoom": 1, "file": 14, "sidebar": 14, "knob": 15, "label": "15", "checkLabel": True},
+        {"op": "settingsFile", "do": "same", "label": "a settings.json with a mistake is never written over"},
+        {"op": "settingsFile", "do": "fix"},
+        {"op": "settingsSet", "key": "fontSize", "value": 14},
+        {"op": "textSize", "list": 14, "zoom": 0, "file": 14, "sidebar": 14},
+        # Columns: the open folder stays marked while the size changes.
+        {"op": "command", "id": "viewColumns"}, {"op": "wait", "ms": 300}, {"op": "select", "pane": 0, "names": ["sub"]}, {"op": "key", "keys": "right"},
+        {"op": "expect", "label": "→ into the folder", "columnsSelected": [["sub"], ["deeper"], []]},
+        {"op": "key", "keys": "cmd+="}, drag(24, "columns with a folder open"), {"op": "touch", "path": A + "/new.txt"}, {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "the open folder stays marked, after a new file too", "columnsSelected": [["sub"], ["deeper"], []]},
+        drag(14, "columns: back to 14"), {"op": "command", "id": "viewList"},
+        # The interface font you picked stays when the sidebar's size changes.
+        {"op": "settings", "set": {"uiFontName": "Menlo-Regular"}}, {"op": "wait", "ms": 600},
+        *look("sidebar"), drag(20, "sidebar in another font", id=side), {"op": "textSize", "sidebar": 20, "sidebarFont": "Menlo-Regular"},
+        {"op": "settings", "set": {"uiFontName": "Lato"}}, {"op": "wait", "ms": 600},
+        drag(14, "sidebar: back to 14 again", id=side),
+    ]
+
+
 def glass_suite(fx: dict) -> list:
     """The glass sidebar (item 73): only the sidebar, solid under Reduce transparency, its memory. The windowShot pictures are
     macOS's own, over a white, a black, a striped and a picture-like window: they need an unlocked screen, so this suite runs on a Mac."""
@@ -2839,6 +2950,17 @@ def compare_suite(fx: dict) -> list:
     ]
 
 
+def build_name_fixtures(base: Path) -> str:
+    """Long names for the thumbnails (textsize): spaces, dashes, none of either, other scripts, a folder."""
+    d = base / "names"
+    (d / "A folder. With a dot in its long name and more").mkdir(parents=True, exist_ok=True)
+    for n in ("260320-roadmap.pptx", "IMG_20261223_screenshot_final_version.png", "Screenshot 2026-12-23 at 14.01.33.png", "short.txt",
+              "a" * 60 + ".gz", "日本語のとても長いファイル名です本当に長い名前.pdf", "تقرير المشروع النهائي الطويل جدا.pdf",
+              "family" + "👨‍👩‍👧‍👦" * 6 + " pictures.heic"):
+        (d / n).write_text("", encoding="utf-8")
+    return str(d)
+
+
 def build_sort_fixtures(base: Path) -> str:
     """Folder S for the sorts suite: names in 1 order, dates in the other, and Inbox (a folderSorts rule) the same.
     Folder S2 beside S tests 2-column sorting: 2 kinds (Image and PDF), dates and names in different orders, and
@@ -4115,6 +4237,7 @@ def suites(fx: dict) -> dict:
         "design": design_suite(fx),
         "panels": panels_suite(fx),
         "glass": glass_suite(fx),
+        "textsize": textsize_suite(fx),
         "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
@@ -6714,7 +6837,7 @@ def window_shots(out: Path, stop: threading.Event, tool: "list | None" = None):
 # isn't tested on (QA only: MacOSCompat.current reads FILEE_QA_MACOS only under FILEE_QA).
 # glass: its window is on screen in every space, for the pictures.
 SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "customactions-readonly": {"FILEE_READONLY": "1"},
-             "glass": {"FILEE_QA_EVERY_SPACE": "1"}}
+             "glass": {"FILEE_QA_EVERY_SPACE": "1"}, "textsize": {"FILEE_QA_EVERY_SPACE": "1"}}
 
 
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
@@ -7020,6 +7143,8 @@ def main():
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
             if name == "duplicates":
                 fx["duplicates"] = build_duplicate_fixtures(base / "fixtures")
+            if name == "textsize":
+                fx["names"] = build_name_fixtures(base / "fixtures")
             if name == "sorts":
                 fx["S"] = build_sort_fixtures(base / "fixtures")
             steps = suites(fx)[name]

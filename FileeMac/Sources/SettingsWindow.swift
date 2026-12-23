@@ -46,8 +46,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         /// `set` returns the state the switch ends in (a question can be cancelled).
         case toggle(get: () -> Bool, set: (Bool) -> Bool)
         case picker(values: [String], titles: [String], get: () -> String, set: (String) -> Void)
-        /// Whole numbers; set when the mouse button is let go, not on every step of a drag.
-        case slider(ClosedRange<Double>, get: () -> Double, set: (Double) -> Void)
+        /// Whole numbers; set when the mouse button is let go, not on every step of a drag. `live`: at every new number.
+        case slider(ClosedRange<Double>, live: Bool = false, get: () -> Double, set: (Double) -> Void)
         /// A few steps with a word at each end, set live while it's dragged. `name`: a step in words, for VoiceOver.
         case steps(ClosedRange<Int>, ends: (String, String), name: (Int) -> String, get: () -> Int, set: (Int) -> Void)
         case field(Choose?, get: () -> String, set: (String) -> Void)
@@ -320,7 +320,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         controls["sidebarWidth"] = .slider(Double(widths.lowerBound)...Double(widths.upperBound),
                                            get: { Double(AppDelegate.shared.activeWindow?.sidebarWidth ?? widths.lowerBound) },
                                            set: { AppDelegate.shared.activeWindow?.setSidebarWidth(CGFloat($0)) })
-        slider("sidebarFontSize", 10...24, \.sidebarFontSize)
+        controls["sidebarFontSize"] = .slider(10...24, live: true, get: { Theme.settings.sidebarFontSize }, set: { AppDelegate.shared.setSidebarSize($0) })
         for (id, key) in [("sidebarLocations", \Settings.sidebarLocations), ("locationProviderIcons", \.locationProviderIcons),
                           ("sidebarRecent", \.sidebarRecent), ("sidebarTags", \.sidebarTags), ("sidebarWorkspaces", \.sidebarWorkspaces)] {
             toggle(id, key)
@@ -345,7 +345,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
                                            get: { Theme.settings.glassStrength },
                                            set: { n in AppDelegate.shared.updateGlass { $0.glassStrength = n } })
         text("fontName", \.fontName, choose: .font)
-        slider("fontSize", 9...28, \.fontSize)
+        // The size drawn, zoom included.
+        controls["fontSize"] = .slider(9...28, live: true, get: { Double(Theme.listSize) }, set: { AppDelegate.shared.setListSize($0) })
         text("uiFontName", \.uiFontName, choose: .font)
         picker("sizeUnitBase1000", [("true", "1 GB = 1,000 MB"), ("false", "1 GB = 1,024 MB")],
                get: { String(Theme.settings.sizeUnitBase1000) }, set: { v in AppDelegate.shared.updateSettings { $0.sizeUnitBase1000 = v == "true" } })
@@ -453,7 +454,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         switch controls[id] {
         case .toggle(let get, _): (inputs[id] as? NSSwitch)?.state = get() ? .on : .off
         case .picker(let values, _, let get, _): (inputs[id] as? NSPopUpButton)?.selectItem(at: values.firstIndex(of: get()) ?? 0)
-        case .slider(_, let get, _):
+        case .slider(_, _, let get, _):
             inputs[id]?.doubleValue = get()
             sliderValues[id]?.stringValue = "\(Int(get().rounded()))"
         case .steps(_, _, let name, let get, _):
@@ -616,9 +617,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             input(p, #selector(picked(_:)))
             views = [line([named, p]), caption]
             if item.id == "windowCorners", let note = greyOutSquare(p) { views.append(note) }
-        case .slider(let range, let get, _):
+        case .slider(let range, let live, let get, _):
             let s = NSSlider(value: get(), minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
-            s.isContinuous = false
+            s.isContinuous = live
             s.translatesAutoresizingMaskIntoConstraints = false
             s.widthAnchor.constraint(equalToConstant: 180).isActive = true
             input(s, #selector(slid(_:)))
@@ -722,8 +723,34 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if id == "colourTheme" { refreshColours() }
     }
 
+    /// ⌘+, ⌘- or ⌘0 while Settings is open.
+    func listSizeChanged() { refresh("fontSize") }
+
+    /// The number a live slider was moved to last, until it is set.
+    private var moved: [String: Double] = [:]
+
+    /// Sent for every move of a drag: only a new number counts. It shows at once; the change itself comes right after, for the
+    /// newest number, so a change slower than the mouse skips numbers and never lags behind.
+    private func slidLive(_ sender: NSSlider, _ id: String, _ get: @escaping () -> Double, _ set: @escaping (Double) -> Void) {
+        let n = sender.doubleValue.rounded()
+        // A zoomed size can be past the slider's end: a click on the knob there isn't a new number.
+        let now = moved[id] ?? min(max(get().rounded(), sender.minValue), sender.maxValue)
+        sender.doubleValue = n
+        guard n != now else { return }
+        let waiting = moved[id] != nil
+        moved[id] = n
+        sliderValues[id]?.stringValue = "\(Int(n))"
+        sliderValues[id]?.displayIfNeeded()
+        CATransaction.flush()
+        guard !waiting else { return }
+        RunLoop.main.add(Timer(timeInterval: 0, repeats: false) { [weak self] _ in
+            if let last = self?.moved.removeValue(forKey: id) { set(last) }
+        }, forMode: .common)
+    }
+
     @objc private func slid(_ sender: NSSlider) {
-        guard let id = sender.identifier?.rawValue, case .slider(_, _, let set)? = controls[id] else { return }
+        guard let id = sender.identifier?.rawValue, case .slider(_, let live, let get, let set)? = controls[id] else { return }
+        if live { return slidLive(sender, id, get, set) }
         sender.doubleValue = sender.doubleValue.rounded()
         sliderValues[id]?.stringValue = "\(Int(sender.doubleValue))"
         set(sender.doubleValue)

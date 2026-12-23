@@ -12,7 +12,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
                   DuplicateFinder (SPEC 5.11: Find Duplicates, staged hashes, stamped results, keeper/selection and Trash safety),
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
-                  ColumnFit (the list's Name and Kind widths in a narrow pane),
+                  ColumnFit (the list's Name and Kind widths in a narrow pane), NameCut (a long name under a thumbnail),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
                   NetworkVolumes (SPEC 3.10: which paths are on a network drive, from the mount table; SlowFolder: the times and counts of placeholder rows),
                   FolderSort (sort per folder with optional second sort: `FileSortOrder.then` and pure click/menu rules; its own from state.json, else a folderSorts rule, else sortBy),
@@ -160,6 +160,7 @@ python3 qa.py --only hide   # Hide File and Show File, Copy Name
 python3 qa.py --only a11y   # accessibility: names, row words, keyboard and focus rings, 4.5:1 contrast in every view, sheet and Settings pane
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
 python3 qa.py --only panels # sliding sidebar and preview, turned round mid-way, and the strip of a narrow window
+python3 qa.py --only textsize  # Settings' text size sliders with mouse events: live, ms a step, the place kept, columns that hide (Mac)
 python3 qa.py --only glass  # the glass sidebar: memory, Reduce transparency, real pictures over white, black, stripes and a picture (Mac, unlocked screen)
 python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results

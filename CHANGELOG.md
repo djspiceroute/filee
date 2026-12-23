@@ -8,6 +8,18 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Text size sliders change the text as you drag**: File list > Text size
+  and Sidebar > Text size show every size before you let go, about 5 times
+  faster than before with 10,000 files. After a zoom, Settings shows the size
+  you see, and the slider ends the zoom. The list keeps your place: the
+  selected file, or the first one on screen, stays where it is (⌘+ and ⌘-
+  too).
+- **Large text leaves names their room**: above 14 pt, Kind hides first, then
+  the date, then the size, always whole columns. File icons and column titles
+  grow with the text. In a large sidebar, free space gives way to the disk's
+  name.
+- **Long names under thumbnails** show "…" in the middle and keep their whole
+  extension. Before, the letters that didn't fit were dropped without a sign.
 - **Nothing lost** (bug hunt, 1 to 6): a typing mistake in `settings.json` no
   longer lets the next change in Settings wipe your settings. An Undo that
   can't finish stays the next step instead of being thrown away. New Folder

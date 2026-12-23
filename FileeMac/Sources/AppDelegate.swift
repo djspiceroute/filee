@@ -261,6 +261,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         didSet { if SettingsWindowController.created { SettingsWindowController.shared.showProblem(settingsProblem) } }
     }
 
+    /// QA: how often settings.json held something else than the settings in use. Never for what Filee saved itself.
+    private(set) var qaSettingsFromFile = 0
+
     private func loadConfig(initial: Bool) {
         let (read, err) = config.loadSettings()
         // A mistake in the file: the settings in use stay until it's fixed.
@@ -278,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
         guard changed else { return }
+        qaSettingsFromFile += 1
         applySettingsRefresh(hiddenWas: hidden)
         // An open Settings window shows what the file says now, not what the next click would write back.
         if SettingsWindowController.created { SettingsWindowController.shared.refresh() }
@@ -373,8 +377,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setQuitFinderOnLaunch(_ on: Bool) { updateSettings { $0.quitFinderOnLaunch = on } }
 
     /// Writes 1 key of settings.json without touching the rest of the file's text more than needed.
-    /// `refresh` false: the caller shows the change itself. A file with a mistake in it stays as it is: nothing changes.
-    func updateSettings(refresh: Bool = true, _ change: (inout Settings) -> Void) {
+    /// `refresh` false: the caller shows the change itself. A file with a mistake in it stays as it is: nothing changes, and
+    /// it returns false.
+    @discardableResult
+    func updateSettings(refresh: Bool = true, _ change: (inout Settings) -> Void) -> Bool {
         var s = Theme.settings
         change(&s)
         if let problem = config.saveSettings(s) {
@@ -382,17 +388,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             activeWindow?.showMessage("❌ Not saved: fix the mistake in settings.json first", detail: problem, error: true)
             // The control goes back to the setting still in use.
             if SettingsWindowController.created { SettingsWindowController.shared.refresh() }
-            return
+            return false
         }
         let hidden = Theme.settings.showHidden
         Theme.settings = s
         if refresh { applySettingsRefresh(hiddenWas: hidden) }
+        return true
     }
 
     /// The sidebar's glass, live in every window while its slider is dragged: the lists don't load again for it.
     func updateGlass(_ change: (inout Settings) -> Void) {
         updateSettings(refresh: false, change)
         for w in windows { w.sidebarPanel.refresh() }
+    }
+
+    /// The file list's text, live while its slider is dragged: the size picked is the size drawn, so a zoom ends.
+    func setListSize(_ size: Double) {
+        // Not saved: the zoom stays too, as the slider went back to the size there is.
+        guard updateSettings(refresh: false, { $0.fontSize = size }) else { return }
+        if Theme.zoomSteps != 0 {
+            Theme.zoomSteps = 0
+            scheduleSave()
+        }
+        DuplicatesWindow.current?.styleChanged()
+        for w in windows { for p in w.panes { p.sizeChanged() } }
+    }
+
+    /// The sidebar's text, live too: no file list draws again, no disk is asked.
+    func setSidebarSize(_ size: Double) {
+        guard updateSettings(refresh: false, { $0.sidebarFontSize = size }) else { return }
+        for w in windows { w.sidebar.sizeChanged() }
     }
 
     func saveColumns(_ cols: [String]) {
@@ -635,9 +660,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Theme.zoomSteps = next
         DuplicatesWindow.current?.styleChanged()
         for w in windows {
-            for p in w.panes { p.styleChanged() }
+            for p in w.panes { p.sizeChanged() }
             w.showMessage("Zoom \(Int((Theme.zoom * 100).rounded()))%")
         }
+        // Settings shows the size there is, zoom included.
+        if SettingsWindowController.created { SettingsWindowController.shared.listSizeChanged() }
         scheduleSave()
     }
 

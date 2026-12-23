@@ -63,7 +63,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
                   FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: 8 sections, each page built from FileeCore's SettingsCatalog; `buildControls` gives every setting its
-                  control; a page is made when first shown (`page(for:)`), never all 8; `show(setting:)` opens and tints one, for the menus that lead to it),
+                  control; a page is made when first shown (`page(for:)`), never all 8; closing drops the window (`shared` makes a new one, so never keep a reference to it); `show(setting:)` opens and tints one, for the menus that lead to it),
                   DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,

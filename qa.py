@@ -3940,6 +3940,8 @@ def suites(fx: dict) -> dict:
             # 125, not 120 (DJ, 15th December 2026): the command bar and preview put this at 119-123 MB right after the
             # 10,000-file folder (main: 116-118), and the same build moves about 4 MB from hour to hour (freed malloc memory).
             {"op": "expect", "label": "memory under 125 MB with 2 panes and 5 tabs", "memoryBelowMB": 125},
+            # Settings costs memory only while it's open: every page visited, then closed, over and over.
+            {"op": "settingsMemory", "rounds": 3, "keepsMB": 4, "label": "closing Settings gives its memory back"},
         ],
         "ux": ux_suite(fx),
         "search": search_suite(fx),
@@ -4811,6 +4813,10 @@ def resizable_panels_steps(fx: dict) -> list:
         {"op": "settingsShots", "pane": "sidebar", "name": "panels-settings-wide-sidebar", "keepOpen": True},
         {"op": "settingsShow", "pane": "look"},
         {"op": "panelSize", "panel": "settings", "expect": [900, 500], "label": "another pane keeps the size the user chose"},
+        # Closing drops the window (it costs memory only while it's open); the next open is as it was left.
+        {"op": "settingsReopen", "label": "closed and opened again: a new window, same section, same size"},
+        {"op": "settingsReopen", "field": "terminalApp", "typed": "Terminal", "label": "words typed and not sent are kept when Settings closes"},
+        {"op": "settingsSet", "key": "terminalApp", "value": "iTerm"},
         {"op": "settingsShots", "pane": "look/locationColours", "name": "panels-settings-wide-colours"},
         {"op": "panelSize", "panel": "settings", "forget": True},
         # Get Info.

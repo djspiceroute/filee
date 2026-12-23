@@ -2563,7 +2563,7 @@ final class QAHarness {
                 self.themed("dark", ctl.window?.contentView) { dark in
                     shoot("-dark")
                     AppDelegate.shared.setTheme(before, announce: false)
-                    if step["keepOpen"] as? Bool != true { ctl.window?.orderOut(nil) }
+                    if step["keepOpen"] as? Bool != true { ctl.close() }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                         self.record(step, ok: light && dark, ["themes": [light, dark]])
                         done()
@@ -2586,6 +2586,82 @@ final class QAHarness {
             let ok = SettingsWindowController.shared.qaShow(pane: step["pane"] as? String ?? "general") != nil
             record(step, ok: ok)
             done()
+
+        case "settingsMemory":
+            // What Settings costs, "rounds" times over: the memory held before it opens, open, after each section's page, after
+            // it closes; and the ms to open it. Closing must drop the window ("alive" 0) and give its memory back: what is
+            // held after the last close is at most "keepsMB" over the first close (the first open also loads macOS's own parts, once).
+            // "opensUnderMB": what the window with 1 page may add. No pictures here: they are 20 MB each.
+            let rounds = step["rounds"] as? Int ?? 3
+            let sections = SettingsCatalog.sections.map(\.id)
+            var log: [[String: Any]] = []
+            var adds: [Double] = []
+            var closed: [Double] = []
+            var dropped = true
+            func held() -> Double { (Double(AppDelegate.memoryHeld()) / 1_048_576 * 10).rounded() / 10 }
+            func later(_ then: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: then) }
+            func round(_ n: Int) {
+                guard n < rounds else {
+                    var ok = dropped
+                    if let most = step["keepsMB"] as? Double, let first = closed.first, let last = closed.last { ok = ok && last - first <= most }
+                    if let most = step["opensUnderMB"] as? Double, let last = adds.last { ok = ok && last <= most }
+                    record(step, ok: ok, ["rounds": log, "dropped": dropped])
+                    done()
+                    return
+                }
+                let before = held()
+                let start = CACurrentMediaTime()
+                _ = SettingsWindowController.shared.qaShow(pane: sections[0])
+                SettingsWindowController.shared.window?.displayIfNeeded()
+                let ms = ((CACurrentMediaTime() - start) * 1000).rounded()
+                var pages: [String] = []
+                func page(_ i: Int) {
+                    guard i < sections.count else {
+                        SettingsWindowController.shared.close()
+                        later {
+                            closed.append(held())
+                            dropped = dropped && SettingsWindowController.alive == 0
+                            log.append(["before": before, "opened": before + (adds.last ?? 0), "openMs": ms, "pages": pages, "closed": closed.last ?? 0,
+                                        "alive": SettingsWindowController.alive])
+                            round(n + 1)
+                        }
+                        return
+                    }
+                    _ = SettingsWindowController.shared.qaShow(pane: sections[i])
+                    SettingsWindowController.shared.window?.displayIfNeeded()
+                    later {
+                        pages.append("\(sections[i]) \(held())")
+                        page(i + 1)
+                    }
+                }
+                later {
+                    adds.append(held() - before)
+                    page(1)
+                }
+            }
+            if SettingsWindowController.created { SettingsWindowController.shared.close() }
+            later { round(0) }
+
+        case "settingsReopen":
+            // Settings closed as its red button does, then opened as ⌘, does: a new window, on the section it was left on, at the
+            // size it was left at. "field" and "typed": words typed in a field and not yet sent are kept by the close.
+            let ctl = SettingsWindowController.shared
+            var ok = true
+            if let id = step["field"] as? String { ok = ctl.qaType(id, step["typed"] as? String ?? "") }
+            let pane = ctl.currentPane, size = ctl.qaContentSize
+            ctl.window?.performClose(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let gone = !SettingsWindowController.created
+                SettingsWindowController.shared.show()
+                let again = SettingsWindowController.shared
+                var kept = ""
+                if let id = step["field"] as? String { kept = again.qaValue(id) as? String ?? "" }
+                ok = ok && gone && again.currentPane == pane && again.qaContentSize == size && again.window?.isVisible == true
+                ok = ok && kept == (step["typed"] as? String ?? "")
+                self.record(step, ok: ok, ["dropped": gone, "pane": again.currentPane, "kept": kept,
+                                           "size": again.qaContentSize.map { [$0.width, $0.height] } ?? []])
+                done()
+            }
 
         case "keyWindow":
             // The window as key or not (QA never activates Filee, so its window counts as key by default).
@@ -3726,7 +3802,7 @@ final class QAHarness {
                 "favourites": wc.sidebar.favouritesOutline, "info": InfoPanel.shared.shownText,
                 "sizeRows": Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(5)), "sizeStatus": (p.fileView as? SizeView)?.statusText ?? "", "sizeViewsAlive": SizeView.alive,
                 "tint": p.container.tint?.base.hex ?? "", "tintSource": p.container.tint?.source ?? "",
-                "settingsLocations": SettingsWindowController.shared.qaLocationTitles,
+                "settingsLocations": SettingsWindowController.qaLocationTitles,
                 "pathBar": wc.pathBarVisible, "transfersHeight": Double(wc.transfers.frame.height),
                 "undoSteps": OperationCenter.shared.undoStack.undo.count,
                 "previewText": wc.qaPreviewText, "previewAligned": wc.qaPreviewAligned,
@@ -3832,7 +3908,7 @@ final class QAHarness {
             for (name, hex) in v { ok = ok && wc.sidebar.qaVolumeColourHex(name) == hex.lowercased() }
         }
         if let rows = step["settingsLocations"] as? [String] {
-            ok = ok && rows.allSatisfy { SettingsWindowController.shared.qaLocationTitles.contains($0) }
+            ok = ok && rows.allSatisfy { SettingsWindowController.qaLocationTitles.contains($0) }
         }
         if let d = step["dual"] as? Bool { ok = ok && wc.dualPane == d }
         if let r = step["paneSplit"] as? NSNumber {

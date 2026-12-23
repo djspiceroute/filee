@@ -6,6 +6,11 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-23
+
+- **Settings costs memory only while it's open**: closing it drops the window
+  and its pages. The next open is as it was left (section and size).
+
 ## 2026-12-22
 
 - **Settings in 8 sections**: General, Window, Sidebar, Look, Browsing, Copies

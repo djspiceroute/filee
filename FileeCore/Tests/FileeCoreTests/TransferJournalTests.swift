@@ -156,7 +156,7 @@ final class TransferJournalTests: XCTestCase {
         let r = crashed(mode: "move", sources: [gone], cursor: 0, phase: .copying, target: "dst/a.txt", landing: "dst/a.txt", crossVolume: true)
         XCTAssertEqual(r.partial, path("dst/a.txt"))
         XCTAssertTrue(r.sourceProblem?.contains("connect FileeNoSuchDisk") ?? false, r.sourceProblem ?? "nil")
-        XCTAssertTrue(r.detail.contains("connect FileeNoSuchDisk"), r.detail)
+        XCTAssertTrue(r.summary().contains("connect FileeNoSuchDisk"), r.summary())
     }
 
     func testACutOffReplaceIsNeverFinishedWhileItsOriginalsDiskIsAway() throws {

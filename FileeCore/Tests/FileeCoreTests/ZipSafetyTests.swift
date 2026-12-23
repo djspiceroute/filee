@@ -171,7 +171,7 @@ final class ZipSafetyTests: XCTestCase {
             d.u16(0)
             return d
         }
-        for bad in [UInt64.max, .max - 5, .max - 29, .max - 55, 1 << 63] {
+        for bad in [.max, .max - 5, .max - 29, .max - 55, 1 << 63] as [UInt64] {
             // An entry whose 64-bit offset is `bad`.
             var zip = Data(count: 40)
             zip.u32(0x0201_4b50)

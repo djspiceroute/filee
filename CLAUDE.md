@@ -35,7 +35,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Design (SPEC 3, Design rules: Theme.Space, TextSize, Corner, Motion; every fixed size in a view comes from here),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
-                  SidebarPanel (SPEC 3: the sidebar's view, which slides whole; PanelSlides, the frames of the sidebar's and preview's
+                  SidebarPanel (SPEC 3: the glass sidebar and its solid fallback; PanelSlides, the frames of the sidebar's and preview's
                   slide; SidebarStrip, what a narrow window shows),
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files),
                   PathSuggestions (SPEC 4.4: the folder list under the path field, in the window's content view; the field keeps the keys),
@@ -154,6 +154,7 @@ python3 qa.py --only hide   # Hide File and Show File, Copy Name
 python3 qa.py --only a11y   # accessibility: names, row words, keyboard and focus rings, 4.5:1 contrast in every view, sheet and Settings pane
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
 python3 qa.py --only panels # sliding sidebar and preview, turned round mid-way, and the strip of a narrow window
+python3 qa.py --only glass  # the glass sidebar: memory, Reduce transparency, real pictures over white, black and stripes (Mac, unlocked screen)
 python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = a light tint of the accent

@@ -50,6 +50,8 @@ extension NSColor {
 enum Theme {
     static let bg = NSColor.pair("#ffffff", "#1e1e1e")
     static let surface = NSColor.pair("#f5f5f7", "#252527")
+    /// Over the sidebar's glass (SidebarPanel), under its text: neutral, never a tint.
+    static let sidebarVeil = NSColor.pair("#f5f5f799", "#25252799")
     static let surface2 = NSColor.pair("#ececef", "#2c2c2e")
     static let line = NSColor.pair("#e5e5ea", "#38383a")
     static let line2 = NSColor.pair("#d1d1d6", "#48484a")
@@ -285,6 +287,32 @@ final class ColorView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         color.setFill()
         bounds.intersection(dirtyRect).fill()
+    }
+}
+
+/// A plain colour over a large area: the layer's own colour, no bitmap. A `ColorView` as large as the window keeps 16 MB or
+/// more of pixels (the memory budget, 22nd December 2026). AppKit calls `updateLayer` again when the theme changes.
+final class LayerColorView: NSView {
+    var color: NSColor { didSet { needsDisplay = true } }
+
+    init(_ color: NSColor) {
+        self.color = color
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = color.cgColor }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
 

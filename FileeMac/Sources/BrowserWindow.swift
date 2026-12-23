@@ -235,9 +235,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let transfers = TransferPanel()
     let toast = Toast()
     private let sidebarDivider = ColorView(Theme.line)
-    private(set) lazy var sidebarPanel = SidebarPanel(sidebar.scroll)
+    private(set) lazy var sidebarPanel = SidebarPanel(sidebar.scroll, outline: sidebar.outline)
     /// The sidebar's stand-in in a narrow window.
     let sidebarStrip = SidebarStrip()
+    /// Solid behind the panes while the sidebar is glass: the window itself is clear then.
+    private let backdrop = LayerColorView(Theme.bg)
     private(set) lazy var slides = PanelSlides(view: root)
     /// The sidebar's width when it isn't open: the strip's, or 0. Kept while it slides open.
     private var sidebarClosedWidth: CGFloat = 0
@@ -335,6 +337,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         slides.onFrame = { [weak self] in self?.layoutAll() }
         sidebarStrip.onOpen = { [weak self] in self?.openSidebar() }
         sidebarStrip.onHide = { [weak self] in self?.setSidebar(shown: false) }
+        sidebarPanel.onChange = { [weak self] in self?.sidebarGlassChanged() }
+        sidebarGlassChanged()
         t = Profile.mark("launch: sidebar", t)
         for i in 0..<2 {
             let p = PaneController(window: self, index: i, state: i < state.panes.count ? state.panes[i] : nil)
@@ -378,7 +382,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [topStrip, topLine, sidebarPanel, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
+        for v in [topStrip, topLine, backdrop, sidebarPanel, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -431,6 +435,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         sidebarDivider.frame = NSRect(x: sideW, y: top, width: sideW == 0 ? 0 : 1, height: h)
         sidebarHandle.frame = NSRect(x: sideW - 3, y: top, width: 7, height: h)
         let x0 = sideW + (sideW == 0 ? 0 : 1)
+        backdrop.frame = NSRect(x: sideW, y: top, width: b.width - sideW, height: b.height - top)
         let previewW = (previewFull * slides.preview).rounded()
         if previewVisible || previewPane != nil {
             let wasHidden = preview.isHidden
@@ -478,10 +483,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return max(0, (window.frame.height - window.contentLayoutRect.height).rounded())
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) { layoutAll() }
-    func windowDidExitFullScreen(_ notification: Notification) { layoutAll() }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        sidebarPanel.solid = true
+        layoutAll()
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        sidebarPanel.solid = false
+        layoutAll()
+    }
 
     // MARK: Sidebar
+
+    /// Glass shows what's behind the window only through a window that is clear there. Every other part paints itself.
+    private func sidebarGlassChanged() {
+        window?.isOpaque = !sidebarPanel.isGlass
+        window?.backgroundColor = sidebarPanel.isGlass ? .clear : Theme.bg
+        backdrop.isHidden = !sidebarPanel.isGlass
+        window?.invalidateShadow()
+    }
 
     /// The person's choice (Settings, a workspace, Hide Sidebar), in any width. A narrow window shows its strip.
     func setSidebar(shown: Bool) {

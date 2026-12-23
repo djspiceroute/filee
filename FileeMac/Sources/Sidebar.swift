@@ -826,7 +826,7 @@ extension SidebarController: NSMenuDelegate {
             add("Show Files Tagged “\(row.name)”") { [weak self] in self?.open(row) }
             add("Show Them in the Other Pane") { [weak self] in
                 guard let self else { return }
-                self.showTagged(row.name, in: self.window.otherPane)
+                self.showTagged(row.name, in: self.window.showOtherPane())
             }
             menu.addItem(.separator())
             add("Tags Settings…") { SettingsWindowController.shared.show(setting: "sidebarTags") }
@@ -835,7 +835,7 @@ extension SidebarController: NSMenuDelegate {
         add("Open") { [weak self] in self?.open(row) }
         add("Open in Other Pane") { [weak self] in
             guard let self else { return }
-            self.window.otherPane.navigate(to: row.path)
+            self.window.showOtherPane().navigate(to: row.path)
         }
         add("Reveal in Finder") { [weak self] in self?.window.revealInFinder([row.path]) }
         switch row.kind {

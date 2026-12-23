@@ -250,4 +250,102 @@ final class NothingLostTests: XCTestCase {
         // A free name in another case still works.
         XCTAssertEqual(try FileOps.rename(disk + "/foo.txt", to: "Foo.txt"), disk + "/Foo.txt")
     }
+
+    // MARK: Replace on a volume without a Trash, Stop inside a merge
+
+    /// A transfer into a folder that acts like a network share's: no Trash there.
+    func intoShare(_ mode: Transfer.Mode, _ sources: [String]) -> Transfer {
+        let t = Transfer(mode: mode, sources: sources, into: path("share"))
+        t.hasTrash = { _ in false }
+        t.trash = { throw OperationError.noTrash(($0 as NSString).lastPathComponent) }
+        return t
+    }
+
+    func testReplaceWithoutATrashSaysSoAndReplaces() throws {
+        for mode in [Transfer.Mode.copy, .move] {
+            try write(path("in/a.txt"), "new")
+            try write(path("in/F/x.txt"), "new")
+            try write(path("share/a.txt"), "old")
+            try write(path("share/F/x.txt"), "old")
+            try write(path("share/F/old only.txt"), "old")
+            let t = intoShare(mode, [path("in/a.txt"), path("in/F")])
+            var told: [Bool] = []
+            t.resolveClash = { c in told.append(c.deletesTarget); return (.replace, false) }
+            _ = t.run()
+            XCTAssertEqual(told, [true, true])
+            XCTAssertEqual(t.errors, [])
+            XCTAssertEqual(read(path("share/a.txt")), "new")
+            XCTAssertEqual(names(path("share/F")), ["x.txt"])
+            XCTAssertEqual(names(path("share")), ["F", "a.txt"], "nothing hidden left behind")
+            XCTAssertEqual(names(path("in")), mode == .copy ? ["F", "a.txt"] : [])
+        }
+    }
+
+    func testReplaceStillFailsWhenNobodySaidThereIsNoTrash() throws {
+        try write(path("in/a.txt"), "new")
+        try write(path("share/a.txt"), "old")
+        let t = intoShare(.move, [path("in/a.txt")])
+        t.hasTrash = { _ in true }
+        t.resolveClash = { c in XCTAssertFalse(c.deletesTarget); return (.replace, true) }
+        _ = t.run()
+        XCTAssertEqual(t.errors.count, 1)
+        XCTAssertEqual(read(path("share/a.txt")), "old")
+        XCTAssertEqual(read(path("in/a.txt")), "new")
+        XCTAssertEqual(names(path("share")), ["a.txt"])
+    }
+
+    func testATickCoversReplacesThatDeleteOnlyWhenItsSheetSaidSo() throws {
+        for f in ["a.txt", "b.txt"] {
+            try write(path("in/" + f), "new")
+            try write(path("share/" + f), "old")
+        }
+        let t = intoShare(.copy, [path("in/a.txt"), path("in/b.txt")])
+        var asked = 0
+        t.resolveClash = { _ in asked += 1; return (.replace, true) }
+        _ = t.run()
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(read(path("share/b.txt")), "new")
+    }
+
+    func testReplaceForGoodPutsTheOldFolderBackWhenTheNewOneCannotTakeItsPlace() throws {
+        try write(path("share/F/x.txt"), "old")
+        XCTAssertThrowsError(try FileOps.replaceForGood(path("share/F"), with: path("share/gone")))
+        XCTAssertEqual(read(path("share/F/x.txt")), "old")
+        XCTAssertEqual(names(path("share")), ["F"])
+    }
+
+    func testDisksHaveATrash() throws {
+        XCTAssertTrue(FileOps.hasTrash(root))
+        XCTAssertTrue(FileOps.hasTrash(try DiskImage.attach(format: "APFS", in: root)), "a disk whose Trash isn't made yet")
+    }
+
+    func testALinksTargetStartsFromItsOwnFolder() throws {
+        try write(path("Targets/a.txt"), "a")
+        try fm.createDirectory(atPath: path("Links/In"), withIntermediateDirectories: true)
+        func link(_ at: String, _ to: String) throws -> String? {
+            try fm.createSymbolicLink(atPath: path(at), withDestinationPath: to)
+            return FileOps.linkTarget(path(at))
+        }
+        XCTAssertEqual(try link("Links/beside", "b.txt"), path("Links/b.txt"))
+        XCTAssertEqual(try link("Links/full", "/usr/bin"), "/usr/bin")
+        XCTAssertEqual(try XCTUnwrap(link("Links/up", "../Targets/a.txt")).suffix(14), "/Targets/a.txt")
+        // Reached through a link to its folder: ".." goes up from the real one.
+        try write(path("Elsewhere/x"), "x")
+        try fm.createSymbolicLink(atPath: path("Elsewhere/Short"), withDestinationPath: path("Links"))
+        XCTAssertEqual(read(try XCTUnwrap(FileOps.linkTarget(path("Elsewhere/Short/up")))), "a")
+        XCTAssertNil(FileOps.linkTarget(path("Targets/a.txt")))
+    }
+
+    func testStopInsideAMergeLeavesTheFolderForRetry() throws {
+        for f in ["1.txt", "2.txt"] {
+            try write(path("src/A/" + f), "copied")
+            try write(path("dst/A/" + f), "there")
+        }
+        try write(path("src/B.txt"), "b")
+        let t = Transfer(mode: .copy, sources: [path("src/A"), path("src/B.txt")], into: path("dst"))
+        t.resolveClash = { c in (c.bothFolders ? .merge : .stop, false) }
+        _ = t.run()
+        XCTAssertEqual(t.unfinished, [path("src/A"), path("src/B.txt")], "the folder isn't done")
+        XCTAssertEqual(t.results, [])
+    }
 }

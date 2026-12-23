@@ -129,6 +129,11 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
         pending?.cancel()
         runFlag?.cancel()
         generation += 1
+        applyWhenCounted = false
+        counting = true
+        // Usable at once: Select waits for this pattern's count, never takes the last one's.
+        selectButton.title = "Select"
+        selectButton.isEnabled = !field.stringValue.isEmpty
         let gen = generation, flag = RunFlag()
         runFlag = flag
         let text = field.stringValue, mode = mode, caseSensitive = caseBox.state == .on, names = names
@@ -161,6 +166,10 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
     }
 
     private var runFlag: RunFlag?
+    /// The pattern on screen isn't counted yet: `matches` are still an older one's.
+    private var counting = false
+    /// Select or ↩ came before the count: it applies as soon as the count is there.
+    private var applyWhenCounted = false
 
     enum Outcome {
         case empty
@@ -185,6 +194,13 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
     }
 
     private func show(_ outcome: Outcome) {
+        counting = false
+        defer {
+            if applyWhenCounted {
+                applyWhenCounted = false
+                apply()
+            }
+        }
         switch outcome {
         case .empty:
             matches = []
@@ -213,10 +229,15 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
     @objc private func cancel() {
         pending?.cancel()
         runFlag?.cancel()
+        generation += 1
         browser.window?.endSheet(sheet)
     }
 
     @objc private func apply() {
+        if counting, selectButton.isEnabled {
+            applyWhenCounted = true
+            return
+        }
         guard selectButton.isEnabled, !matches.isEmpty else { return NSSound.beep() }
         let paths = matches.map { items[$0].path }
         let add = addBox.state == .on
@@ -248,6 +269,15 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
     static func qaApply() -> Bool {
         guard let s = current, s.selectButton.isEnabled else { return false }
         s.apply()
+        return true
+    }
+
+    /// QA: a new pattern typed and Select clicked at once, before its count.
+    static func qaTypeAndSelect(_ text: String) -> Bool {
+        guard let s = current else { return false }
+        s.field.stringValue = text
+        s.recount(now: false)
+        s.selectButton.performClick(nil)
         return true
     }
 

@@ -94,6 +94,8 @@ public struct Clash: Sendable, Equatable {
     public var remainingFolders: Int
     /// The clash is inside a folder being merged.
     public var insideMerge: Bool
+    /// The item already there is on a volume without a Trash: Replace deletes it for good.
+    public var deletesTarget = false
 
     public init(source: Side, target: Side, remaining: Int = 0, remainingFolders: Int = 0, insideMerge: Bool = false) {
         self.source = source
@@ -148,6 +150,12 @@ public struct Clash: Sendable, Equatable {
 
     /// What Keep Newer does here: Replace when the copy is newer, else Skip.
     public var keepNewerResult: ConflictChoice { sourceIsNewer == true ? .replace : .skip }
+
+    /// Whether `choice`, as it applies to this clash, takes away the item already there.
+    public func replaces(_ choice: ConflictChoice) -> Bool {
+        let c = bothFolders ? choice.forFolders : choice.forItems
+        return (c == .keepNewer ? keepNewerResult : c) == .replace
+    }
 }
 
 public enum OperationError: Error, LocalizedError {
@@ -156,6 +164,8 @@ public enum OperationError: Error, LocalizedError {
     case failed(String, String)
     /// The item's volume has no Trash (network shares): the UI offers to delete it.
     case noTrash(String)
+    /// A Replace worked, but the old folder couldn't be deleted: it's still there under a hidden name.
+    case oldItemKept(String, String)
     /// A move to another volume copied the item but couldn't remove the original.
     case sourceKept(String, String)
     /// The copy didn't match its original (SPEC 5.9): the copy was removed, the original and any item it would
@@ -168,6 +178,7 @@ public enum OperationError: Error, LocalizedError {
         case .intoItself(let name): return "Can't copy \(name) into itself"
         case .failed(let name, let why): return "\(name): \(why)"
         case .noTrash(let name): return "\(name): this volume has no Trash"
+        case .oldItemKept(let name, let aside): return "\(name) was replaced, but the old one couldn't be deleted: it's hidden beside it as \(aside)"
         case .sourceKept(let name, let why): return "\(name): copied, but the original couldn't be removed: \(why)"
         case .notVerified(let name, let why): return "\(name): not verified. \(why), so Filee removed the copy and kept the original"
         }
@@ -436,6 +447,63 @@ public enum FileOps {
             throw OperationError.failed((path as NSString).lastPathComponent, String(cString: strerror(errno)))
         }
         return target
+    }
+
+    /// Where a symbolic link leads, as a full path: a relative link ("../b.txt") starts from the link's own folder.
+    /// Nil when `path` isn't a link. 1 step only: a link to a link gives the 2nd link.
+    public static func linkTarget(_ path: String) -> String? {
+        guard let raw = try? fm.destinationOfSymbolicLink(atPath: path) else { return nil }
+        if raw.hasPrefix("/") { return raw }
+        let full = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(raw)
+        guard raw.split(separator: "/").contains("..") else { return (full as NSString).standardizingPath }
+        // ".." goes up from the real folder, which isn't the one in the path when a link is on the way.
+        let name = (full as NSString).lastPathComponent
+        if name != "..", let real = realpath((full as NSString).deletingLastPathComponent, nil) {
+            defer { free(real) }
+            return (String(cString: real) as NSString).appendingPathComponent(name)
+        }
+        return (full as NSString).standardizingPath
+    }
+
+    /// Whether the volume holding `folder` has a Trash: a network share often has none. Any other trouble finding it counts
+    /// as having one, so a Replace fails there rather than delete.
+    public static func hasTrash(_ folder: String) -> Bool {
+        do {
+            _ = try fm.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: URL(fileURLWithPath: folder), create: false)
+            return true
+        } catch CocoaError.featureUnsupported {
+            return false
+        } catch {
+            return true
+        }
+    }
+
+    /// Puts `staged` in place of `target`, which is deleted for good. A file is replaced in 1 step; a folder is set aside
+    /// under a hidden name first and comes back when the new item can't take its place.
+    static func replaceForGood(_ target: String, with staged: String) throws {
+        func isFolder(_ p: String) -> Bool {
+            var sb = stat()
+            return lstat(p, &sb) == 0 && sb.st_mode & S_IFMT == S_IFDIR
+        }
+        let name = (target as NSString).lastPathComponent
+        func rename(_ from: String, _ to: String) throws {
+            if Darwin.rename(from, to) != 0 { throw OperationError.failed(name, String(cString: strerror(errno))) }
+        }
+        guard isFolder(target) || isFolder(staged) else { return try rename(staged, target) }
+        let aside = ((target as NSString).deletingLastPathComponent as NSString)
+            .appendingPathComponent(".filee-old-\(UUID().uuidString.prefix(8))")
+        try rename(target, aside)
+        do {
+            try rename(staged, target)
+        } catch {
+            _ = Darwin.rename(aside, target)
+            throw error
+        }
+        do {
+            try fm.removeItem(atPath: aside)
+        } catch {
+            throw OperationError.oldItemKept(name, (aside as NSString).lastPathComponent)
+        }
     }
 
     /// Moves to the Trash. Returns the item's path in the Trash, for undo.

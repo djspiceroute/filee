@@ -347,7 +347,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
     /// (Put Back), or, when part of the original is still there, next to the target under a visible name.
     /// `trash` is replaced by tests.
     public func cleanUp(trash: (String) throws -> String = FileOps.trash) throws {
-        if let p = partial { _ = try trash(p) }
+        if let p = partial { try Self.takeAway(p, trash: trash) }
         if let r = unfinishedReplace {
             if movedItemAside, let source = currentSource {
                 let back = Self.exists(source)
@@ -356,7 +356,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
                     : source
                 try FileManager.default.moveItem(atPath: r.landing, toPath: back)
             } else {
-                _ = try trash(r.landing)
+                try Self.takeAway(r.landing, trash: trash)
             }
         }
         journal.forget(plan.id)
@@ -364,15 +364,34 @@ public struct InterruptedTransfer: @unchecked Sendable {
 
     /// Before Resume: the half-done item goes to the Trash and an unfinished Replace finishes (the old item to the
     /// Trash, the new one renamed), as the person chose then. Returns the sources to transfer again.
-    public func prepareResume(trash: (String) throws -> String = FileOps.trash) throws -> [String] {
-        if let p = partial { _ = try trash(p) }
+    public func prepareResume(trash: (String) throws -> String = FileOps.trash,
+                              hasTrash: (String) -> Bool = FileOps.hasTrash) throws -> [String] {
+        if let p = partial { try Self.takeAway(p, trash: trash) }
         if let r = unfinishedReplace {
-            if Self.exists(r.target) { _ = try trash(r.target) }
-            try FileManager.default.moveItem(atPath: r.landing, toPath: r.target)
+            var inPlace = false
+            if Self.exists(r.target) {
+                do {
+                    _ = try trash(r.target)
+                } catch OperationError.noTrash where !hasTrash((r.target as NSString).deletingLastPathComponent) {
+                    // The sheet said that Replace deletes there: finished the same way.
+                    try FileOps.replaceForGood(r.target, with: r.landing)
+                    inPlace = true
+                }
+            }
+            if !inPlace { try FileManager.default.moveItem(atPath: r.landing, toPath: r.target) }
         }
         let again = remaining
         journal.forget(plan.id)
         return again
+    }
+
+    /// Filee's own half-made or extra copy goes to the Trash, or away where the volume has none.
+    private static func takeAway(_ path: String, trash: (String) throws -> String) throws {
+        do {
+            _ = try trash(path)
+        } catch OperationError.noTrash {
+            try FileManager.default.removeItem(atPath: path)
+        }
     }
 
     /// Later, for good: the record goes, nothing on disk changes.

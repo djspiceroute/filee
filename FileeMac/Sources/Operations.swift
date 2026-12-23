@@ -88,11 +88,16 @@ final class OperationCenter {
         let t = Transfer(mode: mode, sources: sources, into: folder)
         if archiveSources.isEmpty { t.journal = journal }
         t.pauseBeforeEachItem = qaPauseBeforeItem
+        // A network share often has no Trash: the sheet then says that Replace deletes.
+        let noTrashFolders = qaNoTrashFolders
+        t.hasTrash = { !noTrashFolders.contains(canonicalFolder($0)) && FileOps.hasTrash($0) }
         t.verify = VerifyMode(rawValue: Theme.settings.verifyCopies) ?? .off
         if qaCorruptCopy { t.willVerify = Self.corrupt }
         let askIn = window?.window
         t.resolveClash = { [weak self, weak t] clash in
-            if let c = self?.autoConflict ?? Theme.settings.defaultConflictChoice { return (c, true) }
+            if let c = self?.autoConflict { return (c, true) }
+            // An answer set in Settings never deletes for good without a word: the sheet asks there.
+            if let c = Theme.settings.defaultConflictChoice, !clash.deletesTarget || c == .keepBoth || c == .skip { return (c, true) }
             guard let t else { return (.stop, false) }
             return Self.askClash(clash, mode: mode, in: askIn, cancel: t.cancel)
         }

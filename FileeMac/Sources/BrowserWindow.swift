@@ -823,12 +823,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "nextTab": pane.cycleTab(1)
         case "previousTab": pane.cycleTab(-1)
         case "toggleHidden":
-            showHidden.toggle()
-            for p in panes {
-                p.folderModel.showHidden = showHidden
-                // A search left invisible files out of its results: it runs again.
-                if p.folderModel.isSearch { p.folderModel.refresh() } else { p.folderModel.resort() }
-            }
+            setShowHidden(!showHidden)
             showMessage(showHidden ? "Showing invisible files" : "Hiding invisible files")
         case "reload":
             for p in panes { p.reload() }
@@ -1110,6 +1105,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         paneSplit = PaneSplit.clamp(ws.paneSplit)
         layoutAll()
         stateChanged()
+    }
+
+    /// Invisible files, in both panes: ⇧⌘I for this window, settings.json's `showHidden` when it changes.
+    func setShowHidden(_ on: Bool) {
+        guard on != showHidden else { return }
+        showHidden = on
+        for p in panes {
+            p.folderModel.showHidden = on
+            // A search left invisible files out of its results: it runs again.
+            if p.folderModel.isSearch { p.folderModel.refresh() } else { p.folderModel.resort() }
+        }
+        refreshCommandBar()
+    }
+
+    /// The pane that isn't active, brought on screen first when only 1 shows.
+    func showOtherPane() -> PaneController {
+        if !dualPane { setDual(true) }
+        return otherPane
     }
 
     func setDual(_ dual: Bool) {

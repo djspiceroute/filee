@@ -343,6 +343,8 @@ public final class Transfer: @unchecked Sendable {
     public var willVerify: ((String) -> Void)?
     /// Where a Replace sends the old item. Replaced by tests.
     var trash: (String) throws -> String = { try FileOps.trash($0) }
+    /// Whether the volume holding a folder has a Trash (a network share often doesn't). Replaced by tests and QA.
+    public var hasTrash: (String) -> Bool = FileOps.hasTrash
     /// How many items were checked and matched.
     public private(set) var verified = 0
     /// The destination volume's UUID, read when the transfer starts. `volumeID` is replaced by tests.
@@ -408,7 +410,8 @@ public final class Transfer: @unchecked Sendable {
 
         // "Apply to all", kept apart for files and for folders (a folder's Merge means nothing to a file). A merge
         // starts with the answers of the level around it; a tick inside a merge lasts until that merge ends.
-        struct Policy { var items: ConflictChoice?; var folders: ConflictChoice? }
+        // `deletes`: the ticked sheet said that Replace deletes for good (no Trash there).
+        struct Policy { var items: ConflictChoice?; var folders: ConflictChoice?; var deletes = false }
         var policies: [Policy] = [Policy()]
         /// Emptied folders a merged move took away, to the Trash (so Undo brings them back), in the order removed.
         var removedFolders: [UndoRecord.Pair] = []
@@ -434,7 +437,10 @@ public final class Transfer: @unchecked Sendable {
         var work: [WorkItem] = sources.enumerated().reversed().map { WorkItem(index: $0.offset, source: $0.element, folder: destinationFolder) }
         var mergeFailed: Set<Int> = []
 
-        while let item = work.popLast() {
+        // Asked once per folder: the answer comes from its volume.
+        var trashThere: [String: Bool] = [:]
+
+        items: while let item = work.popLast() {
             let index = item.index
             let source = item.source
             let folder = item.folder
@@ -478,6 +484,8 @@ public final class Transfer: @unchecked Sendable {
             let name = (source as NSString).lastPathComponent
             var target = (folder as NSString).appendingPathComponent(name)
             var replacing = false
+            /// The old item is deleted for good, as the sheet said: its volume has no Trash.
+            var deletesOld = false
             progress.currentName = name
             publish(progress)
 
@@ -512,11 +520,15 @@ public final class Transfer: @unchecked Sendable {
                     var clash = Clash.read(source: source, target: target, remaining: item.child ? 0 : max(0, clashesLeft - 1),
                                            insideMerge: item.child)
                     if !item.child { clashesLeft -= 1 }
+                    let inTrash = trashThere[folder] ?? hasTrash(folder)
+                    trashThere[folder] = inTrash
+                    clash.deletesTarget = !inTrash
+                    let policy = policies[policies.count - 1]
                     var choice: ConflictChoice
                     if item.child, name == ".DS_Store" {
                         // Finder's view settings: the folder already there keeps its own, never a question.
                         choice = .skip
-                    } else if let all = clash.bothFolders ? policies[policies.count - 1].folders : policies[policies.count - 1].items {
+                    } else if let all = clash.bothFolders ? policy.folders : policy.items, inTrash || policy.deletes || !clash.replaces(all) {
                         choice = all
                     } else {
                         // The folders a ticked "Do this for the others" would answer too: the sheet says what happens to them.
@@ -528,6 +540,7 @@ public final class Transfer: @unchecked Sendable {
                         let (c, all) = resolveClash?(clash) ?? resolveConflict?(name) ?? (.keepBoth, false)
                         choice = c
                         if all {
+                            policies[policies.count - 1].deletes = clash.deletesTarget
                             if clash.bothFolders {
                                 policies[policies.count - 1].folders = c.forFolders
                                 if c != .merge { policies[policies.count - 1].items = c.forItems }
@@ -541,8 +554,9 @@ public final class Transfer: @unchecked Sendable {
                     if choice == .keepNewer { choice = clash.keepNewerResult }
                     switch choice {
                     case .stop:
+                        // Out of the loop: going on would reach the end of the folder being merged and count it as done.
                         cancel.cancel()
-                        continue
+                        break items
                     case .skip:
                         skipped()
                         continue
@@ -551,6 +565,7 @@ public final class Transfer: @unchecked Sendable {
                     case .replace:
                         // The old item stays until the new one is complete (see below).
                         replacing = true
+                        deletesOld = clash.deletesTarget
                     case .merge:
                         if target.hasPrefix(source + "/") {
                             errors.append(OperationError.intoItself(name).localizedDescription)
@@ -656,7 +671,7 @@ public final class Transfer: @unchecked Sendable {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
                     if checks { try check(source, landing) }
                     record?.phase(.replacing)
-                    try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true).map { replaced.append($0) }
+                    try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true, deletesOld: deletesOld).map { replaced.append($0) }
                     sourceGoes()
                     do {
                         try FileManager.default.removeItem(atPath: source)
@@ -679,7 +694,7 @@ public final class Transfer: @unchecked Sendable {
                 if replacing {
                     // From here the new item is whole: a crash leaves it at the landing, and recovery finishes the Replace.
                     record?.phase(.replacing)
-                    if let pair = try finishReplace(staged: landing, target: target, source: source) {
+                    if let pair = try finishReplace(staged: landing, target: target, source: source, deletesOld: deletesOld) {
                         replaced.append(pair)
                     }
                 }
@@ -736,10 +751,23 @@ public final class Transfer: @unchecked Sendable {
 
     /// Puts the staged item in place of `target`: the old item to the Trash, then the staged one renamed.
     /// On failure the old item is back where it was and the staged item is removed (a move goes back to `source`).
-    private func finishReplace(staged: String, target: String, source: String, stagedIsCopy: Bool = false) throws -> UndoRecord.Pair? {
+    /// `deletesOld`: the volume has no Trash and the sheet said so, so the old item is deleted once the new one is in place.
+    private func finishReplace(staged: String, target: String, source: String, stagedIsCopy: Bool = false,
+                               deletesOld: Bool = false) throws -> UndoRecord.Pair? {
         let isMove = mode == .move && !stagedIsCopy
         let undoStage = {
             if isMove { try? FileOps.moveItem(staged, to: source) } else { try? FileManager.default.removeItem(atPath: staged) }
+        }
+        if deletesOld {
+            do {
+                try FileOps.replaceForGood(target, with: staged)
+            } catch let kept as OperationError {
+                if case .oldItemKept = kept { errors.append(kept.localizedDescription) } else { undoStage(); throw kept }
+            } catch {
+                undoStage()
+                throw error
+            }
+            return nil
         }
         let inTrash: String
         do {

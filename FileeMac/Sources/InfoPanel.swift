@@ -535,7 +535,8 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
                 var c = URLComponents()
                 c.scheme = "filee-info"
                 c.path = "show"
-                c.queryItems = [URLQueryItem(name: "path", value: k == "Where" ? (paths.first.map { ($0 as NSString).deletingLastPathComponent } ?? "/") : v.expandingHome)]
+                c.queryItems = [URLQueryItem(name: "path", value: k == "Where" ? (paths.first.map { ($0 as NSString).deletingLastPathComponent } ?? "/")
+                    : paths.first.flatMap(FileOps.linkTarget) ?? v.expandingHome)]
                 attrs[.link] = c.url
             }
             out.append(NSAttributedString(string: "\(v)\n", attributes: attrs))

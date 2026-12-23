@@ -15,6 +15,18 @@ this file is the human-readable summary of it.
   the original last. A rename never replaces a broken link, nor `FOO.txt` with
   `foo.txt` on a case-sensitive disk. Undo of a batch rename that passes names
   on (1 to 2, 2 to 3) works.
+- **Small things that went wrong** (bug hunt, 7 to 22): Replace on a disk
+  without a Trash says that it deletes, then works; Stop inside a merge leaves
+  that folder for Retry. Closing another tab keeps your selection. **Open in
+  Other Pane** brings a hidden second pane on screen. A name typed in columns or
+  thumbnails is kept when you click elsewhere. ⌘↑ and ⇧⌘⌫ stay with the text
+  while you type a path. The interface font you pick is used. Invisible files
+  follow Settings at once. Tabs whose folder is gone stay, with the reason. A
+  workspace keeps the sort of tabs not shown yet. **Points to** in Get Info
+  opens relative links. **Select by Pattern** takes the pattern on screen.
+  Cloud, compare and Git marks return after Esc in a rename. Columns keep the
+  open folder marked. The Go menu names your terminal. Files from several
+  folders open in 1 tab each, in order.
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

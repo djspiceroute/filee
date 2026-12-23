@@ -938,6 +938,9 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "expect", "label": "Copy Branch Name", "clipboard": "feature/path-bar"},
         {"op": "touch", "path": repo + "/later.txt"},
         {"op": "gitExpect", "label": "a file made later gets its tag by itself", "gitMarks": {"later.txt": "U"}},
+        {"op": "select", "names": ["index.html"]},
+        {"op": "inlineRename", "cancel": True, "label": "Rename, then Esc"},
+        {"op": "gitExpect", "ms": 500, "label": "Esc in a rename: the file's tag is back", "gitMarks": {"index.html": "M"}},
         {"op": "command", "id": "viewColumns"},
         {"op": "gitExpect", "label": "tags in the columns, the names whole", "gitMarks": marks, "taggedNamesWhole": True},
         {"op": "shots", "name": "pathbar-03-columns"},
@@ -4107,6 +4110,7 @@ def suites(fx: dict) -> dict:
         "details": details_suite(fx),
         "newfiles": newfiles_suite(fx),
         "hide": hide_suite(fx),
+        "leftovers": leftovers_suite(fx),
     }
 
 
@@ -4599,6 +4603,144 @@ def workspaces_suite(fx: dict) -> list:
     ]
 
 
+def build_leftovers_fixtures(base: Path) -> dict:
+    """Folders for the leftovers suite: One, Two and Three (3 files each, an invisible one in One), a folder with subfolders for
+    the columns, links whose targets are written from the link's own folder, and a folder with its own sort."""
+    root = base / "Leftovers"
+    if root.exists():
+        shutil.rmtree(root)
+    for folder in ("One", "Two", "Three", "Sorted", "Columns/Inner/Deep", "Links/Targets", "Links/Shortcuts"):
+        (root / folder).mkdir(parents=True)
+    for folder in ("One", "Two", "Three", "Sorted", "Columns/Inner"):
+        for n, name in enumerate(("a.txt", "b.txt", "c.txt")):
+            (root / folder / name).write_text("x" * (n + 1), encoding="utf-8")
+    (root / "One" / ".invisible").write_text("x", encoding="utf-8")
+    (root / "Links" / "Targets" / "report.txt").write_text("report", encoding="utf-8")
+    (root / "Links" / "Shortcuts" / "to report").symlink_to("../Targets/report.txt")
+    return {name: str(root / name) for name in ("One", "Two", "Three", "Sorted", "Columns", "Links", "Gone")}
+
+
+def write_leftovers_state(home: Path, f: dict) -> None:
+    """Starts with 3 tabs: a folder that is gone, One (shown) and Sorted, whose own sort is by size."""
+    state = json.loads((home / "state.json").read_text(encoding="utf-8"))
+    state["panes"][0] = {"tabs": [{"path": f["Gone"]}, {"path": f["One"]}, {"path": f["Sorted"]}], "activeTab": 1}
+    state["folders"] = {f["Sorted"]: {"view": "list", "sort": "size", "ascending": False}}
+    (home / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def leftovers_suite(fx: dict) -> list:
+    """The bug hunt of December 2026, 9 to 22: what stayed on screen, or went missing, after a click. Each step failed before its
+    fix. (Replace without a Trash is in the clash suite, a rename's Git tag in pathbar.)"""
+    f = fx.get("leftovers")
+    if not f:
+        return []
+    A, B, one, two, three = fx["A"], fx["B"], f["One"], f["Two"], f["Three"]
+    return [
+        # Tabs at launch: a folder that's gone keeps its tab, and the shown tab is the one that was.
+        {"op": "expect", "label": "a gone folder keeps its tab at launch", "tabs": 3, "tabOrder": ["Gone", "One", "Sorted"], "activeTab": 1, "path": one},
+        {"op": "workspace", "action": "save", "name": "Mixed"},
+        {"op": "expect", "label": "a workspace keeps the sort of a tab not shown yet",
+         "savedTabs": {"Mixed": [f["Gone"] + "|list|name", one + "|list|name", f["Sorted"] + "|list|size", B + "|list|name"]}},
+
+        # Closing other tabs leaves the shown tab's selection alone.
+        {"op": "select", "pane": 0, "names": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "close", "tab": 0},
+        {"op": "expect", "label": "the × of another tab: this one's selection stays", "tabs": 2, "activeTab": 0, "path": one, "selected": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 0, "label": "a click on the tab already shown"},
+        {"op": "expect", "label": "keeps it too", "selected": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "menu", "tab": 0, "pick": "Close Other Tabs"},
+        {"op": "expect", "label": "and Close Other Tabs", "tabs": 1, "path": one, "selected": ["b.txt", "c.txt"]},
+
+        # Open in Other Pane with 1 pane on screen brings the other one.
+        {"op": "command", "id": "singlePane"},
+        {"op": "sidebarMenu", "section": "Favourites", "row": "A", "pick": "Open in Other Pane"},
+        {"op": "expect", "label": "the sidebar's Open in Other Pane shows that pane", "dual": True, "pane": 1, "path": A},
+
+        # Rename in place, then a click in the other pane: the name is kept and the keyboard stays where the click was.
+        {"op": "navigate", "pane": 1, "path": B},
+        *[step for view, name, new in (("viewColumns", "a.txt", "columns.txt"), ("viewThumbnails", "columns.txt", "thumbnails.txt")) for step in (
+            {"op": "navigate", "pane": 0, "path": two},
+            {"op": "command", "id": view},
+            {"op": "wait", "ms": 300},
+            {"op": "select", "pane": 0, "names": [name]},
+            {"op": "inlineRename", "name": new, "leave": True, "label": f"{view}: a name typed, then a click in the other pane"},
+            {"op": "expect", "label": f"{view}: the typed name is kept", "exists": two + "/" + new, "missing": two + "/" + name, "activePane": 1},
+        )],
+        {"op": "command", "id": "viewList"},
+
+        # Keys that change files stay with the text while a path is typed.
+        {"op": "navigate", "pane": 0, "path": one},
+        {"op": "select", "pane": 0, "names": ["a.txt"]},
+        {"op": "key", "keys": "cmd+l"},
+        {"op": "key", "keys": "cmd+up"},
+        {"op": "expect", "label": "⌘↑ in the path field moves in the text, not to the folder above", "pathEditing": True, "path": one},
+        {"op": "key", "keys": "shift+cmd+backspace"},
+        {"op": "expect", "label": "⇧⌘⌫ in the path field never asks to empty the Trash", "windowSheet": False, "pathEditing": True},
+        {"op": "key", "keys": "escape"},
+
+        # The interface font: a family, and one font as the font panel gives it.
+        {"op": "settings", "set": {"uiFontName": "Menlo-Regular"}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "a font chosen in the font panel is used, bold too", "uiFonts": ["Menlo-Regular", "Menlo-Bold"]},
+        {"op": "settings", "set": {"uiFontName": "Menlo"}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "and a family's name", "uiFonts": ["Menlo-Regular", "Menlo-Bold"]},
+        {"op": "settings", "set": {"uiFontName": "Lato"}},
+
+        # Invisible files follow the setting in the open window.
+        {"op": "expect", "label": "3 files shown", "visible": 3},
+        {"op": "settingsSet", "key": "showHidden", "value": True},
+        {"op": "expect", "label": "Settings > invisible files: shown at once", "visible": 4},
+        {"op": "settings", "set": {"showHidden": False}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "settings.json: hidden at once", "visible": 3},
+
+        # Get Info's Points to: from the link's own folder.
+        {"op": "navigate", "pane": 0, "path": f["Links"] + "/Shortcuts"},
+        {"op": "select", "pane": 0, "names": ["to report"]},
+        {"op": "command", "id": "info"},
+        {"op": "wait", "ms": 400},
+        {"op": "infoLink", "link": "show", "last": True, "label": "a click on Points to"},
+        {"op": "expect", "label": "shows the file the link leads to", "path": f["Links"] + "/Targets", "selected": ["report.txt"]},
+        {"op": "infoClose"},
+
+        # Select by Pattern: Select straight after typing takes the pattern on screen, not the one before.
+        {"op": "navigate", "pane": 0, "path": three},
+        {"op": "selectPattern", "text": "a*", "statusContains": "1 of 3 match"},
+        {"op": "selectPattern", "typeAndSelect": "[bc]*", "label": "a new pattern typed, Select at once"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "selects the new pattern's files", "selected": ["b.txt", "c.txt"], "windowSheet": False},
+
+        # Columns: the open folder stays marked in the 1st column when it lists again.
+        {"op": "navigate", "pane": 0, "path": f["Columns"]},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "select", "pane": 0, "names": ["Inner"]},
+        {"op": "key", "keys": "right"},
+        {"op": "expect", "label": "→ goes into the folder", "columnsSelected": [["Inner"], ["Deep"], []]},
+        {"op": "touch", "path": f["Columns"] + "/new.txt"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "a new file in the 1st column leaves the open folder marked", "columnNames": [["Inner", "new.txt"]],
+         "columnsSelected": [["Inner"], ["Deep"], []]},
+        {"op": "command", "id": "viewList"},
+
+        # The terminal chosen in Settings, by name.
+        {"op": "menu", "path": ["Go", "Open iTerm Here"], "enabled": True, "label": "the Go menu names the terminal from Settings"},
+        {"op": "paletteOpen", "text": "iterm"},
+        {"op": "paletteList", "label": "so does the command palette", "first": "Open iTerm Here"},
+        {"op": "paletteClose"},
+
+        # Files from 3 folders at once (Finder's Reveal in Filee): a tab for each, in order, the first one shown.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "1 tab", "tabs": 1},
+        {"op": "revealPaths", "paths": [one + "/b.txt", three + "/c.txt", one + "/c.txt", f["Sorted"] + "/a.txt"]},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "files from 3 folders: 3 tabs in order, the first shown with its files selected", "tabs": 3,
+         "tabOrder": ["One", "Three", "Sorted"], "activeTab": 0, "selected": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 1},
+        {"op": "expect", "label": "the 2nd has its own", "path": three, "selected": ["c.txt"]},
+    ]
+
+
 def write_workspace_state(home: Path, fx: dict) -> None:
     """The workspaces suite starts with 1 saved workspace whose left tab is on a disk that isn't connected."""
     state = json.loads((home / "state.json").read_text(encoding="utf-8"))
@@ -4721,7 +4863,11 @@ def clash_suite(fx: dict) -> list:
     put(dst / "Shoot" / "Sub" / "other.txt", "other")
     put(src2 / "Roll" / "x.txt", "card x")
     put(dst / "Roll" / "x.txt", "selects x")
-    S, D, C = str(src), str(dst), str(src2)
+    put(src / "share" / "plan.txt", "new plan")
+    put(src / "share" / "Set" / "in.txt", "new")
+    put(root / "Share" / "plan.txt", "old plan", old)
+    put(root / "Share" / "Set" / "old.txt", "old", old)
+    S, D, C, NT = str(src), str(dst), str(src2), str(root / "Share")
     return [
         {"op": "navigate", "pane": 0, "path": D},
         {"op": "navigate", "pane": 1, "path": S},
@@ -4791,6 +4937,20 @@ def clash_suite(fx: dict) -> list:
         {"op": "startTransfer", "mode": "copy", "paths": [S + "/Shoot"], "into": D},
         {"op": "waitTransfers"},
         {"op": "expect", "label": "default Keep Newer: no sheet, the folder merged again (no Shoot 2)", "missing": D + "/Shoot 2"},
+
+        # A volume without a Trash (a network share): the sheet says that Replace deletes, even with an answer set in Settings.
+        {"op": "settings", "set": {"defaultConflictChoice": "replace"}},
+        {"op": "noTrash", "folder": NT},
+        {"op": "startTransfer", "mode": "move", "paths": [S + "/share/plan.txt", S + "/share/Set"], "into": NT},
+        {"op": "clash", "label": "no Trash there: asked although Settings says Replace, and the sheet says it deletes", "ms": 5000,
+         "expect": {"subtitle": "No Trash here: Replace deletes the one there for good."}, "shot": "clash-07-no-trash", "press": "Replace"},
+        {"op": "clash", "label": "the folder too", "ms": 5000,
+         "expect": {"subtitle": "No Trash here: Replace deletes the whole folder there for good."}, "shot": "clash-08-no-trash-folder",
+         "press": "Replace"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "both replaced, the originals moved",
+         "fileText": {NT + "/plan.txt": "new plan", NT + "/Set/in.txt": "new"}, "missing": [NT + "/Set/old.txt", S + "/share/plan.txt", S + "/share/Set"]},
+        {"op": "noTrash"},
         {"op": "settings", "set": {"defaultConflictChoice": None}},
         {"op": "expect", "label": "memory under 125 MB after the sheets", "memoryBelowMB": 125},
     ]
@@ -6697,6 +6857,9 @@ def main():
                 write_templates(home)
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
+            if name == "leftovers":
+                fx["leftovers"] = build_leftovers_fixtures(base / "fixtures")
+                write_leftovers_state(home, fx["leftovers"])
             if name == "workspaces":
                 write_workspace_state(home, fx)
             if name in ("compare", "a11y"):

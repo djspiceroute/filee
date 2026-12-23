@@ -17,6 +17,15 @@ enum ArrivalGlow {
     private static var purgeWork: DispatchWorkItem?
     private static var occlusionObserver: NSObjectProtocol?
 
+    /// QA's window is behind the others and still counts as seen. Read once: the environment is copied at each call.
+    private static let underQA = ProcessInfo.processInfo.environment["FILEE_QA"] != nil
+
+    /// Whether the person can see this window's files at all.
+    static func isSeen(_ window: NSWindow?) -> Bool {
+        guard let window else { return false }
+        return underQA || window.occlusionState.contains(.visible)
+    }
+
     /// QA: how many times each item name's glow transitioned from not-started to started.
     private(set) static var qaGlowStarts: [String: Int] = [:]
 
@@ -55,18 +64,20 @@ enum ArrivalGlow {
     static func ignore(_ path: String) {
         guard !path.isEmpty else { return }
         let now = CACurrentMediaTime()
-        store.ignore(canonicalize(path), at: now)
+        store.ignore(canonicalUnique([path])[0], at: now)
         schedulePurge(at: now)
     }
+
+    // A row's path is looked up as it is: panes already show canonical folders, and asking the disk for every row could
+    // hold up scrolling on a network drive.
 
     /// Starts the glow for `path` if eligible and not started yet, or returns its existing start time while active.
     static func start(_ path: String) -> TimeInterval? {
         let now = CACurrentMediaTime()
-        let key = canonicalize(path)
-        let wasStarted = store.started(key, at: now) != nil
-        guard let startedAt = store.start(key, at: now) else { return nil }
+        let wasStarted = store.started(path, at: now) != nil
+        guard let startedAt = store.start(path, at: now) else { return nil }
         if !wasStarted {
-            let name = (key as NSString).lastPathComponent
+            let name = (path as NSString).lastPathComponent
             qaGlowStarts[name, default: 0] += 1
         }
         return startedAt
@@ -74,12 +85,12 @@ enum ArrivalGlow {
 
     /// Returns the start time of an already-started active glow without starting a new one.
     static func started(_ path: String) -> TimeInterval? {
-        store.started(canonicalize(path), at: CACurrentMediaTime())
+        store.started(path, at: CACurrentMediaTime())
     }
 
     /// The undo step for `path`, only while that step is still the next thing Undo would revert.
     static func undoStep(for path: String) -> Int? {
-        guard !store.isEmpty, let step = store.step(of: canonicalize(path), at: CACurrentMediaTime()),
+        guard !store.isEmpty, let step = store.step(of: path, at: CACurrentMediaTime()),
               OperationCenter.shared.undoStack.isNext(step) else { return nil }
         return step
     }
@@ -102,7 +113,7 @@ enum ArrivalGlow {
     /// VoiceOver note: true for 60 s after arrival.
     static func isRecent(_ path: String) -> Bool {
         guard !store.isEmpty else { return false }
-        return store.isRecent(canonicalize(path), at: CACurrentMediaTime())
+        return store.isRecent(path, at: CACurrentMediaTime())
     }
 
     /// Label and tooltip for the row Undo button.
@@ -140,20 +151,11 @@ enum ArrivalGlow {
         return out
     }
 
-    private static func canonicalize(_ path: String) -> String {
-        let ns = path as NSString
-        let parent = canonicalFolder(ns.deletingLastPathComponent)
-        return parent == "/" ? "/" + ns.lastPathComponent : parent + "/" + ns.lastPathComponent
-    }
-
+    /// 1 timer for all entries. They all live equally long, so a timer already set is never too late.
     private static func schedulePurge(at now: TimeInterval) {
-        purgeWork?.cancel()
-        guard let expiry = store.nextExpiry(after: now) else {
-            purgeWork = nil
-            return
-        }
-        let delay = max(0, expiry - now)
+        guard purgeWork == nil, let expiry = store.nextExpiry else { return }
         let work = DispatchWorkItem {
+            purgeWork = nil
             let t = CACurrentMediaTime()
             store.purge(at: t)
             stepInfo = stepInfo.filter { t - $0.value.landedAt < Arrivals.wait }
@@ -161,7 +163,8 @@ enum ArrivalGlow {
             NotificationCenter.default.post(name: undoChanged, object: nil)
         }
         purgeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        // A little late, so the oldest entry has expired for sure and 1 pass takes its neighbours too.
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, expiry - now) + 0.5, execute: work)
     }
 
     /// One global window-occlusion observer so hidden windows never start glows and start them once revealed.
@@ -194,11 +197,8 @@ final class GlowTint {
             hide()
             return
         }
-        if shownPath == path, shownStart == start, layer != nil {
-            place(in: view, inset: inset, corner: corner)
-            colour(in: view, selected: selected, activePane: activePane)
-            return
-        }
+        // Already running: layout, selection and theme changes place and colour it themselves.
+        if shownPath == path, shownStart == start, layer?.animation(forKey: "glow") != nil { return }
         if layer == nil {
             view.wantsLayer = true
             guard let host = view.layer else { return }
@@ -230,7 +230,8 @@ final class GlowTint {
             ]
         } else {
             still = true
-            anim.values = [1, 0]
+            // Discrete takes 1 more time than values: full from the start to the end.
+            anim.values = [1]
             anim.keyTimes = [0, 1]
             anim.calculationMode = .discrete
         }

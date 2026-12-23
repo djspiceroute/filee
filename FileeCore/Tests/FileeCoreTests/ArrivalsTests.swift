@@ -38,14 +38,14 @@ final class ArrivalsTests: XCTestCase {
         var a = Arrivals()
         a.land(["/dir/a.txt", "/dir/b.txt"], step: 1, at: 10)
         XCTAssertNil(a.start("/dir/a.txt", at: 70))
-        XCTAssertEqual(a.nextExpiry(after: 10), 70)
+        XCTAssertEqual(a.nextExpiry, 70)
         a.purge(at: 69.9)
         XCTAssertFalse(a.isEmpty)
         XCTAssertTrue(a.waiting)
         a.purge(at: 70)
         XCTAssertTrue(a.isEmpty)
         XCTAssertFalse(a.waiting)
-        XCTAssertNil(a.nextExpiry(after: 70))
+        XCTAssertNil(a.nextExpiry)
     }
 
     func testLandReplacesOlderEntryAndNoticeLeavesExisting() {
@@ -93,6 +93,12 @@ final class ArrivalsTests: XCTestCase {
         XCTAssertEqual(Arrivals.found(old: old, new: old + [item("far.txt", added: 2020)], now: 2000, sinceLast: 100), [])
         // Already present name is never new even with recent added.
         XCTAssertEqual(Arrivals.found(old: old, new: [item("a.txt", added: 1999)], now: 2000, sinceLast: 5), [])
+        // Hidden before, shown now: it was there already.
+        XCTAssertEqual(Arrivals.found(old: [item("was.txt", isHidden: true, added: 1990)], new: [item("was.txt", added: 1990)],
+                                      now: 2000, sinceLast: 5), [])
+        // A hidden temporary file renamed to its real name (rsync) has arrived.
+        XCTAssertEqual(Arrivals.found(old: [item(".big.zip.x1", isHidden: true, added: 1990)], new: [item("big.zip", added: 1990)],
+                                      now: 2000, sinceLast: 5), ["/dir/big.zip"])
         // Hidden items never count.
         XCTAssertEqual(Arrivals.found(old: old, new: old + [item(".secret", isHidden: true, added: 1999)], now: 2000, sinceLast: 5), [])
     }

@@ -11,6 +11,8 @@ extension Theme {
 /// A row that can show the pointer is on it.
 protocol PointedRow: NSTableRowView {
     var hoverTint: HoverTint { get }
+    /// The pointer came or went, or the undo steps changed: a file row shows or hides its Undo button.
+    func updateRowUndo()
 }
 
 extension PointedRow {

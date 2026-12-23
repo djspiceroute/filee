@@ -504,9 +504,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     }
 
     private func checkArrivals() {
-        guard ArrivalGlow.waiting, let window = grid.window else { return }
-        let visible = window.occlusionState.contains(.visible) || ProcessInfo.processInfo.environment["FILEE_QA"] != nil
-        guard visible else { return }
+        guard ArrivalGlow.waiting, ArrivalGlow.isSeen(grid.window) else { return }
         let rect = grid.visibleRect
         for case let cell as ThumbItem in grid.visibleItems() {
             cell.updateGlow(onScreen: cell.view.frame.intersects(rect))

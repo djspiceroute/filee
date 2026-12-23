@@ -3599,6 +3599,8 @@ final class QAHarness {
             switch action {
             case "resetCounts":
                 ArrivalGlow.qaResetCounts()
+            case "activate":
+                wc.activate(pane: step["pane"] as? Int ?? 0)
             case "writeFile":
                 let path = (step["path"] as? String ?? "").expandingHome
                 let text = step["text"] as? String ?? "arrived"

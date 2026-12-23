@@ -252,7 +252,8 @@ extension OperationCenter {
                 arrived.append(path)
             }
             if !arrived.isEmpty {
-                ArrivalGlow.land(arrived, step: undo?.step, isMove: t.mode == .move && t.work == nil)
+                // A Quick Action's new files glow too, but "Undo this copy" would be wrong for them: their Undo is on their row in Transfers.
+                ArrivalGlow.land(arrived, step: t.work == nil ? undo?.step : nil, isMove: t.mode == .move)
             }
             let sourceFolders = Array(Set(t.sources.map { ($0 as NSString).deletingLastPathComponent }))
             touched([folder] + (t.mode == .move && t.work == nil ? sourceFolders : []))

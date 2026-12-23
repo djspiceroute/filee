@@ -9,15 +9,9 @@ public struct Arrivals: Sendable {
     public static let wait: TimeInterval = 60
 
     private static let futureSkew: Double = 10
-    private static let partialSuffixes: [[UInt8]] = [
-        Array(".crdownload".utf8),
-        Array(".download".utf8),
-        Array(".part".utf8),
-        Array(".partial".utf8),
-        Array(".opdownload".utf8),
-        Array(".aria2".utf8),
-        Array(".!ut".utf8),
-    ]
+    private static let partialExtensions: Set<String> = ["crdownload", "download", "part", "partial", "opdownload", "aria2", "!ut"]
+    /// The last letters of those extensions, in both cases: most names are ruled out by 1 byte.
+    private static let partialEndings = Set("dtl2DTL".utf8)
 
     private struct Entry: Sendable {
         var landedAt: TimeInterval
@@ -88,19 +82,8 @@ public struct Arrivals: Sendable {
         return now - entry.landedAt < Self.wait
     }
 
-    /// Earliest expiry time among current entries, so the caller can schedule one purge timer for all of them.
-    public func nextExpiry(after now: TimeInterval) -> TimeInterval? {
-        var earliest: TimeInterval?
-        for entry in entries.values {
-            let expiry = entry.landedAt + Self.wait
-            if let current = earliest {
-                if expiry < current { earliest = expiry }
-            } else {
-                earliest = expiry
-            }
-        }
-        return earliest
-    }
+    /// When the oldest entry expires, so 1 purge timer serves them all.
+    public var nextExpiry: TimeInterval? { entries.values.map(\.landedAt).min().map { $0 + Self.wait } }
 
     /// Drops entries at least `wait` seconds old.
     public mutating func purge(at now: TimeInterval) {
@@ -129,12 +112,12 @@ public struct Arrivals: Sendable {
     }
 
     /// Pure diff for folder listings, safe to call off the main thread.
-    /// Fast path returns `[]` with zero allocations when nothing in `new` is recent and no partial in `old` could have completed.
+    /// When nothing in `new` is recent and `old` had no partial download, it stops before it compares any names.
     public static func found(old: [FileItem], new: [FileItem], now: Double, sinceLast: TimeInterval) -> [String] {
         var hasCandidate = false
         for item in new {
-            if item.isHidden || isPartial(item.name) { continue }
-            if isRecentCandidate(item, now: now, sinceLast: sinceLast) {
+            // The dates first: comparing 2 numbers rules out nearly every item.
+            if isRecentCandidate(item, now: now, sinceLast: sinceLast), !item.isHidden, !isPartial(item.name) {
                 hasCandidate = true
                 break
             }
@@ -158,8 +141,11 @@ public struct Arrivals: Sendable {
         oldByName.reserveCapacity(old.count)
         var gonePartialCreated = Set<Double>()
         var goneKeys = Set<RenameKey>()
-        for item in old where !item.isHidden {
+        for item in old {
+            // A hidden file that is shown now was there before. One renamed to a visible name is how rsync and others
+            // finish a download, so it doesn't count as a rename.
             oldByName[item.name] = item
+            if item.isHidden { continue }
             if !newNames.contains(item.name) && item.created > 0 {
                 if isPartial(item.name) {
                     gonePartialCreated.insert(item.created)
@@ -198,26 +184,10 @@ public struct Arrivals: Sendable {
         return sinceLast < wait
     }
 
-    /// Zero-allocation case-insensitive suffix check for partial download extensions, ignoring dot-prefixed bare names.
+    /// A download still being written, by its extension (any case).
     static func isPartial(_ name: String) -> Bool {
-        let bytes = name.utf8
-        let total = bytes.count
-        for suffix in partialSuffixes {
-            let len = suffix.count
-            guard total > len else { continue }
-            var idx = bytes.index(bytes.endIndex, offsetBy: -len)
-            var matched = true
-            for expected in suffix {
-                var b = bytes[idx]
-                if b >= 0x41 && b <= 0x5A { b += 0x20 }
-                if b != expected {
-                    matched = false
-                    break
-                }
-                idx = bytes.index(after: idx)
-            }
-            if matched { return true }
-        }
-        return false
+        guard let last = name.utf8.last, partialEndings.contains(last) else { return false }
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
+        return partialExtensions.contains(name[name.index(after: dot)...].lowercased())
     }
 }

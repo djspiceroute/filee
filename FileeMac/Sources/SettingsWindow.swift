@@ -1422,41 +1422,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return out
     }
 
-    /// Rebuilds the rows from settings.json and the mounted volumes: on show, and after every change.
+    /// The rows follow settings.json and the mounted volumes: on show, and after every change. A place keeps its row, so
+    /// a well keeps its colour grid or the colour panel while its colour is picked: a new well could only get it back with
+    /// `activate`, which opens the colour panel.
     func refreshColours() {
-        locationRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for e in Self.locationEntries {
-            let well = NSColorWell(style: .minimal)
-            well.color = e.colour
-            well.identifier = NSUserInterfaceItemIdentifier(e.key)
-            well.target = self
-            well.action = #selector(locationColourChanged(_:))
-            well.toolTip = "Click to choose the colour for \(e.title)"
-            well.setAccessibilityLabel("Colour for \(e.title)")
-            well.translatesAutoresizingMaskIntoConstraints = false
-            well.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            well.heightAnchor.constraint(equalToConstant: 24).isActive = true
-            let name = NSTextField(labelWithString: e.title)
-            name.lineBreakMode = .byTruncatingHead
-            name.toolTip = e.title
-            name.translatesAutoresizingMaskIntoConstraints = false
-            name.widthAnchor.constraint(equalToConstant: 260).isActive = true
-            var views: [NSView] = [well, name]
-            if e.custom {
-                let key = e.key
-                let b = NSButton(title: e.isVolume ? "Reset" : "Remove", target: nil, action: nil)
-                b.bezelStyle = .rounded
-                b.controlSize = .small
-                b.toolTip = e.isVolume ? "Back to the sidebar's colour for this volume" : "This folder takes its volume's colour again"
-                b.identifier = NSUserInterfaceItemIdentifier(key)
-                b.target = self
-                b.action = #selector(removeLocationColour(_:))
-                views.append(b)
+        let entries = Self.locationEntries
+        let old = locationRows.arrangedSubviews.compactMap { $0 as? LocationColourRow }
+        for row in old where !entries.contains(where: { $0.key == row.key }) {
+            if row.well.isActive {
+                row.well.deactivate()
+                if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.close() }
             }
-            let row = NSStackView(views: views)
-            row.orientation = .horizontal
-            row.spacing = Theme.Space.s
-            locationRows.addArrangedSubview(row)
+            row.removeFromSuperview()
+        }
+        for (i, e) in entries.enumerated() {
+            let row = old.first { $0.key == e.key } ?? LocationColourRow(
+                key: e.key, target: self, colourAction: #selector(locationColourChanged(_:)), resetAction: #selector(removeLocationColour(_:)))
+            row.show(title: e.title, custom: e.custom, isVolume: e.isVolume)
+            // A colour picked a moment ago isn't in settings.json yet: the well is right.
+            if pendingColours[e.key] == nil, row.well.color.rgb?.hex != e.colour.rgb?.hex { row.well.color = e.colour }
+            let shown = locationRows.arrangedSubviews
+            if i >= shown.count || shown[i] !== row { locationRows.insertArrangedSubview(row, at: i) }
         }
         locationRows.layoutSubtreeIfNeeded()
         locationScrollHeight?.constant = min(locationRows.fittingSize.height, locationRowsMaxHeight)
@@ -1479,23 +1465,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let changes = pendingColours
         pendingColours = [:]
         guard !changes.isEmpty else { return }
-        // The well still tied to the open colour panel: the rebuilt row's well takes over, so the panel keeps working.
-        let activeKey = wells.first { $0.isActive }?.identifier?.rawValue
         AppDelegate.shared.updateSettings { s in
             for (k, v) in changes { s.locationColours[k] = v }
         }
         refreshColours()
-        if let activeKey, let well = wells.first(where: { $0.identifier?.rawValue == activeKey }) { well.activate(true) }
     }
 
     /// Every colour well in the rows.
-    private var wells: [NSColorWell] {
-        func find(_ v: NSView) -> [NSColorWell] { (v as? NSColorWell).map { [$0] } ?? v.subviews.flatMap(find) }
-        return find(locationRows)
-    }
+    private var wells: [NSColorWell] { locationRows.arrangedSubviews.compactMap { ($0 as? LocationColourRow)?.well } }
 
     @objc private func removeLocationColour(_ sender: NSButton) {
         guard let key = sender.identifier?.rawValue else { return }
+        pendingColours[key] = nil
         AppDelegate.shared.updateSettings { $0.locationColours[key] = nil }
         refreshColours()
     }
@@ -1939,6 +1920,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return Theme.settings.locationColours[key] == hex.lowercased()
     }
 
+    /// QA: a click on a well, a colour from its grid, and what is open once settings.json has it: the same well, never the
+    /// colour panel.
+    func qaPickLocationColour(key: String, hex: String, done: @escaping (Bool, [String: Any]) -> Void) {
+        qaMake("locationColours")
+        guard let well = wells.first(where: { $0.identifier?.rawValue == key }) else { return done(false, [:]) }
+        func after(_ delay: TimeInterval, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
+        well.performClick(nil)
+        after(0.5) { [self] in
+            let active = well.isActive
+            well.color = NSColor(hex: hex)
+            locationColourChanged(well)
+            after(0.8) { [self] in
+                let saved = Theme.settings.locationColours[key] == hex.lowercased()
+                let same = wells.contains { $0 === well }
+                let panel = NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible
+                well.deactivate()
+                for child in well.window?.childWindows ?? [] { child.close() }
+                if panel { NSColorPanel.shared.close() }
+                done(active && saved && same && !panel, ["gridOpened": active, "saved": saved, "sameWell": same, "colourPanel": panel])
+            }
+        }
+    }
+
     /// QA: the places Look > Colours lists. No window is made for it: every QA step reads this.
     static var qaLocationTitles: [String] { locationEntries.map(\.title) }
     /// QA: the folders Folder access lists, as paths.
@@ -2373,4 +2377,48 @@ private final class SettingsGlow: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A place in Look > Location colours: its colour well, its name and, once it has a colour of its own, Reset or Remove.
+private final class LocationColourRow: NSStackView {
+    let key: String
+    let well = NSColorWell(style: .minimal)
+    private let name = NSTextField(labelWithString: "")
+    private let reset = NSButton(title: "Reset", target: nil, action: nil)
+
+    init(key: String, target: AnyObject, colourAction: Selector, resetAction: Selector) {
+        self.key = key
+        super.init(frame: .zero)
+        orientation = .horizontal
+        spacing = Theme.Space.s
+        well.identifier = NSUserInterfaceItemIdentifier(key)
+        well.target = target
+        well.action = colourAction
+        name.lineBreakMode = .byTruncatingHead
+        reset.bezelStyle = .rounded
+        reset.controlSize = .small
+        reset.identifier = NSUserInterfaceItemIdentifier(key)
+        reset.target = target
+        reset.action = resetAction
+        for v in [well, name, reset] { addArrangedSubview(v) }
+        well.translatesAutoresizingMaskIntoConstraints = false
+        name.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            well.widthAnchor.constraint(equalToConstant: 44),
+            well.heightAnchor.constraint(equalToConstant: 24),
+            name.widthAnchor.constraint(equalToConstant: 260),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(title: String, custom: Bool, isVolume: Bool) {
+        well.toolTip = "Click to choose the colour for \(title)"
+        well.setAccessibilityLabel("Colour for \(title)")
+        name.stringValue = title
+        name.toolTip = title
+        reset.title = isVolume ? "Reset" : "Remove"
+        reset.toolTip = isVolume ? "Back to the sidebar's colour for this volume" : "This folder takes its volume's colour again"
+        reset.isHidden = !custom
+    }
 }

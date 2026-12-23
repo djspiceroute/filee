@@ -24,6 +24,9 @@ this file is the human-readable summary of it.
 - **Scrolling gives its memory back**: rows that scroll out of a list or the
   sidebar are used again. Each one stayed in memory before, about 7 MB for
   every 600 rows.
+- **Location colours: 1 colour picker, not 2**: picking a colour from the
+  small grid in Settings > Look no longer opens the round colour window too.
+  **Show Colors…** in the grid still opens it.
 
 ## 2026-12-22
 

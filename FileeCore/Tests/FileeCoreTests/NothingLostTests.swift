@@ -428,7 +428,7 @@ final class NothingLostTests: XCTestCase {
         try write(path("F/a.txt"), "a")
         try write(path("F/sub/b.txt"), "b")
         try fm.createSymbolicLink(atPath: path("F/link"), withDestinationPath: "/usr/bin")
-        let before = SourceSnapshot(path("F"))
+        let before = try SourceSnapshot(path("F"))
 
         try write(path("F/sub/b.txt"), "changed")
         var went = false
@@ -438,7 +438,7 @@ final class NothingLostTests: XCTestCase {
         XCTAssertFalse(went)
         XCTAssertEqual(names(path("F")), ["a.txt", "link", "sub"])
 
-        let again = SourceSnapshot(path("F"))
+        let again = try SourceSnapshot(path("F"))
         // Finder's view settings change by themselves.
         try write(path("F/.DS_Store"), "x")
         try again.remove { went = true }
@@ -447,9 +447,19 @@ final class NothingLostTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: "/usr/bin/true"), "a link goes, not what it leads to")
     }
 
+    func testCancelStopsTheLookAtTheOriginal() throws {
+        try write(path("F/a.txt"), "a")
+        let cancel = CancelToken()
+        XCTAssertNoThrow(try SourceSnapshot(path("F"), cancel: cancel))
+        cancel.cancel()
+        XCTAssertThrowsError(try SourceSnapshot(path("F"), cancel: cancel)) { e in
+            guard case OperationError.cancelled = e else { return XCTFail("\(e)") }
+        }
+    }
+
     func testAnOriginalThatChangesWhileItGoesKeepsTheRest() throws {
         for f in ["a.txt", "b.txt", "c.txt"] { try write(path("F/" + f), "x") }
-        let before = SourceSnapshot(path("F"))
+        let before = try SourceSnapshot(path("F"))
         XCTAssertThrowsError(try before.remove { [self] in try? write(path("F/new.txt"), "new") }) { e in
             guard case OperationError.sourcePartlyKept = e else { return XCTFail("\(e)") }
         }

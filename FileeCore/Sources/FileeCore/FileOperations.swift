@@ -429,7 +429,7 @@ public enum FileOps {
             }
             return
         }
-        let before = SourceSnapshot(source)
+        let before = try SourceSnapshot(source, cancel: cancel)
         try copyItem(source, to: destination, cancel: cancel, progress: progress)
         if let verify {
             do {

@@ -685,7 +685,7 @@ public final class Transfer: @unchecked Sendable {
                     if checks { try check(source, landing) }
                 } else if replacing, crossVolumeMove {
                     // To another disk: the original goes last, once the new item has the old one's place.
-                    let before = SourceSnapshot(source)
+                    let before = try SourceSnapshot(source, cancel: cancel)
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
                     if checks { try check(source, landing) }
                     record?.phase(.replacing)

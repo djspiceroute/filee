@@ -175,6 +175,43 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertEqual(r.partial, path("dst/a.txt"))
     }
 
+    /// An older record, and the original's folder is gone too: the item may be the only one left.
+    func testAnOlderRecordThatCantTellKeepsTheItem() throws {
+        for resume in [false, true] {
+            touch("dst/a.txt", "whole")
+            touch("src/b.txt")
+            let r = crashed(mode: "move", sources: ["gone/a.txt", "src/b.txt"], cursor: 0, phase: .copying, target: "dst/a.txt",
+                            landing: "dst/a.txt")
+            XCTAssertNil(r.partial)
+            XCTAssertNil(r.unfinishedReplace)
+            XCTAssertNil(r.sourceProblem)
+            XCTAssertTrue(r.summary().contains("so it's kept"), r.summary())
+            if resume {
+                XCTAssertEqual(try r.prepareResume(trash: trash), [path("src/b.txt")])
+            } else {
+                try r.cleanUp(trash: trash)
+            }
+            XCTAssertEqual(trashed, [])
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "whole")
+        }
+    }
+
+    func testAnOlderReplaceThatCantTellKeepsBothItems() throws {
+        for resume in [false, true] {
+            try? fm.removeItem(atPath: path("dst"))
+            touch("dst/a.txt", "old")
+            touch("dst/.filee-replace-1234", "whole")
+            let r = crashed(mode: "move", sources: ["gone/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt",
+                            landing: "dst/.filee-replace-1234")
+            if resume { XCTAssertEqual(try r.prepareResume(trash: trash), []) } else { try r.cleanUp(trash: trash) }
+            XCTAssertEqual(trashed, [])
+            let texts = try fm.contentsOfDirectory(atPath: path("dst")).map { try String(contentsOfFile: path("dst/" + $0)) }
+            XCTAssertEqual(texts.sorted(), ["old", "whole"])
+            XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "old")
+            XCTAssertFalse(exists("dst/.filee-replace-1234"), "the kept item has a name you can see")
+        }
+    }
+
     func testMoveRemovingItsOriginalKeepsTheCopy() throws {
         touch("dst/a/1.bin")
         touch("dst/a/2.bin")

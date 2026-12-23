@@ -12,13 +12,16 @@ struct SourceSnapshot {
     let root: String
     private let items: Set<Int>
 
-    init(_ root: String) {
+    /// Throws `cancelled` as soon as `cancel` is flipped: a large folder on a slow share takes a while to walk.
+    init(_ root: String, cancel: CancelToken? = nil) throws {
         self.root = root
         var items: Set<Int> = []
-        Self.walk(root) { path, st in
+        let whole = Self.walk(root) { path, st in
+            if cancel?.isCancelled == true { return false }
             items.insert(Self.key(path, st))
             return true
         }
+        if !whole { throw OperationError.cancelled }
         self.items = items
     }
 

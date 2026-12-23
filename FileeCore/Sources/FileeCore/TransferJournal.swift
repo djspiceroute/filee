@@ -297,13 +297,29 @@ public struct InterruptedTransfer: @unchecked Sendable {
             && FileOps.sameVolume((s as NSString).deletingLastPathComponent, plan.destinationFolder)
     }
 
+    /// A record of an older Filee that can't tell whether the item at the landing is whole: the original and its folder
+    /// are both gone (the folder was renamed or deleted since), so this was either a rename that went through or a copy that
+    /// stopped. It may be the only one left, so Filee never removes it nor puts it in another item's place.
+    /// A folder on a disk that isn't connected isn't such a case: that move was a copy.
+    public var unclear: Bool {
+        guard state.phase == .copying, isMove, state.crossVolume == nil, let s = currentSource, !Self.exists(s),
+              Self.exists(state.landing) else { return false }
+        return !Self.exists((s as NSString).deletingLastPathComponent) && Self.missingDisk(s) == nil
+    }
+
+    /// The disk in /Volumes that `path` is on, when it isn't connected.
+    private static func missingDisk(_ path: String) -> String? {
+        let parts = (path as NSString).pathComponents
+        guard parts.count > 3, parts[1] == "Volumes", !exists("/Volumes/\(parts[2])") else { return nil }
+        return parts[2]
+    }
+
     /// Why Resume can't go on now: the disk of an original that isn't moved or copied yet isn't connected. Nothing is
     /// touched until it's back.
     public var sourceProblem: String? {
         for s in toDo where !Self.exists(s) {
-            let parts = (s as NSString).pathComponents
-            if parts.count > 3, parts[1] == "Volumes", !Self.exists("/Volumes/\(parts[2])") {
-                return "The original of “\((s as NSString).lastPathComponent)” isn't there: connect \(parts[2]) first"
+            if let disk = Self.missingDisk(s) {
+                return "The original of “\((s as NSString).lastPathComponent)” isn't there: connect \(disk) first"
             }
         }
         return nil
@@ -314,7 +330,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
     public var partial: String? {
         guard state.phase == .copying, Self.exists(state.landing), let source = currentSource else { return nil }
         // A rename on the same volume either happened or didn't: the item at the landing is the whole thing.
-        if renamed { return nil }
+        if renamed || unclear { return nil }
         if state.landing == source { return nil }
         return state.landing
     }
@@ -370,6 +386,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
         text += "."
         if partial != nil { text += " The copied part is kept aside." }
         if unfinishedReplace != nil { text += " The new copy is complete; the old item is still in place." }
+        if unclear { text += " Its original is gone and Filee can't tell whether the moved item is complete, so it's kept." }
         if let s = originalKept { text += " The original is still in “\(((s as NSString).deletingLastPathComponent as NSString).lastPathComponent)”." }
         if let problem = sourceProblem { text += " " + problem + "." }
         if state.phase == .removingSource { text += " It was copied; part of the original may be left where it was." }
@@ -386,6 +403,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
     /// `trash` is replaced by tests.
     public func cleanUp(trash: (String) throws -> String = FileOps.trash) throws {
         if let p = partial { try Self.takeAway(p, trash: trash) }
+        try showUnclear()
         if let r = unfinishedReplace {
             if movedItemAside, let source = currentSource {
                 let back = Self.exists(source)
@@ -405,6 +423,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
     public func prepareResume(trash: (String) throws -> String = FileOps.trash,
                               hasTrash: (String) -> Bool = FileOps.hasTrash) throws -> [String] {
         if let p = partial { try Self.takeAway(p, trash: trash) }
+        try showUnclear()
         if let r = unfinishedReplace {
             var inPlace = false
             if Self.exists(r.target) {
@@ -421,6 +440,14 @@ public struct InterruptedTransfer: @unchecked Sendable {
         let again = remaining
         journal.forget(plan.id)
         return again
+    }
+
+    /// An `unclear` item at a Replace's hidden landing gets a visible name next to the old item, which stays.
+    private func showUnclear() throws {
+        guard unclear, !state.target.isEmpty, state.landing != state.target else { return }
+        let folder = (state.target as NSString).deletingLastPathComponent
+        let name = FileOps.uniqueName((state.target as NSString).lastPathComponent, in: folder)
+        try FileManager.default.moveItem(atPath: state.landing, toPath: (folder as NSString).appendingPathComponent(name))
     }
 
     /// Filee's own half-made or extra copy goes to the Trash, or away where the volume has none.

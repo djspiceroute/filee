@@ -6377,6 +6377,9 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     if not report_path.exists():
         return {"suite": name, "error": "no report"}
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    closed = report["steps"][-1].get("error") if report["steps"] else None
+    if closed and "window was closed" in closed:
+        return {"suite": name, "error": closed}
     if len(report["steps"]) < len(steps):
         # The report is written step by step: a short one means Filee stopped (a crash) mid-suite.
         last = steps[len(report["steps"])]

@@ -98,6 +98,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var openZipsInFilee: Bool
     /// A 3 px accent edge on the left of the active pane (2 panes). Grey while the window isn't the key window.
     public var activePaneEdge: Bool
+    /// Copy and Move on the line between the panes while files are selected (SPEC 3, The Spine).
+    public var dividerButtons: Bool
     /// The list's Size column: always 3 significant digits (8.40, 84.0, 625), the unit in its own grey column.
     /// Off: "8.4 MB" as before. Other places (status bar, Get Info) keep the short form.
     public var sizeThreeDigits: Bool
@@ -202,6 +204,7 @@ public struct Settings: Codable, Equatable, Sendable {
         locationColours = [:]
         openZipsInFilee = true
         activePaneEdge = true
+        dividerButtons = true
         sizeThreeDigits = true
         calmMotion = true
         glassSidebar = true
@@ -273,6 +276,7 @@ public struct Settings: Codable, Equatable, Sendable {
         locationColours = try c.decodeIfPresent([String: String].self, forKey: .locationColours) ?? d.locationColours
         openZipsInFilee = try c.decodeIfPresent(Bool.self, forKey: .openZipsInFilee) ?? d.openZipsInFilee
         activePaneEdge = try c.decodeIfPresent(Bool.self, forKey: .activePaneEdge) ?? d.activePaneEdge
+        dividerButtons = try c.decodeIfPresent(Bool.self, forKey: .dividerButtons) ?? d.dividerButtons
         sizeThreeDigits = try c.decodeIfPresent(Bool.self, forKey: .sizeThreeDigits) ?? d.sizeThreeDigits
         calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
         glassSidebar = try c.decodeIfPresent(Bool.self, forKey: .glassSidebar) ?? d.glassSidebar
@@ -319,7 +323,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // or View > Sort By / Then Sort By gives a folder its own; Sort By > Reset to Default Sort forgets it (Settings > Browsing).
         // networkPreviews: thumbnails and the side preview for files on network drives (Settings > Browsing).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
-        // activePaneEdge, driveBar: Settings > Window. sizeThreeDigits, calmMotion: Settings > Look.
+        // activePaneEdge, dividerButtons, driveBar: Settings > Window. sizeThreeDigits, calmMotion: Settings > Look.
         // glassSidebar: see-through, or solid. glassStrength: 1 (more see-through) to 5 (more solid) (Settings > Look).
         // gitStatus (the Git branch in the path bar, a tag on changed files): Settings > Browsing.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).

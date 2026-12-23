@@ -44,6 +44,8 @@ final class ThumbItem: NSCollectionViewItem {
     let compare = CompareBadgeView()
     /// The Git tag of a changed file (SPEC 3.9), in the picture's bottom right corner.
     private(set) var git: GitTagView?
+    let glow = GlowTint()
+    var canStartGlow = true
     var path = ""
     var activePane = true
 
@@ -98,6 +100,10 @@ final class ThumbItem: NSCollectionViewItem {
         let v = ThumbTile()
         v.wantsLayer = true
         v.layer?.cornerRadius = Theme.radius(.medium)
+        v.onAppearance = { [weak self] in
+            guard let self else { return }
+            self.glow.colour(in: self.view, selected: self.isSelected, activePane: self.activePane)
+        }
         thumb.imageScaling = .scaleProportionallyUpOrDown
         name.alignment = .center
         name.lineBreakMode = .byTruncatingMiddle
@@ -118,6 +124,13 @@ final class ThumbItem: NSCollectionViewItem {
         textField = name
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        path = ""
+        canStartGlow = true
+        glow.hide()
+    }
+
     override func viewDidLayout() {
         super.viewDidLayout()
         let b = view.bounds
@@ -129,6 +142,26 @@ final class ThumbItem: NSCollectionViewItem {
         dot.frame = NSRect(x: compare.isHidden ? 2 * pad : pad + 16 + pad, y: 2 * pad, width: 8, height: 8)
         cloud.frame = NSRect(x: b.width - pad - 16, y: pad, width: 16, height: 16)
         git?.frame = NSRect(x: b.width - pad - 16, y: thumb.frame.maxY - 16, width: 16, height: 16)
+        glow.place(in: view, inset: (0, 0), corner: .medium)
+    }
+
+    func updateGlow(onScreen: Bool) {
+        guard !ArrivalGlow.isEmpty || glow.hasLayer else { return }
+        guard !path.isEmpty else {
+            glow.hide()
+            return
+        }
+        if let started = ArrivalGlow.started(path) {
+            glow.show(path: path, start: started, in: view, inset: (0, 0), corner: .medium,
+                      selected: isSelected, activePane: activePane)
+            return
+        }
+        if canStartGlow, onScreen, let started = ArrivalGlow.start(path) {
+            glow.show(path: path, start: started, in: view, inset: (0, 0), corner: .medium,
+                      selected: isSelected, activePane: activePane)
+            return
+        }
+        glow.hide()
     }
 
     /// Cloud status in the tile's top right corner (SPEC 3, Cloud status).
@@ -172,6 +205,7 @@ final class ThumbItem: NSCollectionViewItem {
         cloud.setSelected(isSelected && activePane)
         compare.setSelected(isSelected && activePane)
         git?.setSelected(isSelected && activePane)
+        glow.colour(in: view, selected: isSelected, activePane: activePane)
     }
 }
 
@@ -292,6 +326,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     var qaPlaceholders: Int { placeholders }
     /// QA: tiles that asked for a thumbnail of their file, since the view was made.
     private(set) var qaThumbnailAsks = 0
+    private var checkingGlow = false
 
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
@@ -318,7 +353,10 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
+        scroll.contentView.postsBoundsChangedNotifications = true
         updateSize()
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(arrivalsChanged(_:)), name: ArrivalGlow.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CloudStatusCache.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)), name: CompareMarks.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(gitChanged), name: GitCenter.changed, object: nil)
@@ -410,6 +448,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let cell = collectionView.makeItem(withIdentifier: itemID, for: indexPath) as! ThumbItem
         let it = items[indexPath.item]
         cell.path = it.path
+        cell.canStartGlow = delegate?.folderModel.isSearch != true
         cell.show(it)
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
@@ -418,6 +457,8 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         cell.showGit(GitCenter.shared.mark(for: it))
         cell.activePane = activePane
         cell.updateSelection()
+        cell.updateGlow(onScreen: false)
+        scheduleGlowCheck()
         (cell.view as? ThumbTile)?.words = { [weak self] in
             RowWords.of(it, size: self?.delegate?.folderModel.size(of: it) ?? -1, owner: CompareMarks.owner(of: self?.delegate))
         }
@@ -453,6 +494,18 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
 
     var selectedItems: [FileItem] {
         grid.selectionIndexPaths.map(\.item).sorted().compactMap { item(at: $0) }
+    }
+
+    func leaveScrollBarRoom(_ width: CGFloat) { scroll.leaveScrollBarRoom(width) }
+
+    @discardableResult func reveal(path: String, select: Bool) -> Bool {
+        guard let row = items.firstIndex(where: { $0.path == path }) else { return false }
+        let ip = IndexPath(item: row, section: 0)
+        if select { grid.selectionIndexPaths = [ip]; selectionChanged() }
+        grid.layoutSubtreeIfNeeded()
+        guard let rect = grid.collectionViewLayout?.layoutAttributesForItem(at: ip)?.frame else { return false }
+        scroll.revealFileRect(rect)
+        return true
     }
 
     func select(paths: [String], scroll doScroll: Bool) {
@@ -541,6 +594,30 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         for case let cell as ThumbItem in grid.visibleItems() {
             guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
             cell.showGit(GitCenter.shared.mark(for: items[ip.item]))
+        }
+    }
+
+    private func scheduleGlowCheck() {
+        guard ArrivalGlow.waiting, !checkingGlow else { return }
+        checkingGlow = true
+        DispatchQueue.main.async { [weak self] in
+            self?.checkingGlow = false
+            self?.checkArrivals()
+        }
+    }
+
+    @objc private func scrolled() { checkArrivals() }
+
+    @objc private func arrivalsChanged(_ n: Notification) {
+        if let target = n.object as? NSWindow, target !== grid.window { return }
+        checkArrivals()
+    }
+
+    private func checkArrivals() {
+        guard ArrivalGlow.waiting, ArrivalGlow.isSeen(grid) else { return }
+        let rect = grid.visibleRect
+        for case let cell as ThumbItem in grid.visibleItems() {
+            cell.updateGlow(onScreen: cell.view.frame.intersects(rect))
         }
     }
 

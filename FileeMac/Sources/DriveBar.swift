@@ -136,6 +136,12 @@ final class DriveBar: NSView {
     var active = true { didSet { if active != oldValue { needsDisplay = true } } }
     var currentFill: NSColor { active ? (paneTint?.soft ?? Theme.accentOn) : Theme.selectionInactive }
 
+    /// A drive's icon: its sidebar colour; with Location colours, the very shade of the line over a pane on it.
+    private func ink(_ d: Drive) -> NSColor {
+        guard Theme.locationTheme, let c = d.colour.rgb else { return d.colour }
+        return NSColor(PaneTint.shade(c, dark: effectiveAppearance.isDark))
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
@@ -164,7 +170,7 @@ final class DriveBar: NSView {
             let iconRect = NSRect(x: x, y: (d.rect.midY - iconSide / 2).rounded(), width: iconSide, height: iconSide)
             if let logo = d.logo {
                 logo.draw(in: iconRect)
-            } else if let img = Icons.symbol(d.symbol, size: iconSide, style: .tinted(d.colour)) {
+            } else if let img = Icons.symbol(d.symbol, size: iconSide, style: .tinted(ink(d))) {
                 img.draw(in: iconRect)
             }
             x += iconSide + gap
@@ -325,6 +331,7 @@ final class DriveBar: NSView {
     var qaShown: [String] { layoutSubtreeIfNeeded(); return shown.map(\.name) }
     var qaOverflow: [String] { layoutSubtreeIfNeeded(); return overflow.map(\.name) }
     var qaEjectable: [String] { drives.filter(\.ejectable).map(\.name) }
+    var qaCurrentInk: String? { drives.first { $0.path == current }.flatMap { ink($0).rgb?.hex } }
     var qaCurrentName: String? { drives.first { $0.path == current }?.name }
 
     /// A click on the drive with this name (on its ⏏ with `eject`).

@@ -67,6 +67,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 - **Get Info** (⌘I): size and size on disk, dates, kind, where a download came from, tags, permissions you can change (with Undo), and SHA-256, SHA-1 and MD5 checksums that you can match against the clipboard.
 - **Change details from the preview:** Finder tags, the comment, the default app and permissions, each with Undo.
 - **New today:** a dot marks every file added to its folder today.
+- **New arrivals glow once:** items that arrive by copy, move, download or another app glow softly for 2 s when first seen on screen, and offer **Undo** on hover (and in right-click) while still the next undo step.
 
 ### Find
 

@@ -886,6 +886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Single Pane", "singlePane"), cmd("Dual Pane", "dualPane"), cmd("Toggle Single or Dual Pane", "toggleDualPane"),
             cmd("Make Panes Equal Width", "equalPanes"), sep(),
             cmd("Compare Panes", "comparePanes"), cmd("Select Differences", "compareSelectDifferences"),
+            cmd("Next Difference", "nextDifference"), cmd("Previous Difference", "previousDifference"),
             cmd("Show Differences Only", "compareDifferencesOnly"), sep(),
             cmd("as Thumbnails", "viewThumbnails"), cmd("as Columns", "viewColumns"), cmd("as List", "viewList"), cmd("as Size Browser", "viewSizes"), sep(),
             sortBy, thenSortBy, groupBy, sep(),
@@ -1141,7 +1142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Cloud commands: only for a selection in a cloud folder.
         if ["cloudDownload", "cloudRemoveDownload", "pauseAllTransfers", "resumeAllTransfers", "transferHistory",
-            "groupBy", "collapseGroups", "expandGroups", "updateWorkspace", "comparePanes", "compareSelectDifferences", "compareDifferencesOnly",
+            "groupBy", "collapseGroups", "expandGroups", "updateWorkspace", "comparePanes", "compareSelectDifferences", "nextDifference", "previousDifference", "compareDifferencesOnly",
             "sortReset", "sortUseAsDefault", "findDuplicates"].contains(info[0]) {
             return activeWindow?.canRun(info[0]) ?? false
         }

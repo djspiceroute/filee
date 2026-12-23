@@ -13,6 +13,8 @@ final class MenuIconsTests: XCTestCase {
     func testCommandsFirstThenTitles() {
         XCTAssertEqual(MenuIcons.symbol(command: "cut", title: "Cut"), "scissors")
         XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Open"), "arrow.up.right.square")
+        XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Undo This Copy"), "arrow.uturn.backward")
+        XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Undo This Move"), "arrow.uturn.backward")
         XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Open “Backup”"), "arrow.up.right.square")
         XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Open Ghostty Here"), "terminal")
         XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Tags Settings…"), "gearshape")

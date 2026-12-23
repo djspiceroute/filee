@@ -102,8 +102,20 @@ final class ResizeHandle: NSView {
     /// The pointer came in (true) or left (false): the pane divider's grip lights up.
     var onHover: ((Bool) -> Void)?
     private var tracking: NSTrackingArea?
+    /// Buttons that lie over the strip: the pointer is an arrow there, not ↔.
+    var keepClear: [NSView] = [] { didSet { if keepClear != oldValue { window?.invalidateCursorRects(for: self) } } }
 
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    /// Additional clear regions, supplied by the Spine's drawn map in this view's coordinates.
+    var mapClearRects: (() -> [NSRect])?
+
+    override func resetCursorRects() {
+        let clear = keepClear.map { convert($0.bounds, from: $0) } + (mapClearRects?() ?? [])
+        var remaining = [bounds]
+        for rect in clear {
+            remaining = remaining.flatMap { $0.subtracting(rect) }
+        }
+        for rect in remaining { addCursorRect(rect, cursor: .resizeLeftRight) }
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
@@ -249,6 +261,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private let sidebarHandle = ResizeHandle(says: "Sidebar width")
     private let paneHandle = ResizeHandle(says: "Divider between the panes")
     private let paneGrip = DividerGrip()
+    /// Copy and Move on the line, and the copies that fill it.
+    let spine = SpineView()
     /// QA: whether the divider's grip shows, and its centre in the root view.
     var qaDividerGrip: NSRect? { paneGrip.isHidden ? nil : paneGrip.frame }
     var qaDividerGripHot: Bool { paneGrip.hot }
@@ -367,6 +381,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         paneHandle.onEnd = { [weak self] in self?.stateChanged() }
         paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
         paneHandle.onHover = { [weak self] on in self?.paneGrip.hot = on }
+        spine.handle = paneHandle
+        paneHandle.mapClearRects = { [weak self] in
+            guard let self, let map = self.spine.map as? DifferenceTicksView else { return [] }
+            return map.hitRects.map { self.paneHandle.convert($0, from: map) }
+        }
+        spine.onCommand = { [weak self] id in
+            self?.perform(id)
+            self?.activePane.focusContent()
+        }
         topBar.onCommand = { [weak self] id, args in
             guard let self else { return }
             // A group added from Customize Toolbar, or a menu closed: the buttons take the window's state.
@@ -384,8 +407,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [sidebarPanel, topStrip, topLine, backdrop, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
-                  paneHandle, transfers, statusBar, toast] as [NSView] {
+        for v in [sidebarPanel, topStrip, topLine, backdrop, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, sidebarHandle,
+                  paneHandle, spine, paneGrip, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
         layoutAll()
@@ -448,6 +471,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let w = b.width - x0 - previewW
         panesX = x0
         panesW = w
+        let hadHidden = panes.contains { $0.container.isHidden }
         if dualPane {
             let left = CGFloat(PaneSplit.leftWidth(total: Double(w), ratio: paneSplit))
             panes[0].container.isHidden = false
@@ -457,6 +481,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             panes[0].container.frame = NSRect(x: x0, y: top, width: left, height: h)
             paneDivider.frame = NSRect(x: x0 + left, y: top, width: 1, height: h)
             paneHandle.frame = NSRect(x: x0 + left - 3, y: top, width: 7, height: h)
+            spine.isHidden = false
+            spine.frame = NSRect(x: x0 + left - (SpineView.width - 1) / 2, y: top, width: SpineView.width, height: h)
             let g = DividerGrip.size
             paneGrip.isHidden = h < g.height * 3
             paneGrip.frame = NSRect(x: x0 + left - 3, y: (top + (h - g.height) / 2).rounded(), width: g.width, height: g.height)
@@ -465,6 +491,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             paneDivider.isHidden = true
             paneHandle.isHidden = true
             paneGrip.isHidden = true
+            spine.isHidden = true
             for (i, p) in panes.enumerated() {
                 p.container.isHidden = i != activePaneIndex
                 p.container.frame = NSRect(x: x0, y: top, width: w, height: h)
@@ -476,6 +503,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         toast.anchor = (x: b.midX, bottom: top + h - 24, maxWidth: max(200, b.width * 0.7))
         if !toast.isHidden { toast.place() }
         for p in panes { p.layout() }
+        if hadHidden { ArrivalGlow.revealed(in: window) }
     }
 
     /// The title bar's height, the top bar's included: the content runs under it (full-size content view).
@@ -565,6 +593,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if pane === activePane {
             updateTitle()
             refreshCommandBar()
+        } else {
+            refreshSpine()
         }
     }
 
@@ -626,6 +656,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         statusBar.appearanceChanged()
         transfers.appearanceChanged()
         toast.applyColours()
+        spine.appearanceChanged()
         for p in panes { p.appearanceChanged() }
     }
 
@@ -986,6 +1017,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             pane.focusContent()
             NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: pane.fileView.focusTarget, from: nil)
         case "comparePanes": toggleCompare()
+        case "nextDifference", "previousDifference":
+            guard canRun(id), let compare else { return beep() }
+            compare.step(forward: id == "nextDifference")
         case "compareSelectDifferences":
             guard compare != nil else { return beep() }
             compareSelectDifferences(in: pane)
@@ -1136,6 +1170,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         dualPane = dual
         layoutAll()
         for p in panes { p.activeChanged() }
+        refreshSpine()
         activePane.focusContent()
         stateChanged()
     }
@@ -1550,6 +1585,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "compareSelectDifferences":
             guard let c = compare, c.note == nil else { return false }
             return c.result.counts(activePaneIndex).differences > 0
+        case "nextDifference", "previousDifference":
+            guard let c = compare, c.note == nil, dualPane else { return false }
+            return !c.maps[activePaneIndex].differences.isEmpty
         case "compareDifferencesOnly": return compare != nil
         case "groupBy": return activePane.tab.view == .list
         case "sortReset": return !activePane.folderModel.isSearch && activePane.sortSource == .own
@@ -1602,18 +1640,27 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func refreshCommandBar() {
+        refreshSpine()
         guard panes.count == 2, toolbarVisible else { return }
         topBar.update(canRun: canRun, isOn: isOn)
         // Where the files go. In Columns view that's the folder in focus, not always the pane's own folder.
-        let here = activePane.targetFolder, there = otherPane.targetFolder
-        func name(_ p: String) -> String { p == "/" ? "Macintosh HD" : (p as NSString).lastPathComponent.singleLine }
-        topBar.setTip("pasteHere", "Paste into “\(name(here))” (⌘F)")
-        topBar.setTip("copyToOther", Keymap.shared.tip(dualPane ? "Copy to “\(name(there))” in the other pane (F5)" : "Copy to a folder… (F5)", "copyToOther"))
-        topBar.setTip("moveToOther", Keymap.shared.tip(dualPane ? "Move to “\(name(there))” in the other pane (F6)" : "Move to a folder… (F6)", "moveToOther"))
+        let name = Self.folderName(activePane.targetFolder)
+        topBar.setTip("pasteHere", "Paste into “\(name)” (⌘F)")
+        topBar.setTip("copyToOther", transferTip("copyToOther"))
+        topBar.setTip("moveToOther", transferTip("moveToOther"))
         let types = activePane.folderModel.types
         topBar.setMenuTitle("typeMenu", types == .all ? "Type" : types.title, highlighted: types != .all)
-        topBar.setTip("newMenu", "New folder or file in “\(name(here))”")
+        topBar.setTip("newMenu", "New folder or file in “\(name)”")
         topBar.showFilter(activePane.folderModel.query)
+    }
+
+    private static func folderName(_ path: String) -> String { path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent.singleLine }
+
+    /// "Copy to “Backup” in the other pane (F5)": the tooltip of Copy and Move to Other, in the top bar and on the Spine.
+    func transferTip(_ id: String) -> String {
+        let (verb, key) = id == "moveToOther" ? ("Move", "F6") : ("Copy", "F5")
+        let place = dualPane ? "“\(Self.folderName(otherPane.targetFolder))” in the other pane" : "a folder…"
+        return Keymap.shared.tip("\(verb) to \(place) (\(key))", id)
     }
 
     /// Dates and sizes start with the newest or largest first, names and kinds A to Z (as Finder does).
@@ -1860,6 +1907,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Compare Panes", "comparePanes", to: compare)
             compare.items.last?.state = isOn("comparePanes") ? .on : .off
             add("Select Differences", "compareSelectDifferences", to: compare)
+            add("Next Difference", "nextDifference", to: compare)
+            add("Previous Difference", "previousDifference", to: compare)
             add("Differences Only", "compareDifferencesOnly", to: compare)
             compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
             submenu("Compare", compare)
@@ -1883,6 +1932,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Get Info", "info")
             appendActions(to: menu, items: [])
             return MenuImages.decorate(menu)
+        }
+        if let arrival = ArrivalGlow.sharedUndoStep(for: items) {
+            let title = arrival.isMove ? "Undo This Move" : "Undo This Copy"
+            let undoItem = ClosureMenuItem(title: title) { [weak self] in
+                guard OperationCenter.shared.undoStack.isNext(arrival.step) else { return }
+                _ = self?.perform("undo")
+            }
+            menu.addItem(undoItem)
+            menu.addItem(.separator())
         }
         if items.contains(where: { $0.ext == "zip" && !$0.isFolder }) {
             add("Open as Folder", "openArchive")

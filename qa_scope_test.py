@@ -67,7 +67,7 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(pick(edit(CLASH), edit("FileeMac/Sources/Pane.swift"))["suites"], MAP["full"])
 
     def test_new_unmapped_file_runs_everything(self):
-        self.assertEqual(pick(("FileeMac/Sources/Spine.swift", False, True, 0))["suites"], MAP["full"])
+        self.assertEqual(pick(("FileeMac/Sources/Halo.swift", False, True, 0))["suites"], MAP["full"])
 
     def test_workflow_and_picker_run_everything(self):
         for path in [".github/workflows/test.yml", "qa_scope.py", "build.sh", "project.yml"]:
@@ -81,10 +81,10 @@ class ChooseTest(unittest.TestCase):
 
     def test_new_feature_with_its_own_suite(self):
         new = copy.deepcopy(MAP)
-        new["full"].append("spine")
-        new["files"]["FileeMac/Sources/Spine.swift"] = ["spine"]
-        r = pick(("FileeMac/Sources/Spine.swift", False, True, 0), edit("qa_map.json"), new=new)
-        self.assertEqual(r["suites"], ["filter", "budgets", "spine"])
+        new["full"].append("halo")
+        new["files"]["FileeMac/Sources/Halo.swift"] = ["halo"]
+        r = pick(("FileeMac/Sources/Halo.swift", False, True, 0), edit("qa_map.json"), new=new)
+        self.assertEqual(r["suites"], ["filter", "budgets", "halo"])
 
     def test_a_pr_cannot_shrink_its_own_checks(self):
         new = copy.deepcopy(MAP)
@@ -136,9 +136,9 @@ class QATest(unittest.TestCase):
 
     def test_a_new_suite(self):
         new = QA.replace('        "menuicons": menuicons_suite(fx),',
-                         '        "menuicons": menuicons_suite(fx),\n        "spine": spine_suite(fx),')
-        new = new.replace("def clash_suite(", "def spine_suite(fx):\n    return []\n\n\ndef clash_suite(")
-        self.assertEqual(qa_scope.qa_changes(QA, new), {"spine"})
+                         '        "menuicons": menuicons_suite(fx),\n        "halo": halo_suite(fx),')
+        new = new.replace("def clash_suite(", "def halo_suite(fx):\n    return []\n\n\ndef clash_suite(")
+        self.assertEqual(qa_scope.qa_changes(QA, new), {"halo"})
 
     def test_cli(self):
         self.assertEqual(self.changed('FAKE_OPEN = r"""', 'FAKE_OPEN = r"""\n'), {"cli"})

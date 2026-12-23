@@ -1,7 +1,8 @@
 import AppKit
 
 /// A copy's bar (SPEC 5.7, roadmap item 25). It glides from one report to the next, and never past the last one: what
-/// it shows has been copied. A bar that stops (paused, failed, cancelled) stands still at once.
+/// it shows has been copied. A bar that stops (paused, failed, cancelled) stands still at once. `vertical`: from the top
+/// down, for the line between the panes (SPEC 3, The Spine).
 final class ProgressBar: NSView {
     /// The longest a glide takes, however far apart 2 reports are: the bar stays close to the truth.
     static let longestGlide: TimeInterval = 0.5
@@ -12,6 +13,7 @@ final class ProgressBar: NSView {
     /// The last report, 0 to 1.
     private(set) var fraction: Double = 0
 
+    private let vertical: Bool
     private let fill = CALayer()
     private var lastReport: TimeInterval?
     /// The glide under way: Core Animation's own copy lags until its first frame is on screen, so a 2nd report in the
@@ -20,15 +22,18 @@ final class ProgressBar: NSView {
     private var placedSize = NSSize.zero
     private static let glide = "glide"
 
-    init(_ color: NSColor) {
+    init(_ color: NSColor, vertical: Bool = false) {
         self.color = color
+        self.vertical = vertical
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        layer?.cornerRadius = Theme.radius(.small)
-        // It grows from its left edge.
-        fill.anchorPoint = CGPoint(x: 0, y: 0.5)
-        fill.cornerRadius = Theme.radius(.small)
+        // It grows from its left edge, or its top.
+        fill.anchorPoint = vertical ? CGPoint(x: 0.5, y: 1) : CGPoint(x: 0, y: 0.5)
+        if !vertical {
+            layer?.cornerRadius = Theme.radius(.small)
+            fill.cornerRadius = Theme.radius(.small)
+        }
         layer?.addSublayer(fill)
         // The row's words say how far the copy is.
         setAccessibilityElement(false)
@@ -39,7 +44,7 @@ final class ProgressBar: NSView {
 
     /// A report from the copy. `gliding` false: the bar goes there at once and stands still.
     func report(_ value: Double, gliding: Bool = true) {
-        let shown = widthNow
+        let shown = lengthNow
         let next = min(1, max(0, value))
         let now = ProcessInfo.processInfo.systemUptime
         let since = lastReport.map { now - $0 } ?? 0
@@ -48,37 +53,47 @@ final class ProgressBar: NSView {
         if gliding, next == fraction { return }
         fraction = next
         let least = Theme.duration(.feedback)
-        guard gliding, least > 0, bounds.width > 0, width(next) > shown else { return place() }
+        guard gliding, least > 0, room > 0, length(next) > shown else { return place() }
         // As long as the reports are apart, so the bar moves evenly instead of in steps.
         let time = min(Self.longestGlide, max(least, since))
         place()
-        let a = CABasicAnimation(keyPath: "bounds.size.width")
+        let a = CABasicAnimation(keyPath: vertical ? "bounds.size.height" : "bounds.size.width")
         a.fromValue = shown
-        a.toValue = width(next)
+        a.toValue = length(next)
         a.duration = time
         a.timingFunction = CAMediaTimingFunction(name: .linear)
         fill.add(a, forKey: Self.glide)
-        run = (shown, width(next), now, time)
+        run = (shown, length(next), now, time)
     }
 
+    /// Empty again, for another copy.
+    func restart() {
+        fraction = 0
+        lastReport = nil
+        place()
+    }
+
+    private var room: CGFloat { vertical ? bounds.height : bounds.width }
+    private func length(of r: CGRect) -> CGFloat { vertical ? r.height : r.width }
+
     /// A sliver shows from the start, so a copy that has just begun has a bar.
-    private func width(_ f: Double) -> CGFloat { bounds.width > 0 ? max(8, bounds.width * CGFloat(f)) : 0 }
+    private func length(_ f: Double) -> CGFloat { room > 0 ? max(8, room * CGFloat(f)) : 0 }
 
     /// Where the glide is now, by the clock.
-    private var widthNow: CGFloat {
-        guard let run, isGliding else { return fill.bounds.width }
+    private var lengthNow: CGFloat {
+        guard let run, isGliding else { return length(of: fill.bounds) }
         let done = min(1, max(0, (ProcessInfo.processInfo.systemUptime - run.start) / run.time))
         return run.from + (run.to - run.from) * CGFloat(done)
     }
 
-    /// QA: the width on screen now, in the middle of a glide too.
-    private var shownWidth: CGFloat {
-        guard fill.animation(forKey: Self.glide) != nil, let p = fill.presentation() else { return fill.bounds.width }
-        return p.bounds.width
+    /// QA: the length on screen now, in the middle of a glide too.
+    private var shownLength: CGFloat {
+        guard fill.animation(forKey: Self.glide) != nil, let p = fill.presentation() else { return length(of: fill.bounds) }
+        return length(of: p.bounds)
     }
 
     /// QA: the share of the bar that shows filled now.
-    var shownFraction: Double { bounds.width > 0 ? Double(shownWidth / bounds.width) : 0 }
+    var shownFraction: Double { room > 0 ? Double(shownLength / room) : 0 }
     var isGliding: Bool { fill.animation(forKey: Self.glide) != nil }
 
     private func withoutActions(_ change: () -> Void) {
@@ -94,8 +109,9 @@ final class ProgressBar: NSView {
         fill.removeAnimation(forKey: Self.glide)
         run = nil
         withoutActions {
-            fill.bounds = CGRect(x: 0, y: 0, width: width(fraction), height: bounds.height)
-            fill.position = CGPoint(x: 0, y: bounds.midY)
+            let long = length(fraction)
+            fill.bounds = CGRect(x: 0, y: 0, width: vertical ? bounds.width : long, height: vertical ? long : bounds.height)
+            fill.position = vertical ? CGPoint(x: bounds.midX, y: bounds.maxY) : CGPoint(x: 0, y: bounds.midY)
         }
     }
 
@@ -108,7 +124,7 @@ final class ProgressBar: NSView {
     func recolour() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             withoutActions {
-                layer?.backgroundColor = Theme.line.cgColor
+                layer?.backgroundColor = (vertical ? Theme.line2 : Theme.line).cgColor
                 fill.backgroundColor = color.cgColor
             }
         }

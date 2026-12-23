@@ -21,12 +21,15 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   RecentFolders; FinderTags), FolderAccess (SPEC 3.6: refusal kinds, Grant Access…'s folder, the Files & Folders link),
                   MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown),
                   Workspaces (SPEC 3.7: Workspace, WorkspaceList's naming and table-edit rules, MissingFolder's words),
+                  Spine (SPEC 3: when the line between the panes offers Copy and Move, and which transfers go from one pane to the other),
                   TransferTitle (the menus' "Copy to <folder>" words for F5 and F6),
                   PanelSlide (SPEC 3: PanelSlide, a reversible 0 to 1 slide by the clock; SidebarFold, open, strip or hidden by window width),
                   SidebarGlass (SPEC 3: the 5 notches of Settings > Look > Glass strength, as the veil's opacity in dark and light),
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
-                  PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
+                  PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts and actual twin spellings; metadata only),
+                  DifferenceMap (SPEC 3.8: cached row positions, merged ticks, an only-here item's neighbour and next/previous differences),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
+                  Arrivals (item 31: monotonic-clock arrival glow state and pure listing diff with partial-download completion),
                   SettingsCatalog (SPEC 8: every setting once, with its section, name, sentence and search words; `fileOnly`, `retired`),
                   KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),
                   JSONArrayText (shared byte-based JSONC array scanner/editor for KeybindingEditor and ActionsEditor),
@@ -41,6 +44,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
                   SidebarPanel (SPEC 3: the glass sidebar and its solid fallback; PanelSlides, the frames of the sidebar's and preview's
                   slide; SidebarStrip, what a narrow window shows),
+                  DiskColourMenu (SPEC 3, Location colours: Disk Colour in a disk's right-click menu),
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files),
                   PathSuggestions (SPEC 4.4: the folder list under the path field, in the window's content view; the field keeps the keys),
                   GitBadges (SPEC 3.9: GitCenter reads each pane's repository in the background; GitBranchView in the path
@@ -56,6 +60,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   ArchiveBrowser (SPEC 5.3: the read-only archive bar, path boundaries and locked copies for external apps),
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   ProgressBar (roadmap item 25: a copy's bar, gliding, never ahead of the last report; ProgressQA measures it and the panel's slide),
+                  Spine (SPEC 3, The Spine: SpineView over the divider: Copy and Move, the line a copy fills, `map` for marks along it),
                   Toast (messages), TransferPanel (copy and move progress, and the recovery rows after a crash),
                   ClashSheet (SPEC 5.8: the name-clash sheet, both items side by side; Keep Newer, Merge; Transfer's resolveClash),
                   TransferSafety (SPEC 5.6: recovery at launch, Wait/Cancel Copies before quit and eject, unmounts stop transfers),
@@ -66,7 +71,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
                   NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
-                  FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
+                  FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), ArrivalGlow (item 31: `GlowTint` 2 s CALayer glow, `RowUndoButton`, global purge and occlusion observer), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: 8 sections, each page built from FileeCore's SettingsCatalog; `buildControls` gives every setting its
                   control; a page is made when first shown (`page(for:)`) or, once the window is up, ahead of time (`warmNext`; not under QA); 60 s after closing the window is dropped (at once under QA; `shared` makes a new one, so never keep a reference to it); `show(setting:)` opens and tints one, for the menus that lead to it),
                   DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
@@ -83,6 +88,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Pane.replaceTabs and workspaceState; gone folders keep their tabs, Pane.modelChanged says why),
                   ComparePanes (SPEC 3.8: CompareSession follows both panes, CompareMarks by path for every view, the
                   compare bar; CompareQA for qa.py's compare suite),
+                  DifferenceTicks (item 29, SPEC 3/3.8: one drawing beside the Spine, both-pane reveal, divider drag forwarding;
+                  DifferenceTicksQA is qa.py's ticks op),
                   QuickActionsMenu (SPEC 5.10: the right-click Quick Actions submenu by file type, VideoInfoCache for
                   Make Video Smaller's estimates, the video job in the transfer queue; rules and work in FileeCore's
                   QuickActions and QuickActionWork, with QuickFixtures for tests and QA),
@@ -145,6 +152,7 @@ python3 release_test.py   # release.sh against fake Apple tools (the Developer I
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
 python3 qa.py --only progress # the copy bar's glide and the panel's slide, sampled on screen, with and without Reduce motion
+python3 qa.py --only spine  # Copy and Move on the line between the panes, and the copies that fill it
 python3 qa.py --only duplicates # Find Duplicates: selection, Trash safety, Undo, no-Trash volumes, light and dark
 python3 qa.py --only menubar # the menu bar icon of copies and moves: when it shows, its menu, Show in Filee, the switch
 python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo
@@ -152,6 +160,7 @@ python3 qa.py --only quick  # Quick Actions: which show for which files, each ac
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
 python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
+python3 qa.py --only arrivals # new arrivals glow once across views, ignore renames and New Folder, per-row and right-click Undo
 python3 qa.py --only design # design rules: labels at the shared sizes, motion under Reduce motion, the main views in light and dark
 python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse; its rows, Technical details; 1 date and size style
 python3 qa.py --only details # the preview's changeable rows: tags, comment, default app, permissions, each with Undo
@@ -166,6 +175,7 @@ python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and 
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = a light tint of the accent
 python3 qa.py --only slow   # slow folders and network drives: placeholder rows, previews off, Show Preview
+python3 qa.py --only ticks # difference ticks: both folders, jumps, groups, views, divider drags and refresh cost
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only shortcuts # Keyboard Shortcuts window: search, record, clash sheet, undo, restore, live reload

@@ -113,6 +113,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         let scroll = NSScrollView()
         let table = ColumnTableView()
         var watchID: UUID?
+        /// Finds what arrives in a deeper column (item 31); column 0 is the pane's folder.
+        var listing = NestedListing()
         var width: CGFloat = 220
         /// Measured while the folder was still listing.
         var provisional = false
@@ -122,6 +124,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         }
     }
 
+    /// For the columns opened later (`leaveScrollBarRoom`).
+    private var scrollBarRoom: CGFloat = 0
     let scroll = NSScrollView()
     let strip = FlippedView()
     weak var delegate: FileViewDelegate?
@@ -226,6 +230,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         c.scroll.documentView = c.table
         c.scroll.hasVerticalScroller = true
         c.scroll.autohidesScrollers = true
+        c.scroll.leaveScrollBarRoom(scrollBarRoom)
         c.scroll.borderType = .noBorder
         c.scroll.drawsBackground = true
         c.scroll.backgroundColor = Theme.bg
@@ -246,7 +251,9 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     private func reloadColumn(_ c: Column) {
         guard let model = delegate?.folderModel, let i = columns.firstIndex(where: { $0 === c }) else { return }
         let selected = c.table.selectedRowIndexes.compactMap { $0 < c.items.count ? c.items[$0].path : nil }
-        c.items = sorted(delegate?.listing(of: c.folder) ?? [], model: model, folder: c.folder)
+        let listed = delegate?.listing(of: c.folder) ?? []
+        c.listing.update(listed, folder: c.folder)
+        c.items = sorted(listed, model: model, folder: c.folder)
         c.table.reloadData()
         reselect(c, selected)
         c.width = measure(c)
@@ -357,6 +364,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         if let t = tableView as? ColumnTableView, !isFile(column: t.column, row: row) { return PlaceholderRowView() }
         let rv = FileRowView.reused(in: tableView)
         rv.activePane = activePane && (tableView as? ColumnTableView)?.column == focused
+        rv.canStartGlow = delegate?.folderModel.isSearch != true
         if let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count {
             let it = columns[t.column].items[row]
             rv.path = it.path
@@ -432,10 +440,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             layoutColumns()
         }
         for c in columns {
-            let visible = c.table.rows(in: c.table.visibleRect)
-            guard visible.length > 0 else { continue }
             var rows = IndexSet()
-            for r in visible.location..<NSMaxRange(visible) where r < c.items.count && paths.contains(c.items[r].path) { rows.insert(r) }
+            // Also the rows AppKit keeps ready just out of view: they scroll in as they are.
+            c.table.enumerateAvailableRowViews { _, r in
+                if c.items.indices.contains(r), paths.contains(c.items[r].path) { rows.insert(r) }
+            }
             if !rows.isEmpty { c.table.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
         }
     }
@@ -447,7 +456,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         truncate(after: t.column)
         if rows.count == 1, let r = rows.first, r < c.items.count, c.items[r].isFolder, let model = delegate?.folderModel {
             let folder = c.items[r].path
-            makeColumn(folder: folder, items: sorted(delegate?.listing(of: folder) ?? [], model: model, folder: folder))
+            let listed = delegate?.listing(of: folder) ?? []
+            makeColumn(folder: folder, items: sorted(listed, model: model, folder: folder)).listing.update(listed, folder: folder)
         }
         layoutColumns()
         delegate?.fileViewSelectionChanged()
@@ -535,6 +545,28 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         return c.table.selectedRowIndexes.compactMap { $0 < c.items.count ? c.items[$0] : nil }
     }
 
+    func selectedComparisonRow(in map: DifferenceMap) -> Int? {
+        columns.first?.table.selectedRowIndexes.first
+    }
+
+    func leaveScrollBarRoom(_ width: CGFloat) {
+        scrollBarRoom = width
+        for c in columns { c.scroll.leaveScrollBarRoom(width) }
+    }
+
+    @discardableResult func reveal(path: String, select: Bool) -> Bool {
+        guard let model = delegate?.folderModel, let c = columns.first, c.folder == model.path,
+              let row = c.items.firstIndex(where: { $0.path == path }) else { return false }
+        if select {
+            focused = 0
+            reselect(c, [path])
+            tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: c.table))
+        }
+        strip.scrollToVisible(c.scroll.frame)
+        c.scroll.revealFileRect(c.table.rect(ofRow: row))
+        return true
+    }
+
     func select(paths: [String], scroll doScroll: Bool) {
         guard let first = paths.first else {
             // Nothing: the column with the keys has no selection then (Invert Selection with everything selected).
@@ -597,6 +629,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     private func renameSpot(_ row: Int, in c: Column) -> (rect: NSRect, font: NSFont) {
         var rect = c.table.rect(ofRow: row)
         if let cell = c.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView {
+            cell.hideUndo()
             cell.layoutSubtreeIfNeeded()
             rect = cell.convert(cell.name.frame, to: c.table).insetBy(dx: -3, dy: -2)
         }

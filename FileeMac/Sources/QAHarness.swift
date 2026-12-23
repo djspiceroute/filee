@@ -279,7 +279,7 @@ final class QAHarness {
         case "tab": return p.tabMenu(p.activeTab)
         case "sidebar": return wc.sidebar.qaMenu(step["row"] as? String ?? "", in: step["section"] as? String ?? "Locations")
         case "drive":
-            guard let name = step["name"] as? String ?? p.driveBar.drives.first?.name else { return nil }
+            guard let name = step["drive"] as? String ?? step["name"] as? String ?? p.driveBar.drives.first?.name else { return nil }
             return p.driveBar.qaMenu(name)
         case "header": return (p.fileView as? ListView)?.qaHeaderMenu(step["title"] as? String ?? "")
         default: return nil
@@ -2051,6 +2051,62 @@ final class QAHarness {
             record(step)
             done()
 
+        case "ticks":
+            DifferenceTicksQA.run(step, window: wc) { ok, extra in
+                self.record(step, ok: ok, extra)
+                done()
+            }
+
+        case "spine":
+            // The Spine (SPEC 3). First "press": "copy" or "move", a click where the button is drawn. Then the checks, tried
+            // until they hold or "ms" (default 0) is over: "offered", "toLeft", "copyTip"/"moveTip" (contains), "canMove",
+            // "placed" (centred on the line and the grip, on top there, with the rest of the line left to the divider),
+            // "flow" (a copy fills the line), "atLeast"/"below" (its share on screen), "held" (paused, grey).
+            let s = wc.spine
+            var pressed = true
+            if let press = step["press"] as? String {
+                let b = press == "move" ? s.moveButton : s.copyButton
+                let at = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: wc.root.superview)
+                pressed = wc.root.hitTest(at) === b
+                if pressed { b.performClick(nil) }
+            }
+            let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 0) / 1000)
+            func placed() -> Bool {
+                guard let grip = wc.qaDividerGrip, s.qaOffered else { return false }
+                func hit(_ p: NSPoint) -> NSView? { wc.root.hitTest(wc.root.convert(p, to: wc.root.superview)) }
+                let card = s.convert(s.qaCapsule, to: wc.root), copy = s.copyButton.convert(s.copyButton.bounds, to: wc.root)
+                let move = s.moveButton.convert(s.moveButton.bounds, to: wc.root)
+                return abs(card.midX - grip.midX) < 1 && abs(card.midY - grip.midY) < 1 && copy.maxY <= grip.minY && move.minY >= grip.maxY
+                    && hit(NSPoint(x: copy.midX, y: copy.midY)) === s.copyButton && hit(NSPoint(x: move.midX, y: move.midY)) === s.moveButton
+                    && hit(NSPoint(x: grip.midX, y: grip.midY)) is ResizeHandle && hit(NSPoint(x: grip.midX, y: card.minY - 30)) is ResizeHandle
+                    && !(hit(NSPoint(x: card.minX + 2, y: card.minY - 30)) is ResizeHandle)
+            }
+            func check() -> Bool {
+                var ok = pressed
+                if let v = step["offered"] as? Bool { ok = ok && s.qaOffered == v }
+                if let v = step["toLeft"] as? Bool { ok = ok && s.copyButton.toLeft == v && s.moveButton.toLeft == v }
+                if let v = step["copyTip"] as? String { ok = ok && (s.copyButton.toolTip ?? "").contains(v) }
+                if let v = step["moveTip"] as? String { ok = ok && (s.moveButton.toolTip ?? "").contains(v) }
+                if let v = step["canMove"] as? Bool { ok = ok && s.moveButton.isEnabled == v }
+                if let v = step["placed"] as? Bool { ok = ok && placed() == v }
+                if let v = step["flow"] as? Bool { ok = ok && (s.qaFlow != nil) == v }
+                if let v = step["atLeast"] as? Double { ok = ok && (s.qaFlow ?? -1) >= v }
+                if let v = step["below"] as? Double { ok = ok && (s.qaFlow ?? 2) < v }
+                if let v = step["held"] as? Bool { ok = ok && s.qaFlowHeld == v }
+                return ok
+            }
+            func look() {
+                let ok = check()
+                guard !ok, pressed, Date() < limit else {
+                    record(step, ok: ok, ["pressed": pressed, "offered": s.qaOffered, "toLeft": s.copyButton.toLeft as Any, "copyTip": s.copyButton.toolTip ?? "",
+                                          "moveTip": s.moveButton.toolTip ?? "", "canMove": s.moveButton.isEnabled, "placed": placed(),
+                                          "flow": s.qaFlow as Any, "held": s.qaFlowHeld])
+                    return done()
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: look)
+            }
+            look()
+
         case "dragDivider":
             // The divider between the panes, dragged (the handle's path) to `at` points from the left of the panes' room,
             // or to `fraction` of it.
@@ -2380,6 +2436,11 @@ final class QAHarness {
                 if let menu = p.driveBar.qaMenu(name) {
                     extra["items"] = menuTitles(menu)
                     ok = (step["items"] as? [String]).map { $0 == menuTitles(menu) } ?? true
+                    if let want = step["checked"] as? [String] {
+                        func on(_ m: NSMenu) -> [String] { m.items.flatMap { ($0.state == .on ? [$0.title] : []) + ($0.submenu.map(on) ?? []) } }
+                        extra["checked"] = on(menu)
+                        ok = ok && on(menu) == want
+                    }
                     if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
                 } else { ok = false }
             default:
@@ -4032,6 +4093,96 @@ final class QAHarness {
                 done()
             }
 
+        case "arrivals":
+            // QA checks for item 31 (new arrivals glow once and per-row Undo).
+            let p = pane(step)
+            let action = step["action"] as? String ?? "check"
+            var ok = true
+            var info: [String: Any] = [:]
+            switch action {
+            case "resetCounts":
+                ArrivalGlow.qaResetCounts()
+            case "activate":
+                wc.activate(pane: step["pane"] as? Int ?? 0)
+            case "writeFile":
+                let path = (step["path"] as? String ?? "").expandingHome
+                let text = step["text"] as? String ?? "arrived"
+                do {
+                    try text.write(toFile: path, atomically: true, encoding: .utf8)
+                    info["path"] = path
+                } catch {
+                    ok = false
+                    info["error"] = error.localizedDescription
+                }
+            case "renameFile":
+                let from = (step["from"] as? String ?? "").expandingHome
+                let to = (step["to"] as? String ?? "").expandingHome
+                do {
+                    try FileManager.default.moveItem(atPath: from, toPath: to)
+                    info["to"] = to
+                } catch {
+                    ok = false
+                    info["error"] = error.localizedDescription
+                }
+            case "reload":
+                p.folderModel.load(sync: true)
+            case "rowUndo":
+                var clicked: RowUndoButton?
+                func find(_ table: NSTableView, _ nameAt: (Int) -> String?) {
+                    let want = step["name"] as? String
+                    table.enumerateAvailableRowViews { rv, row in
+                        guard clicked == nil, let r = rv as? FileRowView,
+                              want == nil || nameAt(row) == want,
+                              let cell = r.subviews.first(where: { $0 is NameCellView }) as? NameCellView,
+                              let b = cell.undoButton, !b.isHidden else { return }
+                        clicked = b
+                    }
+                }
+                if let list = p.fileView as? ListView {
+                    find(list.outline) { (list.outline.item(atRow: $0) as? ListNode)?.item.name }
+                } else if let cols = p.fileView as? ColumnsView {
+                    for (t, c) in zip(cols.qaTables, cols.qaColumns) {
+                        find(t) { (c["names"] as? [String])?[$0] }
+                    }
+                }
+                if let b = clicked {
+                    b.performClick(nil)
+                } else {
+                    ok = false
+                }
+                info["clicked"] = clicked != nil
+            case "contextUndo":
+                let menu = wc.contextMenu(for: p.selectedItems, in: p)
+                let firstTitle = menu.items.first?.title ?? ""
+                let sepAfter = menu.items.count > 1 && menu.items[1].isSeparatorItem
+                let hasIcon = menu.items.first?.image != nil
+                info["firstTitle"] = firstTitle
+                info["separatorAfterFirst"] = sepAfter
+                info["hasIcon"] = hasIcon
+                if let want = step["firstTitle"] as? String { ok = ok && firstTitle == want }
+                if let want = step["separatorAfterFirst"] as? Bool { ok = ok && sepAfter == want }
+                if let want = step["hasIcon"] as? Bool { ok = ok && hasIcon == want }
+                if step["pick"] as? Bool == true {
+                    if let first = menu.items.first, first.isEnabled {
+                        menu.performActionForItem(at: 0)
+                    } else {
+                        ok = false
+                    }
+                }
+            default:
+                ok = false
+            }
+            if action == "reload" || action == "rowUndo" || action == "contextUndo" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    p.folderModel.load(sync: true)
+                    self.record(step, ok: ok, info)
+                    done()
+                }
+            } else {
+                record(step, ok: ok, info)
+                done()
+            }
+
         case "actionOpen":
             let ok = SettingsWindowController.shared.qaOpenActionSheet(named: step["name"] as? String, viaShortcuts: step["via"] as? String == "shortcuts")
             if let sz = step["size"] as? [Double], sz.count == 2, let sheet = ActionSheet.current?.qaWindow {
@@ -4826,7 +4977,25 @@ final class QAHarness {
         if let n = step["tintMatchesSidebar"] as? String {
             ok = ok && p.container.tint != nil && wc.sidebar.qaVolumeColourHex(n) == p.container.tint?.base.hex
         }
-        if step["noTint"] as? Bool == true { ok = ok && p.container.tint == nil && p.headWash.isHidden }
+        // Settings' colour wells while the window is up: they follow a pick made elsewhere (a disk's right-click menu).
+        if let wells = step["wellColours"] as? [String: String] {
+            for (key, hex) in wells {
+                ok = ok && SettingsWindowController.created && SettingsWindowController.shared.qaWellHex(key) == hex.lowercased()
+            }
+        }
+        // The disk's colour: its icon in the path and in the drive bar are 1 shade ("diskInk"), and the line over the pane
+        // is that shade too, unless a coloured folder has its own ("thread").
+        if step["diskInk"] != nil || step["thread"] != nil {
+            p.container.layoutSubtreeIfNeeded()
+            let dark = p.container.effectiveAppearance.isDark
+            var line: String?
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance { line = p.accentBar.color.rgb?.hex }
+            let ink = p.crumbs.qaDiskInk
+            ok = ok && ink != nil && ink == p.driveBar.qaCurrentInk
+            if let hex = step["diskInk"] as? String { ok = ok && ink == RGB(hex: hex).map { PaneTint.shade($0, dark: dark).hex } }
+            if let same = step["thread"] as? Bool { ok = ok && (line == ink) == same }
+        }
+        if step["noTint"] as? Bool == true { ok = ok && p.container.tint == nil && p.headWash.isHidden && p.crumbs.qaDiskInk == nil }
         if let c = step["fillContrast"] as? Double, let fill = p.container.tint?.fill.rgb {
             ok = ok && fill.contrast(with: .white) >= c
         }
@@ -5185,6 +5354,7 @@ final class QAHarness {
             ok = ok && SettingsWindowController.shared.qaAccessRows == want.map { canonicalFolder($0.expandingHome) }
         }
         ok = ok && checkWorkspaces(step, p)
+        ok = ok && checkArrivals(step, p)
         return ok
     }
 
@@ -5206,6 +5376,77 @@ final class QAHarness {
                     let parts = t.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
                     return ([parts[0].expandingHome] + parts.dropFirst()).joined(separator: "|")
                 }
+            }
+        }
+        return ok
+    }
+
+    private func checkArrivals(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        var active: [(name: String, still: Bool)] = []
+        var ringInside: [String] = []
+        var undoRow = ""
+        var undoClear = false
+        var labels: [String: String] = [:]
+        func collectRows(_ table: NSTableView, _ nameAt: (Int) -> String?) {
+            table.enumerateAvailableRowViews { rv, row in
+                guard let r = rv as? FileRowView, let name = nameAt(row) else { return }
+                if r.glow.qaActive { active.append((name, r.glow.qaStill)) }
+                if r.glow.qaRingInside(r.bounds.insetBy(dx: Theme.Space.xs, dy: 1)) { ringInside.append(name) }
+                if let cell = r.subviews.first(where: { $0 is NameCellView }) as? NameCellView,
+                   let b = cell.undoButton, !b.isHidden {
+                    undoRow = name
+                    undoClear = r.glow.qaRingClear(of: b.convert(b.bounds, to: r))
+                }
+                if let w = r.accessibilityLabel() { labels[name] = w }
+            }
+        }
+        if let list = p.fileView as? ListView {
+            collectRows(list.outline) { (list.outline.item(atRow: $0) as? ListNode)?.item.name }
+        } else if let cols = p.fileView as? ColumnsView {
+            for (t, c) in zip(cols.qaTables, cols.qaColumns) {
+                collectRows(t) { (c["names"] as? [String])?[$0] }
+            }
+        } else if let sizes = p.fileView as? SizeView {
+            collectRows(sizes.table) { sizes.rowNames[$0] }
+        } else if let thumbs = p.fileView as? ThumbnailsView {
+            for case let item as ThumbItem in thumbs.grid.visibleItems() {
+                let name = (item.path as NSString).lastPathComponent
+                if item.glow.qaActive { active.append((name, item.glow.qaStill)) }
+                if item.glow.qaRingInside(item.view.bounds) { ringInside.append(name) }
+                if let w = item.view.accessibilityLabel() { labels[name] = w }
+            }
+        }
+        if let want = step["glowing"] as? [String] {
+            ok = ok && Set(active.map(\.name)) == Set(want)
+        }
+        if let want = step["glowingToo"] as? [String] {
+            ok = ok && Set(want).isSubset(of: active.map(\.name))
+        }
+        if let want = step["glowRingInside"] as? [String] {
+            ok = ok && Set(ringInside) == Set(want)
+        }
+        if let want = step["undoClearOfRing"] as? Bool {
+            ok = ok && undoClear == want
+        }
+        if let want = step["glowStill"] as? Bool {
+            ok = ok && !active.isEmpty && active.allSatisfy { $0.still == want }
+        }
+        if let want = step["glowStarts"] as? [String: Int] {
+            for (name, count) in want {
+                ok = ok && (ArrivalGlow.qaGlowStarts[name] ?? 0) == count
+            }
+        }
+        if let most = step["glowStartsAtMost"] as? Int {
+            let total = ArrivalGlow.qaGlowStarts.values.reduce(0, +)
+            ok = ok && total > 0 && total <= most
+        }
+        if let want = step["undoOnRow"] as? String {
+            ok = ok && undoRow == want
+        }
+        if let want = step["rowVoiceOver"] as? [String: String] {
+            for (name, sub) in want {
+                ok = ok && (labels[name]?.contains(sub) == true)
             }
         }
         return ok

@@ -1017,6 +1017,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let filterH: CGFloat = (filterBar.isHidden ? 0 : 34) + compareH
         filterBar.frame = NSRect(x: 0, y: top + compareH, width: b.width, height: filterH - compareH)
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))
+        window.compare?.invalidate()
         layoutFilterBar()
         fileView?.root.frame = contentHost.bounds
         let iconShown = !messageIcon.isHidden
@@ -1071,7 +1072,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// The pane's Location colours from its folder (settings.json `colourTheme`, SPEC 3, Location colours). Runs on every folder change,
     /// settings change and volume change; does nothing when the colour stays the same.
     func tintChanged() {
-        let tint = Theme.paneTint(for: path, volumes: window.sidebar?.volumeColours ?? [])
+        let volumes = window.sidebar?.volumeColours ?? []
+        // A zip shows the disk it is on, not the one that holds its browsing copy.
+        let place = ArchiveCache.shared.displayPath(path)
+        let tint = Theme.paneTint(for: place, volumes: volumes)
+        // A coloured folder tints the pane; the disk's icon in the path keeps the disk's colour, as in the drive bar.
+        crumbs.diskColour = tint == nil ? nil
+            : Theme.paneTint(for: VolumeMemory.root(of: place, roots: volumes.map(\.root)), volumes: volumes)?.base
         guard tint != container.tint || headWash.isHidden != (tint == nil) else { return }
         container.tint = tint
         headWash.isHidden = tint == nil
@@ -1160,7 +1167,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// The mount point this pane's folder is on (a search: the folder it started from).
     private var driveRoot: String {
-        VolumeMemory.root(of: folderModel.search?.base ?? path, roots: driveBar.drives.map(\.path))
+        VolumeMemory.root(of: ArchiveCache.shared.displayPath(folderModel.search?.base ?? path), roots: driveBar.drives.map(\.path))
     }
 
     private func updateDriveBar() {
@@ -1198,6 +1205,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             self.window.showOtherPane().navigate(to: root)
         }
         add("Reveal in Finder") { [weak self] in self?.window.revealInFinder([root]) }
+        menu.addItem(DiskColourMenu.item(disk: name, root: root))
         if root.hasPrefix("/Volumes/") {
             menu.addItem(.separator())
             add("Eject “\(name.singleLine)”") { [weak self] in self?.window.eject(root) }
@@ -2033,6 +2041,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     // MARK: Views
 
+    /// How far the scroll bars move in from the right edge (`FileView.leaveScrollBarRoom`), whichever view shows.
+    var scrollBarRoom: CGFloat = 0 {
+        didSet { if scrollBarRoom != oldValue { fileView?.leaveScrollBarRoom(scrollBarRoom) } }
+    }
+
     func setView(_ mode: ViewMode, focus: Bool = true) {
         let had = fileView != nil && tab.view == mode && views[mode] === fileView
         tab.view = mode
@@ -2054,6 +2067,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 views[mode] = v
             }
             fileView = v
+            v.leaveScrollBarRoom(scrollBarRoom)
             contentHost.addSubview(v.root)
             v.root.frame = contentHost.bounds
             v.root.autoresizingMask = [.width, .height]
@@ -2065,6 +2079,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             }
         }
         if focus { focusContent() }
+        window.compare?.invalidate(rows: true)
         layout()
     }
 
@@ -2148,6 +2163,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let selected = fileView.selectedItems.map(\.path)
         for v in views.values { v.styleChanged() }
         fileView.modelChanged(reloaded: false)
+        window.compare?.invalidate(rows: true)
         if !fileView.hasSelection && !selected.isEmpty { fileView.select(paths: selected, scroll: false) }
         updatePathLabel()
         crumbs.styleChanged()
@@ -2163,6 +2179,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabStrip.isHidden = Theme.settings.hideSingleTabBar && tabStrip.titles.count <= 1
         // activePaneEdge, on or off.
         activeChanged()
+        window.refreshSpine()
         // A cut: the empty folder's message and buttons again.
         if folderModel.visible.isEmpty, folderModel.error == nil, !folderModel.isSearch { modelChanged(reloaded: false) }
         layout()
@@ -2455,6 +2472,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     // MARK: FileViewDelegate
 
     func fileView(open item: FileItem) { open(item) }
+
+    func fileViewRowsChanged() { window.compare?.invalidate(rows: true) }
 
     func fileViewSelectionChanged() {
         window.selectionChanged(in: self)

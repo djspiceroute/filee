@@ -167,8 +167,19 @@ enum Theme {
     /// The interface font at a size worked out from another one. Fixed sizes: `ui(_: TextSize)` (Design.swift).
     static func ui(points size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
         let bold = weight == .bold || weight == .semibold || weight == .heavy || weight == .black
-        let name = settings.uiFontName + (bold ? "-Bold" : "-Regular")
-        return NSFont(name: name, size: size) ?? NSFont.systemFont(ofSize: size, weight: weight)
+        let key = settings.uiFontName + (bold ? "-Bold" : "-Regular")
+        if uiFontNames[key] == nil { uiFontNames[key] = resolveFont(settings.uiFontName, bold: bold) ?? "" }
+        return uiFontNames[key].flatMap { $0.isEmpty ? nil : NSFont(name: $0, size: size) } ?? NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    /// PostScript names already found for `uiFontName`: every label asks. "" is a font this Mac doesn't have.
+    private static var uiFontNames: [String: String] = [:]
+
+    /// A family ("Lato") or one font of it as the font panel gives it ("Avenir-Medium"), regular or bold.
+    private static func resolveFont(_ name: String, bold: Bool) -> String? {
+        if let f = NSFont(name: name + (bold ? "-Bold" : "-Regular"), size: 13) { return f.fontName }
+        guard let f = NSFont(name: name, size: 13) else { return nil }
+        return bold ? NSFontManager.shared.convert(f, toHaveTrait: .boldFontMask).fontName : f.fontName
     }
 
     /// Numbers that line up: the font with tabular (fixed-width) digits, for the Size column.

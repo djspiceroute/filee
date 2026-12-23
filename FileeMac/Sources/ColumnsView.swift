@@ -169,8 +169,12 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             makeColumn(folder: model.path, items: model.visible).provisional = model.loading != .no
             focused = 0
         } else {
+            // The reload forgets the selection: with the keyboard in a deeper column nothing else puts it back, and the
+            // folder that column shows would lose its highlight here.
+            let open = columns.count > 1 ? columns[1].folder : nil
             columns[0].items = model.visible
             columns[0].table.reloadData()
+            if focused != 0, let open { reselect(columns[0], [open]) }
             // As wide as the names that have arrived, while a slow folder lists and when it's done.
             if columns[0].provisional || placeholders > 0 { columns[0].width = measure(columns[0]) }
             columns[0].provisional = placeholders > 0
@@ -268,6 +272,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     /// QA: each column's folder and its names in order.
     var qaColumns: [[String: Any]] { columns.map { ["folder": $0.folder, "names": $0.items.map(\.name)] } }
+
+    /// QA: the selected names of each column.
+    var qaSelected: [[String]] {
+        columns.map { c in c.table.selectedRowIndexes.filter { $0 < c.items.count }.map { c.items[$0].name } }
+    }
 
     /// QA: each column's table, for the row under the pointer.
     var qaTables: [ColumnTableView] { columns.map(\.table) }

@@ -5,6 +5,8 @@ import QuickLookThumbnailing
 /// Scripted checks, used only when FILEE_QA points to a script (JSON steps). Drives the real app: key
 /// events go through the same path as the keyboard. Writes report.json and screenshots to FILEE_QA_OUT.
 final class QAHarness {
+    /// settings.json before and after the settingsFile step broke it.
+    private var goodSettings = "", brokenSettings = ""
     static private(set) var isRunning = false
     /// The app `detailMenu`'s pickOtherApp chose.
     private var qaPicked = ""
@@ -1933,6 +1935,25 @@ final class QAHarness {
             record(step, ok: ok)
             done()
 
+        case "settingsFile":
+            // settings.json as an editor leaves it: "do": "break" (a typing mistake at its end), "same" (still exactly that),
+            // "fix" (the text from before).
+            let url = AppDelegate.shared.config.settingsURL
+            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            var ok = true
+            switch step["do"] as? String {
+            case "break":
+                goodSettings = text
+                brokenSettings = text + "}, oops"
+                ok = (try? brokenSettings.write(to: url, atomically: true, encoding: .utf8)) != nil
+            case "same": ok = !brokenSettings.isEmpty && text == brokenSettings
+            default: ok = (try? goodSettings.write(to: url, atomically: true, encoding: .utf8)) != nil
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                self.record(step, ok: ok)
+                done()
+            }
+
         case "pastePath":
             // What ⌘V does in the open path field, without the real pasteboard.
             let editor = pane(step).pathField.currentEditor() as? NSTextView
@@ -2373,7 +2394,9 @@ final class QAHarness {
             // A click on a link in the Get Info panel: "copy", "reveal", "finder" or "show" (Where).
             let want = step["link"] as? String ?? ""
             let links = InfoPanel.shared.qaLinks
-            guard let link = links.first(where: { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.path == want }) else {
+            // "last": the last one of that name (Points to, after Where).
+            let same = links.filter { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.path == want }
+            guard let link = step["last"] as? Bool == true ? same.last : same.first else {
                 record(step, ok: false, ["links": links.map(\.absoluteString)]); done(); return
             }
             var ok = InfoPanel.shared.qaClick(link)
@@ -2450,7 +2473,8 @@ final class QAHarness {
         case "inlineRename":
             // Rename in place (the command bar's Rename, a slow click): the field opens over the name. With "name":
             // the new name typed and Return pressed; with "cancel": Esc.
-            // "start": false types into a field that is already open (New Folder opens one).
+            // "start": false types into a field that is already open (New Folder opens one). "leave": the name typed, then a
+            // click in the other pane: the keyboard stays there. "reload": false leaves the folder as the view shows it.
             let ok = step["start"] as? Bool == false ? true : wc.perform("rename")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 let editor = self.wc.window?.firstResponder as? NSTextView
@@ -2458,7 +2482,7 @@ final class QAHarness {
                 if let name = step["name"] as? String, let editor {
                     editor.selectAll(nil)
                     editor.insertText(name, replacementRange: editor.selectedRange())
-                    editor.insertNewline(nil)
+                    if step["leave"] as? Bool == true { self.wc.otherPane.focusContent() } else { editor.insertNewline(nil) }
                 } else if step["cancel"] as? Bool == true, let editor {
                     editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
                 }
@@ -2487,7 +2511,9 @@ final class QAHarness {
                                       "visible": NSStringFromRect(field.visibleRect)]
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    for p in self.wc.panes { p.folderModel.load(sync: true) }
+                    if step["reload"] as? Bool != false {
+                        for p in self.wc.panes { p.folderModel.load(sync: true) }
+                    }
                     self.record(step, ok: opened, extra)
                     done()
                 }
@@ -2608,6 +2634,8 @@ final class QAHarness {
                 ok = ok && SelectPatternSheet.qaFill(t, regex: step["regex"] as? Bool == true, add: step["add"] as? Bool == true,
                                                      caseSensitive: step["caseSensitive"] as? Bool == true)
             }
+            // "typeAndSelect": typed, and Select clicked before the count.
+            if let t = step["typeAndSelect"] as? String { ok = ok && SelectPatternSheet.qaTypeAndSelect(t) }
             let status = SelectPatternSheet.qaStatus ?? "", button = SelectPatternSheet.qaButtonTitle ?? ""
             if let want = step["statusContains"] as? String { ok = ok && status.contains(want) }
             if let want = step["button"] as? String { ok = ok && button == want }
@@ -4733,6 +4761,13 @@ final class QAHarness {
                 Array(((c["names"] as? [String]) ?? []).prefix(w.count)) == w
             }
         }
+        // Columns view: the selected names of each column.
+        if let want = step["columnsSelected"] as? [[String]] { ok = ok && (p.fileView as? ColumnsView)?.qaSelected == want }
+        // The interface font's PostScript names, regular and bold.
+        if let want = step["uiFonts"] as? [String] {
+            ok = ok && [Theme.ui(points: 13).fontName, Theme.ui(points: 13, weight: .bold).fontName] == want
+        }
+        if let on = step["windowSheet"] as? Bool { ok = ok && (wc.window?.attachedSheet != nil) == on }
         if let a = step["ascending"] as? Bool { ok = ok && p.folderModel.ascending == a }
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }
         if let t = step["toastAction"] as? String { ok = ok && wc.toast.qaActionTitle == t }

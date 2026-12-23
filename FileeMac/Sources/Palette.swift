@@ -164,7 +164,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
                 let b = Keymap.shared.binding(for: c.id, args: c.args)
                 // Copy's ⌘C is the Edit menu's own key, not in the key map.
                 let shortcut = b?.symbols ?? (c.id == "copy" ? "⌘C" : "")
-                out.append(Entry(kind: .command, title: c.title, detail: shortcut, id: c.id, args: c.args, path: nil))
+                out.append(Entry(kind: .command, title: c.shownTitle, detail: shortcut, id: c.id, args: c.args, path: nil))
             }
             for ws in AppDelegate.shared.state.workspaces {
                 out.append(Entry(kind: .command, title: "Open Workspace “\(ws.name.singleLine)”", detail: ws.summary,

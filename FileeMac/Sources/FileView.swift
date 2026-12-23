@@ -603,18 +603,20 @@ final class FloatingRename: NSObject, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        // ↩ (or Tab) ends with a rename; leaving the field any other way keeps the name.
+        // ↩, Tab or a click elsewhere: the typed name is kept, as in the list. Only Esc drops it.
         let movement = (obj.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
-        end(commit: !cancelled && (movement == .return || movement == .tab))
+        end(commit: !cancelled, refocus: movement == .return || movement == .tab)
     }
 
-    private func end(commit: Bool) {
+    /// `refocus` false: a click took the keyboard elsewhere, and it stays there.
+    private func end(commit: Bool, refocus: Bool = true) {
         guard let it = item else { return }
         item = nil
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let host = self.host
         field.removeFromSuperview()
-        if commit, !name.isEmpty, name != it.name { onCommit?(it, name) }
-        if let host { host.window?.makeFirstResponder(host) }
+        if refocus, let host { host.window?.makeFirstResponder(host) }
+        // The rename reloads the view: never inside the click or the table update that ended this edit.
+        if commit, !name.isEmpty, name != it.name { DispatchQueue.main.async { [onCommit] in onCommit?(it, name) } }
     }
 }

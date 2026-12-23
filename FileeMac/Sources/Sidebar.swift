@@ -705,9 +705,12 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return nil }
         return outlineView(outline, viewFor: nil, item: r) as? SidebarCell
     }
-    /// QA: a row's right-click menu, by name in a section.
+    /// QA: a row's right-click menu, by name in a section, inside its groups too (the top level first).
     func qaMenu(_ name: String, in title: String) -> NSMenu? {
-        guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return nil }
+        func find(_ rows: [Row]) -> Row? {
+            rows.first { $0.name == name } ?? rows.lazy.compactMap { find($0.children) }.first
+        }
+        guard let r = sections.first(where: { $0.title == title }).flatMap({ find($0.rows) }) else { return nil }
         let menu = NSMenu()
         fill(menu, for: r)
         return MenuImages.decorate(menu)
@@ -826,7 +829,7 @@ extension SidebarController: NSMenuDelegate {
             add("Show Files Tagged “\(row.name)”") { [weak self] in self?.open(row) }
             add("Show Them in the Other Pane") { [weak self] in
                 guard let self else { return }
-                self.showTagged(row.name, in: self.window.otherPane)
+                self.showTagged(row.name, in: self.window.showOtherPane())
             }
             menu.addItem(.separator())
             add("Tags Settings…") { SettingsWindowController.shared.show(setting: "sidebarTags") }
@@ -835,7 +838,7 @@ extension SidebarController: NSMenuDelegate {
         add("Open") { [weak self] in self?.open(row) }
         add("Open in Other Pane") { [weak self] in
             guard let self else { return }
-            self.window.otherPane.navigate(to: row.path)
+            self.window.showOtherPane().navigate(to: row.path)
         }
         add("Reveal in Finder") { [weak self] in self?.window.revealInFinder([row.path]) }
         switch row.kind {

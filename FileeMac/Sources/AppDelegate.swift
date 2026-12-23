@@ -82,6 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleMidnight()
         if !qa { NSApp.activate(ignoringOtherApps: true) }
         OperationCenter.shared.offerRecovery(in: w)
+        if let p = settingsProblem {
+            w.showMessage("❌ settings.json has a mistake: Filee uses its default settings until it's fixed", detail: p, error: true)
+        }
         QAHarness.startIfRequested()
         LiveState.publish()
         DispatchQueue.global(qos: .background).async { ArchiveCache.shared.removeOldSessions() }
@@ -157,21 +160,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !urls.isEmpty else { return }
         guard urls.count > 1 else { reveal(urls[0], front: front); return }
         guard let w = activeWindow else { return }
+        // In the order given: the first folder is the one on screen.
+        var folders: [String] = []
         var filesByParent: [String: [String]] = [:]
+        func add(_ folder: String, _ file: String? = nil) {
+            if filesByParent[folder] == nil { folders.append(folder) }
+            filesByParent[folder, default: []] += file.map { [$0] } ?? []
+        }
         for url in urls {
             var isDir: ObjCBool = false
             FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
             let isFolder = isDir.boolValue && !DirectoryLister.packageExtensions.contains(url.pathExtension.lowercased())
             if isFolder {
-                if filesByParent[url.path] == nil { filesByParent[url.path] = [] }
+                add(url.path)
             } else {
-                filesByParent[url.deletingLastPathComponent().path, default: []].append(url.path)
+                add(url.deletingLastPathComponent().path, url.path)
             }
         }
-        let newTab = Theme.settings.revealInNewTab
-        for (folder, files) in filesByParent {
-            if newTab { w.activePane.newTab(path: folder, select: files) } else { w.activePane.navigate(to: folder, select: files) }
+        // Each folder gets its own tab, after the one before it; the first takes the current tab unless Settings says a new one.
+        let pane = w.activePane
+        var first = pane.tab
+        for (i, folder) in folders.enumerated() {
+            let files = filesByParent[folder] ?? []
+            if i > 0 || Theme.settings.revealInNewTab { pane.newTab(path: folder, select: files) } else { pane.navigate(to: folder, select: files) }
+            if i == 0 { first = pane.tab }
         }
+        if let i = pane.tabs.firstIndex(where: { $0 === first }), i != pane.activeTab { pane.showTab(i) }
         if front { w.window?.makeKeyAndOrderFront(nil) }
     }
 
@@ -242,19 +256,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Config
 
+    /// Why settings.json couldn't be read, nil when it could: nothing is saved over it meanwhile.
+    private(set) var settingsProblem: String? {
+        didSet { if SettingsWindowController.created { SettingsWindowController.shared.showProblem(settingsProblem) } }
+    }
+
     private func loadConfig(initial: Bool) {
-        let (settings, err) = config.loadSettings()
+        let (read, err) = config.loadSettings()
+        // A mistake in the file: the settings in use stay until it's fixed.
+        let settings = err == nil || initial ? read : Theme.settings
         let changed = settings != Theme.settings
+        let hidden = Theme.settings.showHidden
         Theme.settings = settings
         Keymap.shared.load(config.keybindingsURL)
         let (actions, aerr) = config.loadActions()
         ActionRunner.shared.load(actions)
+        settingsProblem = err
         guard !initial else { return }
         keysChanged()
         if SettingsWindowController.created { SettingsWindowController.shared.actionsChanged() }
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
-        if changed { applySettingsRefresh() }
+        if changed { applySettingsRefresh(hiddenWas: hidden) }
     }
 
     /// Reloads `actions.json`, updates action bindings and refreshes Settings and Keyboard Shortcuts.
@@ -289,7 +312,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// GUI write (`updateSettings`, below). The GUI path calls this directly because it sets
     /// `Theme.settings` before writing the file, so the watcher's own `changed` check is always false
     /// by the time it notices that write; calling it there too would be redundant, not wrong.
-    private func applySettingsRefresh() {
+    /// `hiddenWas`: `showHidden` before the change. Only a change of that setting moves the windows' own ⇧⌘I.
+    private func applySettingsRefresh(hiddenWas: Bool) {
+        if hiddenWas != Theme.settings.showHidden { for w in windows { w.setShowHidden(Theme.settings.showHidden) } }
         WindowCorners.refresh()
         Icons.symbolSettingsChanged()
         DuplicatesWindow.current?.styleChanged()
@@ -345,18 +370,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setQuitFinderOnLaunch(_ on: Bool) { updateSettings { $0.quitFinderOnLaunch = on } }
 
     /// Writes 1 key of settings.json without touching the rest of the file's text more than needed.
-    /// `refresh` false: the caller shows the change itself.
+    /// `refresh` false: the caller shows the change itself. A file with a mistake in it stays as it is: nothing changes.
     func updateSettings(refresh: Bool = true, _ change: (inout Settings) -> Void) {
         var s = Theme.settings
         change(&s)
+        if let problem = config.saveSettings(s) {
+            settingsProblem = problem
+            activeWindow?.showMessage("❌ Not saved: fix the mistake in settings.json first", detail: problem, error: true)
+            // The control goes back to the setting still in use.
+            if SettingsWindowController.created { SettingsWindowController.shared.refresh() }
+            return
+        }
+        let hidden = Theme.settings.showHidden
         Theme.settings = s
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? enc.encode(s) else { return }
-        let text = (try? String(contentsOf: config.settingsURL, encoding: .utf8)) ?? ""
-        let comments = text.split(separator: "\n", omittingEmptySubsequences: false).prefix { $0.hasPrefix("//") }.joined(separator: "\n")
-        config.write((comments.isEmpty ? "" : comments + "\n\n") + String(decoding: data, as: UTF8.self) + "\n", to: config.settingsURL)
-        if refresh { applySettingsRefresh() }
+        if refresh { applySettingsRefresh(hiddenWas: hidden) }
     }
 
     /// The sidebar's glass, live in every window while its slider is dragged: the lists don't load again for it.
@@ -856,7 +883,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cmd("Switch Active Pane", "switchPane"), cmd("Show This Folder in the Other Pane", "syncPanes"),
             cmd("Show Enclosing Folder in the Other Pane", "parentInOtherPane"), cmd("Swap Panes", "swapPanes"), sep(),
             cmd("Send to Dialog", "sendToDialog"), sep(),
-            cmd("Open Ghostty Here", "terminalHere"), cmd("Reveal in Finder", "revealInFinder"),
+            cmd(CommandCatalog.title("terminalHere", args: nil), "terminalHere"), cmd("Reveal in Finder", "revealInFinder"),
         ])
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
@@ -1070,6 +1097,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.title = choice?.title ?? "Hide File"
                 item.representedObject = [choice?.hide == false ? "showItems" : "hideItems"]
                 if choice == nil { return false }
+            case "terminalHere":
+                item.title = CommandCatalog.title("terminalHere", args: nil)
             case "togglePathBar", "toggleTransfers", "toggleToolbar", "toggleToolbarLabels", "togglePreview", "toggleSidebar",
                  "comparePanes", "compareDifferencesOnly":
                 item.state = w.isOn(info[0]) ? .on : .off

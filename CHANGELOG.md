@@ -8,11 +8,29 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Nothing lost** (bug hunt, 1 to 6): a typing mistake in `settings.json` no
+  longer lets the next change in Settings wipe your settings. An Undo that
+  can't finish stays the next step instead of being thrown away. New Folder
+  with Selection can always be undone. Move and Replace to another disk removes
+  the original last. A rename never replaces a broken link, nor `FOO.txt` with
+  `foo.txt` on a case-sensitive disk. Undo of a batch rename that passes names
+  on (1 to 2, 2 to 3) works.
+- **Small things that went wrong** (bug hunt, 7 to 22): Replace on a disk
+  without a Trash says that it deletes, then works; Stop inside a merge leaves
+  that folder for Retry. Closing another tab keeps your selection. **Open in
+  Other Pane** brings a hidden second pane on screen. A name typed in columns or
+  thumbnails is kept when you click elsewhere. ⌘↑ and ⇧⌘⌫ stay with the text
+  while you type a path. The interface font you pick is used. Invisible files
+  follow Settings at once. Tabs whose folder is gone stay, with the reason. A
+  workspace keeps the sort of tabs not shown yet. **Points to** in Get Info
+  opens relative links. **Select by Pattern** takes the pattern on screen.
+  Cloud, compare and Git marks return after Esc in a rename. Columns keep the
+  open folder marked. The Go menu names your terminal. Files from several
+  folders open in 1 tab each, in order.
 - **Glass strength changes what you see**: the 5 steps are further apart, so
   each one shows. Before, one step could change the sidebar's colour by 2 of
   255. The step's name (Standard, More see-through) is beside the setting,
   live, and Standard looks as it did.
-
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

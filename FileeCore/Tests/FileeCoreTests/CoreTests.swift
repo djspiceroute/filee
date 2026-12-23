@@ -370,6 +370,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(FileOps.uniqueName("folder", in: path("u")), "folder 2")
         touch("u/.env")
         XCTAssertEqual(FileOps.uniqueName(".env", in: path("u")), ".env 2")
+        // The largest number there is, and the one before it: counting on from them crashed.
+        for n in [Int.max, Int.max - 1] {
+            touch("u/report \(n).txt")
+            XCTAssertEqual(FileOps.uniqueName("report \(n).txt", in: path("u")), "report \(n) 2.txt")
+        }
+        touch("u/report \(Int.max) 2.txt")
+        XCTAssertEqual(FileOps.uniqueName("report \(Int.max).txt", in: path("u")), "report \(Int.max) 3.txt")
     }
 
     func testCopyTemplateGetsAUniqueName() throws {

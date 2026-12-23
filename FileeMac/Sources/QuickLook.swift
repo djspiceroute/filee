@@ -13,7 +13,7 @@ extension BrowserWindowController: QLPreviewPanelDataSource, QLPreviewPanelDeleg
                 showMessage(message, error: true)
                 return
             }
-            if let item = activePane.selectedItems.first, item.isPackage, ArchiveCache.shared.isInside(item.path) {
+            if let item = activePane.selectedItems.first, item.isFolder || item.isPackage, ArchiveCache.shared.isInside(item.path) {
                 showMessage("Extract it first to open it", error: true)
                 return
             }

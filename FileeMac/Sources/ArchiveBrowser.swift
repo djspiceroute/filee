@@ -5,13 +5,13 @@ import FileeCore
 enum ArchiveUI {
     private static var previewCopies: [String: URL] = [:]
 
-    /// The Quick Look panel has an Open With button: it gets the locked copy an editor would.
+    /// The Quick Look panel has an Open button: a file gets the locked copy an editor would, a folder isn't shown (Finder
+    /// would open the temporary one, and changes there go at quit).
     static func panelURL(_ item: FileItem) -> URL? {
         guard ArchiveCache.shared.isInside(item.path) else { return item.url }
         guard !ArchiveCache.shared.leavesArchive(item.path) else { return nil }
-        if item.isFolder { return item.url }
         if let cached = previewCopies[item.path] { return cached }
-        guard !item.isPackage, let copy = try? ArchiveCache.shared.copyForOpening(item.path) else { return nil }
+        guard !item.isFolder, !item.isPackage, let copy = try? ArchiveCache.shared.copyForOpening(item.path) else { return nil }
         let url = URL(fileURLWithPath: copy)
         previewCopies[item.path] = url
         return url
@@ -23,6 +23,12 @@ enum ArchiveUI {
     static func savedFolder(_ path: String) -> String {
         guard let zip = ArchiveCache.shared.sourceZip(path) else { return path }
         return (zip as NSString).deletingLastPathComponent
+    }
+
+    /// The folder on disk for a typed path. None when it's a link out of its zip: nothing beyond it is suggested.
+    static func typedFolder(_ shown: String) -> String? {
+        let path = ArchiveCache.shared.realPath(forDisplay: shown)
+        return ArchiveCache.shared.leavesArchive(path) ? nil : path
     }
 
     static func linkMessage(_ path: String) -> String? {

@@ -5574,6 +5574,8 @@ def zip_browse_steps(fx: dict) -> list:
     ] + audited("read-only archive bar") + [
         {"op": "command", "id": "equalPanes"},
         {"op": "select", "pane": 0, "names": ["fine"]},
+        {"op": "command", "id": "quickLook"},
+        {"op": "expect", "label": "Quick Look never hands Finder a folder of the temporary copy", "statusContains": "Extract it first"},
         {"op": "command", "id": "open"},
         {"op": "archive", "path": Z + "/fine.zip/fine", "contains": ["readme.txt", "second.txt", "x.zip"]},
         {"op": "select", "pane": 0, "names": ["readme.txt"]},
@@ -5638,6 +5640,8 @@ def zip_browse_steps(fx: dict) -> list:
         {"op": "command", "id": "openArchive"},
         {"op": "archive", "action": "wait"},
         {"op": "select", "pane": 0, "names": ["outside"]},
+        {"op": "command", "id": "openInNewTab"},
+        {"op": "archive", "path": Z + "/links-only.zip", "tab": "links-only.zip", "label": "Open in New Tab doesn't follow a link out either"},
         {"op": "command", "id": "open"},
         {"op": "archive", "path": Z + "/links-only.zip", "inside": True, "label": "a link out is not followed"},
         {"op": "expect", "statusContains": "is a link to somewhere outside links-only.zip"},

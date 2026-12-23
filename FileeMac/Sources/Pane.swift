@@ -1299,6 +1299,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// `select`: paths to select once the new tab's folder is listed (mirrors `navigate(to:select:)`).
     func newTab(path: String? = nil, select: [String] = []) {
         let p = canonicalFolder(path ?? Theme.settings.newTabPath.expandingHome)
+        if let message = ArchiveUI.linkMessage(p) { window.showMessage(message, error: true); return }
         if fileView != nil { tab.savedSelection = fileView.selectedItems.map(\.path) }
         let newTabModel = TabModel(path: p, view: AppDelegate.shared.view(for: p))
         newTabModel.savedSelection = select
@@ -2366,7 +2367,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let full = text.expandingHome
         let folder = full.hasSuffix("/") ? full : (full as NSString).deletingLastPathComponent
         let prefix = full.hasSuffix("/") ? "" : (full as NSString).lastPathComponent
-        guard let items = try? DirectoryLister.list(ArchiveCache.shared.realPath(forDisplay: folder)) else {
+        guard let items = ArchiveUI.typedFolder(folder).flatMap({ try? DirectoryLister.list($0) }) else {
             NSSound.beep()
             return
         }

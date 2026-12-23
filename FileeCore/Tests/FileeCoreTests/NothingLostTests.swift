@@ -194,6 +194,20 @@ final class NothingLostTests: XCTestCase {
         s.settled(failed: true, undone)
         XCTAssertEqual(s.undo, [old])
 
+        // Redone before the Undo failed: only the Redo's outcome counts, so the step is there once.
+        XCTAssertNotNil(try s.runRedo())
+        XCTAssertNotNil(try s.runUndo())
+        XCTAssertNotNil(try s.runRedo())
+        let again = try XCTUnwrap(s.undo.last)
+        XCTAssertEqual(s.undo, [old, step])
+        s.settled(failed: false) { $0 != step }
+        s.settled(failed: true) { $0 == again }
+        XCTAssertEqual(s.undo, [old, step], "not twice")
+        s.settled(failed: false) { $0 != step }
+        XCTAssertNotNil(try s.runUndo())
+        s.settled(failed: false, undone)
+        XCTAssertEqual(s.undo, [old])
+
         // The same for Redo.
         let back = try XCTUnwrap(s.redo.last)
         XCTAssertNotNil(try s.runRedo())
@@ -545,6 +559,21 @@ final class NothingLostTests: XCTestCase {
                 XCTAssertEqual(read(to + "/F/a.txt"), "new")
             }
         }
+    }
+
+    /// Cancel while the original is compared with its copy: the original stays whole and the copy goes.
+    func testACancelBeforeTheOriginalGoesKeepsIt() throws {
+        let disk = try DiskImage.attach(format: "APFS", in: root)
+        try write(path("F/a.txt"), "a")
+        // A date still to come: always in doubt, so its bytes are read.
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: path("F/a.txt"))
+        let cancel = CancelToken()
+        XCTAssertThrowsError(try FileOps.moveItem(path("F"), to: disk + "/F", cancel: cancel, verify: { _, _ in cancel.cancel() },
+                                                  willRemoveSource: { XCTFail("nothing may go") })) { e in
+            guard case OperationError.cancelled = e else { return XCTFail("\(e)") }
+        }
+        XCTAssertEqual(read(path("F/a.txt")), "a")
+        XCTAssertFalse(fm.fileExists(atPath: disk + "/F"))
     }
 
     /// Bug 46: Undo of New Folder with Selection never throws away the only whole copy of an item from another disk.

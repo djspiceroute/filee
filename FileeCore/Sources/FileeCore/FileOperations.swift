@@ -445,7 +445,13 @@ public enum FileOps {
                 throw error
             }
         }
-        try before.remove(copy: destination, willRemove: willRemoveSource)
+        do {
+            try before.remove(copy: destination, willRemove: willRemoveSource)
+        } catch OperationError.cancelled {
+            // The original is whole: the copy goes, as after any cancel.
+            try? fm.removeItem(atPath: destination)
+            throw OperationError.cancelled
+        }
     }
 
     /// Renames in place. A change of case only ("abc" -> "ABC") works on case-insensitive volumes.

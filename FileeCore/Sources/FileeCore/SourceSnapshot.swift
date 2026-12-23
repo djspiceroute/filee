@@ -14,10 +14,12 @@ import Foundation
 struct SourceSnapshot {
     let root: String
     private let items: Set<Int>
+    private let cancel: CancelToken?
 
     /// Throws `cancelled` as soon as `cancel` is flipped: a large folder on a slow share takes a while to walk.
     init(_ root: String, cancel: CancelToken? = nil) throws {
         self.root = root
+        self.cancel = cancel
         var items: Set<Int> = []
         let now = Self.now()
         let whole = Self.walk(root) { path, st in
@@ -32,6 +34,7 @@ struct SourceSnapshot {
 
     /// Removes the original. `willRemove` runs once it's known to be unchanged, before the first item goes.
     /// Throws `sourceKept` while the original is whole, `sourcePartlyKept` once a part of it is gone.
+    /// Throws `cancelled` before anything went: comparing a large file on a slow disk takes a while.
     /// `copy`: where the whole copy is now, for the items whose date and size can't tell.
     func remove(copy: String, willRemove: (() -> Void)? = nil) throws {
         let name = (root as NSString).lastPathComponent
@@ -39,8 +42,9 @@ struct SourceSnapshot {
         var sure: Set<Int> = []
         Self.walk(root) { path, st in
             if !mayGo(path, st, copy, &sure) { changed = path }
-            return changed == nil
+            return changed == nil && cancel?.isCancelled != true
         }
+        if cancel?.isCancelled == true { throw OperationError.cancelled }
         if let changed { throw OperationError.sourceKept(name, Self.why(changed, in: root)) }
         willRemove?()
         var removed = 0
@@ -63,7 +67,7 @@ struct SourceSnapshot {
         let key = Self.sureKey(path, st)
         if items.contains(key) || sure.contains(key) { return true }
         let now = Self.now()
-        guard Self.sameContents(path, st, copy + path.dropFirst(root.count)) else { return false }
+        guard Self.sameContents(path, st, copy + path.dropFirst(root.count), cancel) else { return false }
         if !Self.canChangeUnseen(st, at: now) { sure.insert(key) }
         return true
     }
@@ -87,7 +91,7 @@ struct SourceSnapshot {
     private static func isFolder(_ st: stat) -> Bool { st.st_mode & S_IFMT == S_IFDIR }
 
     /// Whether the copy holds the same bytes as the original does now (a link: leads to the same place).
-    private static func sameContents(_ original: String, _ st: stat, _ copy: String) -> Bool {
+    private static func sameContents(_ original: String, _ st: stat, _ copy: String, _ cancel: CancelToken?) -> Bool {
         var other = stat()
         guard lstat(copy, &other) == 0, other.st_mode & S_IFMT == st.st_mode & S_IFMT else { return false }
         switch st.st_mode & S_IFMT {
@@ -111,6 +115,7 @@ struct SourceSnapshot {
                 two.deallocate()
             }
             while true {
+                if cancel?.isCancelled == true { return false }
                 let n = fill(a, one, size)
                 guard n >= 0, fill(b, two, size) == n else { return false }
                 if n == 0 { break }
@@ -144,7 +149,7 @@ struct SourceSnapshot {
     private func removeTree(_ path: String, _ st: stat, _ copy: String, _ sure: inout Set<Int>, _ removed: inout Int,
                             _ problem: inout String?) {
         guard mayGo(path, st, copy, &sure) else {
-            problem = Self.why(path, in: root)
+            problem = cancel?.isCancelled == true ? "the move was cancelled" : Self.why(path, in: root)
             return
         }
         if st.st_mode & S_IFMT == S_IFDIR {

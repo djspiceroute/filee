@@ -258,10 +258,13 @@ public final class UndoStack: @unchecked Sendable {
         /// The undo step's number: the one undone, or the one a Redo made.
         var step: Int
         var isRedo: Bool
+        /// Undone or redone again before it was settled: the next one's outcome counts, not this one's.
+        var isPast = false
     }
     private var late: [Late] = []
 
     private func remember(_ l: Late) {
+        if let i = late.lastIndex(where: { $0.isRedo != l.isRedo && $0.made == l.record }) { late[i].isPast = true }
         switch l.record {
         case .comment, .defaultApp: late.append(l)
         default: break
@@ -273,7 +276,7 @@ public final class UndoStack: @unchecked Sendable {
     public func settled(failed: Bool, gone: Bool = false, _ matches: (UndoRecord) -> Bool) {
         guard let i = late.firstIndex(where: { matches($0.record) }) else { return }
         let l = late.remove(at: i)
-        guard failed else { return }
+        guard failed, !l.isPast else { return }
         if l.isRedo {
             guard let u = steps.lastIndex(of: l.step) else { return }
             let isLast = u == steps.count - 1
@@ -750,6 +753,10 @@ public final class Transfer: @unchecked Sendable {
                     try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true, deletesOld: deletesOld).map { replaced.append($0) }
                     do {
                         try before.remove(copy: target, willRemove: sourceGoes)
+                    } catch OperationError.cancelled {
+                        // The new item has its place already, so it stays, and the original too.
+                        copiedOnly(OperationError.sourceKept(name, "the move was cancelled"))
+                        break
                     } catch {
                         copiedOnly(error)
                         continue

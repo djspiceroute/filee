@@ -184,9 +184,11 @@ enum CommandCatalog {
         // Roadmap item 4. The mockup's ⌘+ is Zoom In, so ⌃⌘A (free; next to Select All's ⌘A).
         .init(id: "selectPattern", title: "Select by Pattern…", key: "ctrl+cmd+a", args: nil),
         .init(id: "invertSelection", title: "Invert Selection", key: nil, args: nil),
-        // Compare Panes (roadmap item 8, SPEC 3.8): no key; the menus, the top bar and the right-click menu.
+        // Compare Panes (SPEC 3.8): Option adds difference jumps to the history bracket keys.
         .init(id: "comparePanes", title: "Compare Panes", key: nil, args: nil),
         .init(id: "compareSelectDifferences", title: "Select Differences", key: nil, args: nil),
+        .init(id: "nextDifference", title: "Next Difference", key: "alt+cmd+]", args: nil),
+        .init(id: "previousDifference", title: "Previous Difference", key: "alt+cmd+[", args: nil),
         .init(id: "compareDifferencesOnly", title: "Show Differences Only", key: nil, args: nil),
         // Drop stack
         .init(id: "stackAdd", title: "Add to Drop Stack", key: "ctrl+cmd+d", args: nil),
@@ -241,7 +243,7 @@ enum CommandCatalog {
              "collapseGroups", "expandGroups", "typeFilter", "toggleTheme", "systemTheme",
              "toggleHidden", "reload", "focusFilter", "toggleFilter", "zoomIn", "zoomOut",
              "zoomReset", "quickLook", "info", "folderSizes", "findDuplicates", "comparePanes",
-             "compareSelectDifferences", "compareDifferencesOnly", "saveWorkspace",
+             "compareSelectDifferences", "nextDifference", "previousDifference", "compareDifferencesOnly", "saveWorkspace",
              "updateWorkspace", "manageWorkspaces":
             return "View"
         case "newTab", "closeTab", "nextTab", "previousTab":

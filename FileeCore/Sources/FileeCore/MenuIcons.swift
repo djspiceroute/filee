@@ -55,6 +55,7 @@ public enum MenuIcons {
         "sortReset": "arrow.uturn.backward", "sortUseAsDefault": "checkmark.square",
         "comparePanes": "notequal.circle", "compareSelectDifferences": "checkmark.square",
         "compareDifferencesOnly": "line.3.horizontal.decrease",
+        "nextDifference": "chevron.down", "previousDifference": "chevron.up",
     ]
 
     /// Items without a command (folder, sidebar, tab and drive menus; submenu titles), by title: the title without

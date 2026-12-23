@@ -373,6 +373,16 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         grid.selectionIndexPaths.map(\.item).sorted().compactMap { item(at: $0) }
     }
 
+    @discardableResult func reveal(path: String, select: Bool) -> Bool {
+        guard let row = items.firstIndex(where: { $0.path == path }) else { return false }
+        let ip = IndexPath(item: row, section: 0)
+        if select { grid.selectionIndexPaths = [ip]; selectionChanged() }
+        grid.layoutSubtreeIfNeeded()
+        guard let rect = grid.collectionViewLayout?.layoutAttributesForItem(at: ip)?.frame else { return false }
+        scroll.revealFileRect(rect)
+        return true
+    }
+
     func select(paths: [String], scroll doScroll: Bool) {
         let set = Set(paths)
         let ips = Set(items.indices.filter { set.contains(items[$0].path) }.map { IndexPath(item: $0, section: 0) })

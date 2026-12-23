@@ -325,7 +325,7 @@ public enum ArchiveRules {
         "newTab", "closeTab", "nextTab", "previousTab", "toggleHidden", "reload", "focusFilter", "toggleFilter", "zoomIn", "zoomOut", "zoomReset",
         "quickLook", "info", "folderSizes", "expand", "collapse", "expandAll", "collapseAll", "copy", "copyToOther", "moveToOther",
         "share", "connectServer", "extract", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "selectAll", "selectPattern", "invertSelection",
-        "comparePanes", "compareSelectDifferences", "compareDifferencesOnly", "stackAdd", "stackClear", "cancelCut", "cancelOperation",
+        "comparePanes", "compareSelectDifferences", "nextDifference", "previousDifference", "compareDifferencesOnly", "stackAdd", "stackClear", "cancelCut", "cancelOperation",
         // These act on other things than the archive, or check their own paths (Undo, a favourite).
         "undo", "redo", "saveWorkspace", "updateWorkspace", "templatesFolder", "emptyTrash",
         "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow"

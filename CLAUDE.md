@@ -26,7 +26,8 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   PanelSlide (SPEC 3: PanelSlide, a reversible 0 to 1 slide by the clock; SidebarFold, open, strip or hidden by window width),
                   SidebarGlass (SPEC 3: the 5 notches of Settings > Look > Glass strength, as the veil's opacity in dark and light),
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
-                  PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
+                  PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts and actual twin spellings; metadata only),
+                  DifferenceMap (SPEC 3.8: cached row positions, merged ticks, neighbour anchors and next/previous differences),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
                   SettingsCatalog (SPEC 8: every setting once, with its section, name, sentence and search words; `fileOnly`, `retired`),
                   KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),
@@ -83,6 +84,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Pane.replaceTabs and workspaceState; gone folders keep their tabs, Pane.modelChanged says why),
                   ComparePanes (SPEC 3.8: CompareSession follows both panes, CompareMarks by path for every view, the
                   compare bar; CompareQA for qa.py's compare suite),
+                  DifferenceTicks (item 29, SPEC 3/3.8: one drawing beside the Spine, both-pane reveal, divider drag forwarding;
+                  DifferenceTicksQA is qa.py's ticks op),
                   QuickActionsMenu (SPEC 5.10: the right-click Quick Actions submenu by file type, VideoInfoCache for
                   Make Video Smaller's estimates, the video job in the transfer queue; rules and work in FileeCore's
                   QuickActions and QuickActionWork, with QuickFixtures for tests and QA),
@@ -165,6 +168,7 @@ python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and 
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = a light tint of the accent
 python3 qa.py --only slow   # slow folders and network drives: placeholder rows, previews off, Show Preview
+python3 qa.py --only ticks # difference ticks: both folders, jumps, groups, views, divider drags and refresh cost
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only shortcuts # Keyboard Shortcuts window: search, record, clash sheet, undo, restore, live reload

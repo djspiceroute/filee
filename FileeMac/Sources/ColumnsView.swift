@@ -515,6 +515,24 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         return c.table.selectedRowIndexes.compactMap { $0 < c.items.count ? c.items[$0] : nil }
     }
 
+    func selectedComparisonRow(in map: DifferenceMap) -> Int? {
+        guard columns.indices.contains(focused), focused == 0 else { return nil }
+        return columns[0].table.selectedRowIndexes.first
+    }
+
+    @discardableResult func reveal(path: String, select: Bool) -> Bool {
+        guard let model = delegate?.folderModel, let c = columns.first, c.folder == model.path,
+              let row = c.items.firstIndex(where: { $0.path == path }) else { return false }
+        if select {
+            focused = 0
+            reselect(c, [path])
+            tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: c.table))
+        }
+        strip.scrollToVisible(c.scroll.frame)
+        c.scroll.revealFileRect(c.table.rect(ofRow: row))
+        return true
+    }
+
     func select(paths: [String], scroll doScroll: Bool) {
         guard let first = paths.first else { return }
         let folder = (first as NSString).deletingLastPathComponent

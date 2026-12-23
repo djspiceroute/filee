@@ -26,6 +26,7 @@ final class SpineView: NSView {
             oldValue?.removeFromSuperview()
             if let map { addSubview(map, positioned: .below, relativeTo: capsule) }
             needsLayout = true
+            if let handle { window?.invalidateCursorRects(for: handle) }
         }
     }
 
@@ -107,6 +108,7 @@ final class SpineView: NSView {
             capsule.isHidden = true
         }
         handle?.keepClear = show ? [copyButton, moveButton] : []
+        if let map { window?.invalidateCursorRects(for: map) }
     }
 
     @objc private func clicked(_ b: SpineButton) { onCommand?(b.command) }
@@ -164,7 +166,7 @@ final class SpineView: NSView {
         bar.isHidden = true
     }
 
-    func appearanceChanged() { bar.recolour() }
+    func appearanceChanged() { bar.recolour(); map?.needsDisplay = true }
 
     // MARK: QA
 

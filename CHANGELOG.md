@@ -8,6 +8,11 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Glass strength changes what you see**: the 5 steps are further apart, so
+  each one shows. Before, one step could change the sidebar's colour by 2 of
+  255. The step's name (Standard, More see-through) is beside the setting,
+  live, and Standard looks as it did.
+
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

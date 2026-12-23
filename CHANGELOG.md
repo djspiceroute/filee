@@ -8,6 +8,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **New arrivals glow once**: files and folders that arrive by copy, move,
+  download or another app get a soft 2 s glow when they first appear on screen
+  in List, Columns or Thumbnails (still under Reduce Motion). While that copy
+  or move is still the next undo step (within 60 s), hovering an arrived row
+  shows an **Undo** button and its right-click menu starts with **Undo This
+  Copy** or **Undo This Move**. Renames and New Folder never glow.
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

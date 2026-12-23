@@ -337,6 +337,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         if let t = tableView as? ColumnTableView, !isFile(column: t.column, row: row) { return PlaceholderRowView() }
         let rv = FileRowView.reused(in: tableView)
         rv.activePane = activePane && (tableView as? ColumnTableView)?.column == focused
+        rv.canStartGlow = delegate?.folderModel.isSearch != true
         if let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count {
             let it = columns[t.column].items[row]
             rv.path = it.path
@@ -563,6 +564,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         c.table.scrollRowToVisible(row)
         var rect = c.table.rect(ofRow: row)
         if let cell = c.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NameCellView {
+            cell.hideUndo()
             rect = cell.convert(cell.name.frame, to: c.table).insetBy(dx: -3, dy: -2)
         }
         rect.size.width = max(rect.width, 160)

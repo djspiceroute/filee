@@ -4066,7 +4066,180 @@ def suites(fx: dict) -> dict:
         "details": details_suite(fx),
         "newfiles": newfiles_suite(fx),
         "hide": hide_suite(fx),
+        "arrivals": arrivals_suite(fx),
     }
+
+
+def arrivals_suite(fx: dict) -> list:
+    """Item 31: new arrivals glow once across views, ignore renames and New Folder, and offer Undo while still next."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    many = Path(A).parent / "ManySrc"
+    manyDst = Path(A).parent / "ManyDst"
+    otherDst = Path(A).parent / "OtherDst"
+    outside = Path(A).parent / "Outside"
+    for d in (many, manyDst, otherDst, outside):
+        d.mkdir(parents=True, exist_ok=True)
+    for i in range(3000):
+        (many / f"m-{i:04d}.txt").write_text("x", encoding="utf-8")
+    (outside / "move-me.txt").write_text("moved", encoding="utf-8")
+    (outside / "later.txt").write_text("later", encoding="utf-8")
+    (outside / "thumb.png").write_bytes(png_bytes(64, 48, (47, 138, 58)))
+    for theme in ("light", "dark"):
+        (outside / f"shot-plain-{theme}.txt").write_text("plain", encoding="utf-8")
+        (outside / f"shot-selected-{theme}.txt").write_text("selected", encoding="utf-8")
+        (outside / f"shot-thumb-{theme}.png").write_bytes(png_bytes(64, 48, (11, 107, 203)))
+    M, MD, OD, O = str(many), str(manyDst), str(otherDst), str(outside)
+    many_files = [str(many / f"m-{i:04d}.txt") for i in range(3000)]
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "arrivals", "action": "resetCounts"},
+
+        # Copy glows in the other pane, once; sort, reload and zoom never restart it; gone after 2.2 s.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "expect", "pane": 1, "label": "copy glows in the other pane",
+         "glowing": ["alpha.txt"], "glowStarts": {"alpha.txt": 1},
+         "rowVoiceOver": {"alpha.txt": "just arrived"}},
+        {"op": "key", "keys": "tab"},
+        {"op": "command", "id": "sort", "args": "size"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "key", "keys": "cmd+="},
+        {"op": "expect", "pane": 1, "label": "sort, reload and zoom keep the same single glow",
+         "glowing": ["alpha.txt"], "glowStarts": {"alpha.txt": 1}},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "key", "keys": "tab"},
+        {"op": "navigate", "pane": 1, "path": OD},
+        {"op": "wait", "ms": 300},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "expect", "pane": 1, "label": "leaving and returning within 2 s keeps going",
+         "glowing": ["alpha.txt"], "glowStarts": {"alpha.txt": 1}},
+        {"op": "wait", "ms": 2200},
+        {"op": "expect", "pane": 1, "label": "glow is gone after 2.2 s",
+         "glowing": [], "glowStarts": {"alpha.txt": 1}},
+
+        # Pointer on arrived row shows Undo; click undoes the copy.
+        {"op": "pointer", "pane": 1, "name": "alpha.txt"},
+        {"op": "expect", "pane": 1, "label": "Undo button appears on hovered arrived row", "undoOnRow": "alpha.txt"},
+        {"op": "arrivals", "pane": 1, "action": "rowUndo", "name": "alpha.txt", "label": "clicking row Undo reverts copy"},
+        {"op": "expect", "pane": 1, "label": "copy removed and Undo button gone", "missing": B + "/alpha.txt", "undoOnRow": ""},
+
+        # A newer copy takes the older one's Undo away; right-click shows Undo This Copy first with separator.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "pointer", "pane": 1, "name": "alpha.txt"},
+        {"op": "expect", "pane": 1, "label": "newer copy removes Undo from older copy's row", "undoOnRow": ""},
+        {"op": "pointer", "pane": 1, "name": "beta.md"},
+        {"op": "expect", "pane": 1, "label": "Undo shows on the newer copy's row", "undoOnRow": "beta.md"},
+        {"op": "select", "pane": 1, "names": ["beta.md"]},
+        {"op": "arrivals", "pane": 1, "action": "contextUndo", "firstTitle": "Undo This Copy",
+         "separatorAfterFirst": True, "hasIcon": True, "pick": True, "label": "right-click Undo This Copy reverts it"},
+        {"op": "expect", "pane": 1, "missing": B + "/beta.md", "undoOnRow": ""},
+
+        # A move glows and offers Undo This Move in right-click.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "move", "paths": [O + "/move-me.txt"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "expect", "pane": 1, "label": "moved file glows", "glowing": ["move-me.txt"], "glowStarts": {"move-me.txt": 1}},
+        {"op": "select", "pane": 1, "names": ["move-me.txt"]},
+        {"op": "arrivals", "pane": 1, "action": "contextUndo", "firstTitle": "Undo This Move",
+         "separatorAfterFirst": True, "hasIcon": True, "pick": False, "label": "right-click Undo This Move shows"},
+
+        # External write glows; external rename does not; partial download waits until renamed to final name.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/external.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "file written outside Filee glows", "glowing": ["external.txt"]},
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "renameFile", "from": B + "/external.txt", "to": B + "/renamed.txt"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "rename outside Filee does not glow", "glowing": []},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/archive.crdownload", "text": "part"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "partial download does not glow", "glowing": []},
+        {"op": "arrivals", "action": "renameFile", "from": B + "/archive.crdownload", "to": B + "/archive.zip"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "completed download glows once renamed to final name", "glowing": ["archive.zip"]},
+
+        # New Folder never glows.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "command", "id": "newFolder"},
+        {"op": "key", "keys": "escape"},
+        {"op": "arrivals", "pane": 0, "action": "reload"},
+        {"op": "expect", "pane": 0, "label": "New Folder does not glow", "glowing": []},
+
+        # Copy into a folder not on screen glows when opened.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/later.txt"], "into": OD},
+        {"op": "waitTransfers"},
+        {"op": "navigate", "pane": 1, "path": OD},
+        {"op": "expect", "pane": 1, "label": "unseen arrival glows when opened",
+         "glowing": ["later.txt"], "glowStarts": {"later.txt": 1}},
+
+        # 3,000 files copied: only rows on screen start glowing.
+        {"op": "navigate", "pane": 1, "path": MD},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": many_files, "into": MD},
+        {"op": "waitTransfers", "ms": 60000},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "pane": 1, "label": "only visible rows start glowing out of 3,000", "glowStartsAtMost": 120},
+
+        # Columns and Thumbnails views glow.
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "expect", "pane": 1, "label": "Columns view glows", "glowing": ["IMG01.png"]},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/thumb.png"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "expect", "pane": 1, "label": "Thumbnails view glows", "glowing": ["thumb.png"]},
+        {"op": "command", "id": "viewList"},
+
+        # Reduce Motion: still tint for 2 s.
+        {"op": "reduceMotion", "value": True},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": B},
+        {"op": "waitTransfers"},
+        {"op": "expect", "pane": 1, "label": "Reduce Motion uses still glow", "glowing": ["IMG02.png"], "glowStill": True},
+        {"op": "reduceMotion"},
+
+        # Fresh copy per picture in light and dark so theme switches never outlast the 2 s glow.
+        *[s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "navigate", "pane": 1, "path": B},
+            {"op": "navigate", "pane": 0, "path": A},
+            {"op": "command", "id": "viewList"},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-plain-{theme}.txt"], "into": B},
+            {"op": "waitTransfers"},
+            {"op": "screenshot", "name": f"arrivals-plain-other-pane-{theme}"},
+            {"op": "navigate", "pane": 1, "path": B},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-selected-{theme}.txt"], "into": B},
+            {"op": "waitTransfers"},
+            {"op": "select", "pane": 1, "names": [f"shot-selected-{theme}.txt"]},
+            {"op": "pointer", "pane": 1, "name": f"shot-selected-{theme}.txt"},
+            {"op": "screenshot", "name": f"arrivals-selected-undo-{theme}"},
+            {"op": "pointer", "pane": 1},
+            {"op": "command", "id": "viewThumbnails"},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-thumb-{theme}.png"], "into": B},
+            {"op": "waitTransfers"},
+            {"op": "screenshot", "name": f"arrivals-thumb-{theme}"},
+            {"op": "command", "id": "viewList"},
+        )],
+    ]
 
 
 def shortcuts_suite(fx: dict) -> list:

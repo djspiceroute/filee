@@ -118,6 +118,16 @@ public enum UndoRecord: Sendable, Equatable {
         case .defaultApp: return []
         }
     }
+
+    /// Paths made by a copy or moved into place (never trashed items): what glows as a new arrival.
+    public var arrivals: [String] {
+        switch self {
+        case .created(let p): return p
+        case .moved(let p): return p.map(\.to)
+        case .group(let r): return r.flatMap(\.arrivals)
+        default: return []
+        }
+    }
 }
 
 /// The session's undo and redo stacks, 50 steps.

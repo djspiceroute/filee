@@ -68,6 +68,8 @@ public enum MenuIcons {
         "Search in This Folder": "text.magnifyingglass",
         "Copy Path": "link", "Copy Path with ~": "house",
         "Paste Into Folder": "doc.on.clipboard",
+        "Undo This Copy": "arrow.uturn.backward",
+        "Undo This Move": "arrow.uturn.backward",
         "Add to Favourites": "star", "Add Folder to Favourites": "star",
         "Remove from Favourites": "star.fill", "Remove Folder from Favourites": "star.fill",
         "Reveal in Finder": "macwindow.on.rectangle",

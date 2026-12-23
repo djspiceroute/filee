@@ -1,0 +1,328 @@
+import AppKit
+import FileeCore
+
+/// Main-thread coordinator for new-arrival glows and per-row Undo affordances (SPEC 3, 5.6–5.7).
+enum ArrivalGlow {
+    struct StepInfo {
+        let isMove: Bool
+        let count: Int
+        let landedAt: TimeInterval
+    }
+
+    static let changed = Notification.Name("FileeArrivalGlowChanged")
+    static let undoChanged = Notification.Name("FileeArrivalUndoChanged")
+
+    private static var store = Arrivals()
+    private static var stepInfo: [Int: StepInfo] = [:]
+    private static var purgeWork: DispatchWorkItem?
+    private static var occlusionObserver: NSObjectProtocol?
+
+    /// QA: how many times each item name's glow transitioned from not-started to started.
+    private(set) static var qaGlowStarts: [String: Int] = [:]
+
+    static var isEmpty: Bool { store.isEmpty }
+    static var waiting: Bool { store.waiting }
+
+    static func qaResetCounts() { qaGlowStarts.removeAll() }
+
+    /// Filee's own copy or move finished. Always refreshes the path entry and records its undo step.
+    static func land(_ paths: [String], step: Int?, isMove: Bool) {
+        let canonical = canonicalUnique(paths)
+        guard !canonical.isEmpty else { return }
+        let now = CACurrentMediaTime()
+        store.land(canonical, step: step, at: now)
+        if let step {
+            stepInfo[step] = StepInfo(isMove: isMove, count: canonical.count, landedAt: now)
+        }
+        ensureOcclusionObserver()
+        schedulePurge(at: now)
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+
+    /// Items found by a folder listing. Leaves any non-expired entry alone.
+    static func notice(_ paths: [String]) {
+        let canonical = canonicalUnique(paths)
+        guard !canonical.isEmpty else { return }
+        let now = CACurrentMediaTime()
+        store.notice(canonical, at: now)
+        guard store.waiting else { return }
+        ensureOcclusionObserver()
+        schedulePurge(at: now)
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+
+    /// Marks an item made by New Folder, New File or templates so a following listing does not glow it.
+    static func ignore(_ path: String) {
+        guard !path.isEmpty else { return }
+        let now = CACurrentMediaTime()
+        store.ignore(canonicalize(path), at: now)
+        schedulePurge(at: now)
+    }
+
+    /// Starts the glow for `path` if eligible and not started yet, or returns its existing start time while active.
+    static func start(_ path: String) -> TimeInterval? {
+        let now = CACurrentMediaTime()
+        let key = canonicalize(path)
+        let wasStarted = store.started(key, at: now) != nil
+        guard let startedAt = store.start(key, at: now) else { return nil }
+        if !wasStarted {
+            let name = (key as NSString).lastPathComponent
+            qaGlowStarts[name, default: 0] += 1
+        }
+        return startedAt
+    }
+
+    /// Returns the start time of an already-started active glow without starting a new one.
+    static func started(_ path: String) -> TimeInterval? {
+        store.started(canonicalize(path), at: CACurrentMediaTime())
+    }
+
+    /// The undo step for `path`, only while that step is still the next thing Undo would revert.
+    static func undoStep(for path: String) -> Int? {
+        guard !store.isEmpty, let step = store.step(of: canonicalize(path), at: CACurrentMediaTime()),
+              OperationCenter.shared.undoStack.isNext(step) else { return nil }
+        return step
+    }
+
+    static func undoInfo(for step: Int) -> StepInfo? {
+        guard OperationCenter.shared.undoStack.isNext(step) else { return nil }
+        return stepInfo[step]
+    }
+
+    /// Shared undo step when every item in `items` belongs to the same active arrival step.
+    static func sharedUndoStep(for items: [FileItem]) -> (step: Int, isMove: Bool)? {
+        guard let first = items.first, let step = undoStep(for: first.path),
+              let info = stepInfo[step] else { return nil }
+        for item in items.dropFirst() {
+            if undoStep(for: item.path) != step { return nil }
+        }
+        return (step, info.isMove)
+    }
+
+    /// VoiceOver note: true for 60 s after arrival.
+    static func isRecent(_ path: String) -> Bool {
+        guard !store.isEmpty else { return false }
+        return store.isRecent(canonicalize(path), at: CACurrentMediaTime())
+    }
+
+    /// Label and tooltip for the row Undo button.
+    static func undoTitle(for info: StepInfo) -> String {
+        let base = info.isMove ? "Undo this move" : "Undo this copy"
+        return info.count > 1 ? "\(base) of \(Format.items(info.count))" : base
+    }
+
+    static func performUndo(step: Int, from view: NSView) {
+        guard OperationCenter.shared.undoStack.isNext(step) else { return }
+        let wc = (view.window?.windowController as? BrowserWindowController) ?? AppDelegate.shared.activeWindow
+        _ = wc?.perform("undo")
+    }
+
+    static func undoStepsChanged() {
+        NotificationCenter.default.post(name: undoChanged, object: nil)
+    }
+
+    private static func canonicalUnique(_ paths: [String]) -> [String] {
+        var cache: [String: String] = [:]
+        var seen = Set<String>()
+        var out: [String] = []
+        out.reserveCapacity(paths.count)
+        for path in paths where !path.isEmpty {
+            let ns = path as NSString
+            let rawParent = ns.deletingLastPathComponent
+            let parent = cache[rawParent] ?? {
+                let c = canonicalFolder(rawParent)
+                cache[rawParent] = c
+                return c
+            }()
+            let full = parent == "/" ? "/" + ns.lastPathComponent : parent + "/" + ns.lastPathComponent
+            if seen.insert(full).inserted { out.append(full) }
+        }
+        return out
+    }
+
+    private static func canonicalize(_ path: String) -> String {
+        let ns = path as NSString
+        let parent = canonicalFolder(ns.deletingLastPathComponent)
+        return parent == "/" ? "/" + ns.lastPathComponent : parent + "/" + ns.lastPathComponent
+    }
+
+    private static func schedulePurge(at now: TimeInterval) {
+        purgeWork?.cancel()
+        guard let expiry = store.nextExpiry(after: now) else {
+            purgeWork = nil
+            return
+        }
+        let delay = max(0, expiry - now)
+        let work = DispatchWorkItem {
+            let t = CACurrentMediaTime()
+            store.purge(at: t)
+            stepInfo = stepInfo.filter { t - $0.value.landedAt < Arrivals.wait }
+            schedulePurge(at: t)
+            NotificationCenter.default.post(name: undoChanged, object: nil)
+        }
+        purgeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// One global window-occlusion observer so hidden windows never start glows and start them once revealed.
+    private static func ensureOcclusionObserver() {
+        guard occlusionObserver == nil else { return }
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main
+        ) { note in
+            guard waiting, let window = note.object as? NSWindow, window.occlusionState.contains(.visible),
+                  window.windowController is BrowserWindowController else { return }
+            NotificationCenter.default.post(name: changed, object: window)
+        }
+    }
+}
+
+/// The 2 s soft glow layer placed above a row's or tile's selection fill and below its cell content.
+/// Its own opacity stays 0, so once the keyframe animation finishes no timer or cleanup is needed.
+final class GlowTint {
+    private var layer: CALayer?
+    private var shownPath: String?
+    private var shownStart: TimeInterval = 0
+    private var still = false
+
+    var hasLayer: Bool { layer != nil }
+
+    func show(path: String, start: TimeInterval, in view: NSView, inset: (dx: CGFloat, dy: CGFloat),
+              corner: Theme.Corner, selected: Bool, activePane: Bool) {
+        let now = CACurrentMediaTime()
+        guard now - start < Arrivals.glow else {
+            hide()
+            return
+        }
+        if shownPath == path, shownStart == start, layer != nil {
+            place(in: view, inset: inset, corner: corner)
+            colour(in: view, selected: selected, activePane: activePane)
+            return
+        }
+        if layer == nil {
+            view.wantsLayer = true
+            guard let host = view.layer else { return }
+            let l = CALayer()
+            l.opacity = 0
+            l.borderWidth = 1.5
+            let sublayers = host.sublayers ?? []
+            let idx = view.subviews.compactMap(\.layer).compactMap { sublayers.firstIndex(of: $0) }.min() ?? sublayers.count
+            host.insertSublayer(l, at: UInt32(idx))
+            layer = l
+        }
+        guard let layer else { return }
+        shownPath = path
+        shownStart = start
+        place(in: view, inset: inset, corner: corner)
+        colour(in: view, selected: selected, activePane: activePane)
+
+        let anim = CAKeyframeAnimation(keyPath: "opacity")
+        anim.duration = Arrivals.glow
+        if Theme.motion {
+            still = false
+            anim.values = [0, 1, 1, 0]
+            anim.keyTimes = [0, 0.075, 0.6, 1]
+            anim.calculationMode = .linear
+            anim.timingFunctions = [
+                CAMediaTimingFunction(name: .easeOut),
+                CAMediaTimingFunction(name: .linear),
+                CAMediaTimingFunction(name: .easeIn),
+            ]
+        } else {
+            still = true
+            anim.values = [1, 0]
+            anim.keyTimes = [0, 1]
+            anim.calculationMode = .discrete
+        }
+        anim.beginTime = layer.convertTime(start, from: nil)
+        anim.fillMode = .backwards
+        anim.isRemovedOnCompletion = true
+        layer.removeAnimation(forKey: "glow")
+        layer.add(anim, forKey: "glow")
+    }
+
+    func hide() {
+        guard layer != nil || shownPath != nil else { return }
+        shownPath = nil
+        shownStart = 0
+        still = false
+        layer?.removeAnimation(forKey: "glow")
+    }
+
+    func place(in view: NSView, inset: (dx: CGFloat, dy: CGFloat), corner: Theme.Corner) {
+        guard let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = view.bounds.insetBy(dx: inset.dx, dy: inset.dy)
+        layer.cornerRadius = Theme.radius(corner)
+        CATransaction.commit()
+    }
+
+    func colour(in view: NSView, selected: Bool, activePane: Bool) {
+        guard let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            if selected {
+                layer.backgroundColor = NSColor.clear.cgColor
+                layer.borderColor = (activePane ? Theme.accentFillText : Theme.accent).cgColor
+            } else {
+                layer.backgroundColor = Theme.accent.withAlphaComponent(0.16).cgColor
+                layer.borderColor = Theme.accent.withAlphaComponent(0.6).cgColor
+            }
+        }
+        CATransaction.commit()
+    }
+
+    /// QA: true while this layer's glow is running.
+    var qaActive: Bool {
+        guard let path = shownPath else { return false }
+        return CACurrentMediaTime() - shownStart < Arrivals.glow && ArrivalGlow.started(path) == shownStart
+    }
+
+    /// QA: true when the active glow uses the still (discrete) Reduce Motion animation.
+    var qaStill: Bool { qaActive && still }
+}
+
+/// Compact opaque pill button shown on a hovered arrived row while its copy/move is still the next undo step.
+final class RowUndoButton: NSButton {
+    var onPress: (() -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        title = "Undo"
+        isBordered = false
+        bezelStyle = .regularSquare
+        focusRingType = .default
+        wantsLayer = true
+        layer?.cornerRadius = Theme.radius(.small)
+        layer?.borderWidth = 1
+        target = self
+        action = #selector(pressed)
+        applyStyle(emphasized: false)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    var preferredWidth: CGFloat {
+        ceil(attributedTitle.size().width) + 2 * Theme.Space.s
+    }
+
+    func applyStyle(emphasized: Bool) {
+        let font = Theme.system(.caption, weight: .medium)
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let fill = emphasized ? Theme.accentFill : Theme.surface2
+            let border = emphasized ? Theme.accentFillText.withAlphaComponent(0.7) : Theme.line2
+            let ink = emphasized ? Theme.accentFillText : Theme.fg
+            layer?.backgroundColor = fill.cgColor
+            layer?.borderColor = border.cgColor
+            attributedTitle = NSAttributedString(string: "Undo", attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: para])
+        }
+    }
+
+    @objc private func pressed() { onPress?() }
+}

@@ -17,7 +17,10 @@ extension PointedRow {
     /// Never on a selected row (its fill says more) or on a heading.
     func updateHover(animated: Bool) {
         hoverTint.show(hoverTint.pointed && !isSelected && !isGroupRowStyle, in: self, animated: animated)
+        updateRowUndo()
     }
+
+    func updateRowUndo() {}
 }
 
 /// The soft tint itself: 1 layer under the row's text, made the first time the pointer comes by. In over
@@ -94,6 +97,7 @@ final class RowHover: NSResponder {
     /// Where the pointer is, in the window; nil: not over the table.
     private var pointer: NSPoint?
     private var checking = false
+    private var checkingGlow = false
 
     func track(_ table: NSTableView) {
         if self.table == nil {
@@ -101,6 +105,10 @@ final class RowHover: NSResponder {
             table.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                                                  owner: self))
             NotificationCenter.default.addObserver(self, selector: #selector(resignedKey(_:)), name: NSWindow.didResignKeyNotification, object: nil)
+            if !(table is SidebarOutline) {
+                NotificationCenter.default.addObserver(self, selector: #selector(arrivalsChanged(_:)), name: ArrivalGlow.changed, object: nil)
+                NotificationCenter.default.addObserver(self, selector: #selector(undoChanged), name: ArrivalGlow.undoChanged, object: nil)
+            }
         }
         guard let c = table.enclosingScrollView?.contentView, c !== clip else { return }
         if let clip { NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip) }
@@ -113,7 +121,20 @@ final class RowHover: NSResponder {
     override func mouseMoved(with event: NSEvent) { move(to: event.locationInWindow) }
     override func mouseExited(with event: NSEvent) { move(to: nil) }
 
-    @objc private func scrolled() { find(animated: false) }
+    @objc private func scrolled() {
+        find(animated: false)
+        checkArrivals()
+    }
+
+    @objc private func arrivalsChanged(_ n: Notification) {
+        if let target = n.object as? NSWindow, target !== table?.window { return }
+        checkArrivals()
+        row?.updateRowUndo()
+    }
+
+    @objc private func undoChanged() {
+        row?.updateRowUndo()
+    }
 
     @objc private func resignedKey(_ n: Notification) {
         if let w = n.object as? NSWindow, w === table?.window { move(to: nil) }
@@ -127,12 +148,24 @@ final class RowHover: NSResponder {
 
     /// Rows came in (a reload, a filter): the one under a still pointer takes the tint once they're all there.
     func rowsChanged() {
+        if ArrivalGlow.waiting, !(table is SidebarOutline), !checkingGlow {
+            checkingGlow = true
+            DispatchQueue.main.async { [weak self] in
+                self?.checkingGlow = false
+                self?.checkArrivals()
+            }
+        }
         guard pointer != nil, !checking else { return }
         checking = true
         DispatchQueue.main.async { [weak self] in
             self?.checking = false
             self?.find(animated: false)
         }
+    }
+
+    private func checkArrivals() {
+        guard ArrivalGlow.waiting, let table, !(table is SidebarOutline) else { return }
+        table.enumerateAvailableRowViews { rv, _ in (rv as? FileRowView)?.updateGlow() }
     }
 
     private func find(animated: Bool) {

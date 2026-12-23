@@ -45,6 +45,7 @@ final class OperationCenter {
     init() {
         watchUnmounts()
         undoStack.onChange = {
+            ArrivalGlow.undoStepsChanged()
             for w in AppDelegate.shared.windows {
                 w.toast.undoStepsChanged()
                 w.transfers.undoStepsChanged()
@@ -346,6 +347,7 @@ final class OperationCenter {
             }
             // 1 undo step: the items move back, then the folder goes to the Trash.
             undoStack.push(pairs.isEmpty ? .created([path]) : .group([.created([path]), .moved(pairs)]))
+            ArrivalGlow.ignore(path)
             touched([folder])
             return path
         } catch {
@@ -359,6 +361,7 @@ final class OperationCenter {
         do {
             let path = try FileOps.newFile(in: folder, name: name)
             undoStack.push(.created([path]))
+            ArrivalGlow.ignore(path)
             touched([folder])
             return path
         } catch {
@@ -372,6 +375,7 @@ final class OperationCenter {
         do {
             let path = try FileOps.copyTemplate(templateURL, baseName: baseName, ext: ext, in: folder)
             undoStack.push(.created([path]))
+            ArrivalGlow.ignore(path)
             touched([folder])
             return path
         } catch {
@@ -386,6 +390,7 @@ final class OperationCenter {
         do {
             let made = try FileOps.newFromTemplate(path, in: folder)
             undoStack.push(.created([made]))
+            ArrivalGlow.ignore(made)
             touched([folder])
             return made
         } catch {

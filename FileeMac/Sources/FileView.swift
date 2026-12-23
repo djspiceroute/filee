@@ -91,11 +91,28 @@ extension NSTableView {
 /// With calm motion, the row of an item being copied fills with the copy's progress.
 class FileRowView: NSTableRowView, PointedRow {
     let hoverTint = HoverTint()
-    var activePane = true { didSet { if activePane != oldValue { markCells() } } }
+    let glow = GlowTint()
+    /// False in the Size Browser, whose rows never glow.
+    var allowGlow = true
+    /// False in search results, which never start a glow themselves.
+    var canStartGlow = true
+    var activePane = true {
+        didSet {
+            if activePane != oldValue {
+                markCells()
+                glow.colour(in: self, selected: isSelected, activePane: activePane)
+            }
+        }
+    }
     /// What VoiceOver says for the row, asked for when it reads it.
     var words: (() -> String)?
-    /// The row's item: finds its copy progress.
-    var path: String? { didSet { updateFill(animated: false) } }
+    /// The row's item: finds its copy progress and arrival glow.
+    var path: String? {
+        didSet {
+            updateFill(animated: false)
+            updateGlow()
+        }
+    }
     private var fill: CALayer?
     private var fillEdge: CALayer?
 
@@ -105,14 +122,55 @@ class FileRowView: NSTableRowView, PointedRow {
     /// took out of a table (3 for each notch of the wheel), so a new row each time never gives its memory back.
     static func reused(in table: NSTableView) -> FileRowView { table.reusedRow(reuseID) { FileRowView() } }
 
-    /// Nothing of the last file stays: its copy fill, its words, the pointer's tint, a drag's fade.
+    /// Nothing of the last file stays: its copy fill, its arrival glow, its words, the pointer's tint, a drag's fade.
     override func prepareForReuse() {
         super.prepareForReuse()
+        allowGlow = true
+        canStartGlow = true
         words = nil
         path = nil
         alphaValue = 1
         hoverTint.pointed = false
         updateHover(animated: false)
+        glow.hide()
+        updateRowUndo()
+    }
+
+    private var isOnScreenForGlow: Bool {
+        guard let table = superview as? NSTableView, let window = table.window else { return false }
+        let visible = window.occlusionState.contains(.visible) || ProcessInfo.processInfo.environment["FILEE_QA"] != nil
+        guard visible else { return false }
+        return frame.intersects(table.visibleRect)
+    }
+
+    /// Shows the arrival glow when this row's path has one. Fast-returns when there are no arrivals and no layer shows.
+    func updateGlow() {
+        guard allowGlow else {
+            glow.hide()
+            return
+        }
+        guard !ArrivalGlow.isEmpty || glow.hasLayer else { return }
+        guard let path else {
+            glow.hide()
+            return
+        }
+        if let started = ArrivalGlow.started(path) {
+            glow.show(path: path, start: started, in: self, inset: (Theme.Space.xs, 1),
+                      corner: .small, selected: isSelected, activePane: activePane)
+            return
+        }
+        if canStartGlow, isOnScreenForGlow, let started = ArrivalGlow.start(path) {
+            glow.show(path: path, start: started, in: self, inset: (Theme.Space.xs, 1),
+                      corner: .small, selected: isSelected, activePane: activePane)
+            return
+        }
+        glow.hide()
+    }
+
+    func updateRowUndo() {
+        guard let cell = subviews.first(where: { $0 is NameCellView }) as? NameCellView else { return }
+        let step = hoverTint.pointed && allowGlow ? path.flatMap { ArrivalGlow.undoStep(for: $0) } : nil
+        cell.showUndo(step: step, selected: isSelected && activePane)
     }
 
     /// The copy fill: an accent tint from the left as far as the copy has gone, with a 2 px edge. 150 ms to each new
@@ -165,17 +223,20 @@ class FileRowView: NSTableRowView, PointedRow {
         super.viewDidChangeEffectiveAppearance()
         colourFill()
         hoverTint.colour(in: self)
+        glow.colour(in: self, selected: isSelected, activePane: activePane)
     }
 
     override func layout() {
         super.layout()
         if fill != nil { updateFill(animated: false) }
         hoverTint.place(in: self)
+        glow.place(in: self, inset: (Theme.Space.xs, 1), corner: .small)
     }
 
     override var isSelected: Bool {
         didSet {
             updateHover(animated: false)
+            glow.colour(in: self, selected: isSelected, activePane: activePane)
             markCells()
         }
     }
@@ -240,6 +301,9 @@ final class NameCellView: NSTableCellView {
     let compare = CompareBadgeView()
     /// The Git tag of a changed file (SPEC 3.9), last. Made for the first row that needs one.
     private(set) var git: GitTagView?
+    /// Per-row Undo button for a hovered recent arrival. Made for the first row that needs one.
+    private(set) var undoButton: RowUndoButton?
+    private var undoStep: Int?
     var indent: CGFloat = 0
     /// Where the icon starts (the new-today dot sits before it), and the gap to the name: the columns' widths count them too.
     static let iconX = Theme.Space.m, iconGap = Theme.Space.xs
@@ -299,6 +363,48 @@ final class NameCellView: NSTableCellView {
         needsLayout = true
     }
 
+    func showUndo(step: Int?, selected: Bool) {
+        guard let step, let info = ArrivalGlow.undoInfo(for: step) else {
+            hideUndo()
+            return
+        }
+        if undoButton == nil {
+            let b = RowUndoButton()
+            b.onPress = { [weak self] in
+                guard let self, let step = self.undoStep else { return }
+                ArrivalGlow.performUndo(step: step, from: self)
+            }
+            addSubview(b)
+            undoButton = b
+        }
+        undoStep = step
+        if let b = undoButton {
+            let label = ArrivalGlow.undoTitle(for: info)
+            b.toolTip = label
+            b.setAccessibilityLabel(label)
+            b.applyStyle(emphasized: selected)
+            b.isHidden = false
+        }
+        needsLayout = true
+    }
+
+    func hideUndo() {
+        guard undoStep != nil || undoButton?.isHidden == false else { return }
+        undoStep = nil
+        undoButton?.isHidden = true
+        needsLayout = true
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        hideUndo()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        undoButton?.applyStyle(emphasized: backgroundStyle == .emphasized)
+    }
+
     required init?(coder: NSCoder) { fatalError() }
 
     override func layout() {
@@ -309,11 +415,18 @@ final class NameCellView: NSTableCellView {
         icon.frame = NSRect(x: Self.iconX, y: (h - iconSize) / 2, width: iconSize, height: iconSize)
         let x = icon.frame.maxX + Self.iconGap
         let fh = name.intrinsicContentSize.height
+        var rightEdge = bounds.width - 2
+        if let b = undoButton, !b.isHidden {
+            let bw = b.preferredWidth
+            let bh = min(max(16, h - 4), 18)
+            b.frame = NSRect(x: max(x, bounds.width - Theme.Space.xs - bw), y: (h - bh) / 2, width: bw, height: bh)
+            rightEdge = b.frame.minX - Theme.Space.xs
+        }
         // The badge sits right after the name (a short name) or at the column's end (a long one, truncated before it).
         let s = Self.cloudSize
         let badges = ([cloud, compare, git] as [NSView?]).compactMap { $0 }.filter { !$0.isHidden }
         let b = Self.badgeRoom(badges.count)
-        let room = max(0, bounds.width - x - 2 - b)
+        let room = max(0, rightEdge - x - b)
         let nameWidth = b > 0 ? min(room, name.wholeWidth) : room
         name.frame = NSRect(x: x, y: (h - fh) / 2, width: nameWidth, height: fh)
         var bx = name.frame.maxX + Theme.Space.xs
@@ -336,6 +449,7 @@ final class NameCellView: NSTableCellView {
             cloud.setSelected(backgroundStyle == .emphasized)
             compare.setSelected(backgroundStyle == .emphasized)
             git?.setSelected(backgroundStyle == .emphasized)
+            undoButton?.applyStyle(emphasized: backgroundStyle == .emphasized)
         }
     }
 }

@@ -103,6 +103,17 @@ extension OperationCenter {
         return (try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeURLKey]))?.volume?.path ?? "/"
     }
 
+    /// True when a started job in the queue is writing into `folder` or a folder above it.
+    func hasStartedJobWriting(into folder: String) -> Bool {
+        guard !jobs.isEmpty else { return false }
+        let target = canonicalFolder(folder)
+        return jobs.contains { job in
+            guard job.started else { return false }
+            let dest = canonicalFolder(job.transfer.destinationFolder)
+            return target == dest || target.hasPrefix(dest == "/" ? "/" : dest + "/")
+        }
+    }
+
     /// Starts or resumes what may run now, drops waiting jobs that were cancelled, and says what the rest wait for.
     func pumpQueue() {
         // Cancelled before they started: out of the queue first, all at once, then finished without pumping again
@@ -235,6 +246,14 @@ extension OperationCenter {
         }
         remember(entry)
         if !startedNever {
+            var arrived: [String] = []
+            var seen = Set<String>()
+            for path in (record?.arrivals ?? []) + t.results where !path.isEmpty && seen.insert(path).inserted {
+                arrived.append(path)
+            }
+            if !arrived.isEmpty {
+                ArrivalGlow.land(arrived, step: undo?.step, isMove: t.mode == .move && t.work == nil)
+            }
             let sourceFolders = Array(Set(t.sources.map { ($0 as NSString).deletingLastPathComponent }))
             touched([folder] + (t.mode == .move && t.work == nil ? sourceFolders : []))
             job.completion?(t.results)

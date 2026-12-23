@@ -786,6 +786,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         if item is PlaceholderRow { return PlaceholderRowView() }
         let rv = FileRowView.reused(in: outlineView)
         rv.activePane = outline.activePane
+        rv.canStartGlow = model?.isSearch != true
         if let it = (item as? ListNode)?.item {
             rv.path = it.path
             rv.words = { [weak self] in
@@ -1196,6 +1197,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         cell.showCloud(nil)
         cell.compare.show(nil, size: NameCellView.cloudSize)
         cell.showGit(nil)
+        cell.hideUndo()
         cell.layoutSubtreeIfNeeded()
         outline.window?.makeFirstResponder(cell.name)
         if let editor = cell.name.currentEditor() {

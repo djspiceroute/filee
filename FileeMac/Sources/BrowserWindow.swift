@@ -1843,6 +1843,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             appendActions(to: menu, items: [])
             return MenuImages.decorate(menu)
         }
+        if let arrival = ArrivalGlow.sharedUndoStep(for: items) {
+            let title = arrival.isMove ? "Undo This Move" : "Undo This Copy"
+            let undoItem = ClosureMenuItem(title: title) { [weak self] in
+                guard OperationCenter.shared.undoStack.isNext(arrival.step) else { return }
+                _ = self?.perform("undo")
+            }
+            menu.addItem(undoItem)
+            menu.addItem(.separator())
+        }
         if items.contains(where: { $0.ext == "zip" && !$0.isFolder }) {
             add("Open as Folder", "openArchive")
         }

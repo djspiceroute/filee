@@ -233,6 +233,12 @@ public struct UndoIncomplete: Error, LocalizedError {
     public var done: UndoRecord?
     public var left: UndoRecord?
     public var reason: String
+
+    public init(done: UndoRecord?, left: UndoRecord?, reason: String) {
+        self.done = done
+        self.left = left
+        self.reason = reason
+    }
     public var errorDescription: String? { reason }
 }
 

@@ -22,6 +22,39 @@ final class ColumnFitTests: XCTestCase {
 
     func testNoKindColumn() { XCTAssertEqual(fit(name: 900, kind: nil, available: 600), [400, nil]) }
 
+    // MARK: Larger text
+
+    /// Kind 80, the date 200, the size 120, 8 after each column; the name wants 900.
+    private func hidden(_ text: Double, available: Double, name: Double = 900, kept: Double = 0) -> Int {
+        ColumnFit.hidden(name: name, giving: [80, 200, 120], kept: kept, gap: 8, available: available, text: text)
+    }
+
+    func testNameFloorGrowsWithTheText() {
+        XCTAssertEqual(ColumnFit.minName(text: 9), 160)
+        XCTAssertEqual(ColumnFit.minName(text: 14), 160)
+        XCTAssertEqual(ColumnFit.minName(text: 28), 320)
+    }
+
+    func testNothingHidesUpToTheStandardSize() {
+        XCTAssertEqual(hidden(14, available: 100), 0)
+        XCTAssertEqual(hidden(9, available: 100), 0)
+    }
+
+    func testKindThenTheDateThenTheSizeHide() {
+        // All: 424 and the name's 320 + 8.
+        XCTAssertEqual(hidden(28, available: 752), 0)
+        XCTAssertEqual(hidden(28, available: 751), 1)
+        XCTAssertEqual(hidden(28, available: 664), 1)
+        XCTAssertEqual(hidden(28, available: 663), 2)
+        XCTAssertEqual(hidden(28, available: 456), 2)
+        XCTAssertEqual(hidden(28, available: 455), 3)
+        XCTAssertEqual(hidden(28, available: 100), 3)
+    }
+
+    func testShortNamesNeedNoMoreThanTheirWidth() { XCTAssertEqual(hidden(28, available: 632, name: 200), 0) }
+
+    func testWhatNeverHidesCounts() { XCTAssertEqual(hidden(28, available: 752, kept: 10), 1) }
+
     // MARK: Short kinds
 
     private func kind(_ name: String, _ kind: FileItem.Kind = .file, package: Bool = false) -> String {

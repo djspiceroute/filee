@@ -8,6 +8,8 @@ enum CommandCatalog {
         let title: String
         let key: String?
         let args: String?
+        /// The title on screen: Open Terminal Here names the terminal chosen in Settings.
+        var shownTitle: String { id == "terminalHere" ? "Open \(Theme.settings.terminalApp) Here" : title }
     }
 
     static let all: [Entry] = [
@@ -178,7 +180,7 @@ enum CommandCatalog {
         .init(id: "copyName", title: "Copy Name", key: nil, args: nil),
         .init(id: "copyMarkdownLink", title: "Copy as Markdown Link", key: nil, args: nil),
         .init(id: "revealInFinder", title: "Reveal in Finder", key: "alt+cmd+r", args: nil),
-        .init(id: "terminalHere", title: "Open Ghostty Here", key: "ctrl+cmd+t", args: nil),
+        .init(id: "terminalHere", title: "Open Terminal Here", key: "ctrl+cmd+t", args: nil),
         .init(id: "makeSymlink", title: "Make Symbolic Link", key: nil, args: nil),
         .init(id: "selectAll", title: "Select All", key: "cmd+a", args: nil),
         // Roadmap item 4. The mockup's ⌘+ is Zoom In, so ⌃⌘A (free; next to Select All's ⌘A).
@@ -200,7 +202,8 @@ enum CommandCatalog {
         .init(id: "editSettingsFile", title: "Edit settings.json…", key: nil, args: nil),
         .init(id: "keyboardShortcuts", title: "Keyboard Shortcuts…", key: "cmd+/", args: nil),
         .init(id: "openKeybindings", title: "Edit Keyboard Shortcuts File (keybindings.json)", key: nil, args: nil),
-        .init(id: "openActions", title: "Open Custom Actions (actions.json)", key: nil, args: nil),
+        .init(id: "customActions", title: "Custom Actions…", key: nil, args: nil),
+        .init(id: "openActions", title: "Edit Custom Actions File (actions.json)", key: nil, args: nil),
         .init(id: "showMemory", title: "Show Memory Use", key: nil, args: nil),
         .init(id: "newWindow", title: "New Window", key: "cmd+n", args: nil),
     ]
@@ -216,8 +219,13 @@ enum CommandCatalog {
     /// Commands that act on text being edited stay with the text: Filee doesn't catch them then.
     static let textCommands: Set<String> = ["selectAll", "undo", "redo", "selectLast"]
 
+    /// Keys that never run a command while the path or a name is typed: ⌘↑ and ⌘⌫ move and delete in the text; what changes files (⇧⌘⌫ empties the Trash) never runs from there.
+    static func staysWithText(_ id: String) -> Bool {
+        ["selectLast", "up"].contains(id) || ["Files", "Selection"].contains(group(of: id))
+    }
+
     static func title(_ id: String, args: String?) -> String {
-        all.first { $0.id == id && $0.args == args }?.title ?? all.first { $0.id == id }?.title ?? id
+        all.first { $0.id == id && $0.args == args }?.shownTitle ?? all.first { $0.id == id }?.shownTitle ?? id
     }
 
     static let groupOrder = [
@@ -261,7 +269,7 @@ enum CommandCatalog {
         case "toggleTransfers", "transferHistory", "pauseAllTransfers", "resumeAllTransfers":
             return "Transfers"
         case "cancelCut", "cancelOperation", "openSettings", "editSettingsFile",
-             "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow":
+             "keyboardShortcuts", "openKeybindings", "customActions", "openActions", "showMemory", "newWindow":
             return "App"
         default:
             return "Other"
@@ -435,9 +443,8 @@ final class Keymap {
         for b in exact.reversed() {
             if editingText {
                 let first = b.chords[0]
-                if !(first.cmd || first.ctrl) || CommandCatalog.textCommands.contains(b.command) { continue }
-                // ⌘L, ⇧⌘P and the like still work while the path field is open; edits (⌘⌫) stay with the text.
-                if b.command == "trash" || b.command == "deleteNow" || b.command == "copyPath" || b.command == "selectAll" { continue }
+                if !(first.cmd || first.ctrl) || CommandCatalog.staysWithText(b.command) { continue }
+                // ⌘L, ⇧⌘P and the like still work while the path field is open.
             }
             pending = []
             if wc.perform(b.command, args: b.args) { return true }

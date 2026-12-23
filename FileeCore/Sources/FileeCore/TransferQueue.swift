@@ -227,3 +227,22 @@ public struct TransferHistory: Codable, Equatable, Sendable {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }
+
+/// How long a transfer has really worked: the wait for its turn and its pauses don't count, so its speed and the time
+/// left are those of the copy itself.
+public struct WorkClock: Sendable, Equatable {
+    private var worked: TimeInterval = 0
+    private var since: TimeInterval?
+
+    public init() {}
+
+    /// It works from `now` on. No change when it already does.
+    public mutating func start(_ now: TimeInterval) { if since == nil { since = now } }
+
+    public mutating func stop(_ now: TimeInterval) {
+        worked = elapsed(now)
+        since = nil
+    }
+
+    public func elapsed(_ now: TimeInterval) -> TimeInterval { worked + (since.map { max(0, now - $0) } ?? 0) }
+}

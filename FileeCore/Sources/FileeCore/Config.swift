@@ -545,8 +545,15 @@ public final class ConfigStore: @unchecked Sendable {
         }
     }
 
+    /// With an error, the settings are the defaults: the caller keeps the ones it has, and never writes these over the file.
     public func loadSettings() -> (Settings, String?) {
-        guard let data = try? Data(contentsOf: settingsURL) else { return (Settings(), nil) }
+        let data: Data
+        do {
+            data = try Data(contentsOf: settingsURL)
+        } catch {
+            guard FileManager.default.fileExists(atPath: settingsURL.path) else { return (Settings(), nil) }
+            return (Settings(), "settings.json: \(error.localizedDescription)")
+        }
         do {
             return (try JSONC.decode(Settings.self, from: data), nil)
         } catch {
@@ -554,10 +561,25 @@ public final class ConfigStore: @unchecked Sendable {
         }
     }
 
+    /// Writes the settings, keeping the comment lines at the top of the file. A file with a mistake in it is never
+    /// written over: it holds settings Filee couldn't read. Returns why nothing was written, nil when it was.
+    public func saveSettings(_ settings: Settings) -> String? {
+        if let problem = loadSettings().1 { return problem }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data: Data
+        do { data = try enc.encode(settings) } catch { return "settings.json: \(error.localizedDescription)" }
+        let text = (try? String(contentsOf: settingsURL, encoding: .utf8)) ?? ""
+        let comments = text.split(separator: "\n", omittingEmptySubsequences: false).prefix { $0.hasPrefix("//") }.joined(separator: "\n")
+        write((comments.isEmpty ? "" : comments + "\n\n") + String(decoding: data, as: UTF8.self) + "\n", to: settingsURL)
+        return nil
+    }
+
     public func loadActions() -> ([CustomAction], String?) {
         guard let data = try? Data(contentsOf: actionsURL) else { return (DefaultActions.all, nil) }
         do {
-            return (try JSONC.decode([CustomAction].self, from: data), nil)
+            let entries = try ActionsEditor.load(String(decoding: data, as: UTF8.self))
+            return (entries.map(\.action), nil)
         } catch {
             return ([], "actions.json: \(error.localizedDescription)")
         }

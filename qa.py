@@ -581,6 +581,117 @@ def panels_suite(fx: dict) -> list:
     ]
 
 
+def textsize_suite(fx: dict) -> list:
+    """Settings' 2 text size sliders: live, fast, the size really drawn, the reader's place, and names first at large sizes."""
+    A, B, big = fx["A"], fx["B"], fx["big"]
+    def look(page): return [{"op": "settingsShow", "pane": page}, {"op": "wait", "ms": 300}]
+    def drag(to, label, id="fontSize", **k): return {"op": "textDrag", "id": id, "to": to, "label": label, **k}
+    def shots(name): return [{"op": "wait", "ms": 200}, {"op": "shots", "name": name}]
+    def both(p, q): return [{"op": "navigate", "pane": 0, "path": p}, {"op": "navigate", "pane": 1, "path": q}, {"op": "wait", "ms": 600}]
+    side = "sidebarFontSize"
+    def named(at, cut): return {"op": "thumbNames", "label": f"names at {at}: whole, or with … and the extension", "cut": cut}
+    return [
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
+        *both(A, B),
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        *look("look"),
+        {"op": "textSize", "list": 14, "label": "14", "checkLabel": True, "knob": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
+        # Live, at every whole size, both ends.
+        drag(28, "14 to 28, live"),
+        {"op": "textSize", "list": 28, "file": 28, "label": "28", "checkLabel": True, "shown": ["name", "size"], "nameAtLeast": 320, "icon": 36, "heading": 22},
+        {"op": "expect", "label": "28: sizes whole", "sizesWhole": True},
+        *shots("textsize-list-28"),
+        drag(9, "28 to 9, live"),
+        {"op": "textSize", "list": 9, "file": 9, "label": "9", "checkLabel": True, "shown": ["name", "size", "modified", "kind"], "heading": 11},
+        *shots("textsize-list-09"),
+        drag(14, "back to 14"),
+        {"op": "textSize", "list": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
+        *shots("textsize-list-14"),
+        # A zoom: Settings shows the size drawn, and the slider ends the zoom.
+        {"op": "key", "keys": "cmd+="},
+        {"op": "textSize", "list": 15, "zoom": 1, "label": "15", "checkLabel": True, "knob": 15, "file": 14},
+        {"op": "key", "keys": "cmd+-"}, {"op": "key", "keys": "cmd+-"},
+        {"op": "textSize", "list": 13, "zoom": -1, "label": "13", "checkLabel": True, "knob": 13},
+        drag(17, "13 to 17 while zoomed out"),
+        {"op": "textSize", "list": 17, "zoom": 0, "label": "17", "checkLabel": True, "file": 17},
+        *[{"op": "key", "keys": "cmd+="} for _ in range(8)],
+        {"op": "textSize", "list": 36, "zoom": 8, "label": "36", "checkLabel": True, "knob": 28},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "textSize", "list": 17, "zoom": 0, "label": "17", "checkLabel": True, "knob": 17},
+        drag(14, "back to 14"),
+        # 10,000 files in both panes: fast, and the reader keeps their place.
+        *both(big, big),
+        {"op": "select", "pane": 0, "names": ["file-05000.txt"]},
+        {"op": "textPlace", "pane": 1, "row": 3000},
+        {"op": "wait", "ms": 500},
+        drag(20, "10,000 files: 14 to 20", maxMs=100),
+        drag(10, "10,000 files: 20 to 10", maxMs=100),
+        drag(28, "10,000 files: as fast as a mouse", fast=True),
+        drag(14, "10,000 files: and back, fast", fast=True),
+        {"op": "textPlace", "label": "zoom keeps the place", "keys": ["cmd+=", "cmd+=", "cmd+-", "cmd+-", "cmd+-", "cmd+0"]},
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "groups"},
+        {"op": "wait", "ms": 400},
+        drag(18, "10,000 files in groups"),
+        drag(14, "10,000 files in groups, back"),
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True, "label": "no groups"},
+        # The sidebar.
+        *look("sidebar"),
+        drag(24, "sidebar: 14 to 24", id=side, maxMs=100),
+        {"op": "textSize", "list": 14, "sidebar": 24, "whole": ["Macintosh HD", "WORKSPACES", "FAVOURITES", "LOCATIONS"]},
+        *shots("textsize-sidebar-24"),
+        drag(10, "sidebar: 24 to 10", id=side, maxMs=100),
+        *shots("textsize-sidebar-10"),
+        drag(14, "sidebar: back to 14", id=side),
+        {"op": "textSize", "sidebar": 14, "whole": ["Macintosh HD", "412 GB"]},
+        # Columns and Thumbnails.
+        *both(A, B),
+        *look("look"),
+        *[s for view in ("Columns", "Thumbnails") for s in (
+            *(both(fx.get("names", A), A) if view == "Thumbnails" else []),
+            {"op": "command", "id": "view" + view}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "view" + view}, {"op": "wait", "ms": 500},
+            *([named(14, 2)] if view == "Thumbnails" else []),
+            drag(28, f"{view}: 14 to 28"), *([named(28, 8)] if view == "Thumbnails" else []), *shots(f"textsize-{view}-28"),
+            drag(9, f"{view}: 28 to 9"), *([named(9, 1)] if view == "Thumbnails" else []), *shots(f"textsize-{view}-09"), drag(14, f"{view}: back to 14"))],
+        # The smallest thumbnails, and the largest text on them.
+        *[{"op": "key", "keys": "cmd+-"} for _ in range(4)], {"op": "wait", "ms": 300}, named("14, small thumbnails", 4),
+        *shots("textsize-names-small"), {"op": "key", "keys": "cmd+0"},
+        {"op": "command", "id": "viewList"}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "viewList"},
+        # A name being typed while the size changes: the text stays, its field follows the name, ↩ renames.
+        *[s for view, old, new in (("List", "alpha.txt", "one.txt"), ("Columns", "one.txt", "two.txt"), ("Thumbnails", "two.txt", "alpha.txt")) for s in (
+            {"op": "navigate", "pane": 0, "path": A}, {"op": "command", "id": "view" + view}, {"op": "wait", "ms": 400},
+            {"op": "select", "pane": 0, "names": [old]},
+            {"op": "inlineRename", "name": new, "hold": True, "reload": False, "label": f"{view}: a name typed"},
+            {"op": "key", "keys": "cmd+="}, {"op": "key", "keys": "cmd+="}, {"op": "wait", "ms": 200},
+            {"op": "renameField", "text": new, "label": f"{view}: ⌘+ keeps the typed name in place"},
+            {"op": "settingsSet", "key": "fontSize", "value": 22}, {"op": "wait", "ms": 200},
+            {"op": "renameField", "text": new, "label": f"{view}: the slider too"},
+            {"op": "settingsSet", "key": "fontSize", "value": 14}, {"op": "wait", "ms": 200},
+            {"op": "inlineRename", "start": False, "name": new, "label": f"{view}: ↩"},
+            {"op": "expect", "label": f"{view}: renamed", "exists": A + "/" + new, "missing": A + "/" + old})],
+        {"op": "command", "id": "viewList"},
+        # A mistake in settings.json: the sliders change nothing, the zoom neither, and the file stays as it is.
+        {"op": "key", "keys": "cmd+="},
+        {"op": "settingsFile", "do": "break"},
+        {"op": "settingsSet", "key": "fontSize", "value": 22}, {"op": "settingsSet", "key": side, "value": 20},
+        {"op": "textSize", "list": 15, "zoom": 1, "file": 14, "sidebar": 14, "knob": 15, "label": "15", "checkLabel": True},
+        {"op": "settingsFile", "do": "same", "label": "a settings.json with a mistake is never written over"},
+        {"op": "settingsFile", "do": "fix"},
+        {"op": "settingsSet", "key": "fontSize", "value": 14},
+        {"op": "textSize", "list": 14, "zoom": 0, "file": 14, "sidebar": 14},
+        # Columns: the open folder stays marked while the size changes.
+        {"op": "command", "id": "viewColumns"}, {"op": "wait", "ms": 300}, {"op": "select", "pane": 0, "names": ["sub"]}, {"op": "key", "keys": "right"},
+        {"op": "expect", "label": "→ into the folder", "columnsSelected": [["sub"], ["deeper"], []]},
+        {"op": "key", "keys": "cmd+="}, drag(24, "columns with a folder open"), {"op": "touch", "path": A + "/new.txt"}, {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "the open folder stays marked, after a new file too", "columnsSelected": [["sub"], ["deeper"], []]},
+        drag(14, "columns: back to 14"), {"op": "command", "id": "viewList"},
+        # The interface font you picked stays when the sidebar's size changes.
+        {"op": "settings", "set": {"uiFontName": "Menlo-Regular"}}, {"op": "wait", "ms": 600},
+        *look("sidebar"), drag(20, "sidebar in another font", id=side), {"op": "textSize", "sidebar": 20, "sidebarFont": "Menlo-Regular"},
+        {"op": "settings", "set": {"uiFontName": "Lato"}}, {"op": "wait", "ms": 600},
+        drag(14, "sidebar: back to 14 again", id=side),
+    ]
+
+
 def glass_suite(fx: dict) -> list:
     """The glass sidebar (item 73): only the sidebar, solid under Reduce transparency, its memory. The windowShot pictures are
     macOS's own, over a white, a black, a striped and a picture-like window: they need an unlocked screen, so this suite runs on a Mac."""
@@ -605,7 +716,7 @@ def glass_suite(fx: dict) -> list:
             {"op": "windowShot", "name": f"glass-{theme}-white-behind"},
             {"op": "glass", "behind": "white", "appActive": True, "isGlass": True, "label": f"Filee in front: glass again, {theme}"})],
         # Settings > Look: the switch, and the slider's 5 notches, live in both themes.
-        *[s for n, dark, light in ((1, .66, .70), (2, .70, .78), (4, .85, .90), (5, .92, .95), (3, .75, .85)) for s in (
+        *[s for n, dark, light in ((1, .50, .55), (2, .62, .70), (4, .87, .92), (5, .97, .98), (3, .75, .85)) for s in (
             {"op": "settingsSet", "key": "glassStrength", "value": n},
             {"op": "theme", "theme": "dark", "quiet": True},
             {"op": "glass", "behind": "white", "isGlass": True, "veil": dark, "label": f"Glass strength {n}, dark"},
@@ -613,6 +724,23 @@ def glass_suite(fx: dict) -> list:
             {"op": "theme", "theme": "light", "quiet": True},
             {"op": "glass", "behind": "black", "isGlass": True, "veil": light, "label": f"Glass strength {n}, light"},
             *([{"op": "windowShot", "name": f"glass-light-black-notch{n}"}] if n == 1 else []))],
+        # The slider under a hand, 1 theme each: every step reaches the screen at once, is a colour of its own, and stays once
+        # Settings is closed. No theme change in between: that draws everything again and hid a sidebar left behind.
+        *[s for theme, behind in (("light", "black"), ("dark", "white")) for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "glass", "behind": behind, "isGlass": True, "label": f"the slider, {theme} over {behind}"},
+            {"op": "settingsShow", "pane": "look"},
+            {"op": "windowShot", "name": f"slider-{theme}-3", "sidebar": {}},
+            *[u for n, last in ((2, 3), (1, 2), (3, 1), (4, 3), (5, 4)) for u in (
+                {"op": "glassSlider", "to": n, "label": f"{last} to {n}, {theme}"},
+                {"op": "windowShot", "name": f"slider-{theme}-{n}", "sidebar": {"apart": f"slider-{theme}-{last}", "by": 3}, "label": f"strength {n} looks different, {theme}"})],
+            {"op": "glassSlider", "to": 1, "close": True, "label": f"5 to 1, then Settings closes, {theme}"},
+            {"op": "windowShot", "name": f"slider-{theme}-closed", "sidebar": {"same": f"slider-{theme}-1"}, "label": f"and it stays, {theme}"},
+            {"op": "pointer", "sidebar": "Macintosh HD"},
+            {"op": "windowShot", "name": f"slider-{theme}-hover"},
+            {"op": "pointer"},
+            {"op": "settingsShow", "pane": "look"},
+            {"op": "glassSlider", "to": 3, "label": f"back to Standard, {theme}"})],
         {"op": "settingsControls", "want": {"glassSidebar": True, "glassStrength": 3}, "hidden": {"glassStrength": False}, "glassNote": "",
          "spoken": {"glassStrength": ["Glass strength", "Standard"]}, "label": "the slider shows, with a name and a value for VoiceOver"},
         # Settings closed (QA drops its window at once) and opened again: new controls, the same answers.
@@ -732,6 +860,9 @@ def a11y_suite(fx: dict) -> list:
         {"op": "selectPattern", "text": "*.png"},
         *both("14-pattern", "Select by Pattern", target="sheet"),
         {"op": "selectPattern", "cancel": True},
+        {"op": "actionOpen"},
+        *both("17-action-sheet", "the custom action sheet", target="sheet"),
+        {"op": "actionCancel"},
         {"op": "clash", "source": A + "/alpha.txt", "target": A + "/beta.md", "remaining": 2, "label": "a clash sheet"},
         *both("15-clash", "the name-clash sheet", target="sheet"),
         {"op": "clash", "press": "Skip"},
@@ -936,6 +1067,9 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "expect", "label": "Copy Branch Name", "clipboard": "feature/path-bar"},
         {"op": "touch", "path": repo + "/later.txt"},
         {"op": "gitExpect", "label": "a file made later gets its tag by itself", "gitMarks": {"later.txt": "U"}},
+        {"op": "select", "names": ["index.html"]},
+        {"op": "inlineRename", "cancel": True, "reload": False, "label": "Rename, then Esc"},
+        {"op": "gitExpect", "ms": 500, "label": "Esc in a rename: the file's tag is back", "gitMarks": {"index.html": "M"}},
         {"op": "command", "id": "viewColumns"},
         {"op": "gitExpect", "label": "tags in the columns, the names whole", "gitMarks": marks, "taggedNamesWhole": True},
         {"op": "shots", "name": "pathbar-03-columns"},
@@ -1087,6 +1221,40 @@ def undo_suite(fx: dict) -> list:
         {"op": "screenshot", "name": "undo-on-its-row-dark"},
         {"op": "wait", "ms": 5500},
         {"op": "expect", "label": "the row goes after 5 s", "transferRows": 0},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        # An Undo that can't finish stays the next one: ⌘Z again never reaches the older step.
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "bar", "id": "trash"},
+        {"op": "waitIdle"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "key", "keys": "f6"},
+        {"op": "waitIdle"},
+        {"op": "touch", "path": A + "/alpha.txt", "text": "in the way"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a name is taken again: the other file goes back, and it says so", "statusContains": "1 of 2",
+         "exists": [A + "/beta.md", B + "/alpha.txt"], "missing": B + "/beta.md"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "⌘Z again tries the same step, not the older Trash", "statusContains": "Undo failed", "missing": A + "/IMG01.png"},
+        {"op": "workspace", "action": "removeFolder", "path": A + "/alpha.txt"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the name is free: the file goes back", "exists": A + "/alpha.txt", "missing": [B + "/alpha.txt", A + "/IMG01.png"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "then the older step", "exists": A + "/IMG01.png"},
+        # New Folder with Selection is 1 step.
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "sub"]},
+        {"op": "command", "id": "newFolderWithSelection"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a file and a folder go into a new one", "exists": A + "/New Folder With Items/sub/inner.txt"},
+        {"op": "key", "keys": "escape"},
+        {"op": "command", "id": "undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Undo takes both back, then the folder goes", "exists": [A + "/alpha.txt", A + "/sub/inner.txt"],
+         "missing": A + "/New Folder With Items"},
     ]
 
 
@@ -1511,6 +1679,8 @@ def colours_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "shots", "name": "colours-01-mac-and-backup"},
 
+        # A click on a well opens its grid of colours; picking 1 there doesn't open the round colour panel as well.
+        {"op": "pickLocationColour", "key": "Backup", "hex": "#16a085", "label": "Settings > Look: Backup's well clicked, teal picked, no colour panel"},
         # A colour well in Settings: Backup goes orange, in the pane and in the sidebar.
         {"op": "locationColour", "key": "Backup", "hex": "#e08a1e", "label": "Settings > Look: Backup's well to orange"},
         {"op": "expect", "label": "Backup's pane follows the new colour", "pane": 1, "tint": "#e08a1e", "tintSource": "Backup",
@@ -1566,7 +1736,10 @@ def colours_suite(fx: dict) -> list:
          "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "Disk Colour"] + disk_menu
          + ["", "Drive Bar Settings…"], "label": "a drive's right-click has Disk Colour, purple checked"},
         {"op": "menuShot", "name": "colours-07-drive-menu", "menu": "drive", "drive": "Backup"},
+        {"op": "settingsShow", "pane": "look/locationColours"},
+        {"op": "expect", "label": "Settings is open on Backup's purple", "wellColours": {"Backup": "#8e44ad"}},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "pick": "Disk Colour > Teal"},
+        {"op": "expect", "label": "the open Settings follows the menu: Backup's well is teal", "wellColours": {"Backup": "#16a085"}},
         {"op": "expect", "label": "Teal: the panes take their disk's colour at once", "pane": 1, "tint": "#16a085", "thread": True,
          "diskInk": "#16a085", "sidebarVolumeColour": {"Backup": "#16a085"}},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "checked": ["Teal", "Colour Panes by Disk"]},
@@ -2827,6 +3000,17 @@ def compare_suite(fx: dict) -> list:
         {"op": "expect", "label": "off, and every item back", "compareOn": False, "compareVisible": {"0": list(left)}},
         {"op": "expect", "label": "memory under 125 MB after comparing", "memoryBelowMB": 125},
     ]
+
+
+def build_name_fixtures(base: Path) -> str:
+    """Long names for the thumbnails (textsize): spaces, dashes, none of either, other scripts, a folder."""
+    d = base / "names"
+    (d / "A folder. With a dot in its long name and more").mkdir(parents=True, exist_ok=True)
+    for n in ("260320-roadmap.pptx", "IMG_20261223_screenshot_final_version.png", "Screenshot 2026-12-23 at 14.01.33.png", "short.txt",
+              "a" * 60 + ".gz", "日本語のとても長いファイル名です本当に長い名前.pdf", "تقرير المشروع النهائي الطويل جدا.pdf",
+              "family" + "👨‍👩‍👧‍👦" * 6 + " pictures.heic"):
+        (d / n).write_text("", encoding="utf-8")
+    return str(d)
 
 
 def build_sort_fixtures(base: Path) -> str:
@@ -4105,6 +4289,7 @@ def suites(fx: dict) -> dict:
         "design": design_suite(fx),
         "panels": panels_suite(fx),
         "glass": glass_suite(fx),
+        "textsize": textsize_suite(fx),
         "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
@@ -4112,10 +4297,188 @@ def suites(fx: dict) -> dict:
         "preview": preview_suite(fx),
         "menuicons": menuicons_suite(fx),
         "shortcuts": shortcuts_suite(fx),
+        "customactions": customactions_suite(fx),
+        "customactions-readonly": customactions_readonly_suite(fx),
         "details": details_suite(fx),
         "newfiles": newfiles_suite(fx),
         "hide": hide_suite(fx),
+        "leftovers": leftovers_suite(fx),
     }
+
+
+def customactions_suite(fx: dict) -> list:
+    """Custom actions editor (item 41, issue #95): Settings > Files and menus list, ActionSheet live checks and fixes,
+    key recording, comments/unknown members kept, disk conflicts, invalid files, ⌘⌫ safety, and Light/Dark shots."""
+    A = fx["A"]
+    if not A:
+        return []
+    comment = "// keep this actions comment"
+    seeded = (
+        f"{comment}\n[\n"
+        '  {\n'
+        '    "name": "Mark done",\n'
+        '    "command": ["/usr/bin/touch", "{path}.done"],\n'
+        '    "extensions": ["txt", "md"],\n'
+        '    "key": "ctrl+cmd+m",\n'
+        '    "extraMeta": "keep me"\n'
+        '  },\n'
+        '  {\n'
+        '    "name": "Back up",\n'
+        '    "command": ["/bin/cp", "{path}", "{path}.bak"],\n'
+        '    "extensions": ["png", "jpg"]\n'
+        '  }\n'
+        ']\n'
+    )
+    bad_json = '[\n  {\n    "name": "Broken"\n  }\n]\n'
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "actionRead", "write": seeded},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "names": ["Mark done", "Back up"], "label": "list light shot", "screenshot": "customactions-list-light"},
+        {"op": "theme", "theme": "dark", "quiet": True},
+        {"op": "actionRead", "label": "list dark shot", "screenshot": "customactions-list-dark"},
+        {"op": "theme", "theme": "light", "quiet": True},
+        # 1. Create a new action using controls only, save, run from right-click menu and by its key.
+        {"op": "actionOpen", "label": "open new action sheet"},
+        {"op": "actionSet", "field": "name", "value": "Stamp"},
+        {"op": "actionSet", "field": "command", "value": "/usr/bin/touch "},
+        {"op": "actionSet", "field": "insert", "value": "{path}"},
+        {"op": "actionSet", "field": "command", "value": "/usr/bin/touch {path}.stamp"},
+        {"op": "actionSet", "field": "appliesTo", "value": "types"},
+        {"op": "actionSet", "field": "types", "value": "txt, .MD"},
+        {"op": "actionKey", "start": True, "keys": "ctrl+cmd+y", "key": "ctrl+cmd+y", "recording": False},
+        {"op": "actionRead", "label": "sheet light shot", "saveEnabled": True, "previewContains": "/usr/bin/touch",
+         "screenshot": "customactions-sheet-light", "target": "sheet"},
+        {"op": "theme", "theme": "dark", "quiet": True},
+        {"op": "actionRead", "label": "sheet dark shot", "screenshot": "customactions-sheet-dark", "target": "sheet"},
+        {"op": "actionRead", "label": "sheet minimum size dark", "size": [520, 420],
+         "screenshot": "customactions-sheet-min-dark", "target": "sheet"},
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "actionRead", "label": "sheet minimum size light", "size": [520, 420],
+         "screenshot": "customactions-sheet-min-light", "target": "sheet"},
+        {"op": "actionSave", "label": "save new action"},
+        {"op": "actionRead", "names": ["Mark done", "Back up", "Stamp"], "label": "a new action is in the list, comments and unknown fields kept", "statusContains": "Added “Stamp”",
+         "textContains": [comment, '"extraMeta": "keep me"', '"ctrl+cmd+y"']},
+        # Types decide where it shows; Custom Actions… appears when at least 1 fits.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "contextPick", "pane": 0, "has": ["Stamp", "Custom Actions…"], "pick": "Stamp",
+         "label": "run Stamp from right-click menu"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "Stamp ran from menu", "exists": A + "/alpha.txt.stamp"},
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "expect", "label": "Stamp hidden for png", "menuContains": ["Back up", "Custom Actions…"],
+         "menuExcludes": ["Stamp"]},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "key", "keys": "ctrl+cmd+y"},
+        {"op": "wait", "ms": 800},
+        {"op": "expect", "label": "Stamp ran from its key", "exists": A + "/beta.md.stamp"},
+        # 2. Rename and change command keep hand-written comment and unknown member.
+        {"op": "actionOpen", "name": "Mark done"},
+        {"op": "actionSet", "field": "name", "value": "Mark finished"},
+        {"op": "actionSet", "field": "command", "value": "/usr/bin/touch {path}.fin"},
+        {"op": "actionSave"},
+        {"op": "actionRead", "textContains": [comment, '"extraMeta": "keep me"', '"Mark finished"', '{path}.fin'],
+         "label": "an edit changes only its own fields", "textLacks": ['"Mark done"']},
+        # 3. Live checks and fixes: double name, open quote, missing program, bare program fix, pipe fix, reserved key, command clash.
+        {"op": "actionOpen"},
+        {"op": "actionSet", "field": "name", "value": "Back up"},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "Another action has this name", "label": "a name already taken blocks Save"},
+        {"op": "actionSet", "field": "name", "value": "Check test"},
+        {"op": "actionSet", "field": "command", "value": '/bin/echo "oops'},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "quote", "label": "an open quote blocks Save"},
+        {"op": "actionSet", "field": "command", "value": "/no/such/program {path}"},
+        {"op": "actionRead", "saveEnabled": True, "findingWarning": "not found", "label": "a missing program is a warning"},
+        {"op": "actionSet", "field": "command", "value": "echo {path}"},
+        {"op": "actionRead", "saveEnabled": False, "findingFix": "Use /bin/echo", "label": "a bare program offers its full path"},
+        {"op": "actionFix", "title": "Use /bin/echo", "label": "fix bare program"},
+        {"op": "actionRead", "saveEnabled": True},
+        {"op": "actionSet", "field": "command", "value": "/bin/echo {path} | /usr/bin/wc"},
+        {"op": "actionRead", "findingWarning": "only works through the shell", "findingFix": "Turn Shell on", "label": "a pipe offers the shell"},
+        {"op": "actionFix", "title": "Turn Shell on", "label": "fix shell warning"},
+        {"op": "actionSet", "field": "shell", "value": True},
+        {"op": "actionKey", "start": True, "keys": "cmd+d"},
+        {"op": "actionRead", "saveEnabled": False, "findingError": "Edit > Copy", "label": "⌘D is refused"},
+        {"op": "actionKey", "start": True, "keys": "cmd+r"},
+        {"op": "actionRead", "saveEnabled": True, "findingWarning": "runs instead", "label": "a command's key is a warning"},
+        # ⌘⌫ inside the sheet leaves the selected file behind alone.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},
+        {"op": "expect", "label": "⌘⌫ in sheet keeps alpha.txt", "exists": A + "/alpha.txt"},
+        # Edit Action… in Keyboard Shortcuts, and the command: both lead here.
+        {"op": "actionCancel"},
+        {"op": "actionOpen", "name": "Mark finished", "via": "shortcuts", "label": "Edit Action… from Keyboard Shortcuts"},
+        {"op": "actionRead", "open": True, "saveEnabled": True},
+        {"op": "actionCancel"},
+        {"op": "command", "id": "customActions"},
+        {"op": "actionRead", "open": False, "addEnabled": True},
+        {"op": "actionOpen"},
+        # 4. File changed on disk while the sheet is open.
+        {"op": "actionCancel"},
+        {"op": "actionOpen", "name": "Back up"},
+        {"op": "actionSet", "field": "name", "value": "Back up 2"},
+        # Closing Settings drops its window: an action half made keeps it open.
+        {"op": "actionKey", "close": True, "settingsOpen": True, "label": "Settings can't close over an unfinished action"},
+        {"op": "actionKey", "keys": "cmd+w", "settingsOpen": True, "label": "nor by ⌘W"},
+        {"op": "actionRead", "open": True, "saveEnabled": True, "previewContains": "/bin/cp", "label": "the unfinished action is still there"},
+        {"op": "actionRead", "write": seeded.replace('"Back up"', '"Back up disk"')},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "changed in actions.json", "label": "a change on disk meanwhile is not written over"},
+        {"op": "actionCancel"},
+        # A new action whose name came into the file meanwhile: 2 with 1 name would run the wrong one.
+        {"op": "actionRead", "write": seeded},
+        {"op": "actionOpen"},
+        {"op": "actionSet", "field": "name", "value": "Late"},
+        {"op": "actionSet", "field": "command", "value": "/bin/echo {path}"},
+        {"op": "actionRead", "write": seeded.replace('"Back up"', '"Late"')},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "has this name now", "label": "a name added on disk meanwhile is refused"},
+        # Cancel right after Save: nothing is saved behind it.
+        {"op": "actionSet", "field": "name", "value": "Too late"},
+        {"op": "actionCancel", "saveFirst": True},
+        {"op": "actionRead", "names": ["Mark done", "Late"], "textLacks": ["Too late"], "label": "Cancel right after Save saves nothing"},
+        # ⌘⌫ in Settings (no sheet) also leaves the selected file behind alone.
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "actionKey", "keys": "cmd+backspace", "menuBlocked": [["File", "Move to Trash"]]},
+        {"op": "expect", "label": "⌘⌫ in Settings keeps alpha.txt", "exists": A + "/alpha.txt"},
+        # 5. Remove and Undo.
+        {"op": "actionRead", "write": seeded},
+        {"op": "actionRemove", "name": "Back up", "statusContains": "Removed “Back up”", "canUndo": True},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True},
+        # Closed and opened again soon: the same window (the app keeps it 60 s). Later: a new one. Undo is there in both.
+        {"op": "settingsReopen", "keepFor": 30, "after": 0.3, "dropped": False, "label": "Settings opened again soon is the same window"},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True, "label": "Undo is still there in the same window"},
+        {"op": "actionKey", "close": True, "settingsOpen": False},
+        {"op": "wait", "ms": 300},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True, "label": "Undo is still there after Settings closed and opened"},
+        {"op": "actionUndo", "label": "Undo restores Back up"},
+        {"op": "actionRead", "names": ["Mark done", "Back up"], "canUndo": False},
+        # 6. File with a mistake stays byte for byte the same; + and Edit… disabled.
+        {"op": "actionRead", "write": bad_json, "count": 0, "addEnabled": False, "editEnabled": False,
+         "statusContains": "has no command", "textEquals": bad_json, "label": "a file with a mistake shows it and stays as it is"},
+        # ⌘W closes Settings, not a tab of the window behind it.
+        {"op": "actionKey", "keys": "cmd+w", "handled": True, "settingsOpen": False, "label": "⌘W closes Settings"},
+        {"op": "actionRead", "write": seeded},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "count": 2, "label": "opened again, the list is as the file is now"},
+    ]
+
+
+def customactions_readonly_suite(fx: dict) -> list:
+    """Custom actions editor under FILEE_READONLY=1: refuses Save and Remove without changing actions.json."""
+    A = fx["A"]
+    if not A:
+        return []
+    seeded = '[\n  { "name": "Mark done", "command": ["/usr/bin/touch", "{path}.done"] }\n]\n'
+    return [
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "actionRead", "write": seeded},
+        {"op": "actionOpen", "name": "Mark done"},
+        {"op": "actionSet", "field": "name", "value": "Renamed"},
+        {"op": "actionSave", "expectOpen": True, "errorContains": "Read-only", "label": "read-only refuses Save"},
+        {"op": "actionCancel"},
+        {"op": "actionRemove", "name": "Mark done", "expectOk": True, "statusContains": "Read-only", "label": "read-only refuses Remove"},
+        {"op": "actionRead", "textEquals": seeded, "label": "read-only leaves the file as it is"},
+    ]
 
 
 def shortcuts_suite(fx: dict) -> list:
@@ -4432,6 +4795,270 @@ def workspaces_suite(fx: dict) -> list:
     ]
 
 
+def build_leftovers_fixtures(base: Path) -> dict:
+    """Folders for the leftovers suite: One, Two and Three (3 files each, an invisible one in One), a folder with subfolders for
+    the columns, links whose targets are written from the link's own folder, and a folder with its own sort."""
+    root = base / "Leftovers"
+    if root.exists():
+        shutil.rmtree(root)
+    for folder in ("One", "Two", "Three", "Sorted", "Columns/Inner/Deep", "Links/Targets", "Links/Shortcuts"):
+        (root / folder).mkdir(parents=True)
+    for folder in ("One", "Two", "Three", "Sorted", "Columns/Inner"):
+        for n, name in enumerate(("a.txt", "b.txt", "c.txt")):
+            (root / folder / name).write_text("x" * (n + 1), encoding="utf-8")
+    (root / "One" / ".invisible").write_text("x", encoding="utf-8")
+    for folder in ("Open/Box", "Stack", "Target"):
+        (root / folder).mkdir(parents=True)
+    for name in ("Open/Box/seen.txt", "Open/Box/.unseen", "Stack/a.txt", "Stack/b.txt", "Target/a.txt"):
+        (root / name).write_text(name, encoding="utf-8")
+    (root / "Links" / "Targets" / "report.txt").write_text("report", encoding="utf-8")
+    (root / "Links" / "Shortcuts" / "to report").symlink_to("../Targets/report.txt")
+    return {name: str(root / name) for name in ("One", "Two", "Three", "Sorted", "Columns", "Links", "Gone", "Open", "Stack", "Target")}
+
+
+def write_leftovers_state(home: Path, f: dict) -> None:
+    """Starts with 3 tabs: a folder that is gone, One (shown) and Sorted, whose own sort is by size."""
+    state = json.loads((home / "state.json").read_text(encoding="utf-8"))
+    state["panes"][0] = {"tabs": [{"path": f["Gone"]}, {"path": f["One"]}, {"path": f["Sorted"]}], "activeTab": 1}
+    state["folders"] = {f["Sorted"]: {"view": "list", "sort": "size", "ascending": False}}
+    (home / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def leftovers_suite(fx: dict) -> list:
+    """The bug hunt of December 2026, 9 to 22: what stayed on screen, or went missing, after a click. Each step failed before its
+    fix. (Replace without a Trash is in the clash suite, a rename's Git tag in pathbar.)"""
+    f = fx.get("leftovers")
+    if not f:
+        return []
+    A, B, one, two, three = fx["A"], fx["B"], f["One"], f["Two"], f["Three"]
+    return [
+        # Tabs at launch: a folder that's gone keeps its tab, and the shown tab is the one that was.
+        {"op": "expect", "label": "a gone folder keeps its tab at launch", "tabs": 3, "tabOrder": ["Gone", "One", "Sorted"], "activeTab": 1, "path": one},
+        {"op": "workspace", "action": "save", "name": "Mixed"},
+        {"op": "expect", "label": "a workspace keeps the sort of a tab not shown yet",
+         "savedTabs": {"Mixed": [f["Gone"] + "|list|name", one + "|list|name", f["Sorted"] + "|list|size", B + "|list|name"]}},
+
+        # Closing other tabs leaves the shown tab's selection alone. The tab has an older one from the last visit to go back to.
+        {"op": "select", "pane": 0, "names": ["a.txt"]},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 2},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 1},
+        {"op": "select", "pane": 0, "names": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "close", "tab": 0},
+        {"op": "expect", "label": "the × of another tab: this one's selection stays", "tabs": 2, "activeTab": 0, "path": one, "selected": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 0, "label": "a click on the tab already shown"},
+        {"op": "expect", "label": "keeps it too", "selected": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "menu", "tab": 0, "pick": "Close Other Tabs"},
+        {"op": "expect", "label": "and Close Other Tabs", "tabs": 1, "path": one, "selected": ["b.txt", "c.txt"]},
+
+        # Open in Other Pane with 1 pane on screen brings the other one.
+        {"op": "command", "id": "singlePane"},
+        {"op": "sidebarMenu", "section": "Favourites", "row": "A", "pick": "Open in Other Pane"},
+        {"op": "expect", "label": "the sidebar's Open in Other Pane shows that pane", "dual": True, "pane": 1, "path": A},
+
+        # Rename in place, then a click in the other pane: the name is kept and the keyboard stays where the click was.
+        {"op": "navigate", "pane": 1, "path": B},
+        *[step for view, name, new in (("viewColumns", "a.txt", "columns.txt"), ("viewThumbnails", "columns.txt", "thumbnails.txt")) for step in (
+            {"op": "navigate", "pane": 0, "path": two},
+            {"op": "command", "id": view},
+            {"op": "wait", "ms": 300},
+            {"op": "select", "pane": 0, "names": [name]},
+            {"op": "inlineRename", "name": new, "leave": True, "label": f"{view}: a name typed, then a click in the other pane"},
+            {"op": "expect", "label": f"{view}: the typed name is kept", "exists": two + "/" + new, "missing": two + "/" + name, "activePane": 1},
+        )],
+        {"op": "command", "id": "viewList"},
+
+        # Keys that change files stay with the text while a path is typed.
+        {"op": "navigate", "pane": 0, "path": one},
+        {"op": "select", "pane": 0, "names": ["a.txt"]},
+        {"op": "key", "keys": "cmd+l"},
+        {"op": "key", "keys": "cmd+up"},
+        {"op": "expect", "label": "⌘↑ in the path field moves in the text, not to the folder above", "pathEditing": True, "path": one},
+        {"op": "key", "keys": "shift+cmd+backspace"},
+        {"op": "expect", "label": "⇧⌘⌫ in the path field never asks to empty the Trash", "windowSheet": False, "pathEditing": True},
+        {"op": "key", "keys": "escape"},
+
+        # The interface font: a family, and one font as the font panel gives it.
+        {"op": "settings", "set": {"uiFontName": "Menlo-Regular"}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "a font chosen in the font panel is used, bold too", "uiFonts": ["Menlo-Regular", "Menlo-Bold"]},
+        {"op": "settings", "set": {"uiFontName": "Menlo"}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "and a family's name", "uiFonts": ["Menlo-Regular", "Menlo-Bold"]},
+        {"op": "settings", "set": {"uiFontName": "Lato"}},
+
+        # Invisible files follow the setting in the open window.
+        {"op": "expect", "label": "3 files shown", "visible": 3},
+        {"op": "settingsSet", "key": "showHidden", "value": True},
+        {"op": "expect", "label": "Settings > invisible files: shown at once", "visible": 4},
+        {"op": "settings", "set": {"showHidden": False}},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "settings.json: hidden at once", "visible": 3},
+
+        # Get Info's Points to: from the link's own folder.
+        {"op": "navigate", "pane": 0, "path": f["Links"] + "/Shortcuts"},
+        {"op": "select", "pane": 0, "names": ["to report"]},
+        {"op": "command", "id": "info"},
+        {"op": "wait", "ms": 400},
+        {"op": "infoLink", "link": "show", "last": True, "label": "a click on Points to"},
+        {"op": "expect", "label": "shows the file the link leads to", "path": f["Links"] + "/Targets", "selected": ["report.txt"]},
+        {"op": "infoClose"},
+
+        # Select by Pattern: Select straight after typing takes the pattern on screen, not the one before.
+        {"op": "navigate", "pane": 0, "path": three},
+        {"op": "selectPattern", "text": "a*", "statusContains": "1 of 3 match"},
+        {"op": "selectPattern", "typeAndSelect": "[bc]*", "label": "a new pattern typed, Select at once"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "selects the new pattern's files", "selected": ["b.txt", "c.txt"], "windowSheet": False},
+
+        # Columns: the open folder stays marked in the 1st column when it lists again.
+        {"op": "navigate", "pane": 0, "path": f["Columns"]},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "select", "pane": 0, "names": ["Inner"]},
+        {"op": "key", "keys": "right"},
+        {"op": "expect", "label": "→ goes into the folder", "columnsSelected": [["Inner"], ["Deep"], []]},
+        {"op": "touch", "path": f["Columns"] + "/new.txt"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "a new file in the 1st column leaves the open folder marked", "columnNames": [["Inner", "new.txt"]],
+         "columnsSelected": [["Inner"], ["Deep"], []]},
+        {"op": "command", "id": "viewList"},
+
+        # The terminal chosen in Settings, by name.
+        {"op": "menu", "path": ["Go", "Open iTerm Here"], "enabled": True, "label": "the Go menu names the terminal from Settings"},
+        {"op": "paletteOpen", "text": "iterm"},
+        {"op": "paletteList", "label": "so does the command palette", "first": "Open iTerm Here"},
+        {"op": "paletteClose"},
+
+        # Files from 3 folders at once (Finder's Reveal in Filee): a tab for each, in order, the first one shown.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "1 tab", "tabs": 1},
+        {"op": "revealPaths", "paths": [one + "/b.txt", three + "/c.txt", one + "/c.txt", f["Sorted"] + "/a.txt"]},
+        {"op": "wait", "ms": 400},
+        {"op": "expect", "label": "files from 3 folders: 3 tabs in order, the first shown with its files selected", "tabs": 3,
+         "tabOrder": ["One", "Three", "Sorted"], "activeTab": 0, "selected": ["b.txt", "c.txt"]},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 1},
+        {"op": "expect", "label": "the 2nd has its own", "path": three, "selected": ["c.txt"]},
+        *more_leftovers(fx, f),
+    ]
+
+
+def more_leftovers(fx: dict, f: dict) -> list:
+    """The same hunt, 23 to 44: Codex's and agy's second round. Each step failed before its fix."""
+    B, one, two, three = fx["B"], f["One"], f["Two"], f["Three"]
+    stack, target, opened, columns = f["Stack"], f["Target"], f["Open"], f["Columns"]
+    return [
+        # 40: a click on a tab of the other pane gives it the keys, so ⌘⌫ never acts on the files left behind.
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "select", "pane": 0, "names": ["a.txt"]},
+        {"op": "key", "keys": "tab"},
+        {"op": "key", "keys": "tab"},
+        {"op": "expect", "label": "the left pane has the keyboard", "activePane": 0, "filesFocused": True},
+        {"op": "tab", "pane": 1, "action": "select", "tab": 0, "label": "a click on the right pane's tab"},
+        {"op": "expect", "label": "makes it the active pane, with the keyboard", "activePane": 1, "filesFocused": True},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 0},
+        {"op": "expect", "label": "and back", "activePane": 0, "filesFocused": True, "path": one},
+
+        # 41: Move Here keeps in the Drop Stack what a clash left where it was.
+        {"op": "navigate", "pane": 0, "path": stack},
+        {"op": "select", "pane": 0, "names": ["a.txt", "b.txt"]},
+        {"op": "command", "id": "stackAdd"},
+        {"op": "navigate", "pane": 0, "path": target},
+        {"op": "autoConflict", "set": "skip"},
+        {"op": "command", "id": "stackMoveHere"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Move Here: the skipped file stays in the Drop Stack, the moved one leaves it", "stackNames": ["a.txt"],
+         "exists": [stack + "/a.txt", target + "/b.txt"], "missing": [stack + "/b.txt"]},
+        {"op": "autoConflict", "set": "keepBoth"},
+        {"op": "command", "id": "stackClear"},
+
+        # 42: search results are no folder, so a drop on their tab's name is refused.
+        {"op": "search", "text": "a.txt in:.", "base": three},
+        {"op": "wait", "ms": 600},
+        {"op": "tab", "pane": 0, "action": "drop", "tab": 0, "paths": [two + "/a.txt"], "copy": True, "refused": True,
+         "label": "a drop on a search tab's name is refused"},
+        {"op": "expect", "label": "and copies nothing", "missing": three + "/a 2.txt"},
+
+        # 43: a folder opened in place follows invisible files on and off.
+        {"op": "navigate", "pane": 0, "path": opened},
+        {"op": "command", "id": "viewList"},
+        {"op": "select", "pane": 0, "names": ["Box"]},
+        {"op": "command", "id": "expand"},
+        {"op": "expect", "label": "Box open: its 1 visible file", "rowNames": ["Box", "seen.txt"]},
+        {"op": "command", "id": "toggleHidden"},
+        {"op": "expect", "label": "invisible files on: inside Box too, at once", "rowNames": ["Box", ".unseen", "seen.txt"]},
+        {"op": "command", "id": "toggleHidden"},
+        {"op": "expect", "label": "and off", "rowNames": ["Box", "seen.txt"]},
+
+        # 44: Invert Selection with everything selected leaves nothing selected, in columns too.
+        {"op": "navigate", "pane": 0, "path": two},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "command", "id": "selectAll"},
+        {"op": "expect", "label": "columns: all selected", "selectedCount": 3},
+        {"op": "command", "id": "invertSelection"},
+        {"op": "expect", "label": "columns: inverted, nothing is", "selectedCount": 0},
+
+        # 25: the open column's folder goes: the keys and the target are the column before it.
+        {"op": "navigate", "pane": 0, "path": columns},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "select", "pane": 0, "names": ["Inner"]},
+        {"op": "key", "keys": "right"},
+        {"op": "expect", "label": "the keyboard is in Inner", "filesFocused": True, "columnsSelected": [["Inner"], ["Deep"], []]},
+        {"op": "remove", "path": columns + "/Inner"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "Inner deleted: the 1st column has the keyboard, its 1st file is selected", "filesFocused": True,
+         "columnsSelected": [["new.txt"]]},
+        {"op": "command", "id": "viewList"},
+
+        # 26: another view opened while another window has the keys is grey like the rest.
+        {"op": "keyWindow", "value": False},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "a view changed in a window without the keys: a grey selection", "emphasis": False},
+        {"op": "keyWindow", "value": True},
+        {"op": "expect", "label": "with them: the accent colour", "emphasis": True},
+        {"op": "keyWindow"},
+
+        # 27: Calculate Folder Sizes stops with its folder, and when chosen again.
+        {"op": "sizePause", "ms": 700},
+        {"op": "navigate", "pane": 0, "path": opened},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "expect", "label": "folder sizes start", "statusContains": "Calculating 1 item"},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "expect", "label": "chosen again: they stop", "statusContains": "Stopped calculating"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "and never say they're done", "statusContains": "Stopped calculating"},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "navigate", "pane": 0, "path": two},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "the folder left: no “Folder sizes calculated” for another one", "statusLacks": "calculated"},
+        {"op": "sizePause", "ms": 0},
+        {"op": "navigate", "pane": 0, "path": opened},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "left alone, they finish", "statusContains": "Folder sizes calculated"},
+
+        # 23: a file's details read too late never show under “Select a file”.
+        {"op": "navigate", "pane": 0, "path": two},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "wait", "ms": 1200},
+        {"op": "previewLate", "name": "b.txt", "label": "a file chosen, then none: its details don't come back"},
+        {"op": "command", "id": "togglePreview"},
+
+        # 24: the same picture asked for twice.
+        {"op": "navigate", "pane": 0, "path": fx["A"]},
+        {"op": "thumbnailTwice", "name": "IMG01.png", "label": "2 tiles wait for 1 picture: both get it"},
+
+        # 32: an open Settings window follows settings.json. 33: only a workspace's name can be typed.
+        {"op": "settingsControls", "want": {"menuIcons": True}, "label": "Settings: icons in menus on"},
+        {"op": "settings", "set": {"menuIcons": False}},
+        {"op": "wait", "ms": 600},
+        {"op": "settingsControls", "want": {"menuIcons": False}, "asIs": True, "label": "settings.json changed: the switch on screen follows"},
+        {"op": "settings", "set": {"menuIcons": True}},
+        {"op": "wait", "ms": 600},
+        {"op": "workspaceColumns", "editable": [True, False], "label": "Settings > Workspaces: Holds isn't a field"},
+    ]
+
+
 def write_workspace_state(home: Path, fx: dict) -> None:
     """The workspaces suite starts with 1 saved workspace whose left tab is on a disk that isn't connected."""
     state = json.loads((home / "state.json").read_text(encoding="utf-8"))
@@ -4554,7 +5181,11 @@ def clash_suite(fx: dict) -> list:
     put(dst / "Shoot" / "Sub" / "other.txt", "other")
     put(src2 / "Roll" / "x.txt", "card x")
     put(dst / "Roll" / "x.txt", "selects x")
-    S, D, C = str(src), str(dst), str(src2)
+    put(src / "share" / "plan.txt", "new plan")
+    put(src / "share" / "Set" / "in.txt", "new")
+    put(root / "Share" / "plan.txt", "old plan", old)
+    put(root / "Share" / "Set" / "old.txt", "old", old)
+    S, D, C, NT = str(src), str(dst), str(src2), str(root / "Share")
     return [
         {"op": "navigate", "pane": 0, "path": D},
         {"op": "navigate", "pane": 1, "path": S},
@@ -4624,6 +5255,20 @@ def clash_suite(fx: dict) -> list:
         {"op": "startTransfer", "mode": "copy", "paths": [S + "/Shoot"], "into": D},
         {"op": "waitTransfers"},
         {"op": "expect", "label": "default Keep Newer: no sheet, the folder merged again (no Shoot 2)", "missing": D + "/Shoot 2"},
+
+        # A volume without a Trash (a network share): the sheet says that Replace deletes, even with an answer set in Settings.
+        {"op": "settings", "set": {"defaultConflictChoice": "replace"}},
+        {"op": "noTrash", "folder": NT},
+        {"op": "startTransfer", "mode": "move", "paths": [S + "/share/plan.txt", S + "/share/Set"], "into": NT},
+        {"op": "clash", "label": "no Trash there: asked although Settings says Replace, and the sheet says it deletes", "ms": 5000,
+         "expect": {"subtitle": "No Trash here: Replace deletes the one there for good."}, "shot": "clash-07-no-trash", "press": "Replace"},
+        {"op": "clash", "label": "the folder too", "ms": 5000,
+         "expect": {"subtitle": "No Trash here: Replace deletes the whole folder there for good."}, "shot": "clash-08-no-trash-folder",
+         "press": "Replace"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "both replaced, the originals moved",
+         "fileText": {NT + "/plan.txt": "new plan", NT + "/Set/in.txt": "new"}, "missing": [NT + "/Set/old.txt", S + "/share/plan.txt", S + "/share/Set"]},
+        {"op": "noTrash"},
         {"op": "settings", "set": {"defaultConflictChoice": None}},
         {"op": "expect", "label": "memory under 125 MB after the sheets", "memoryBelowMB": 125},
     ]
@@ -4892,6 +5537,21 @@ def settings_suite(fx: dict) -> list:
         {"op": "expect", "label": "jumps: a duplicate letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
         {"op": "settingsShots", "pane": "sidebar/favourites", "name": "settings-sidebar-edited"},
         {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["a", B]]},
+    ]
+    steps += [
+        # A typing mistake in settings.json: the settings in use stay, and nothing is written over the file.
+        {"op": "settingsFile", "do": "break", "label": "settings.json edited by hand, with a mistake"},
+        {"op": "expect", "label": "the settings in use stay, and a message says what's wrong", "favourites": ["A", "B"],
+         "jumps": {"k": A, "a": B}, "statusContains": "settings.json"},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": True},
+        {"op": "expect", "label": "a change in Settings isn't taken, and says why", "toolbarLabels": False, "statusContains": "Not saved"},
+        {"op": "settingsControls", "want": {"toolbarLabels": False}, "label": "its switch goes back"},
+        {"op": "settingsFile", "do": "same", "label": "the file is as it was left"},
+        {"op": "settingsShots", "pane": "window", "name": "settings-with-a-mistake"},
+        {"op": "settingsFile", "do": "fix", "label": "the mistake fixed"},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": True},
+        {"op": "expect", "label": "changes are saved again, nothing lost", "toolbarLabels": True, "favourites": ["A", "B"], "jumps": {"k": A, "a": B}},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": False},
     ]
     steps += resizable_panels_steps(fx)
     return steps
@@ -5359,6 +6019,13 @@ def quick_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["clip (720p).mov"]},
         {"op": "quick", "label": "the 720p copy: 720p is now already the size",
          "videoTitles": ["1080p · already", "720p · already", "480p · about "]},
+        # Cancelled before the 1st video: nothing was done, and History says so (bug 28).
+        {"op": "select", "pane": 0, "names": ["clip.mov"]},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "480", "pauseMs": 3000},
+        {"op": "queue", "cancel": 0, "label": "Cancel at once"},
+        {"op": "waitTransfers", "ms": 90000},
+        {"op": "queue", "label": "a cancelled video job counts 0 bytes done", "historyBytes": 0},
+        {"op": "wait", "ms": 5500},
         # 1 made, 1 skipped: the row stays with its note until dismissed, and still offers its own Undo.
         {"op": "select", "pane": 0, "names": ["clip.mov", "clip (720p).mov"]},
         {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720"},
@@ -5450,6 +6117,8 @@ def queue_suite(fx: dict) -> list:
          "states": ["paused", "running", "running"], "titles": ["Paused · Copy 3 items to B"], "details": ["paused by you"],
          "actions": ["Resume", "Pause", "Pause"], "resumeAll": True},
         {"op": "shots", "name": "queue-02-paused"},
+        {"op": "wait", "ms": 1500},
+        {"op": "queue", "label": "the pause isn't work: it doesn't lower the speed", "workedStill": True},
         {"op": "queue", "press": "Resume", "row": 0, "label": "Resume: it waits for its disk again",
          "states": ["waiting", "running", "running"], "titles": ["Resuming · Copy 3 items to B"],
          "details": ["waiting for Copy 2 items to B"]},
@@ -5619,7 +6288,8 @@ def menubar_suite(fx: dict) -> list:
         {"op": "settings", "set": {"menuBarTransfers": True}},
         {"op": "menuBar", "label": "switched on: it's back", "shown": True},
         {"op": "settingsShots", "pane": "copies/menuBarTransfers", "name": "menubar-05-settings"},
-        {"op": "waitTransfers"},
+        # The copy is held for 18 s (above).
+        {"op": "waitTransfers", "ms": 30000},
         {"op": "menuBar", "allow": False, "label": "gone at the end", "shown": False},
         {"op": "expect", "label": "the copy without a window landed", "exists": [C + "/IMG02.png"]},
     ]
@@ -6167,7 +6837,8 @@ import ScreenCaptureKit
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == id }), let app = window.owningApplication,
               let display = content.displays.first(where: { $0.frame.contains(window.frame) }) else { exit(1) }
-        let own = content.windows.filter { $0.owningApplication?.processID == app.processID }
+        // The backdrop has no title: Settings, open over the window, stays out.
+        let own = content.windows.filter { $0.windowID == id || $0.owningApplication?.processID == app.processID && ($0.title ?? "").isEmpty }
         let shot = SCStreamConfiguration()
         shot.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         shot.width = Int(window.frame.width * 2)
@@ -6217,7 +6888,8 @@ def window_shots(out: Path, stop: threading.Event, tool: "list | None" = None):
 # Extra environment for a suite. macos27-fallback: Filee acts as on macOS 27.4, a release the square-corner override
 # isn't tested on (QA only: MacOSCompat.current reads FILEE_QA_MACOS only under FILEE_QA).
 # glass: its window is on screen in every space, for the pictures.
-SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "glass": {"FILEE_QA_EVERY_SPACE": "1"}}
+SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "customactions-readonly": {"FILEE_READONLY": "1"},
+             "glass": {"FILEE_QA_EVERY_SPACE": "1"}, "textsize": {"FILEE_QA_EVERY_SPACE": "1"}}
 
 
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
@@ -6245,6 +6917,9 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     if not report_path.exists():
         return {"suite": name, "error": "no report"}
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    closed = report["steps"][-1].get("error") if report["steps"] else None
+    if closed and "window was closed" in closed:
+        return {"suite": name, "error": closed}
     if len(report["steps"]) < len(steps):
         # The report is written step by step: a short one means Filee stopped (a crash) mid-suite.
         last = steps[len(report["steps"])]
@@ -6511,12 +7186,17 @@ def main():
                 write_templates(home)
             if name == "groups":
                 fx["G"] = build_group_fixtures(base / "fixtures")
+            if name == "leftovers":
+                fx["leftovers"] = build_leftovers_fixtures(base / "fixtures")
+                write_leftovers_state(home, fx["leftovers"])
             if name == "workspaces":
                 write_workspace_state(home, fx)
             if name in ("compare", "a11y"):
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
             if name == "duplicates":
                 fx["duplicates"] = build_duplicate_fixtures(base / "fixtures")
+            if name == "textsize":
+                fx["names"] = build_name_fixtures(base / "fixtures")
             if name == "sorts":
                 fx["S"] = build_sort_fixtures(base / "fixtures")
             steps = suites(fx)[name]

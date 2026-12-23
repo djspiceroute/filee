@@ -8,11 +8,11 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 
 ```
 FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
-                  undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), CopyVerify (SPEC 5.9: CopyVerifier checks a copy against its original before a move deletes it or a Replace trashes the old item; MetadataSnapshot for the fidelity tests), FileMode (Get Info's permission edits), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
+                  undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), CopyVerify (SPEC 5.9: CopyVerifier checks a copy against its original before a move deletes it or a Replace trashes the old item; MetadataSnapshot for the fidelity tests), SourceSnapshot (SPEC 5.6: a move to another disk removes only an original that didn't change since its copy began), TerminalScript (the script of a terminal action), SearchSpec (a search tab as Back and Forward keep it), FileMode (Get Info's permission edits), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
                   DuplicateFinder (SPEC 5.11: Find Duplicates, staged hashes, stamped results, keeper/selection and Trash safety),
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
-                  ColumnFit (the list's Name and Kind widths in a narrow pane),
+                  ColumnFit (the list's Name and Kind widths in a narrow pane), NameCut (a long name under a thumbnail),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
                   NetworkVolumes (SPEC 3.10: which paths are on a network drive, from the mount table; SlowFolder: the times and counts of placeholder rows),
                   FolderSort (sort per folder with optional second sort: `FileSortOrder.then` and pure click/menu rules; its own from state.json, else a folderSorts rule, else sortBy),
@@ -29,6 +29,8 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
                   SettingsCatalog (SPEC 8: every setting once, with its section, name, sentence and search words; `fileOnly`, `retired`),
                   KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),
+                  JSONArrayText (shared byte-based JSONC array scanner/editor for KeybindingEditor and ActionsEditor),
+                  ActionsEditor, CommandLineText, ActionCheck (item 41: text-preserving actions.json editor, command splitting and live check),
                   GitStatus (SPEC 3.9: GitRepository finds .git and reads HEAD; GitRunner runs `git status` with the
                   repository's own commands switched off; GitStatus parses it into tags),
                   PathSuggest (SPEC 4.4: the path field's suggestions; PathRowFit: what gives way to the folder's name).
@@ -91,7 +93,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   elements of views that draw their own buttons; QuietSegments), AccessibilityAudit (QA's check: names, rows,
                   keyboard, contrast on the drawn window),
                   TypeFilterBar (the tab's file-type filter; the families are FileTypeFilter in FileeCore; each button shows the icon of the family's default app over its short word, loaded in the background: 75 ms),
-                  KeyboardShortcuts (⌘/, SPEC 4.1: the window with every command's keys, click to record, clash sheet, Undo; keeps menu keys away from the files behind it).
+                  KeyboardShortcuts (⌘/, SPEC 4.1: the window with every command's keys, click to record, clash sheet, Undo; keeps menu keys away from the files behind it),
+                  ActionSheet (item 41, SPEC 5.4: sheet on Settings to create/edit custom actions with live check, fixes, key recording and preview).
 assets/AppIcon.svg The app icon: Path chevrons on indigo (1024 px, full canvas, DJ's final pick, 20th December 2026: don't redraw).
                   assets/app-icon-variants/: dark (the icon's Dark appearance) and graphite. assets/AppIcon-small.svg: simpler
                   chevrons, now only the README header icon (screenshots.py, benchmark.py).
@@ -158,6 +161,7 @@ python3 qa.py --only hide   # Hide File and Show File, Copy Name
 python3 qa.py --only a11y   # accessibility: names, row words, keyboard and focus rings, 4.5:1 contrast in every view, sheet and Settings pane
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
 python3 qa.py --only panels # sliding sidebar and preview, turned round mid-way, and the strip of a narrow window
+python3 qa.py --only textsize  # Settings' text size sliders with mouse events: live, ms a step, the place kept, columns that hide (Mac)
 python3 qa.py --only glass  # the glass sidebar: memory, Reduce transparency, real pictures over white, black, stripes and a picture (Mac, unlocked screen)
 python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
@@ -166,6 +170,7 @@ python3 qa.py --only slow   # slow folders and network drives: placeholder rows,
 python3 qa.py --only compare # Compare Panes: marks, counts, Select Differences, Differences Only, changes on disk
 python3 qa.py --only menuicons # right-click menu icons, each menu shot open (light, dark), Locations' provider marks
 python3 qa.py --only shortcuts # Keyboard Shortcuts window: search, record, clash sheet, undo, restore, live reload
+python3 qa.py --only customactions # custom actions editor: list, sheet, live checks, fixes, key recording, undo, conflicts, ⌘⌫ safety
 python3 qa.py --only search # disk search: folder walk on fixtures; live Spotlight on /System/Applications only where indexing is on
 python3 qa.py --only worst # worst-case data (CI: .github/workflows/perf.yml, on main, nightly and by hand): 255-byte, emoji, RTL, NFD and newline names, 2 TB, 1970/2040, loops, 50,000 files
 python3 screenshots.py    # README screenshots, light and dark (about 2 min, the window comes to the front)

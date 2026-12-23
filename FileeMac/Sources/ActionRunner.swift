@@ -11,9 +11,8 @@ final class ActionRunner {
     func load(_ actions: [CustomAction]) {
         self.actions = actions
         Keymap.shared.actionBindings = actions.compactMap { a in
-            guard let key = a.key else { return nil }
-            let chords = key.split(separator: " ").compactMap { KeyChord(String($0)) }
-            return chords.isEmpty ? nil : KeyBinding(chords: chords, command: "action:" + a.name, args: a.name)
+            guard let chords = a.keyPresses else { return nil }
+            return KeyBinding(chords: chords, command: "action:" + a.name, args: a.name)
         }
     }
 
@@ -89,7 +88,7 @@ final class ActionRunner {
         var env = ProcessInfo.processInfo.environment
         // ~/.zshenv's PYTHONPATH shadows packages in Nic's scripts.
         env.removeValue(forKey: "PYTHONPATH")
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = ActionCheck.searchPath
         p.environment = env
         let pipe = Pipe()
         p.standardOutput = pipe
@@ -110,16 +109,7 @@ final class ActionRunner {
     /// terminal app (`Theme.settings.terminalApp`, same setting `BrowserWindowController.openTerminal(at:)`
     /// reads), then waits for a key.
     private func runInTerminal(_ calls: [[String]], action: CustomAction, browser: BrowserWindowController) {
-        let lines = calls.map { argv in argv.map(Self.shellQuote).joined(separator: " ") }
-        let script = """
-        #!/bin/zsh
-        unset PYTHONPATH
-        echo "▶ \(action.name.replacingOccurrences(of: "\"", with: ""))"
-        \(lines.joined(separator: "\n"))
-        echo
-        echo "✅ Done. Press Return to close."
-        read
-        """
+        let script = TerminalScript.text(name: action.name, calls: calls)
         let dir = AppDelegate.shared.config.logsURL
         let url = dir.appendingPathComponent("run-\(UUID().uuidString.prefix(8)).command")
         do {
@@ -155,10 +145,6 @@ final class ActionRunner {
         where f.pathExtension == "command" {
             if let d = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, d < old { try? fm.removeItem(at: f) }
         }
-    }
-
-    static func shellQuote(_ s: String) -> String {
-        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     private let logLock = NSLock()

@@ -7,6 +7,11 @@ enum SidebarMetrics {
     static var rowHeight: CGFloat { (font * 2).rounded() }
     static var headerHeight: CGFloat { (font * 2.3).rounded() }
     static var icon: CGFloat { (font * 1.3).rounded() }
+    /// Larger than the sidebar comes: details give way to names.
+    static var isLarger: Bool { font > 14 }
+    static var detailSize: CGFloat { (font * 0.78).rounded() }
+    static var chevron: CGFloat { (font * 0.85).rounded() }
+    static var eject: CGFloat { (font * 0.95).rounded() }
     static let indent: CGFloat = 16
     /// What the .inset style adds above every section but the first, compared with .sourceList (20 pt against 13).
     static let insetGap: CGFloat = 7
@@ -200,6 +205,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     private(set) var disks: [Row] = []
 
     func reload() {
+        qaReloads += 1
         let app = AppDelegate.shared!
         let s = Theme.settings
         let kept = selectedRow.map { (kind: $0.kind, path: $0.path) }
@@ -433,8 +439,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             let stack = s === stackSection
             let count = stack && !s.rows.isEmpty ? "  ·  \(s.rows.count)" : ""
             let empty = s.rows.isEmpty ? (stack ? "  ·  Drop files here" : (s === workspacesSection ? "  ·  + saves this layout" : "")) : ""
-            let title = s.title.uppercased() + count + empty
-            let l = label(title, points: (f * 0.78).rounded(), weight: .bold, color: Theme.muted)
+            let title = s.title.uppercased() + count
+            let l = label(title + empty, points: (f * 0.78).rounded(), weight: .bold, color: Theme.muted)
             let v = NSTableCellView()
             v.addSubview(l)
             l.frame = NSRect(x: Theme.Space.m, y: 5, width: 400, height: (f * 1.1).rounded())
@@ -479,6 +485,10 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                 x -= Theme.Space.xs
             }
             if !buttons.isEmpty { l.frame.size.width = max(40, x - l.frame.minX) }
+            // Larger text: the hint goes before the title is cut.
+            if SidebarMetrics.isLarger, !empty.isEmpty, l.wholeWidth > min(l.frame.width, outline.bounds.width - l.frame.minX - Theme.Space.s) {
+                l.stringValue = title
+            }
             return v
         }
         guard let row = item as? Row else { return nil }
@@ -540,7 +550,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             // Favourites keep a chevron column, so icons line up whether a row has children or not.
             v.chevronColumn = true
             if !row.children.isEmpty {
-                v.chevronSize = (f * 0.85).rounded()
+                v.chevronSize = SidebarMetrics.chevron
                 let b = ClosureButton(symbol: "chevron.right", size: v.chevronSize, tip: "Show or hide the favourites inside") { [weak self] in self?.toggle(row) }
                 b.setAccessibilityIdentifier("chevron:" + row.path)
                 v.chevron = b
@@ -548,7 +558,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             }
         }
         if !row.detail.isEmpty {
-            let d = label(row.detail, points: (f * 0.78).rounded(), color: Theme.muted)
+            let d = label(row.detail, points: SidebarMetrics.detailSize, color: Theme.muted)
             d.alignment = .right
             // A cloud's account (an email) can be long: it gives up room before the provider's name does.
             d.lineBreakMode = .byTruncatingMiddle
@@ -556,7 +566,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         }
         // Mounted drives, disk images and shares get an eject button; the startup disk doesn't.
         if Self.isEjectable(row) {
-            let b = ClosureButton(symbol: "eject.fill", size: (f * 0.95).rounded(), tip: "Eject \(row.name) (⌘E)") { [weak self] in self?.window.eject(row.path) }
+            let b = ClosureButton(symbol: "eject.fill", size: SidebarMetrics.eject, tip: "Eject \(row.name) (⌘E)") { [weak self] in self?.window.eject(row.path) }
             b.setAccessibilityIdentifier("eject:" + row.path)
             KeyTips.set(b, "Eject \(row.name) (⌘E)", "eject")
             v.eject = b
@@ -570,6 +580,29 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         default: v.toolTip = row.path.abbreviatingHome + (row.detail.isEmpty ? "" : " · \(row.detail) free")
         }
         return v
+    }
+
+    private let place = ListPlace()
+    /// QA: how often the rows were read again.
+    private(set) var qaReloads = 0
+
+    /// The text size alone: the rows on screen change where they are. No disk, no volumes, no file lists.
+    func sizeChanged() {
+        place.keep(in: outline) {
+            // At once: AppKit slides rows to their new heights, behind the slider.
+            Theme.animate(.folder) { outline.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<outline.numberOfRows)) }
+            var titles = IndexSet()
+            outline.enumerateAvailableRowViews { rv, i in
+                guard rv.numberOfColumns > 0, let cell = rv.view(atColumn: 0) as? SidebarCell, let row = self.outline.item(atRow: i) as? Row else {
+                    titles.insert(i)
+                    return
+                }
+                if row.kind == .tag { cell.icon.image = Self.tagDot(row.level, colour: row.tagColour ?? Theme.muted, size: SidebarMetrics.icon) }
+                cell.resize(expanded: self.outline.isItemExpanded(row))
+            }
+            // A section's title is made whole for its size.
+            outline.reloadData(forRowIndexes: titles, columnIndexes: [0])
+        }
     }
 
     private func toggle(_ row: Row) {
@@ -705,9 +738,12 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return nil }
         return outlineView(outline, viewFor: nil, item: r) as? SidebarCell
     }
-    /// QA: a row's right-click menu, by name in a section.
+    /// QA: a row's right-click menu, by name in a section, inside its groups too (the top level first).
     func qaMenu(_ name: String, in title: String) -> NSMenu? {
-        guard let r = sections.first(where: { $0.title == title })?.rows.first(where: { $0.name == name }) else { return nil }
+        func find(_ rows: [Row]) -> Row? {
+            rows.first { $0.name == name } ?? rows.lazy.compactMap { find($0.children) }.first
+        }
+        guard let r = sections.first(where: { $0.title == title }).flatMap({ find($0.rows) }) else { return nil }
         let menu = NSMenu()
         fill(menu, for: r)
         return MenuImages.decorate(menu)
@@ -826,7 +862,7 @@ extension SidebarController: NSMenuDelegate {
             add("Show Files Tagged “\(row.name)”") { [weak self] in self?.open(row) }
             add("Show Them in the Other Pane") { [weak self] in
                 guard let self else { return }
-                self.showTagged(row.name, in: self.window.otherPane)
+                self.showTagged(row.name, in: self.window.showOtherPane())
             }
             menu.addItem(.separator())
             add("Tags Settings…") { SettingsWindowController.shared.show(setting: "sidebarTags") }
@@ -835,7 +871,7 @@ extension SidebarController: NSMenuDelegate {
         add("Open") { [weak self] in self?.open(row) }
         add("Open in Other Pane") { [weak self] in
             guard let self else { return }
-            self.window.otherPane.navigate(to: row.path)
+            self.window.showOtherPane().navigate(to: row.path)
         }
         add("Reveal in Finder") { [weak self] in self?.window.revealInFinder([row.path]) }
         switch row.kind {
@@ -873,7 +909,39 @@ final class SidebarRowView: NSTableRowView, PointedRow {
         updateHover(animated: false)
     }
 
-    override var isSelected: Bool { didSet { updateHover(animated: false) } }
+    override var isSelected: Bool {
+        didSet {
+            updateHover(animated: false)
+            liftText()
+        }
+    }
+
+    override var isEmphasized: Bool { didSet { liftText() } }
+
+    var onGlass: Bool { enclosingScrollView?.drawsBackground == false }
+
+    /// Under the pointer, or in the grey selection, the glass is lighter (dark) or darker (light): the small text goes with it.
+    func liftText() {
+        let on = onGlass && (hoverTint.isShown || (isSelected && !isEmphasized))
+        for case let cell as SidebarCell in subviews { cell.lifted = on }
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        if subview is SidebarCell { liftText() }
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        liftText()
+    }
+
+    /// The glass came, went or changed its strength.
+    func glassChanged() {
+        hoverTint.colour(in: self)
+        liftText()
+        if isSelected { needsDisplay = true }
+    }
 
     override func layout() {
         super.layout()
@@ -887,7 +955,7 @@ final class SidebarRowView: NSTableRowView, PointedRow {
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        (isEmphasized ? Theme.accentFill : Theme.selectionInactive).setFill()
+        (isEmphasized ? Theme.accentFill : onGlass ? Theme.selectionOnGlass(Theme.settings.glassStrength) : Theme.selectionInactive).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: Theme.Space.xs, dy: 1), xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
     }
 
@@ -919,24 +987,40 @@ final class SidebarCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The colours set by the sidebar, kept while the row is selected.
+    /// The colours set by the sidebar, kept while the row is selected or its text lifted.
     private var normal: (name: NSColor?, detail: NSColor?, tint: NSColor?)?
 
     /// Selected-text colour (white) on the accent selection.
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet {
-            if backgroundStyle == .emphasized {
-                if normal == nil { normal = (name.textColor, detail?.textColor, icon.contentTintColor) }
-                name.textColor = Theme.accentFillText
-                detail?.textColor = Theme.accentFillText
-                if normal?.tint != nil { icon.contentTintColor = Theme.accentFillText }
-            } else if let n = normal {
-                name.textColor = n.name
-                detail?.textColor = n.detail
-                icon.contentTintColor = n.tint
-                normal = nil
-            }
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { recolour() } }
+
+    /// On a tint over the glass: grey text 1 shade stronger, for 4.5:1.
+    var lifted = false { didSet { if lifted != oldValue { recolour() } } }
+
+    private func recolour() {
+        if backgroundStyle == .emphasized || lifted {
+            if normal == nil { normal = (name.textColor, detail?.textColor, icon.contentTintColor) }
         }
+        guard let n = normal else { return }
+        if backgroundStyle == .emphasized {
+            name.textColor = Theme.accentFillText
+            detail?.textColor = Theme.accentFillText
+            if n.tint != nil { icon.contentTintColor = Theme.accentFillText }
+            return
+        }
+        name.textColor = lifted && n.name == Theme.muted ? Theme.fg2 : n.name
+        detail?.textColor = lifted && n.detail == Theme.muted ? Theme.fg2 : n.detail
+        icon.contentTintColor = n.tint
+        if !lifted { normal = nil }
+    }
+
+    /// The sidebar's text size changed.
+    func resize(expanded: Bool) {
+        name.font = Theme.ui(points: SidebarMetrics.font)
+        detail?.font = Theme.ui(points: SidebarMetrics.detailSize)
+        chevronSize = SidebarMetrics.chevron
+        setExpanded(expanded)
+        eject?.image = Icons.symbol("eject.fill", size: SidebarMetrics.eject)
+        needsLayout = true
     }
 
     func setExpanded(_ expanded: Bool) {
@@ -952,14 +1036,19 @@ final class SidebarCell: NSTableCellView {
             eject.frame = NSRect(x: right - 20, y: ((h - 20) / 2).rounded(), width: 20, height: 20)
             right -= 20 + Theme.Space.xs
         }
-        if let detail {
+        var x = Theme.Space.m + CGFloat(level) * SidebarMetrics.indent
+        let nameX = x + (chevronColumn ? 16 : 0) + s + Theme.Space.s
+        // Larger text: a detail with too little room beside the whole name goes (the tooltip has it).
+        detail?.isHidden = SidebarMetrics.isLarger && detail.map {
+            nameX + name.wholeWidth + Theme.Space.s + min(textWidth($0.stringValue, font: $0.font!) + 4, (w * 0.45).rounded()) > right
+        } == true
+        if let detail, !detail.isHidden {
             // At most 45% of the row: a long account name (Locations) leaves the name its room.
             let dw = min(textWidth(detail.stringValue, font: detail.font!) + 4, (w * 0.45).rounded())
             let dh = ceil(detail.font!.boundingRectForFont.height)
             detail.frame = NSRect(x: right - dw, y: ((h - dh) / 2).rounded(), width: dw, height: dh)
             right -= dw + Theme.Space.s
         }
-        var x = Theme.Space.m + CGFloat(level) * SidebarMetrics.indent
         if chevronColumn {
             chevron?.frame = NSRect(x: x - 2, y: ((h - 16) / 2).rounded(), width: 16, height: 16)
             x += 16

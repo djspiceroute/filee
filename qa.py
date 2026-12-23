@@ -5375,12 +5375,13 @@ def spine_suite(fx: dict) -> list:
     A, B = fx["A"], fx["B"]
     if not A:
         return []
-    C = Path(A).parent / "Spine"
-    shutil.rmtree(C, ignore_errors=True)
+    # Outside the shared fixtures: every suite's folders are made on every run, and the sizes suite adds up that folder.
+    root = Path(A).parent.parent / "spine-fixture"
+    shutil.rmtree(root, ignore_errors=True)
+    C = root / "Spine"
     C.mkdir(parents=True)
     # 6 files of the same size: each is 1/6 of the line.
-    big = Path(A).parent / "Spine source"
-    shutil.rmtree(big, ignore_errors=True)
+    big = root / "Spine source"
     big.mkdir()
     six = [str(big / f"Reel {n}.mov") for n in range(1, 7)]
     for f in six:
@@ -5444,7 +5445,10 @@ def spine_suite(fx: dict) -> list:
         {"op": "spine", "label": "on again", "offered": True},
         {"op": "spine", "flow": False, "ms": 3000},
 
-        # A slow copy: the line fills with it, stands still in grey while it's paused, and ends full.
+        # A slow copy: the line fills with it, stands still in grey while it's paused, and ends full. The finished copy's
+        # row stays 5 s with its Undo: wait for it to go, so that row 0 is the slow copy's.
+        {"op": "wait", "ms": 5500},
+        {"op": "expect", "label": "the finished copies' rows are gone", "transferRows": 0},
         {"op": "navigate", "pane": 0, "path": str(big)},
         {"op": "startTransfer", "mode": "copy", "paths": six, "into": B, "pauseMs": 2000},
         {"op": "spine", "label": "a copy runs: the line has begun to fill", "flow": True, "below": 0.1, "held": False, "ms": 1000},

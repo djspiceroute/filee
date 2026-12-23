@@ -63,7 +63,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var actionRowFindings: [Int: [ActionCheck.Finding]] = [:]
     private var actionCheckGeneration = 0
     private var actionsFileError: String?
-    private var lastActionUndo: (previousText: String, writtenText: String)?
+    /// The last change to actions.json. Not the window's own: Undo is still there when Settings is closed and opened again.
+    private static var lastActionUndo: (previousText: String, writtenText: String)?
     private var actionStatusMessage = ""
     private var actionStatusIsError = false
     private var reloadingActions = false
@@ -168,9 +169,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         return body()
     }
 
-    var canUndoAction: Bool { lastActionUndo != nil && window?.attachedSheet == nil }
+    var canUndoAction: Bool { Self.lastActionUndo != nil && window?.attachedSheet == nil }
     func undoActionFromMenu() { if canUndoAction { _ = performActionUndo() } }
 
+    /// An action half made in its sheet is never lost with the window: Save or Cancel first.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.attachedSheet == nil
     }
@@ -1015,7 +1017,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         let sel = actionsTable?.selectedRow
         let hasSel = sel.map { actionEntries.indices.contains($0) } ?? false
         editActionButton.isEnabled = !invalid && hasSel
-        actionsUndoButton.isHidden = lastActionUndo == nil
+        actionsUndoButton.isHidden = Self.lastActionUndo == nil
 
         if let err = actionsFileError {
             actionsStatusIcon.image = Icons.symbol("xmark.circle", size: 13)
@@ -1060,7 +1062,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         ActionSheet.show(on: window, index: entry?.index, original: entry?.action,
                          allActions: actionEntries.map(\.action)) { [weak self] name, message, previous, written in
             guard let self else { return }
-            self.lastActionUndo = (previousText: previous, writtenText: written)
+            Self.lastActionUndo = (previousText: previous, writtenText: written)
             if let row = self.actionEntries.firstIndex(where: { $0.action.name == name }) { self.actionsTable?.select(row) }
             self.setActionStatus(message)
         }
@@ -1084,7 +1086,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let previous = try ActionsFile.read()
             let new = try ActionsEditor.remove(at: entry.index, original: entry.action, in: previous)
             try ActionsFile.write(new, over: previous)
-            lastActionUndo = (previousText: previous, writtenText: new)
+            Self.lastActionUndo = (previousText: previous, writtenText: new)
             setActionStatus("Removed “\(entry.action.name)”")
         } catch {
             setActionStatus(error.localizedDescription, error: true)
@@ -1098,10 +1100,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @discardableResult
     private func performActionUndo() -> Bool {
-        guard let u = lastActionUndo else { return false }
+        guard let u = Self.lastActionUndo else { return false }
         do {
             guard try ActionsFile.read() == u.writtenText else {
-                lastActionUndo = nil
+                Self.lastActionUndo = nil
                 setActionStatus("Can't undo: actions.json changed outside this window.", error: true)
                 return false
             }
@@ -1111,7 +1113,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             NSSound.beep()
             return false
         }
-        lastActionUndo = nil
+        Self.lastActionUndo = nil
         setActionStatus("Undid the last action change.")
         return true
     }
@@ -1121,7 +1123,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     var qaActionStatus: String { actionsStatusLabel.stringValue }
     var qaActionAddEnabled: Bool { actionsTable?.addEnabled ?? false }
     var qaActionEditEnabled: Bool { editActionButton.isEnabled }
-    var qaActionCanUndo: Bool { lastActionUndo != nil }
+    var qaActionCanUndo: Bool { Self.lastActionUndo != nil }
 
     /// As +, or as Edit… on the action's row; `viaShortcuts` as Edit Action… in Keyboard Shortcuts.
     func qaOpenActionSheet(named name: String?, viaShortcuts: Bool = false) -> Bool {

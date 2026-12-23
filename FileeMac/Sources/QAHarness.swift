@@ -3268,6 +3268,7 @@ final class QAHarness {
             if let rec = step["recording"] as? Bool {
                 ok = ok && (ActionSheet.current?.isRecording ?? false) == rec
             }
+            if step["close"] as? Bool == true { win.performClose(nil) }  // the red button
             if let open = step["settingsOpen"] as? Bool { ok = ok && win.isVisible == open }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 self.record(step, ok: ok, [

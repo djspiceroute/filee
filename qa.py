@@ -3992,9 +3992,9 @@ def customactions_suite(fx: dict) -> list:
     return [
         {"op": "theme", "theme": "light", "quiet": True},
         {"op": "navigate", "pane": 0, "path": A},
-        {"op": "actionRead", "write": seeded, "count": 2, "names": ["Mark done", "Back up"]},
+        {"op": "actionRead", "write": seeded},
         {"op": "settingsShow", "pane": "files/actionsFile"},
-        {"op": "actionRead", "label": "list light shot", "screenshot": "customactions-list-light"},
+        {"op": "actionRead", "names": ["Mark done", "Back up"], "label": "list light shot", "screenshot": "customactions-list-light"},
         {"op": "theme", "theme": "dark", "quiet": True},
         {"op": "actionRead", "label": "list dark shot", "screenshot": "customactions-list-dark"},
         {"op": "theme", "theme": "light", "quiet": True},
@@ -4076,6 +4076,10 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionCancel"},
         {"op": "actionOpen", "name": "Back up"},
         {"op": "actionSet", "field": "name", "value": "Back up 2"},
+        # Closing Settings drops its window: an action half made keeps it open.
+        {"op": "actionKey", "close": True, "settingsOpen": True, "label": "Settings can't close over an unfinished action"},
+        {"op": "actionKey", "keys": "cmd+w", "settingsOpen": True, "label": "nor by ⌘W"},
+        {"op": "actionRead", "open": True, "saveEnabled": True, "previewContains": "/bin/cp", "label": "the unfinished action is still there"},
         {"op": "actionRead", "write": seeded.replace('"Back up"', '"Back up disk"')},
         {"op": "actionSave", "expectOpen": True, "errorContains": "changed in actions.json", "label": "a change on disk meanwhile is not written over"},
         {"op": "actionCancel"},
@@ -4098,6 +4102,10 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionRead", "write": seeded},
         {"op": "actionRemove", "name": "Back up", "statusContains": "Removed “Back up”", "canUndo": True},
         {"op": "actionRead", "names": ["Mark done"], "canUndo": True},
+        {"op": "actionKey", "close": True, "settingsOpen": False},
+        {"op": "wait", "ms": 300},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True, "label": "Undo is still there after Settings closed and opened"},
         {"op": "actionUndo", "label": "Undo restores Back up"},
         {"op": "actionRead", "names": ["Mark done", "Back up"], "canUndo": False},
         # 6. File with a mistake stays byte for byte the same; + and Edit… disabled.
@@ -4105,7 +4113,9 @@ def customactions_suite(fx: dict) -> list:
          "statusContains": "has no command", "textEquals": bad_json, "label": "a file with a mistake shows it and stays as it is"},
         # ⌘W closes Settings, not a tab of the window behind it.
         {"op": "actionKey", "keys": "cmd+w", "handled": True, "settingsOpen": False, "label": "⌘W closes Settings"},
-        {"op": "actionRead", "write": seeded, "count": 2},
+        {"op": "actionRead", "write": seeded},
+        {"op": "settingsShow", "pane": "files/actionsFile"},
+        {"op": "actionRead", "count": 2, "label": "opened again, the list is as the file is now"},
     ]
 
 
@@ -4117,7 +4127,7 @@ def customactions_readonly_suite(fx: dict) -> list:
     seeded = '[\n  { "name": "Mark done", "command": ["/usr/bin/touch", "{path}.done"] }\n]\n'
     return [
         {"op": "navigate", "pane": 0, "path": A},
-        {"op": "actionRead", "write": seeded, "count": 1},
+        {"op": "actionRead", "write": seeded},
         {"op": "actionOpen", "name": "Mark done"},
         {"op": "actionSet", "field": "name", "value": "Renamed"},
         {"op": "actionSave", "expectOpen": True, "errorContains": "Read-only", "label": "read-only refuses Save"},

@@ -385,7 +385,7 @@ A zip with a password (an encrypted entry) goes to Archive Utility, by its bundl
 
 ### 5.4 Custom actions (decisions 28, 47, 48)
 
-`~/.filee/actions.json` lists actions. Each one shows in the palette and the context menu, and can have a key. Edit them in **Settings > Files and menus > Your own actions** (also **Filee > Custom Actions…**, the command palette, the right-click menu when an action fits, and **Edit Action…** on action rows in Keyboard Shortcuts): a sheet edits name, command (with Choose… and placeholder Insert ▾), file types, run mode, shell, refresh and key, with a live check, fixes and command preview. It writes `actions.json` as text, keeping comments, unknown members and other actions intact, refuses to overwrite a file with a mistake, and supports Undo. `actions.json` can still be edited by hand.
+`~/.filee/actions.json` lists actions. Each one shows in the palette and the context menu, and can have a key. Edit them in **Settings > Files and menus > Your own actions** (also **Filee > Custom Actions…**, the command palette, the right-click menu when an action fits, and **Edit Action…** on action rows in Keyboard Shortcuts): a sheet edits name, command (with Choose… and placeholder Insert ▾), file types, run mode, shell, refresh and key, with a live check, fixes and command preview. It writes `actions.json` as text, keeping comments, unknown members and other actions intact, refuses to overwrite a file with a mistake, and supports Undo. `actions.json` can still be edited by hand. Settings stays open while that sheet is, so an action half made is never lost with the window; the last change can still be undone after Settings is closed and opened again.
 
 ```json
 {

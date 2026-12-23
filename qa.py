@@ -5966,7 +5966,7 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
-        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300, "settings": 300}.get(name, 180),
+        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300, "settings": 300, "glass": 300}.get(name, 180),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}

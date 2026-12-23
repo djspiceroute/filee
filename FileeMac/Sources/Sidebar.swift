@@ -8,6 +8,8 @@ enum SidebarMetrics {
     static var headerHeight: CGFloat { (font * 2.3).rounded() }
     static var icon: CGFloat { (font * 1.3).rounded() }
     static let indent: CGFloat = 16
+    /// What the .inset style adds above every section but the first, compared with .sourceList (20 pt against 13).
+    static let insetGap: CGFloat = 7
 }
 
 /// Filee draws its own chevrons and indents: every row gets the full width.
@@ -418,7 +420,9 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { SidebarRowView() }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        item is Section ? SidebarMetrics.headerHeight : SidebarMetrics.rowHeight
+        guard let section = item as? Section else { return SidebarMetrics.rowHeight }
+        // The titles are laid out from the row's bottom, so a lower row moves only the gap above them.
+        return SidebarMetrics.headerHeight - (section === sections.first ? 0 : SidebarMetrics.insetGap)
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {

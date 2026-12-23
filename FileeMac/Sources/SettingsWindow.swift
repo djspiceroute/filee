@@ -48,6 +48,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case picker(values: [String], titles: [String], get: () -> String, set: (String) -> Void)
         /// Whole numbers; set when the mouse button is let go, not on every step of a drag.
         case slider(ClosedRange<Double>, get: () -> Double, set: (Double) -> Void)
+        /// A few steps with a word at each end, set live while it's dragged. `name`: a step in words, for VoiceOver.
+        case steps(ClosedRange<Int>, ends: (String, String), name: (Int) -> String, get: () -> Int, set: (Int) -> Void)
         case field(Choose?, get: () -> String, set: (String) -> Void)
         case buttons([(String, Selector)])
         /// A view of its own under the name; a list stretches with the window.
@@ -65,6 +67,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// The line under the Window corners menu on a macOS where Square isn't tested; nil where it is.
     private var windowCornersNote: NSTextField?
+    /// The line under Glass sidebar that names the macOS switch that keeps the sidebar solid; hidden without one.
+    private var glassNote: NSTextField?
     private var sortByPopup: NSPopUpButton?
     private var sortOrderPopup: NSPopUpButton?
     private var columnChecks: [ListColumn: NSButton] = [:]
@@ -113,6 +117,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             window.setContentSize(saved)
         }
         buildControls()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refreshEnabled),
+                                                          name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         currentPane = Self.lastPane
         reloadList()
     }
@@ -272,6 +278,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         picker("windowCorners", [("rounded", "Rounded"), ("square", "Square")], \.windowCorners)
         slider("cornerRadius", 0...10, \.cornerRadius)
         toggle("calmMotion", \.calmMotion)
+        controls["glassSidebar"] = .toggle(get: { Theme.settings.glassSidebar }, set: { on in
+            AppDelegate.shared.updateGlass { $0.glassSidebar = on }
+            return on
+        })
+        controls["glassStrength"] = .steps(SidebarGlass.notches, ends: ("More see-through", "More solid"), name: SidebarGlass.name,
+                                           get: { Theme.settings.glassStrength },
+                                           set: { n in AppDelegate.shared.updateGlass { $0.glassStrength = n } })
         text("fontName", \.fontName, choose: .font)
         slider("fontSize", 9...28, \.fontSize)
         text("uiFontName", \.uiFontName, choose: .font)
@@ -381,6 +394,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .slider(_, let get, _):
             inputs[id]?.doubleValue = get()
             sliderValues[id]?.stringValue = "\(Int(get().rounded()))"
+        case .steps(_, _, _, let get, _): inputs[id]?.integerValue = get()
         case .field(_, let get, _):
             // Not while it's being typed in: a change elsewhere would take the words away.
             if let f = inputs[id], f.currentEditor() == nil { f.stringValue = get() }
@@ -390,11 +404,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     /// Settings that only mean something with another one on.
-    private func refreshEnabled() {
+    @objc private func refreshEnabled() {
         let own = Theme.settings.iconSet != "system"
         inputs["iconWeight"]?.isEnabled = own
         inputs["duotoneSymbols"]?.isEnabled = own
         inputs["locationProviderIcons"]?.isEnabled = Theme.settings.sidebarLocations
+        let solid = SidebarPanel.macSolid, glass = Theme.settings.glassSidebar
+        rows["glassStrength"]?.isHidden = !glass || solid != nil
+        glassNote?.stringValue = solid.map { "The sidebar is solid now, because macOS's \($0) is on." } ?? ""
+        glassNote?.isHidden = !glass || solid == nil
     }
 
     /// The keys changed (Keyboard Shortcuts, keybindings.json): the sentences name them as they are now.
@@ -522,6 +540,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             let s = NSSwitch()
             input(s, #selector(switched(_:)))
             views = [line([s, name]), caption]
+            if item.id == "glassSidebar" {
+                let note = captionLabel("")
+                glassNote = note
+                views.append(note)
+            }
         case .picker(_, let titles, _, _):
             let p = NSPopUpButton(frame: .zero, pullsDown: false)
             p.addItems(withTitles: titles)
@@ -539,6 +562,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             value.widthAnchor.constraint(equalToConstant: 32).isActive = true
             sliderValues[item.id] = value
             views = [line([named, s, value]), caption]
+        case .steps(let range, let ends, let name, let get, _):
+            let s = StepSlider(value: Double(get()), minValue: Double(range.lowerBound), maxValue: Double(range.upperBound), target: nil, action: nil)
+            s.name = name
+            s.numberOfTickMarks = range.count
+            s.allowsTickMarkValuesOnly = true
+            s.isContinuous = true
+            s.translatesAutoresizingMaskIntoConstraints = false
+            s.widthAnchor.constraint(equalToConstant: 180).isActive = true
+            input(s, #selector(stepped(_:)))
+            // The slider with its 2 ends under the name: beside it they wouldn't fit the smallest window.
+            views = [named, line([captionLabel(ends.0), s, captionLabel(ends.1)]), caption]
         case .field(let kind, _, _):
             let f = NSTextField(string: "")
             f.translatesAutoresizingMaskIntoConstraints = false
@@ -574,7 +608,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         column.alignment = .leading
         column.spacing = Theme.Space.xs
         // Room between the sentence and what sits under it.
-        if views.last !== caption, item.id != "windowCorners" { column.setCustomSpacing(Theme.Space.s, after: caption) }
+        if views.last !== caption, !["windowCorners", "glassSidebar"].contains(item.id) { column.setCustomSpacing(Theme.Space.s, after: caption) }
         if let stretched { stretched.trailingAnchor.constraint(equalTo: column.trailingAnchor).isActive = true }
         return SettingsRow(column)
     }
@@ -623,6 +657,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         sender.doubleValue = sender.doubleValue.rounded()
         sliderValues[id]?.stringValue = "\(Int(sender.doubleValue))"
         set(sender.doubleValue)
+    }
+
+    /// Sent for every move of a drag: only a new step counts.
+    @objc private func stepped(_ sender: NSSlider) {
+        guard let id = sender.identifier?.rawValue, case .steps(_, _, _, let get, let set)? = controls[id] else { return }
+        let step = Int(sender.doubleValue.rounded())
+        if step != get() { set(step) }
     }
 
     /// ↩, or the focus leaving the field: a field left as it was writes nothing.
@@ -1172,7 +1213,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// A setting's page, scrolled so the setting stands clear of the top, and the tint that points at it. `focus` hands
     /// its control the keyboard (from a menu, or ↩), so it can be changed at once.
-    private func goTo(setting id: String, focus: Bool = false) {
+    private func goTo(setting wanted: String, focus: Bool = false) {
+        // Glass strength is only there while the glass is: its switch says why.
+        let id = wanted == "glassStrength" && (!Theme.settings.glassSidebar || SidebarPanel.macSolid != nil) ? "glassSidebar" : wanted
         guard let place = SettingsCatalog.place(id), let pane = page(for: place.section.id), let row = rows[id] else { return }
         showPane(place.section.id)
         lastSetting = id
@@ -1342,7 +1385,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     func qaSet(_ key: String, _ value: Any) -> Bool {
         qaMake(key.hasPrefix("column.") ? "columns" : ["workspaceRows": "workspaces", "accessRows": "folderGrants"][key] ?? key)
         if let control = controls[key], let input = inputs[key], let action = input.action {
-            guard input.isEnabled else { return false }
+            guard input.isEnabled, rows[key]?.isHidden != true else { return false }
             switch control {
             case .toggle: (input as? NSSwitch)?.state = (value as? Bool) == true ? .on : .off
             case .picker(let values, _, _, _):
@@ -1352,6 +1395,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             case .slider:
                 guard let n = value as? NSNumber else { return false }
                 input.doubleValue = n.doubleValue
+            case .steps:
+                guard let n = value as? NSNumber else { return false }
+                input.integerValue = n.intValue
             case .field: input.stringValue = value as? String ?? ""
             case .buttons, .view: return false
             }
@@ -1389,10 +1435,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .toggle: return (input as? NSSwitch)?.state == .on
         case .picker(let values, _, _, _): return (input as? NSPopUpButton).flatMap { values.indices.contains($0.indexOfSelectedItem) ? values[$0.indexOfSelectedItem] : nil }
         case .slider: return input.doubleValue
+        case .steps: return input.integerValue
         case .field: return input.stringValue
         case .buttons, .view: return nil
         }
     }
+
+    /// QA: whether a setting's row is hidden, what its control tells VoiceOver, and the line on why the sidebar is solid.
+    func qaHidden(_ id: String) -> Bool {
+        qaMake(id)
+        return rows[id]?.isHidden != false
+    }
+    func qaSpoken(_ id: String) -> [String] {
+        qaMake(id)
+        return [inputs[id]?.accessibilityLabel() ?? "", inputs[id]?.accessibilityValueDescription() ?? ""]
+    }
+    var qaGlassNote: String { glassNote.map { $0.isHidden ? "" : $0.stringValue } ?? "" }
 
     /// QA: what is wrong with the list of settings: a setting with no control or no row on its page, a control that isn't in
     /// the list, a sentence that names a command that doesn't exist, 2 controls that share a view.
@@ -1780,6 +1838,13 @@ final class SettingsSectionsTable: NSTableView {
         if event.charactersIgnoringModifiers == "\r", onReturn?() == true { return }
         super.keyDown(with: event)
     }
+}
+
+/// A slider with a few steps that says each in words to VoiceOver.
+final class StepSlider: NSSlider {
+    var name: ((Int) -> String)?
+
+    override func accessibilityValueDescription() -> String? { name?(integerValue) }
 }
 
 /// 1 setting on a page: its control, its sentence, and the tint behind it when search or a menu brought the user here.

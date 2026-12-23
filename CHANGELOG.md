@@ -14,6 +14,10 @@ this file is the human-readable summary of it.
   commands each time it opens or comes forward, and the other sections' pages
   are made ahead while it's open.
 
+- **Scrolling gives its memory back**: rows that scroll out of a list or the
+  sidebar are used again. Each one stayed in memory before, about 7 MB for
+  every 600 rows.
+
 ## 2026-12-22
 
 - **Open zips like folders**: browse a zip in a read-only tab, preview its
@@ -46,6 +50,12 @@ this file is the human-readable summary of it.
   the app icons. Buttons that are off keep their full colours.
 - **The accent colour is for the selected row**: lit buttons, the drive, the
   current folder and the active pane's edge take a light tint of it.
+- **Glass sidebar**: the desktop shows softly through the sidebar, and only
+  there. Solid while another app is in front, with macOS's Reduce transparency
+  or Increase contrast, and in full screen. **Settings > Look** turns it off,
+  or makes it more see-through or more solid.
+- **The sidebar stays readable behind other windows**: its text no longer goes
+  pale when another app is in front.
 - **The sidebar and the preview slide** in and out in 180 ms, and turn round
   mid-way. At once under Reduce motion.
 - **Narrow windows fold the sidebar** to a thin strip below 900 points wide. Click it

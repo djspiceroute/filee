@@ -117,6 +117,10 @@ public enum SettingsCatalog {
                 Item("windowCorners", "Window corners", "Rounded like other Mac windows, or square.", words: "shape"),
                 Item("cornerRadius", "Rounding inside the window", "How round selections, tabs and buttons are; 0 is square.", words: "corner radius"),
                 Item("calmMotion", "Motion", "Small, quick movements; always off while macOS's Reduce Motion is on.", words: "animation reduce"),
+                Item("glassSidebar", "Glass sidebar", "What is behind the window shows softly through the sidebar while Filee is in front.",
+                     words: "transparency transparent translucent see-through blur solid"),
+                Item("glassStrength", "Glass strength", "How much shows through, in Light and in Dark.",
+                     words: "transparency transparent sidebar see-through opacity solid"),
             ]),
             Group("Text", [
                 Item("fontName", "File list font", "The font of file names, tabs and the path.", words: "typeface"),

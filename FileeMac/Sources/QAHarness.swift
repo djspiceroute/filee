@@ -76,6 +76,8 @@ final class QAHarness {
 
     /// The clash sheets' answers, for sheets a `clash` step put up itself.
     private var qaClashAnswers: [[String: Any]] = []
+    /// The plain window under Filee's while a step tests the glass sidebar.
+    private var qaBehind: NSWindow?
     /// The menu of a transfer row, opened by the "rowMenu" step.
     private var qaRowMenu: NSMenu?
     private var archiveCacheBefore: Set<String> = []
@@ -909,7 +911,15 @@ final class QAHarness {
             let want = step["want"] as? [String: Any] ?? [:]
             var drawn: [String: Any] = [:]
             for k in want.keys { drawn[k] = ctl.qaValue(k) }
-            record(step, ok: !want.isEmpty && want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }, ["drawn": drawn])
+            var ok = want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }
+            // "hidden": setting id -> whether its row is. "spoken": id -> its control's name and value for VoiceOver.
+            // "glassNote": words in the line on why the sidebar is solid ("" for no line).
+            let hidden = step["hidden"] as? [String: Bool] ?? [:], spoken = step["spoken"] as? [String: [String]] ?? [:]
+            for (k, v) in hidden { ok = ok && ctl.qaHidden(k) == v }
+            for (k, v) in spoken { ok = ok && ctl.qaSpoken(k) == v }
+            if let words = step["glassNote"] as? String { ok = ok && (words.isEmpty ? ctl.qaGlassNote.isEmpty : ctl.qaGlassNote.contains(words)) }
+            ok = ok && !(want.isEmpty && hidden.isEmpty && spoken.isEmpty)
+            record(step, ok: ok, ["drawn": drawn, "note": ctl.qaGlassNote, "spoken": spoken.keys.map { ctl.qaSpoken($0) }])
             done()
 
         case "settingsList":
@@ -1052,6 +1062,8 @@ final class QAHarness {
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
+                    case "glassSidebar": return s.glassSidebar == v as? Bool
+                    case "glassStrength": return s.glassStrength == (v as? NSNumber)?.intValue
                     case "sidebarWorkspaces": return s.sidebarWorkspaces == v as? Bool
                     case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
                     case "cloudBadges": return s.cloudBadges == v as? Bool
@@ -2669,7 +2681,7 @@ final class QAHarness {
                     self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
                     AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: light && dark, ["themes": [light, dark]])
+                        self.record(step, ok: light && dark, self.themes(light, dark))
                         done()
                     }
                 }
@@ -2695,7 +2707,7 @@ final class QAHarness {
                     AppDelegate.shared.setTheme(before, announce: false)
                     if step["keepOpen"] as? Bool != true { ctl.close() }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: light && dark, ["themes": [light, dark]])
+                        self.record(step, ok: light && dark, self.themes(light, dark))
                         done()
                     }
                 }
@@ -2846,6 +2858,50 @@ final class QAHarness {
             if SettingsWindowController.created { SettingsWindowController.shared.close() }
             later { round(0) }
 
+        case "scrollRows":
+            // The active pane's list, or the sidebar ("table"), scrolled by "notches" of a mouse wheel, down and back up. The rows that
+            // scrolled away must be given back ("keepsRows": the most alive after, 3 times what fits by default), and every
+            // reused row must be its file's alone: its path, name and icon, the file a drag takes, its selection, no fade and no pointer's tint from the last one.
+            let table: NSTableView? = step["table"] as? String == "sidebar" ? wc.sidebar.outline : (pane(step).fileView as? ListView)?.outline
+            guard let table, let scroll = table.enclosingScrollView else {
+                record(step, ok: false)
+                return done()
+            }
+            let notches = step["notches"] as? Int ?? 200, rows = NSHashTable<NSTableRowView>.weakObjects(), seen = NSMutableSet()
+            var turn = 0
+            Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { timer in
+                turn += 1
+                autoreleasepool {
+                    if let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: turn <= notches ? -3 : 3, wheel2: 0, wheel3: 0),
+                       let event = NSEvent(cgEvent: e) { scroll.scrollWheel(with: event) }
+                    table.enumerateAvailableRowViews { rv, row in
+                        rows.add(rv)
+                        seen.add(row)
+                    }
+                }
+                guard turn >= notches * 2 else { return }
+                timer.invalidate()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    let alive = autoreleasepool { rows.allObjects.count }
+                    let most = step["keepsRows"] as? Int ?? table.rows(in: table.visibleRect).length * 3
+                    var wrong: [Int] = []
+                    table.enumerateAvailableRowViews { rv, row in
+                        var fine = rv.alphaValue == 1 && rv.isSelected == table.selectedRowIndexes.contains(row)
+                        if let r = rv as? FileRowView, let node = (table as? NSOutlineView)?.item(atRow: row) as? ListNode {
+                            fine = fine && r.path == node.item.path && r.accessibilityLabel()?.contains(node.item.name) == true
+                            let cell = r.view(atColumn: table.column(withIdentifier: NSUserInterfaceItemIdentifier("name"))) as? NameCellView
+                            let dragged = (self.pane(step).fileView as? ListView)?.outlineView(table as! NSOutlineView, pasteboardWriterForItem: node) as? NSURL
+                            fine = fine && cell?.name.stringValue == node.item.name.singleLine && cell?.icon.image != nil && dragged?.path == node.item.path
+                        }
+                        if let r = rv as? any PointedRow { fine = fine && !r.hoverTint.qaShown }
+                        if !fine { wrong.append(row) }
+                    }
+                    self.record(step, ok: alive <= most && wrong.isEmpty && seen.count > 10, ["rowsShown": seen.count, "rowsAlive": alive, "most": most, "wrongRows": wrong,
+                                                                                         "heldMB": (Double(AppDelegate.memoryHeld()) / 1_048_576).rounded()])
+                    done()
+                }
+            }
+
         case "settingsReopen":
             // Settings closed as its red button does, then opened as ⌘, does, on the section it was left on and at the size it was
             // left at. "keepFor": the seconds a closed window waits (the app's own: 60; QA's: 0), "after": the seconds until it's
@@ -2891,11 +2947,13 @@ final class QAHarness {
 
         case "slide":
             // A command that opens or shuts the sidebar or the preview, with its slide as a person sees it (other steps move
-            // the panels at once). "again": ms after which the command runs a 2nd time, which turns the slide round.
+            // the panels at once). With a display on, a slide from end to end draws 8 frames or more; not asked of a step with
+            // a "shot", which stops the slide while it draws, nor of GitHub's Macs. "again": ms after which the command runs
+            // a 2nd time, which turns the slide round.
             // "moves" false: Reduce motion, so there at once. "shot": a picture of the window on its way.
             let id = step["command"] as? String ?? "toggleSidebar"
             func edge() -> CGFloat { id == "togglePreview" ? wc.qaPreviewEdge : wc.panesX }
-            let start = edge(), began = PanelSlides.now
+            let start = edge(), began = PanelSlides.now, linkBefore = wc.slides.qaLinkFrames
             var seen: [(ms: Double, x: CGFloat)] = [], turnedAt: CGFloat?, shot = step["shot"] as? String
             let onFrame = wc.slides.onFrame
             wc.slides.onFrame = {
@@ -2920,7 +2978,10 @@ final class QAHarness {
                 self.wc.slides.onFrame = onFrame
                 let end = edge(), moves = step["moves"] as? Bool ?? true
                 let between = seen.filter { abs($0.x - start) > 1 && (step["again"] != nil || abs($0.x - end) > 1) }
-                let last = seen.last?.ms ?? 0
+                let last = seen.last?.ms ?? 0, linked = self.wc.slides.qaLinkFrames - linkBefore
+                let gaps = zip(seen.dropFirst(), seen).map { $0.ms - $1.ms }
+                let smooth = linked > 0 && CGDisplayIsAsleep(CGMainDisplayID()) == 0 && step["shot"] == nil
+                    && ProcessInfo.processInfo.environment["CI"] == nil
                 var ok = shot == nil || step["shot"] == nil
                 if !moves {
                     ok = ok && seen.isEmpty && abs(first - end) < 1 && abs(end - start) > 30
@@ -2928,10 +2989,55 @@ final class QAHarness {
                     // Back where it started, never having reached the other end.
                     ok = ok && !between.isEmpty && abs(end - start) < 1 && turnedAt.map { abs($0 - start) > 1 } == true && last < 700
                 } else {
-                    ok = ok && between.count >= 2 && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
+                    ok = ok && between.count >= (smooth ? 8 : 2) && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
                 }
                 self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
+                                           "linkFrames": linked, "longestGapMs": (gaps.max() ?? 0).rounded(),
                                            "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
+                done()
+            }
+
+        case "glass":
+            // The sidebar's glass ("on"), which other steps leave solid: their pictures can't draw it. "reduceTransparency"
+            // stands in for macOS's own switch. "behind": a plain window under Filee's (white, black, stripes or a picture), so a
+            // windowShot shows the worst a desktop picture can do. "isGlass": what must be there after. "appActive" false:
+            // another app is in front, so the sidebar must be solid; true: glass again. Its text must never be dimmed. "veil": how
+            // strong the sidebar's own colour is over the glass.
+            if let on = step["on"] as? Bool { SidebarPanel.qaGlass = on }
+            if step.keys.contains("reduceTransparency") { SidebarPanel.qaReduceTransparency = step["reduceTransparency"] as? Bool }
+            if let active = step["appActive"] as? Bool {
+                SidebarPanel.qaAppActive = active
+                wc.sidebarPanel.appActiveChanged()
+            }
+            let heldBefore = Double(AppDelegate.memoryHeld()) / 1_048_576, footBefore = Double(AppDelegate.memoryFootprint()) / 1_048_576
+            wc.sidebarPanel.refresh()
+            wc.layoutAll()
+            qaBehind?.orderOut(nil)
+            qaBehind = nil
+            if let what = step["behind"] as? String, let w = wc.window {
+                let under = NSWindow(contentRect: w.frame.insetBy(dx: -20, dy: -20), styleMask: [.borderless], backing: .buffered, defer: false)
+                under.isReleasedWhenClosed = false
+                under.contentView = QABackdrop(what)
+                under.collectionBehavior = w.collectionBehavior
+                under.order(.below, relativeTo: w.windowNumber)
+                qaBehind = under
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let glass = self.wc.sidebarPanel.isGlass, clear = self.wc.window?.isOpaque == false
+                var ok = (step["isGlass"] as? Bool).map { $0 == glass && $0 == clear } ?? true
+                let covered = self.wc.sidebarPanel.qaCovered
+                if let active = step["appActive"] as? Bool, glass { ok = ok && covered != active }
+                let veil = self.wc.sidebarPanel.qaVeil
+                if let want = (step["veil"] as? NSNumber)?.doubleValue { ok = ok && abs(veil - want) < 0.005 }
+                // macOS dims through the layers of a row's text and icons (a source list in a window behind another app's).
+                var dimmed = 0
+                self.wc.sidebar.outline.enumerateAvailableRowViews { row, _ in
+                    for cell in row.subviews { dimmed += cell.subviews.filter { ($0 as? NSTextField)?.layer.map { $0.opacity < 1 } ?? false }.count }
+                }
+                ok = ok && dimmed == 0
+                self.record(step, ok: ok, ["glass": glass, "veil": veil, "covered": covered, "dimmedTexts": dimmed, "macReducesTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+                                           "macIncreasesContrast": NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
+                                           "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
                 done()
             }
 
@@ -3188,7 +3294,7 @@ final class QAHarness {
                     shoot("dark")
                     AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: wrote == 2 && light && dark, ["themes": [light, dark]])
+                        self.record(step, ok: wrote == 2 && light && dark, self.themes(light, dark))
                         done()
                     }
                 }
@@ -4460,19 +4566,36 @@ final class QAHarness {
         return ok
     }
 
+    private var themeStuck: String?
+
+    /// What a picture step reports of both themes, with the view that never took one ("stuck").
+    private func themes(_ light: Bool, _ dark: Bool) -> [String: Any] {
+        defer { themeStuck = nil }
+        return ["themes": [light, dark]].merging(themeStuck.map { ["stuck": $0] } ?? [:]) { a, _ in a }
+    }
+
     /// Switches the theme quietly, then waits until `view` and what is in it really have it (at least 0.35 s, at most 3 s):
     /// the title bar can take it later than the content, and its light picture was drawn dark. False: it never did.
     private func themed(_ theme: String, _ view: NSView?, then: @escaping (Bool) -> Void) {
         AppDelegate.shared.setTheme(theme, announce: false)
         let start = Date()
-        func ready(_ v: NSView) -> Bool {
-            v.isHidden || (v.effectiveAppearance.isDark == (theme == "dark") && v.subviews.allSatisfy(ready))
+        /// The first view without the theme, with the views it lies in, from the inside out.
+        func stuck(_ v: NSView) -> NSView? {
+            if v.isHidden { return nil }
+            if v.effectiveAppearance.isDark != (theme == "dark") { return v }
+            for s in v.subviews { if let found = stuck(s) { return found } }
+            return nil
         }
         func look() {
-            let waited = Date().timeIntervalSince(start), ok = view.map(ready) ?? true
+            let waited = Date().timeIntervalSince(start), late = view.flatMap(stuck), ok = late == nil
             guard ok && waited >= 0.35 || waited > 3 else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look)
                 return
+            }
+            if let late {
+                themeStuck = "\(theme): " + sequence(first: late, next: \.superview).map {
+                    "\(type(of: $0))" + ($0.appearance.map { " (its own: \($0.name.rawValue))" } ?? "")
+                }.joined(separator: " < ")
             }
             view?.displayIfNeeded()
             then(ok)
@@ -4591,6 +4714,36 @@ final class QAHarness {
         }
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: out.appendingPathComponent("\(name).png"))
+        }
+    }
+}
+
+/// White, black or stripes of strong colours: what shows through the glass sidebar in QA.
+private final class QABackdrop: NSView {
+    private let what: String
+    init(_ what: String) {
+        self.what = what
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        (what == "black" ? NSColor.black : .white).setFill()
+        bounds.fill()
+        if what == "picture" {
+            // Like a desktop picture: a bright sky over dark hills, with a sun and a lake.
+            NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])?.draw(in: bounds, angle: 60)
+            NSColor.systemYellow.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 60, y: bounds.height * 0.6, width: 160, height: 160)).fill()
+            NSColor.systemTeal.setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height * 0.2).fill()
+            NSColor(hex: "#10301c").setFill()
+            NSBezierPath(ovalIn: NSRect(x: -200, y: bounds.height * 0.1, width: bounds.width * 0.7, height: bounds.height * 0.35)).fill()
+            return
+        }
+        guard what == "stripes" else { return }
+        for (i, c) in [NSColor.systemRed, .systemBlue, .black, .systemYellow, .systemGreen].enumerated() {
+            c.setFill()
+            NSRect(x: 0, y: CGFloat(i) * bounds.height / 5, width: bounds.width, height: bounds.height / 10).fill()
         }
     }
 }

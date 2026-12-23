@@ -335,7 +335,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         if let t = tableView as? ColumnTableView, !isFile(column: t.column, row: row) { return PlaceholderRowView() }
-        let rv = FileRowView()
+        let rv = FileRowView.reused(in: tableView)
         rv.activePane = activePane && (tableView as? ColumnTableView)?.column == focused
         if let t = tableView as? ColumnTableView, t.column < columns.count, row < columns[t.column].items.count {
             let it = columns[t.column].items[row]

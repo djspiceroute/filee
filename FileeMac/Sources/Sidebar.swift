@@ -8,6 +8,8 @@ enum SidebarMetrics {
     static var headerHeight: CGFloat { (font * 2.3).rounded() }
     static var icon: CGFloat { (font * 1.3).rounded() }
     static let indent: CGFloat = 16
+    /// What the .inset style adds above every section but the first, compared with .sourceList (20 pt against 13).
+    static let insetGap: CGFloat = 7
 }
 
 /// Filee draws its own chevrons and indents: every row gets the full width.
@@ -119,7 +121,9 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         outline.dataSource = self
         outline.setAccessibilityLabel("Sidebar")
         outline.delegate = self
-        outline.style = .sourceList
+        // Not .sourceList: macOS halves the opacity of its text and icons in a window behind another app's, down to 2:1.
+        outline.style = .inset
+        outline.draggingDestinationFeedbackStyle = .sourceList
         outline.backgroundColor = Theme.surface
         outline.floatsGroupRows = false
         outline.rowSizeStyle = .custom
@@ -413,10 +417,14 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
 
     func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool { item is Section }
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { item is Row }
-    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { SidebarRowView() }
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        outlineView.reusedRow(NSUserInterfaceItemIdentifier("sidebarRow")) { SidebarRowView() }
+    }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        item is Section ? SidebarMetrics.headerHeight : SidebarMetrics.rowHeight
+        guard let section = item as? Section else { return SidebarMetrics.rowHeight }
+        // The titles are laid out from the row's bottom, so a lower row moves only the gap above them.
+        return SidebarMetrics.headerHeight - (section === sections.first ? 0 : SidebarMetrics.insetGap)
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
@@ -857,6 +865,12 @@ extension SidebarController: NSMenuDelegate {
 /// Its corners follow settings.json "cornerRadius" (the system's source list selection is always rounded).
 final class SidebarRowView: NSTableRowView, PointedRow {
     let hoverTint = HoverTint()
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        hoverTint.pointed = false
+        updateHover(animated: false)
+    }
 
     override var isSelected: Bool { didSet { updateHover(animated: false) } }
 

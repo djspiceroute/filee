@@ -464,7 +464,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        let rv = FileRowView()
+        let rv = FileRowView.reused(in: tableView)
         rv.activePane = table.activePane
         if row < rows.count {
             let r = rows[row]

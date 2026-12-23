@@ -95,8 +95,16 @@ final class SidebarPanel: FlippedView {
 
     static var wantsGlass: Bool {
         if isQA && !qaGlass { return false }
+        return Theme.settings.glassSidebar && macSolid == nil
+    }
+
+    /// The macOS switch that keeps the sidebar solid, by its name; nil: none. QA: only what a step says, never this Mac's.
+    static var macSolid: String? {
+        if isQA { return qaReduceTransparency == true ? "Reduce transparency" : nil }
         let w = NSWorkspace.shared
-        return !(qaReduceTransparency ?? w.accessibilityDisplayShouldReduceTransparency) && !w.accessibilityDisplayShouldIncreaseContrast
+        // Increase contrast turns Reduce transparency on with it: name the one the user picked.
+        if w.accessibilityDisplayShouldIncreaseContrast { return "Increase contrast" }
+        return w.accessibilityDisplayShouldReduceTransparency ? "Reduce transparency" : nil
     }
 
     var isGlass: Bool { glass != nil }
@@ -124,6 +132,13 @@ final class SidebarPanel: FlippedView {
         Theme.animate(.feedback) { cover.animator().alphaValue = Self.appActive ? 0 : 1 }
     }
 
+    /// QA: how strong the veil is in the theme that shows, 0 to 1.
+    var qaVeil: Double {
+        var a = 0.0
+        effectiveAppearance.performAsCurrentDrawingAppearance { a = Double(veil.color.usingColorSpace(.sRGB)?.alphaComponent ?? 0) }
+        return a
+    }
+
     /// QA: solid because another app is in front.
     var qaCovered: Bool { isGlass && cover.alphaValue == 1 }
 
@@ -131,6 +146,7 @@ final class SidebarPanel: FlippedView {
 
     @objc func refresh() {
         let want = Self.wantsGlass && !solid
+        if want { veil.color = Theme.sidebarVeil(Theme.settings.glassStrength) }
         guard want != isGlass else { return }
         if want {
             let g = NSGlassEffectView(frame: bounds)
@@ -138,7 +154,6 @@ final class SidebarPanel: FlippedView {
             // Edge to edge, like the rest of the window: no floating card.
             g.cornerRadius = 0
             holder.frame = bounds
-            veil.color = Theme.sidebarVeil
             cover.alphaValue = Self.appActive ? 0 : 1
             holder.addSubview(veil)
             holder.addSubview(cover)

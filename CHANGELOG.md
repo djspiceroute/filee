@@ -34,7 +34,8 @@ this file is the human-readable summary of it.
   current folder and the active pane's edge take a light tint of it.
 - **Glass sidebar**: the desktop shows softly through the sidebar, and only
   there. Solid while another app is in front, with macOS's Reduce transparency
-  or Increase contrast, and in full screen.
+  or Increase contrast, and in full screen. **Settings > Look** turns it off,
+  or makes it more see-through or more solid.
 - **The sidebar stays readable behind other windows**: its text no longer goes
   pale when another app is in front.
 - **The sidebar and the preview slide** in and out in 180 ms, and turn round

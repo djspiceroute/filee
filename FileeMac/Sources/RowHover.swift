@@ -5,7 +5,7 @@ extension Theme {
     static let rowHover = NSColor.pair("#1d1d1f12", "#f2f2f71a")
     /// The same on the sidebar's glass: opaque, so the small text reads at 4.5:1 whatever is behind the window, and a step
     /// away from the glass at its lightest (dark, over white) and its darkest (light, over black).
-    static let rowHoverOnGlass = NSColor.pair("#dadadd", "#414143")
+    static let rowHoverOnGlass = NSColor.pair("#d4d4d7", "#414143")
 }
 
 /// A row that can show the pointer is on it.

@@ -779,7 +779,15 @@ final class QAHarness {
             let want = step["want"] as? [String: Any] ?? [:]
             var drawn: [String: Any] = [:]
             for k in want.keys { drawn[k] = ctl.qaValue(k) }
-            record(step, ok: !want.isEmpty && want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }, ["drawn": drawn])
+            var ok = want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }
+            // "hidden": setting id -> whether its row is. "spoken": id -> its control's name and value for VoiceOver.
+            // "glassNote": words in the line on why the sidebar is solid ("" for no line).
+            let hidden = step["hidden"] as? [String: Bool] ?? [:], spoken = step["spoken"] as? [String: [String]] ?? [:]
+            for (k, v) in hidden { ok = ok && ctl.qaHidden(k) == v }
+            for (k, v) in spoken { ok = ok && ctl.qaSpoken(k) == v }
+            if let words = step["glassNote"] as? String { ok = ok && (words.isEmpty ? ctl.qaGlassNote.isEmpty : ctl.qaGlassNote.contains(words)) }
+            ok = ok && !(want.isEmpty && hidden.isEmpty && spoken.isEmpty)
+            record(step, ok: ok, ["drawn": drawn, "note": ctl.qaGlassNote, "spoken": spoken.keys.map { ctl.qaSpoken($0) }])
             done()
 
         case "settingsList":
@@ -922,6 +930,8 @@ final class QAHarness {
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
+                    case "glassSidebar": return s.glassSidebar == v as? Bool
+                    case "glassStrength": return s.glassStrength == (v as? NSNumber)?.intValue
                     case "sidebarWorkspaces": return s.sidebarWorkspaces == v as? Bool
                     case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
                     case "cloudBadges": return s.cloudBadges == v as? Bool
@@ -2659,7 +2669,8 @@ final class QAHarness {
             // The sidebar's glass ("on"), which other steps leave solid: their pictures can't draw it. "reduceTransparency"
             // stands in for macOS's own switch. "behind": a plain window under Filee's (white, black, stripes or a picture), so a
             // windowShot shows the worst a desktop picture can do. "isGlass": what must be there after. "appActive" false:
-            // another app is in front, so the sidebar must be solid; true: glass again. Its text must never be dimmed.
+            // another app is in front, so the sidebar must be solid; true: glass again. Its text must never be dimmed. "veil": how
+            // strong the sidebar's own colour is over the glass.
             if let on = step["on"] as? Bool { SidebarPanel.qaGlass = on }
             if step.keys.contains("reduceTransparency") { SidebarPanel.qaReduceTransparency = step["reduceTransparency"] as? Bool }
             if let active = step["appActive"] as? Bool {
@@ -2684,13 +2695,15 @@ final class QAHarness {
                 var ok = (step["isGlass"] as? Bool).map { $0 == glass && $0 == clear } ?? true
                 let covered = self.wc.sidebarPanel.qaCovered
                 if let active = step["appActive"] as? Bool, glass { ok = ok && covered != active }
+                let veil = self.wc.sidebarPanel.qaVeil
+                if let want = (step["veil"] as? NSNumber)?.doubleValue { ok = ok && abs(veil - want) < 0.005 }
                 // macOS dims through the layers of a row's text and icons (a source list in a window behind another app's).
                 var dimmed = 0
                 self.wc.sidebar.outline.enumerateAvailableRowViews { row, _ in
                     for cell in row.subviews { dimmed += cell.subviews.filter { ($0 as? NSTextField)?.layer.map { $0.opacity < 1 } ?? false }.count }
                 }
                 ok = ok && dimmed == 0
-                self.record(step, ok: ok, ["glass": glass, "covered": covered, "dimmedTexts": dimmed, "macReducesTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+                self.record(step, ok: ok, ["glass": glass, "veil": veil, "covered": covered, "dimmedTexts": dimmed, "macReducesTransparency": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
                                            "macIncreasesContrast": NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
                                            "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
                 done()

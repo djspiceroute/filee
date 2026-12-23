@@ -23,6 +23,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   Workspaces (SPEC 3.7: Workspace, WorkspaceList's naming and table-edit rules, MissingFolder's words),
                   TransferTitle (the menus' "Copy to <folder>" words for F5 and F6),
                   PanelSlide (SPEC 3: PanelSlide, a reversible 0 to 1 slide by the clock; SidebarFold, open, strip or hidden by window width),
+                  SidebarGlass (SPEC 3: the 5 notches of Settings > Look > Glass strength, as the veil's opacity in dark and light),
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),

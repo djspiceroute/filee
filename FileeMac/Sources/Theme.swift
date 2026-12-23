@@ -50,9 +50,15 @@ extension NSColor {
 enum Theme {
     static let bg = NSColor.pair("#ffffff", "#1e1e1e")
     static let surface = NSColor.pair("#f5f5f7", "#252527")
-    /// Over the sidebar's glass (SidebarPanel), under its text: neutral, never a tint. 85% in light, 75% in dark: less, and a
-    /// white window behind turned the dark sidebar grey beside the near-black files (50% gave #404041).
-    static let sidebarVeil = NSColor.pair("#f5f5f7d9", "#252527bf")
+    /// Over the sidebar's glass (SidebarPanel), under its text: the sidebar's own colour, never a tint, as strong as
+    /// Settings > Look > Glass strength says (`SidebarGlass`).
+    static func sidebarVeil(_ notch: Int) -> NSColor {
+        NSColor(name: nil) { appearance in
+            var c = surface
+            appearance.performAsCurrentDrawingAppearance { c = surface.usingColorSpace(.sRGB) ?? c }
+            return c.withAlphaComponent(SidebarGlass.veil(notch, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
+        }
+    }
     static let surface2 = NSColor.pair("#ececef", "#2c2c2e")
     static let line = NSColor.pair("#e5e5ea", "#38383a")
     static let line2 = NSColor.pair("#d1d1d6", "#48484a")

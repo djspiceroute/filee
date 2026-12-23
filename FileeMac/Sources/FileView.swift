@@ -27,8 +27,11 @@ protocol FileView: AnyObject {
     var targetFolder: String { get }
     /// Inline rename of the single selected item. False when the view has no inline editor.
     func beginInlineRename() -> Bool
-    /// Fonts or zoom changed.
+    /// Fonts or colours changed.
     func styleChanged()
+    /// The text size alone (a slider's step, ⌘+): what is on screen changes where it is, nothing is read or made again.
+    /// `layout`: the pane's own, as its tabs and its path grow too. The reader's place is kept over both.
+    func sizeChanged(_ layout: () -> Void)
     /// The pane became active or inactive: selection colour.
     func activeChanged(_ active: Bool)
     /// Frame of an item on screen, for Quick Look's zoom.
@@ -293,6 +296,16 @@ final class NameCellView: NSTableCellView {
         needsLayout = true
     }
 
+    /// The name's font: folders bold, links italic.
+    static func font(for it: FileItem) -> NSFont { Theme.listFont(bold: it.isFolder, italic: it.kind == .symlink) }
+
+    /// A new text size, for the file this cell shows.
+    func resize(for it: FileItem) {
+        name.font = Self.font(for: it)
+        cloud.show(cloud.badge, size: Self.cloudSize, selected: backgroundStyle == .emphasized)
+        needsLayout = true
+    }
+
     /// The compare mark of the row's path; a file with matching details in both panes fades a little instead.
     func showCompare(_ path: String, owner: AnyObject?) {
         let e = CompareMarks.entry(for: path, owner: owner)
@@ -322,7 +335,7 @@ final class NameCellView: NSTableCellView {
     override func layout() {
         super.layout()
         let h = bounds.height
-        let iconSize = min(18, (Theme.listSize * 1.3).rounded())
+        let iconSize = Theme.listIcon
         dot.frame = NSRect(x: 2, y: (h - 6) / 2, width: 6, height: 6)
         icon.frame = NSRect(x: Self.iconX, y: (h - iconSize) / 2, width: iconSize, height: iconSize)
         let x = icon.frame.maxX + Self.iconGap
@@ -396,6 +409,13 @@ final class TextCellView: NSTableCellView {
         text.font = font
         text.stringValue = s
         unit.isHidden = true
+        needsLayout = true
+    }
+
+    /// A new text size, for what this cell shows.
+    func resize(_ font: NSFont) {
+        text.font = unit.isHidden ? font : Theme.tabular(font)
+        unit.font = font
         needsLayout = true
     }
 
@@ -506,6 +526,77 @@ func textWidth(_ s: String, font: NSFont) -> CGFloat {
     ceil((s as NSString).size(withAttributes: [.font: font]).width)
 }
 
+extension NSTableView {
+    /// A heading's height, as macOS makes it.
+    private static let headingHeight = NSTableHeaderView().frame.height
+
+    /// The headings follow the list's text size.
+    func sizeHeadings() {
+        guard let header = headerView else { return }
+        let font = Theme.headingFont, standard = Theme.system(.caption)
+        for c in tableColumns {
+            let cell = c.headerCell, title = c.title
+            // macOS draws a plain title in its own font, whatever the cell's: only a styled one changes size.
+            let sorted = sortDescriptors.first?.key.map { $0 == c.sortDescriptorPrototype?.key } == true
+            let want = font.pointSize == standard.pointSize ? nil : NSFont.systemFont(ofSize: font.pointSize, weight: sorted ? .semibold : .medium)
+            let now = cell.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+            guard let want else {
+                if let now, now.pointSize != standard.pointSize { cell.stringValue = title }
+                continue
+            }
+            if now == want { continue }
+            let line = NSMutableParagraphStyle()
+            line.alignment = cell.alignment
+            line.lineBreakMode = .byTruncatingTail
+            cell.attributedStringValue = NSAttributedString(string: title, attributes: [.font: want, .foregroundColor: NSColor.headerTextColor, .paragraphStyle: line])
+        }
+        func line(_ f: NSFont) -> CGFloat { ceil(f.ascender - f.descender) }
+        let height = Self.headingHeight + line(font) - line(standard)
+        guard header.frame.height != height else { return }
+        header.setFrameSize(NSSize(width: header.frame.width, height: height))
+        enclosingScrollView?.tile()
+    }
+}
+
+/// Keeps the reader's place while a list's rows change height: the selected row stays where it is on screen, or the
+/// first row stays first.
+final class ListPlace {
+    /// The point of a row that stays put (0 its top, 1 its bottom), and how far under the list's top it is.
+    private var kept: (row: Int, part: CGFloat, below: CGFloat, top: CGFloat, selected: Int?)?
+
+    /// Other files, or another order.
+    func forget() { kept = nil }
+
+    func keep(in table: NSTableView, _ change: () -> Void) {
+        guard let clip = table.enclosingScrollView?.contentView else { return change() }
+        func top() -> CGFloat { clip.bounds.minY + clip.contentInsets.top }
+        let area = NSRect(x: 0, y: top(), width: 1, height: max(1, clip.bounds.height - clip.contentInsets.top))
+        let rows = table.rows(in: area)
+        let selected = Range(rows).flatMap { table.selectedRowIndexes.intersection(IndexSet(integersIn: $0)).first }
+        // Not scrolled since the last size: the same place again, so there and back ends where it started.
+        if kept == nil || abs(top() - (kept?.top ?? 0)) > 0.5 || kept?.selected != table.selectedRowIndexes.first {
+            let row = selected ?? rows.location
+            guard rows.length > 0, row < table.numberOfRows else { return change() }
+            let r = table.rect(ofRow: row)
+            kept = selected == nil ? (row, (top() - r.minY) / max(1, r.height), 0, 0, nil) : (row, 0.5, r.midY - top(), 0, nil)
+        }
+        // AppKit keeps rows ready above and below the ones on screen: they would all draw again at every step.
+        table.preparedContentRect = table.visibleRect
+        change()
+        table.tile()
+        guard let place = kept, place.row < table.numberOfRows else { return }
+        let r = table.rect(ofRow: place.row), room = clip.bounds.height - clip.contentInsets.top
+        // The selected row stays in full view when the pane's head grows or the row does.
+        let below = place.part == 0.5 ? max(r.height / 2, min(place.below, room - r.height / 2)) : place.below
+        var to = clip.bounds
+        to.origin.y = r.minY + place.part * r.height - below - clip.contentInsets.top
+        clip.scroll(to: clip.constrainBoundsRect(to).origin)
+        table.enclosingScrollView?.reflectScrolledClipView(clip)
+        kept?.top = top()
+        kept?.selected = table.selectedRowIndexes.first
+    }
+}
+
 extension NSTextField {
     /// The width a 1-line label needs to show its text uncut. intrinsicContentSize leaves out the cell's own 4 points of
     /// padding, so a label that wide cuts a short name to "A…a".
@@ -573,8 +664,8 @@ final class CueRing: NSView {
 final class NoGapIndicator: NSView, NSCollectionViewElement {}
 
 /// Inline rename for views whose rows reload under them (columns, thumbnails): a text field laid over the name,
-/// owned by the view, not by a cell, so a reload can't take it away mid-edit. ↩ renames, Esc or a click elsewhere
-/// keeps the old name (as Finder). The name's stem is selected, not the extension.
+/// owned by the view, not by a cell, so a reload can't take it away mid-edit. ↩ or a click elsewhere renames, Esc
+/// keeps the old name. The name's stem is selected, not the extension.
 final class FloatingRename: NSObject, NSTextFieldDelegate {
     private let field = NSTextField()
     private var item: FileItem?
@@ -583,6 +674,15 @@ final class FloatingRename: NSObject, NSTextFieldDelegate {
     var onCommit: ((FileItem, String) -> Void)?
 
     var isEditing: Bool { item != nil }
+    /// The file whose name is being typed.
+    var path: String? { item?.path }
+
+    /// The text size changed under the field: over the name again, in its new size. The text typed so far stays.
+    func follow(_ spot: (rect: NSRect, font: NSFont)?) {
+        guard item != nil, let spot else { return }
+        field.font = spot.font
+        field.frame = spot.rect
+    }
 
     override init() {
         super.init()
@@ -621,19 +721,21 @@ final class FloatingRename: NSObject, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        // ↩ (or Tab) ends with a rename; leaving the field any other way keeps the name.
+        // ↩, Tab or a click elsewhere: the typed name is kept, as in the list. Only Esc drops it.
         let movement = (obj.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
-        end(commit: !cancelled && (movement == .return || movement == .tab))
+        end(commit: !cancelled, refocus: movement == .return || movement == .tab)
     }
 
-    private func end(commit: Bool) {
+    /// `refocus` false: a click took the keyboard elsewhere, and it stays there.
+    private func end(commit: Bool, refocus: Bool = true) {
         guard let it = item else { return }
         item = nil
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let host = self.host
         field.removeFromSuperview()
-        if commit, !name.isEmpty, name != it.name { onCommit?(it, name) }
-        if let host { host.window?.makeFirstResponder(host) }
+        if refocus, let host { host.window?.makeFirstResponder(host) }
+        // The rename reloads the view: never inside the click or the table update that ended this edit.
+        if commit, !name.isEmpty, name != it.name { DispatchQueue.main.async { [onCommit] in onCommit?(it, name) } }
     }
 }
 

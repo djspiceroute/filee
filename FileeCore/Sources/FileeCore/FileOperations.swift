@@ -94,6 +94,8 @@ public struct Clash: Sendable, Equatable {
     public var remainingFolders: Int
     /// The clash is inside a folder being merged.
     public var insideMerge: Bool
+    /// The item already there is on a volume without a Trash: Replace deletes it for good.
+    public var deletesTarget = false
 
     public init(source: Side, target: Side, remaining: Int = 0, remainingFolders: Int = 0, insideMerge: Bool = false) {
         self.source = source
@@ -148,6 +150,12 @@ public struct Clash: Sendable, Equatable {
 
     /// What Keep Newer does here: Replace when the copy is newer, else Skip.
     public var keepNewerResult: ConflictChoice { sourceIsNewer == true ? .replace : .skip }
+
+    /// Whether `choice`, as it applies to this clash, takes away the item already there.
+    public func replaces(_ choice: ConflictChoice) -> Bool {
+        let c = bothFolders ? choice.forFolders : choice.forItems
+        return (c == .keepNewer ? keepNewerResult : c) == .replace
+    }
 }
 
 public enum OperationError: Error, LocalizedError {
@@ -156,11 +164,23 @@ public enum OperationError: Error, LocalizedError {
     case failed(String, String)
     /// The item's volume has no Trash (network shares): the UI offers to delete it.
     case noTrash(String)
+    /// A Replace worked, but the old folder couldn't be deleted: it's still there under a hidden name.
+    case oldItemKept(String, String)
     /// A move to another volume copied the item but couldn't remove the original.
     case sourceKept(String, String)
+    /// The same, but part of the original went before something stopped it: the copy is the whole item, what's left isn't.
+    case sourcePartlyKept(String, String)
     /// The copy didn't match its original (SPEC 5.9): the copy was removed, the original and any item it would
     /// have replaced stay as they were.
     case notVerified(String, String)
+
+    /// The item is whole at its new place, only the original wasn't (all) removed.
+    var copyIsWhole: Bool {
+        switch self {
+        case .sourceKept, .sourcePartlyKept: return true
+        default: return false
+        }
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -168,7 +188,9 @@ public enum OperationError: Error, LocalizedError {
         case .intoItself(let name): return "Can't copy \(name) into itself"
         case .failed(let name, let why): return "\(name): \(why)"
         case .noTrash(let name): return "\(name): this volume has no Trash"
+        case .oldItemKept(let name, let aside): return "\(name) was replaced, but the old one couldn't be deleted: it's hidden beside it as \(aside)"
         case .sourceKept(let name, let why): return "\(name): copied, but the original couldn't be removed: \(why)"
+        case .sourcePartlyKept(let name, let why): return "\(name): copied, but part of the original is still there: \(why)"
         case .notVerified(let name, let why): return "\(name): not verified. \(why), so Filee removed the copy and kept the original"
         }
     }
@@ -201,7 +223,7 @@ public enum FileOps {
 
     /// "name 2.ext", "name 3.ext"... the first one free in `folder`. Folders: "name 2".
     public static func uniqueName(_ name: String, in folder: String, taken: Set<String> = []) -> String {
-        func exists(_ n: String) -> Bool { taken.contains(n) || fm.fileExists(atPath: (folder as NSString).appendingPathComponent(n)) }
+        func exists(_ n: String) -> Bool { taken.contains(n) || itemExists((folder as NSString).appendingPathComponent(n)) }
         if !exists(name) { return name }
         let ns = name as NSString
         var ext = ns.pathExtension
@@ -220,6 +242,37 @@ public enum FileOps {
             let candidate = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
             if !exists(candidate) { return candidate }
             n += 1
+        }
+    }
+
+    /// Something is at `path`: a broken link counts, `FileManager.fileExists` follows it and says no.
+    public static func itemExists(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0
+    }
+
+    /// Nothing is at `path` for sure: a folder that can't be read now may still hold it.
+    static func isGone(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) != 0 && (errno == ENOENT || errno == ENOTDIR)
+    }
+
+    /// Whether both paths are 1 item: "abc" and "ABC" are on most Macs' disks, and 2 items on a case-sensitive one.
+    static func sameItem(_ a: String, _ b: String) -> Bool {
+        var sa = stat(), sb = stat()
+        return lstat(a, &sa) == 0 && lstat(b, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino
+    }
+
+    /// The paths without those inside another one of them: a folder takes its items along.
+    public static func outermost(_ paths: [String]) -> [String] {
+        let all = Set(paths)
+        return paths.filter { p in
+            var up = (p as NSString).deletingLastPathComponent
+            while up.count > 1 {
+                if all.contains(up) { return false }
+                up = (up as NSString).deletingLastPathComponent
+            }
+            return true
         }
     }
 
@@ -362,6 +415,7 @@ public enum FileOps {
     /// (the transfer journal's boundary: SPEC 5.6). The original is never removed before its copy is whole.
     /// `verify` (SPEC 5.9) runs on a move to another volume once the copy is complete, before `willRemoveSource`:
     /// if it throws, the copy is removed and the original stays where it was.
+    /// An original that changed while it was copied (a file added or saved) stays too: `sourceKept`.
     public static func moveItem(_ source: String, to destination: String, cancel: CancelToken? = nil,
                                 progress: ((Int64) -> Void)? = nil, verify: ((String, String) throws -> Void)? = nil,
                                 willRemoveSource: (() -> Void)? = nil) throws {
@@ -375,6 +429,7 @@ public enum FileOps {
             }
             return
         }
+        let before = try SourceSnapshot(source, cancel: cancel)
         try copyItem(source, to: destination, cancel: cancel, progress: progress)
         if let verify {
             do {
@@ -384,12 +439,7 @@ public enum FileOps {
                 throw error
             }
         }
-        willRemoveSource?()
-        do {
-            try fm.removeItem(atPath: source)
-        } catch {
-            throw OperationError.sourceKept((source as NSString).lastPathComponent, error.localizedDescription)
-        }
+        try before.remove(willRemove: willRemoveSource)
     }
 
     /// Renames in place. A change of case only ("abc" -> "ABC") works on case-insensitive volumes.
@@ -397,13 +447,83 @@ public enum FileOps {
         let folder = (path as NSString).deletingLastPathComponent
         let target = (folder as NSString).appendingPathComponent(newName)
         if target == path { return path }
-        if fm.fileExists(atPath: target), target.lowercased() != path.lowercased() {
+        // rename(2) replaces what's there without a word: only the item itself, under another case, may be there.
+        if itemExists(target), target.lowercased() != path.lowercased() || !sameItem(path, target) {
             throw OperationError.failed(newName, "an item with this name already exists")
         }
         if Darwin.rename(path, target) != 0 {
             throw OperationError.failed((path as NSString).lastPathComponent, String(cString: strerror(errno)))
         }
         return target
+    }
+
+    /// Where a symbolic link leads, as a full path: a relative link ("../b.txt") starts from the link's own folder.
+    /// Nil when `path` isn't a link. 1 step only: a link to a link gives the 2nd link.
+    public static func linkTarget(_ path: String) -> String? {
+        guard let raw = try? fm.destinationOfSymbolicLink(atPath: path) else { return nil }
+        if raw.hasPrefix("/") { return raw }
+        let full = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(raw)
+        guard raw.split(separator: "/").contains("..") else { return (full as NSString).standardizingPath }
+        // ".." goes up from the real folder, which isn't the one in the path when a link is on the way.
+        let name = (full as NSString).lastPathComponent
+        if name != "..", let real = realpath((full as NSString).deletingLastPathComponent, nil) {
+            defer { free(real) }
+            return (String(cString: real) as NSString).appendingPathComponent(name)
+        }
+        return (full as NSString).standardizingPath
+    }
+
+    /// Whether the volume holding `folder` has a Trash: a network share often has none. Any other trouble finding it counts
+    /// as having one, so a Replace fails there rather than delete.
+    public static func hasTrash(_ folder: String) -> Bool {
+        do {
+            _ = try fm.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: URL(fileURLWithPath: folder), create: false)
+            return true
+        } catch CocoaError.featureUnsupported {
+            // macOS says the same of a disk where nothing was ever moved to the Trash. Only trying tells them apart: an empty
+            // hidden file of Filee's own goes there and is removed again.
+            let probe = (folder as NSString).appendingPathComponent(".filee-trash-\(UUID().uuidString.prefix(8))")
+            guard fm.createFile(atPath: probe, contents: nil) else { return true }
+            do {
+                let inTrash = try trash(probe)
+                if !inTrash.isEmpty { try? fm.removeItem(atPath: inTrash) }
+                return true
+            } catch {
+                try? fm.removeItem(atPath: probe)
+                if case OperationError.noTrash = error { return false }
+                return true
+            }
+        } catch {
+            return true
+        }
+    }
+
+    /// Puts `staged` in place of `target`, which is deleted for good. A file is replaced in 1 step; a folder is set aside
+    /// under a hidden name first and comes back when the new item can't take its place.
+    static func replaceForGood(_ target: String, with staged: String) throws {
+        func isFolder(_ p: String) -> Bool {
+            var sb = stat()
+            return lstat(p, &sb) == 0 && sb.st_mode & S_IFMT == S_IFDIR
+        }
+        let name = (target as NSString).lastPathComponent
+        func rename(_ from: String, _ to: String) throws {
+            if Darwin.rename(from, to) != 0 { throw OperationError.failed(name, String(cString: strerror(errno))) }
+        }
+        guard isFolder(target) || isFolder(staged) else { return try rename(staged, target) }
+        let aside = ((target as NSString).deletingLastPathComponent as NSString)
+            .appendingPathComponent(".filee-old-\(UUID().uuidString.prefix(8))")
+        try rename(target, aside)
+        do {
+            try rename(staged, target)
+        } catch {
+            _ = Darwin.rename(aside, target)
+            throw error
+        }
+        do {
+            try fm.removeItem(atPath: aside)
+        } catch {
+            throw OperationError.oldItemKept(name, (aside as NSString).lastPathComponent)
+        }
     }
 
     /// Moves to the Trash. Returns the item's path in the Trash, for undo.
@@ -453,6 +573,28 @@ public enum FileOps {
             throw OperationError.failed(n, error.localizedDescription)
         }
         return path
+    }
+
+    /// A new folder with these items moved into it. 1 item that can't move doesn't hold up the others; when none can,
+    /// there's no folder and it throws. An item inside another one goes with it; a name taken twice gets a number.
+    public static func newFolder(in folder: String, name: String, moving items: [String]) throws
+        -> (path: String, moved: [UndoRecord.Pair], errors: [String]) {
+        let path = try newFolder(in: folder, name: name)
+        var moved: [UndoRecord.Pair] = []
+        var errors: [Error] = []
+        for p in outermost(items) {
+            let target = (path as NSString).appendingPathComponent(uniqueName((p as NSString).lastPathComponent, in: path))
+            do {
+                try moveItem(p, to: target)
+                moved.append(.init(p, target))
+            } catch { errors.append(error) }
+        }
+        if moved.isEmpty, let first = errors.first {
+            // Only if still empty.
+            _ = rmdir(path)
+            throw first
+        }
+        return (path, moved, errors.map(\.localizedDescription))
     }
 
     public static func newFile(in folder: String, name: String = "untitled.txt") throws -> String {

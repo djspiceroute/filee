@@ -130,21 +130,28 @@ extension OperationCenter {
                     window?.showMessage("❌ \(error.localizedDescription)", error: true)
                 }
             }))
-            if !r.remaining.isEmpty || r.unfinishedReplace != nil {
+            if !r.remaining.isEmpty || r.unfinishedReplace != nil || r.sourceProblem != nil {
                 actions.append(("Resume", true, { [weak self, weak window] in
                     guard let self, !self.readOnlyRefused(window) else { return }
                     // Checked again: the disk may have gone since the row was shown.
-                    if let problem = r.destinationProblem() {
+                    if let problem = r.destinationProblem() ?? r.sourceProblem {
                         window?.showMessage("❌ \(problem)", error: true)
                         return
                     }
                     do {
+                        let hadPartial = r.partial != nil
                         let again = try r.prepareResume()
                         done()
                         self.touched([r.plan.destinationFolder])
-                        if again.isEmpty {
+                        if let kept = r.originalKept {
+                            window?.showMessage("✅ Replaced “\((kept as NSString).lastPathComponent.singleLine)”. The original wasn't removed",
+                                                detail: "It's still at \(kept.singleLine)")
+                        } else if again.isEmpty, hadPartial {
+                            window?.showMessage("The original isn't there any more. The partial copy is in the Trash")
+                        } else if again.isEmpty {
                             window?.showMessage("✅ Finished the stopped transfer")
-                        } else {
+                        }
+                        if !again.isEmpty {
                             self.transfer(r.plan.mode == "move" ? .move : .copy, again, into: r.plan.destinationFolder)
                         }
                     } catch {

@@ -228,7 +228,7 @@ public enum KeybindingEditor {
     }
 
     static func normalizedBase(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "[]\n" : text
+        JSONArrayText.normalizedBase(text)
     }
 
     static func validateAndParseBindings(_ text: String, defaults: [KeyBinding]) throws -> [KeyBinding] {
@@ -252,96 +252,16 @@ public enum KeybindingEditor {
     }
 
     public static func jsonEscape(_ string: String) -> String {
-        var out = ""
-        out.reserveCapacity(string.count)
-        for scalar in string.unicodeScalars {
-            switch scalar.value {
-            case 0x22: out += "\\\""
-            case 0x5C: out += "\\\\"
-            case 0x08: out += "\\b"
-            case 0x0C: out += "\\f"
-            case 0x0A: out += "\\n"
-            case 0x0D: out += "\\r"
-            case 0x09: out += "\\t"
-            case 0x00..<0x20:
-                out += String(format: "\\u%04x", scalar.value)
-            default:
-                out.unicodeScalars.append(scalar)
-            }
-        }
-        return out
+        JSONArrayText.jsonEscape(string)
     }
 
-    // MARK: Scanner
+    // MARK: Scanner (shared via JSONArrayText)
 
-    /// Works on UTF-8 bytes, not Characters: Swift reads "\r\n" as 1 Character, and a quote with an accent after it as another.
-    struct Element {
-        let range: Range<Int>
-        /// The comma after it, if any, and whether only blanks stand between them.
-        let comma: Int?
-        let commaIsNext: Bool
-        let object: [String: Any]?
-    }
-
-    struct ScannedArray {
-        let closeBracket: Int
-        let elements: [Element]
-    }
-
-    private static func isBlank(_ c: UInt8) -> Bool { c == 0x20 || c == 0x09 || c == 0x0D || c == 0x0A }
-
-    /// Where the comment starting at `i` ends (its line break not included), or nil when no comment starts there.
-    private static func commentEnd(_ b: [UInt8], _ i: Int) -> Int? {
-        guard i + 1 < b.count, b[i] == UInt8(ascii: "/") else { return nil }
-        if b[i + 1] == UInt8(ascii: "/") { return b[i...].firstIndex(of: 0x0A) ?? b.count }
-        guard b[i + 1] == UInt8(ascii: "*") else { return nil }
-        var j = i + 2
-        while j + 1 < b.count, !(b[j] == UInt8(ascii: "*") && b[j + 1] == UInt8(ascii: "/")) { j += 1 }
-        return min(j + 2, b.count)
-    }
-
-    private static func skipBlanksAndComments(_ b: [UInt8], _ start: Int) -> Int {
-        var i = start
-        while i < b.count {
-            if isBlank(b[i]) { i += 1 } else if let end = commentEnd(b, i) { i = end } else { break }
-        }
-        return i
-    }
-
-    /// The top-level array's elements. The text has passed JSONC's own check already (`validateAndParseBindings`).
-    static func scanTopLevelArray(_ text: String) throws -> ScannedArray {
-        let b = Array(text.utf8)
-        var i = skipBlanksAndComments(b, b.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0)
-        guard i < b.count, b[i] == UInt8(ascii: "[") else { throw KeybindingEditorError.invalidArray }
-        i += 1
-        var elements: [Element] = []
-        while true {
-            i = skipBlanksAndComments(b, i)
-            guard i < b.count else { throw KeybindingEditorError.invalidArray }
-            if b[i] == UInt8(ascii: "]") { return ScannedArray(closeBracket: i, elements: elements) }
-            // Every element is an object: it ends where its braces close.
-            let start = i
-            var depth = 0
-            repeat {
-                guard i < b.count else { throw KeybindingEditorError.invalidArray }
-                if let end = commentEnd(b, i) { i = end; continue }
-                switch b[i] {
-                case UInt8(ascii: "\""):
-                    i += 1
-                    while i < b.count, b[i] != UInt8(ascii: "\"") { i += b[i] == UInt8(ascii: "\\") ? 2 : 1 }
-                case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
-                case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
-                default: break
-                }
-                i += 1
-            } while depth > 0
-            guard i <= b.count else { throw KeybindingEditorError.invalidArray }
-            let end = i
-            let next = skipBlanksAndComments(b, end)
-            let comma = next < b.count && b[next] == UInt8(ascii: ",") ? next : nil
-            elements.append(Element(range: start..<end, comma: comma, commaIsNext: b[end..<next].allSatisfy(isBlank),
-                                    object: (try? JSONC.object(from: Data(b[start..<end]))) as? [String: Any]))
-            i = comma.map { $0 + 1 } ?? next
+    static func scanTopLevelArray(_ text: String) throws -> JSONArrayText.ScannedArray {
+        do {
+            return try JSONArrayText.scanTopLevelArray(text)
+        } catch {
+            throw KeybindingEditorError.invalidArray
         }
     }
 
@@ -350,134 +270,39 @@ public enum KeybindingEditor {
         Set(object.keys).isSubset(of: ["key", "command", "args"]) && (object["args"] == nil || object["args"] is String)
     }
 
-    /// Where the value of the entry's own "key" stands, quotes included (not one inside `args`).
-    private static func keyValueRange(_ b: [UInt8], in range: Range<Int>) -> Range<Int>? {
-        let quote = UInt8(ascii: "\"")
-        func stringEnd(_ start: Int) -> Int {
-            var i = start + 1
-            while i < range.upperBound, b[i] != quote { i += b[i] == UInt8(ascii: "\\") ? 2 : 1 }
-            return min(i + 1, range.upperBound)
-        }
-        var found: Range<Int>?
-        var depth = 0
-        var i = range.lowerBound
-        while i < range.upperBound {
-            if let end = commentEnd(b, i) { i = end; continue }
-            switch b[i] {
-            case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
-            case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
-            case quote:
-                let end = stringEnd(i)
-                let next = skipBlanksAndComments(b, end)
-                if depth == 1, next < range.upperBound, b[next] == UInt8(ascii: ":"), b[i..<end].elementsEqual("\"key\"".utf8) {
-                    let value = skipBlanksAndComments(b, next + 1)
-                    guard value < range.upperBound, b[value] == quote else { return nil }
-                    found = value..<stringEnd(value)
-                    i = stringEnd(value)
-                } else {
-                    i = end
-                }
-                continue
-            default: break
-            }
-            i += 1
-        }
-        return found
-    }
-
-    /// The comments in a range, without their line breaks.
-    private static func comments(_ b: [UInt8], in range: Range<Int>) -> [[UInt8]] {
-        var out: [[UInt8]] = []
-        var i = range.lowerBound
-        while i < range.upperBound {
-            if let end = commentEnd(b, i) {
-                var c = Array(b[i..<min(end, range.upperBound)])
-                while c.last == 0x0D { c.removeLast() }
-                out.append(c)
-                i = end
-            } else if b[i] == UInt8(ascii: "\"") {
-                i += 1
-                while i < range.upperBound, b[i] != UInt8(ascii: "\"") { i += b[i] == UInt8(ascii: "\\") ? 2 : 1 }
-                i += 1
-            } else {
-                i += 1
-            }
-        }
-        return out
-    }
-
-    private static func usesCRLF(_ b: [UInt8]) -> Bool {
-        b.firstIndex(of: 0x0A).map { $0 > 0 && b[$0 - 1] == 0x0D } ?? false
-    }
-
     // MARK: Text edits
 
     /// Writes another key into an entry and leaves the rest of it as it is.
     private static func changeKey(at index: Int, to key: String, in text: String) throws -> String {
         let el = try scanTopLevelArray(text).elements[index]
-        var b = Array(text.utf8)
-        guard let value = keyValueRange(b, in: el.range) else {
+        let b = Array(text.utf8)
+        guard let value = JSONArrayText.memberValueRange(named: "key", in: b, element: el.range),
+              b[value.lowerBound] == UInt8(ascii: "\"") else {
             throw KeybindingEditorError.verificationFailed("The entry's key wasn't found.")
         }
-        b.replaceSubrange(value, with: Array("\"\(jsonEscape(key))\"".utf8))
-        return String(decoding: b, as: UTF8.self)
+        do {
+            return try JSONArrayText.setMember("key", to: JSONArrayText.jsonString(key), ofElement: index, in: text, addIfMissing: false)
+        } catch {
+            throw KeybindingEditorError.invalidArray
+        }
     }
 
     /// Takes 1 element out with its comma, and its line when nothing else is left on it. Comments stay, its own too.
     private static func removeElement(at index: Int, in text: String) throws -> String {
-        let elements = try scanTopLevelArray(text).elements
-        let el = elements[index]
-        var b = Array(text.utf8)
-        var at = el.range.lowerBound
-        let kept = comments(b, in: el.range)
-        // From the end of the text to its start, so the offsets stay right.
-        if let comma = el.comma {
-            if el.commaIsNext {
-                b.removeSubrange(at...comma)
-            } else {
-                b.remove(at: comma)
-                b.removeSubrange(el.range)
-            }
-        } else {
-            b.removeSubrange(el.range)
-            // It was the last one: the comma before it has nothing to separate any more.
-            if index > 0, let comma = elements[index - 1].comma {
-                b.remove(at: comma)
-                at -= 1
-            }
+        do {
+            return try JSONArrayText.removeElement(at: index, in: text)
+        } catch {
+            throw KeybindingEditorError.invalidArray
         }
-        let lineStart = b[..<at].lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
-        if !kept.isEmpty {
-            // Each on its own line, where the entry stood.
-            let eol = Array((usesCRLF(b) ? "\r\n" : "\n").utf8)
-            let indent = Array(b[lineStart..<at].prefix { $0 == 0x20 || $0 == 0x09 })
-            var insert = Array(kept.joined(separator: eol + indent))
-            let rest = b[at...].prefix { $0 != 0x0A }
-            // What follows on the line (another entry, the bracket) must not end up inside a // comment.
-            if !rest.allSatisfy(isBlank) { insert += eol + indent }
-            b.insert(contentsOf: insert, at: at)
-            return String(decoding: b, as: UTF8.self)
-        }
-        let lineEnd = b[at...].firstIndex(of: 0x0A).map { $0 + 1 } ?? b.count
-        if b[lineStart..<lineEnd].allSatisfy(isBlank) { b.removeSubrange(lineStart..<lineEnd) }
-        return String(decoding: b, as: UTF8.self)
     }
 
     /// Adds an entry on its own line before the closing bracket.
     private static func appendElement(_ entry: String, to text: String) throws -> String {
-        let scanned = try scanTopLevelArray(text)
-        var b = Array(text.utf8)
-        let eol = usesCRLF(b) ? "\r\n" : "\n"
-        let close = scanned.closeBracket
-        let lineStart = b[..<close].lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
-        if b[lineStart..<close].allSatisfy(isBlank) {
-            b.insert(contentsOf: Array(("  " + entry + eol).utf8), at: lineStart)
-        } else {
-            b.insert(contentsOf: Array((eol + "  " + entry + eol).utf8), at: close)
+        do {
+            return try JSONArrayText.appendElement(entry, to: text)
+        } catch {
+            throw KeybindingEditorError.invalidArray
         }
-        // Right after the last element, before any comment that follows it.
-        if let last = scanned.elements.last, last.comma == nil { b.insert(UInt8(ascii: ","), at: last.range.upperBound) }
-        return String(decoding: b, as: UTF8.self)
     }
 }
 

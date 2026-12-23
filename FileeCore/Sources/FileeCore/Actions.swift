@@ -46,6 +46,14 @@ public struct CustomAction: Codable, Equatable, Sendable {
         refresh = try c.decodeIfPresent(Bool.self, forKey: .refresh) ?? true
     }
 
+    /// The key's presses, or nil without a key or when a part of it can't be read: a key never works by half.
+    public var keyPresses: [KeyChord]? { key.flatMap(Self.keyPresses) }
+
+    public static func keyPresses(_ key: String) -> [KeyChord]? {
+        guard let chords = KeybindingParser.chords(key), chords.allSatisfy(\.isRealKey) else { return nil }
+        return chords
+    }
+
     /// True when the action fits every selected item.
     public func applies(to items: [FileItem]) -> Bool {
         guard !items.isEmpty else { return extensions == ["/"] }

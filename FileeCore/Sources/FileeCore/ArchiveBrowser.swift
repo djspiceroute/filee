@@ -328,7 +328,7 @@ public enum ArchiveRules {
         "comparePanes", "compareSelectDifferences", "nextDifference", "previousDifference", "compareDifferencesOnly", "stackAdd", "stackClear", "cancelCut", "cancelOperation",
         // These act on other things than the archive, or check their own paths (Undo, a favourite).
         "undo", "redo", "saveWorkspace", "updateWorkspace", "templatesFolder", "emptyTrash",
-        "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "openActions", "showMemory", "newWindow"
+        "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "customActions", "openActions", "showMemory", "newWindow"
     ]
 
     public static func allows(_ command: String) -> Bool { allowed.contains(command) }

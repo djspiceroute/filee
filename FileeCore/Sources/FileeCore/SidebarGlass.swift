@@ -7,10 +7,12 @@ public enum SidebarGlass {
     public static let notches = 1...5
     public static let standard = 3
 
-    /// The see-through end stops where a white window behind still leaves the dark sidebar dark, and where the row under
-    /// the pointer still stands out in light over black; the small text reads at 4.5:1 at every notch.
-    private static let dark = [0.66, 0.70, 0.75, 0.85, 0.92]
-    private static let light = [0.70, 0.78, 0.85, 0.90, 0.95]
+    /// Each notch is a step the eye can see: 5 of 255 or more in dark over white, 4 or more in light over black (measured on
+    /// screen, 23rd December 2026; 2 to 5 before, and the slider seemed to do nothing). Light over white and dark over black
+    /// hardly change at any notch: the glass has the veil's colour there. The see-through end stops where the small text
+    /// still reads at 4.5:1.
+    private static let dark = [0.50, 0.62, 0.75, 0.87, 0.97]
+    private static let light = [0.55, 0.70, 0.85, 0.92, 0.98]
 
     /// The nearest notch: settings.json can be edited by hand.
     public static func notch(_ value: Double) -> Int {

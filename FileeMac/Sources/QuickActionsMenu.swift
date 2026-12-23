@@ -203,7 +203,8 @@ extension OperationCenter {
         let total = sizes.reduce(0, +)
         let pauseFirst = qaPauseBeforeItem
         t.work = { t in
-            var before: Int64 = 0
+            // The bytes and videos that are done: Cancel leaves the count there.
+            var before: Int64 = 0, finished = 0
             for (i, p) in paths.enumerated() {
                 if pauseFirst > 0 { Thread.sleep(forTimeInterval: pauseFirst) }
                 t.pause.wait(cancel: t.cancel)
@@ -234,10 +235,11 @@ extension OperationCenter {
                     t.failed(error.localizedDescription, source: p)
                 }
                 before += sizes[i]
+                finished = i + 1
             }
-            var end = OperationProgress(title: title, currentName: "", itemsDone: paths.count, itemsTotal: paths.count,
-                                        bytesDone: total, bytesTotal: total)
-            end.currentFraction = 1
+            var end = OperationProgress(title: title, currentName: "", itemsDone: finished, itemsTotal: paths.count,
+                                        bytesDone: before, bytesTotal: total)
+            end.currentFraction = finished == paths.count ? 1 : 0
             t.report(end)
         }
         enqueue(t, panel: window?.transfers, completion: completion)

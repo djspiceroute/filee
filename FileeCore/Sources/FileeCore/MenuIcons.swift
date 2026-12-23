@@ -56,6 +56,7 @@ public enum MenuIcons {
         "comparePanes": "notequal.circle", "compareSelectDifferences": "checkmark.square",
         "compareDifferencesOnly": "line.3.horizontal.decrease",
         "nextDifference": "chevron.down", "previousDifference": "chevron.up",
+        "customActions": "bolt",
     ]
 
     /// Items without a command (folder, sidebar, tab and drive menus; submenu titles), by title: the title without

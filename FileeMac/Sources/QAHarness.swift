@@ -279,7 +279,7 @@ final class QAHarness {
         case "tab": return p.tabMenu(p.activeTab)
         case "sidebar": return wc.sidebar.qaMenu(step["row"] as? String ?? "", in: step["section"] as? String ?? "Locations")
         case "drive":
-            guard let name = step["name"] as? String ?? p.driveBar.drives.first?.name else { return nil }
+            guard let name = step["drive"] as? String ?? step["name"] as? String ?? p.driveBar.drives.first?.name else { return nil }
             return p.driveBar.qaMenu(name)
         case "header": return (p.fileView as? ListView)?.qaHeaderMenu(step["title"] as? String ?? "")
         default: return nil
@@ -2436,6 +2436,11 @@ final class QAHarness {
                 if let menu = p.driveBar.qaMenu(name) {
                     extra["items"] = menuTitles(menu)
                     ok = (step["items"] as? [String]).map { $0 == menuTitles(menu) } ?? true
+                    if let want = step["checked"] as? [String] {
+                        func on(_ m: NSMenu) -> [String] { m.items.flatMap { ($0.state == .on ? [$0.title] : []) + ($0.submenu.map(on) ?? []) } }
+                        extra["checked"] = on(menu)
+                        ok = ok && on(menu) == want
+                    }
                     if step["pick"] != nil { ok = ok && pick(menu, step["pick"] as? String) }
                 } else { ok = false }
             default:
@@ -4882,7 +4887,25 @@ final class QAHarness {
         if let n = step["tintMatchesSidebar"] as? String {
             ok = ok && p.container.tint != nil && wc.sidebar.qaVolumeColourHex(n) == p.container.tint?.base.hex
         }
-        if step["noTint"] as? Bool == true { ok = ok && p.container.tint == nil && p.headWash.isHidden }
+        // Settings' colour wells while the window is up: they follow a pick made elsewhere (a disk's right-click menu).
+        if let wells = step["wellColours"] as? [String: String] {
+            for (key, hex) in wells {
+                ok = ok && SettingsWindowController.created && SettingsWindowController.shared.qaWellHex(key) == hex.lowercased()
+            }
+        }
+        // The disk's colour: its icon in the path and in the drive bar are 1 shade ("diskInk"), and the line over the pane
+        // is that shade too, unless a coloured folder has its own ("thread").
+        if step["diskInk"] != nil || step["thread"] != nil {
+            p.container.layoutSubtreeIfNeeded()
+            let dark = p.container.effectiveAppearance.isDark
+            var line: String?
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance { line = p.accentBar.color.rgb?.hex }
+            let ink = p.crumbs.qaDiskInk
+            ok = ok && ink != nil && ink == p.driveBar.qaCurrentInk
+            if let hex = step["diskInk"] as? String { ok = ok && ink == RGB(hex: hex).map { PaneTint.shade($0, dark: dark).hex } }
+            if let same = step["thread"] as? Bool { ok = ok && (line == ink) == same }
+        }
+        if step["noTint"] as? Bool == true { ok = ok && p.container.tint == nil && p.headWash.isHidden && p.crumbs.qaDiskInk == nil }
         if let c = step["fillContrast"] as? Double, let fill = p.container.tint?.fill.rgb {
             ok = ok && fill.contrast(with: .white) >= c
         }

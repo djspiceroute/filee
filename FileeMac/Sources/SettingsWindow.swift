@@ -1992,6 +1992,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
     }
 
+    /// QA: the colour a place's well shows, on the page as it is now.
+    func qaWellHex(_ key: String) -> String? { wells.first { $0.identifier?.rawValue == key }?.color.rgb?.hex }
+
     /// QA: the places Look > Colours lists. No window is made for it: every QA step reads this.
     static var qaLocationTitles: [String] { locationEntries.map(\.title) }
     /// QA: the folders Folder access lists, as paths.

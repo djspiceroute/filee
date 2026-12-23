@@ -80,6 +80,8 @@ public enum LocationColours {
         "red": "#e5484d", "orange": "#e08a1e", "yellow": "#d4a72c", "green": "#2f8a3a", "blue": "#2f6fdb",
         "purple": "#8e44ad", "pink": "#d63384", "teal": "#16a085", "grey": "#8e8e93", "gray": "#8e8e93",
     ]
+    /// The colours a disk's right-click menu offers, in the order of Finder's tags.
+    public static let choices = ["red", "orange", "yellow", "green", "blue", "purple", "pink", "teal", "grey"]
     /// The startup disk's colour when settings.json gives none: the blue of the mock-up.
     public static let startupDefault = RGB(hex: "#2f6fdb")!
 
@@ -88,6 +90,28 @@ public enum LocationColours {
         let v = value.trimmingCharacters(in: .whitespaces).lowercased()
         if let hex = named[v] { return RGB(hex: hex) }
         return RGB(hex: v)
+    }
+
+    /// Is `key` the disk's own folder, written as a path ("/Volumes/Backup", "/")? Such an entry beats the disk's name.
+    private static func isRoot(_ key: String, of root: String) -> Bool {
+        func bare(_ p: String) -> String { p.count > 1 && p.hasSuffix("/") ? String(p.dropLast()) : p }
+        return key.hasPrefix("/") && bare(key) == bare(root)
+    }
+
+    /// The `locationColours` after picking `choice` for a disk in its right-click menu; nil: back to its automatic colour.
+    /// Its folders keep their own colours.
+    public static func choosing(_ choice: String?, disk name: String, root: String, in overrides: [String: String]) -> [String: String] {
+        var out = overrides.filter { !isRoot($0.key, of: root) }
+        out[name] = choice
+        return out
+    }
+
+    /// The colour set for a disk itself, by its path or its name, nil while it is automatic.
+    public static func chosen(disk name: String, root: String, in overrides: [String: String]) -> RGB? {
+        for (key, value) in overrides where isRoot(key, of: root) {
+            if let c = colour(value) { return c }
+        }
+        return overrides[name].flatMap(colour)
     }
 
     public enum Match: Equatable, Sendable {

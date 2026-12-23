@@ -1072,7 +1072,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     /// The pane's Location colours from its folder (settings.json `colourTheme`, SPEC 3, Location colours). Runs on every folder change,
     /// settings change and volume change; does nothing when the colour stays the same.
     func tintChanged() {
-        let tint = Theme.paneTint(for: path, volumes: window.sidebar?.volumeColours ?? [])
+        let volumes = window.sidebar?.volumeColours ?? []
+        // A zip shows the disk it is on, not the one that holds its browsing copy.
+        let place = ArchiveCache.shared.displayPath(path)
+        let tint = Theme.paneTint(for: place, volumes: volumes)
+        // A coloured folder tints the pane; the disk's icon in the path keeps the disk's colour, as in the drive bar.
+        crumbs.diskColour = tint == nil ? nil
+            : Theme.paneTint(for: VolumeMemory.root(of: place, roots: volumes.map(\.root)), volumes: volumes)?.base
         guard tint != container.tint || headWash.isHidden != (tint == nil) else { return }
         container.tint = tint
         headWash.isHidden = tint == nil
@@ -1161,7 +1167,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// The mount point this pane's folder is on (a search: the folder it started from).
     private var driveRoot: String {
-        VolumeMemory.root(of: folderModel.search?.base ?? path, roots: driveBar.drives.map(\.path))
+        VolumeMemory.root(of: ArchiveCache.shared.displayPath(folderModel.search?.base ?? path), roots: driveBar.drives.map(\.path))
     }
 
     private func updateDriveBar() {
@@ -1199,6 +1205,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             self.window.showOtherPane().navigate(to: root)
         }
         add("Reveal in Finder") { [weak self] in self?.window.revealInFinder([root]) }
+        menu.addItem(DiskColourMenu.item(disk: name, root: root))
         if root.hasPrefix("/Volumes/") {
             menu.addItem(.separator())
             add("Eject “\(name.singleLine)”") { [weak self] in self?.window.eject(root) }

@@ -21,6 +21,10 @@ this file is the human-readable summary of it.
 - **A copy flows across**: while files go from one pane to the other, the
   line between them fills from top to bottom in the accent colour. Its row
   in the Transfers panel stays, for Pause, Cancel and Undo.
+- **Each disk has a colour**: with Location colours on, the line over a pane,
+  the disk in the drive bar and the icon at the start of the path are 1 colour.
+  Right-click a disk in the drive bar or the sidebar > Disk Colour to pick it.
+  A zip now takes the colour of the disk it is on.
 - **Text size sliders change the text as you drag**: File list > Text size
   and Sidebar > Text size show every size before you let go, about 5 times
   faster than before with 10,000 files. After a zoom, Settings shows the size

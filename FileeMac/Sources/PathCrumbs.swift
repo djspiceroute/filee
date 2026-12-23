@@ -192,6 +192,18 @@ final class PathCrumbs: NSView {
         return i
     }
 
+    /// Location colours: the colour of the disk the path is on, for the icon the path starts with. Nil: the plain grey.
+    var diskColour: RGB? { didSet { if diskColour != oldValue { needsDisplay = true } } }
+
+    /// The path's first icon (the home folder, a volume, the startup disk), as its drive in the drive bar.
+    private var diskInk: NSColor? { diskColour.map { NSColor(PaneTint.shade($0, dark: effectiveAppearance.isDark)) } }
+    var qaDiskInk: String? { diskInk?.rgb?.hex }
+
+    private func rootIcon(_ name: String) -> NSImage? {
+        guard let diskInk else { return icon(name) }
+        return Icons.symbol(name, size: (font.pointSize * 1.05).rounded(), style: .tinted(diskInk))
+    }
+
     var currentFill: NSColor { active ? (paneTint?.soft ?? Theme.accentOn) : Theme.selectionInactive }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -216,7 +228,7 @@ final class PathCrumbs: NSView {
                 NSBezierPath(roundedRect: box, xRadius: Theme.radius(.small), yRadius: Theme.radius(.small)).fill()
             }
             var x = c.rect.minX + pad
-            if let s = c.symbol, let img = icon(s) {
+            if let s = c.symbol, let img = rootIcon(s) {
                 let size = img.size
                 img.draw(in: NSRect(x: x + (iconWidth - size.width) / 2, y: ((bounds.height - size.height) / 2).rounded(),
                                     width: size.width, height: size.height))

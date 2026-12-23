@@ -142,7 +142,9 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
         progress.isIndeterminate = true
         progress.startAnimation(nil)
         let hidden = browser?.showHidden ?? false
-        let skip = PrivacyFolders.skipper(privacy: true, ownContainers: [Bundle.main.bundleIdentifier ?? ""], extra: [], root: path)
+        // An open zip's temporary copy goes at quit: kept as "the" copy, it would take the file with it.
+        let archives = (ArchiveCache.shared.sessionPath as NSString).deletingLastPathComponent
+        let skip = PrivacyFolders.skipper(privacy: true, ownContainers: [Bundle.main.bundleIdentifier ?? ""], extra: [archives], root: path)
         updateControls()
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = DuplicateFinder.find(path, showHidden: hidden, skip: skip, cancelled: { flag.isCancelled }, progress: { state in

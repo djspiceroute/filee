@@ -35,7 +35,7 @@ enum ShareMenu {
 
     static func item(for urls: [URL]) -> NSMenuItem {
         let item: NSMenuItem
-        if urls.isEmpty {
+        if urls.isEmpty || urls.contains(where: { ArchiveCache.shared.leavesArchive($0.path) }) {
             // The same title as the system's item: it opens a picker.
             item = NSMenuItem(title: "Share…", action: nil, keyEquivalent: "")
             item.isEnabled = false
@@ -49,6 +49,10 @@ enum ShareMenu {
 
     /// The share popover next to `rect` (window content coordinates) of `view`.
     static func show(_ urls: [URL], relativeTo rect: NSRect, of view: NSView) {
+        if let message = urls.compactMap({ ArchiveUI.linkMessage($0.path) }).first {
+            OperationCenter.shared.window?.showMessage(message, error: true)
+            return
+        }
         let p = NSSharingServicePicker(items: urls)
         picker = p
         p.show(relativeTo: rect, of: view, preferredEdge: .minY)

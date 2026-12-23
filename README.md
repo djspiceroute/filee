@@ -87,7 +87,8 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 - **Drop stack:** collect files from several folders, then copy or move them all to 1 place, or drag them out.
 - **Undo and redo** for rename, move, copy, new folder, Move to Trash and permission changes. The message after each one offers Undo.
 - **Batch rename** with a live preview: sequences, find and replace with regular expressions, capture dates, case changes.
-- **Zip** and extract, Delete Immediately (asks first), Connect to Server (SMB, AFP, NFS, FTP), and a terminal in the current folder.
+- **Zips open like folders:** double-click one to browse it read-only, preview files and copy them out; Extract All unpacks it next to the zip. Compress makes one.
+- Delete Immediately (asks first), Connect to Server (SMB, AFP, NFS, FTP), and a terminal in the current folder.
 
 ### Sidebar and locations
 

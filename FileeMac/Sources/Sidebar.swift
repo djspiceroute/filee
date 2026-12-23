@@ -524,7 +524,8 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         if row.kind == .stack {
             // Where it is; a file that was moved or deleted since stays listed, greyed, until the stack is cleared.
             let exists = FileManager.default.fileExists(atPath: row.path)
-            v.toolTip = exists ? row.path.abbreviatingHome : "\(row.path.abbreviatingHome)\nNo longer there: moved or deleted."
+            let display = ArchiveCache.shared.displayPath(row.path).abbreviatingHome
+            v.toolTip = exists ? display : "\(display)\nNo longer there: moved or deleted."
             if !exists {
                 v.name.textColor = Theme.muted
                 v.icon.alphaValue = 0.4

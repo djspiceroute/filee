@@ -114,7 +114,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     private func fillOne(_ it: FileItem) {
         values["Kind"] = Format.kind(it)
-        values["Where"] = it.parent.abbreviatingHome
+        values["Where"] = ArchiveCache.shared.displayPath(it.parent).abbreviatingHome
         let attrs = (try? FileManager.default.attributesOfItem(atPath: it.path)) ?? [:]
         if it.kind == .directory {
             values["Size"] = Self.calculating
@@ -137,20 +137,21 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         if attrs[.immutable] as? Bool == true { flags.append("Locked") }
         if it.isHidden { flags.append("Invisible") }
         if !flags.isEmpty { values["Flags"] = flags.joined(separator: " · ") }
-        if it.kind == .symlink, let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: it.path) { values["Points to"] = dest }
+        if it.kind == .symlink, let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: it.path) { values["Points to"] = ArchiveCache.shared.displayPath(dest) }
     }
 
     private func fillMany(_ items: [FileItem]) {
         let folders = items.filter { $0.kind == .directory }.count
         values["Items"] = Format.items(items.count)
         let parents = Set(items.map(\.parent))
-        if parents.count == 1, let p = parents.first { values["Where"] = p.abbreviatingHome }
+        if parents.count == 1, let p = parents.first { values["Where"] = ArchiveCache.shared.displayPath(p).abbreviatingHome }
         values["Size"] = folders > 0 ? Self.calculating : Format.size(items.reduce(0) { $0 + max(0, $1.size) }, base1000: Theme.settings.sizeUnitBase1000)
     }
 
     // MARK: Background
 
     private func loadDetails(_ items: [FileItem], gen: Int, token: CancelToken) {
+        let items = items.filter { !ArchiveCache.shared.leavesArchive($0.path) }
         let one = items.count == 1 ? items[0] : nil
         if let one, one.kind != .directory {
             let v = try? one.url.resourceValues(forKeys: [.totalFileAllocatedSizeKey])
@@ -344,7 +345,7 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     /// Whether the Permissions rows take clicks: 1 item that isn't a link, and an owner who is us (or root).
     private var editsPermissions: Bool {
-        guard let single, !single.isLink, mode != nil, !readOnly else { return false }
+        guard let single, !single.isLink, mode != nil, !readOnly, !ArchiveCache.shared.isInsideResolved(single.path) else { return false }
         let uid = Int(getuid())
         return uid == 0 || ownerID == nil || ownerID == uid
     }
@@ -593,13 +594,15 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
         switch action {
         case "copy":
             Clipboard.board.clearContents()
-            Clipboard.board.setString(paths.joined(separator: "\n"), forType: .string)
-            w.showMessage("📋 Copied \(paths.count == 1 ? "path" : "\(paths.count) paths")", detail: paths.first?.abbreviatingHome)
+            Clipboard.board.setString(paths.map { ArchiveCache.shared.displayPath($0) }.joined(separator: "\n"), forType: .string)
+            w.showMessage("📋 Copied \(paths.count == 1 ? "path" : "\(paths.count) paths")", detail: paths.first.map { ArchiveCache.shared.displayPath($0).abbreviatingHome })
         case "reveal":
             guard let first = paths.first else { return true }
             w.activePane.navigate(to: (first as NSString).deletingLastPathComponent, select: paths)
             w.window?.makeKeyAndOrderFront(nil)
-        case "finder": w.revealInFinder(paths)
+        case "finder":
+            guard !OperationCenter.shared.refuseIfReadOnly(paths) else { return true }
+            w.revealInFinder(paths)
         case "checksum": startChecksum()
         case "cancelChecksum": cancelChecksum()
         case "copyChecksum":
@@ -613,10 +616,12 @@ final class InfoPanel: NSObject, NSTextViewDelegate, NSWindowDelegate {
             compareWithClipboard(quiet: false)
             render()
         case "algorithm", "access", "executable":
+            guard action == "algorithm" || editsPermissions else { return true }
             guard let menu = menu(for: url) else { return true }
             popMenu(menu, at: charIndex)
         case "show":
             let folder = parts?.queryItems?.first { $0.name == "path" }?.value ?? "/"
+            if let message = single.flatMap({ ArchiveUI.linkMessage($0.path) }) { w.showMessage(message, error: true); return true }
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), !isDir.boolValue {
                 w.activePane.navigate(to: (folder as NSString).deletingLastPathComponent, select: [folder])

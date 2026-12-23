@@ -19,6 +19,7 @@ final class FolderWatch {
     @discardableResult
     func subscribe(_ folder: String, handler: @escaping () -> Void) -> UUID {
         let id = UUID()
+        guard !ArchiveCache.shared.isInside(folder) else { return id }
         let f = canonicalPath(folder)
         subscribers[id] = (f, handler)
         watch(f)
@@ -30,6 +31,7 @@ final class FolderWatch {
     @discardableResult
     func subscribeTree(_ folder: String, handler: @escaping (_ changed: [String], _ all: Bool) -> Void) -> UUID {
         let id = UUID()
+        guard !ArchiveCache.shared.isInside(folder) else { return id }
         let f = canonicalPath(folder)
         treeSubscribers[id] = (f, handler)
         watch(f)

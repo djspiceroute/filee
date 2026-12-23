@@ -73,7 +73,8 @@ final class PathCrumbs: NSView {
     }
 
     /// Root first: the home folder, a volume under /Volumes, or the startup disk.
-    static func crumbs(for path: String) -> [Crumb] {
+    static func crumbs(for realPath: String) -> [Crumb] {
+        let path = ArchiveCache.shared.displayPath(realPath)
         let home = NSHomeDirectory()
         var out: [Crumb]
         var base: String
@@ -91,7 +92,7 @@ final class PathCrumbs: NSView {
             base = (base as NSString).appendingPathComponent(String(name))
             out.append(Crumb(title: String(name).singleLine, path: base))
         }
-        return out
+        return out.map { Crumb(title: $0.title, path: $0.path.map { ArchiveCache.shared.realPath(forDisplay: $0, from: realPath) }, symbol: $0.symbol) }
     }
 
     /// Zoom (⌘+ ⌘- ⌘0) or a new font in settings.json.
@@ -317,9 +318,10 @@ final class PathCrumbs: NSView {
         guard i != hover else { return }
         hover = i
         if let i, let p = shown[i].path {
-            toolTip = i == shown.count - 1 ? "\(p)\nClick to type or paste a path to go to." : "\(p)\nClick to go there. Drop files here to move or copy them (⌥ copies)."
+            let display = ArchiveCache.shared.displayPath(p)
+            toolTip = i == shown.count - 1 ? "\(display)\nClick to type or paste a path to go to." : "\(display)\nClick to go there. Drop files here to move or copy them (⌥ copies)."
         } else {
-            toolTip = i == nil ? "Click to type or paste a path to go to." : folded.compactMap(\.path).last
+            toolTip = i == nil ? "Click to type or paste a path to go to." : folded.compactMap(\.path).last.map { ArchiveCache.shared.displayPath($0) }
         }
         needsDisplay = true
     }
@@ -443,7 +445,7 @@ final class PathCrumbs: NSView {
             // The root drops its name when the path is long; its folder still has one.
             let name = c.path == nil ? "Folders that don't fit" : c.title.isEmpty ? all.first?.title ?? "" : c.title
             let press = { [weak self] in _ = self?.click(at: NSPoint(x: c.rect.midX, y: c.rect.midY)) }
-            out.append(.init(id: c.path ?? "…", label: name, help: current ? "Type or paste a path to go to" : c.path.map { "Go to " + $0 },
+            out.append(.init(id: c.path ?? "…", label: name, help: current ? "Type or paste a path to go to" : c.path.map { "Go to " + ArchiveCache.shared.displayPath($0) },
                              role: c.path == nil ? .menuButton : .button, selected: current, rect: c.rect, press: press))
             if c.path != nil, !current || trailFits {
                 out.append(.init(id: "in:" + (c.path ?? ""), label: "Folders inside \(name)", role: .menuButton, rect: separatorRect(i)) { [weak self] in

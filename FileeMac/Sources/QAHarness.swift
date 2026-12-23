@@ -80,6 +80,28 @@ final class QAHarness {
     private var qaBehind: NSWindow?
     /// The menu of a transfer row, opened by the "rowMenu" step.
     private var qaRowMenu: NSMenu?
+    private var archiveCacheBefore: Set<String> = []
+
+    /// Archive checks compare contents too: a refused command must leave the snapshot intact.
+    private func archiveSnapshot(_ root: String) -> [String: Data] {
+        var result: [String: Data] = [:]
+        guard let walker = FileManager.default.enumerator(atPath: root) else { return result }
+        for case let relative as String in walker {
+            let path = (root as NSString).appendingPathComponent(relative)
+            if let link = try? FileManager.default.destinationOfSymbolicLink(atPath: path) {
+                result[relative] = Data(("link:" + link).utf8)
+            } else if let value = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+                result[relative] = value
+            } else { result[relative] = Data("folder".utf8) }
+        }
+        return result
+    }
+
+    private func archiveCacheFiles() -> Set<String> {
+        let root = ArchiveCache.shared.sessionPath
+        guard let walker = FileManager.default.enumerator(atPath: root) else { return [] }
+        return Set(walker.allObjects.compactMap { $0 as? String })
+    }
 
     private func record(_ step: [String: Any], ok: Bool = true, _ extra: [String: Any] = [:]) {
         var r: [String: Any] = ["op": step["op"] ?? "", "label": step["label"] ?? "", "ok": ok]
@@ -308,6 +330,116 @@ final class QAHarness {
     private func run(_ step: [String: Any], done: @escaping () -> Void) {
         let op = step["op"] as? String ?? ""
         switch op {
+        case "archive":
+            // Only fixtures are written. External opening stops at the locked-copy preparation step.
+            let p = pane(step)
+            let cache = ArchiveCache.shared
+            wc.activate(pane: p.index)
+            let action = step["action"] as? String ?? "check"
+            if action == "wait" {
+                let deadline = Date().addingTimeInterval(20)
+                func poll() {
+                    if p.tab.archiveOpening == nil || Date() >= deadline {
+                        p.folderModel.load(sync: true)
+                        self.record(step, ok: p.tab.archiveOpening == nil, ["path": cache.displayPath(p.path)])
+                        done()
+                    } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll) }
+                }
+                poll()
+                return
+            }
+            var ok = true
+            switch action {
+            case "cacheMark": archiveCacheBefore = archiveCacheFiles()
+            case "cacheUnchanged": ok = archiveCacheBefore == archiveCacheFiles()
+            case "check":
+                let display = cache.displayPath(p.path)
+                if let expected = step["path"] as? String { ok = ok && display == canonicalFolder(expected) }
+                if let expected = step["bar"] as? String {
+                    ok = ok && !p.archiveBar.isHidden && p.archiveBar.text.stringValue == expected
+                    ok = ok && p.archiveBar.extractButton.title == "Extract All"
+                    p.archiveBar.layoutSubtreeIfNeeded()
+                    ok = ok && p.archiveBar.extractButton.frame.minX >= 0
+                        && p.archiveBar.extractButton.frame.maxX <= p.archiveBar.bounds.width
+                }
+                if let expected = step["tab"] as? String { ok = ok && p.tabStrip.titles[p.activeTab] == expected }
+                if let expected = step["contains"] as? [String] { ok = ok && expected.allSatisfy(names(p.folderModel.visible).contains) }
+                if let expected = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == expected }
+                if let expected = step["fileText"] as? [String: String] {
+                    for (name, text) in expected {
+                        ok = ok && (try? String(contentsOfFile: (p.path as NSString).appendingPathComponent(name), encoding: .utf8)) == text
+                    }
+                }
+                if let expected = step["inside"] as? Bool { ok = ok && cache.isInside(p.path) == expected }
+                if step["noTemporaryPaths"] as? Bool == true {
+                    let text = [p.pathField.stringValue, p.tabStrip.toolTip ?? "", wc.window?.title ?? "", wc.statusBar.left.stringValue].joined(separator: "\n")
+                    ok = ok && !text.contains("filee-archives")
+                }
+            case "refuse", "directRename", "drop":
+                let before = archiveSnapshot(p.path)
+                let undoBefore = OperationCenter.shared.undoStack.undo.count
+                if action == "refuse" {
+                    let command = step["id"] as? String ?? ""
+                    ok = !wc.canRun(command)
+                    _ = wc.perform(command)
+                    ok = ok && (wc.qaLastMessage ?? "").contains("read-only here")
+                } else if action == "directRename" {
+                    guard let item = p.selectedItems.first else { record(step, ok: false); done(); return }
+                    ok = OperationCenter.shared.rename(item.path, to: "must-not-change.txt") == nil
+                        && (wc.qaLastMessage ?? "").contains("read-only here")
+                } else {
+                    let urls = (step["paths"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }
+                    ok = !wc.drop(urls: urls, into: p.path, copy: true)
+                }
+                ok = ok && before == archiveSnapshot(p.path) && undoBefore == OperationCenter.shared.undoStack.undo.count
+            case "crumb":
+                let title = step["title"] as? String
+                if let folder = PathCrumbs.crumbs(for: p.path).last(where: { $0.title == title })?.path { p.crumbs.onGo?(folder) } else { ok = false }
+            case "extractBar":
+                ok = !p.archiveBar.isHidden
+                p.archiveBar.extractButton.performClick(nil)
+            case "openCopy":
+                guard let item = p.selectedItems.first else { record(step, ok: false); done(); return }
+                if let urls = ArchiveUI.externalURLs([item.path], window: wc), let url = urls.first {
+                    let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+                    let mode = (attributes?[.posixPermissions] as? NSNumber)?.intValue ?? -1
+                    ok = url.path != item.path && url.lastPathComponent == item.name && mode >= 0 && mode & 0o222 == 0
+                    if let expected = step["quarantine"] as? String {
+                        let n = getxattr(url.path, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW)
+                        var value = Data(count: max(0, n))
+                        let got = value.withUnsafeMutableBytes { getxattr(url.path, "com.apple.quarantine", $0.baseAddress, max(0, n), 0, XATTR_NOFOLLOW) }
+                        ok = ok && got == n && n >= 0 && value == Data(expected.utf8)
+                    }
+                } else { ok = false }
+            case "quarantine":
+                guard let path = step["path"] as? String, let expected = step["value"] as? String else {
+                    record(step, ok: false); done(); return
+                }
+                let n = getxattr(path, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW)
+                var value = Data(count: max(0, n))
+                let got = value.withUnsafeMutableBytes { getxattr(path, "com.apple.quarantine", $0.baseAddress, max(0, n), 0, XATTR_NOFOLLOW) }
+                ok = got == n && n >= 0 && value == Data(expected.utf8)
+            case "state":
+                AppDelegate.shared.saveState()
+                let url = AppDelegate.shared.config.home.appendingPathComponent("state.json")
+                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                ok = !text.isEmpty && !text.contains("filee-archives")
+            case "replace":
+                if let source = step["source"] as? String, let target = step["path"] as? String,
+                   (source as NSString).deletingLastPathComponent == (target as NSString).deletingLastPathComponent {
+                    do { try Data(contentsOf: URL(fileURLWithPath: source)).write(to: URL(fileURLWithPath: target)) }
+                    catch { ok = false }
+                } else { ok = false }
+            case "cancel":
+                if let zip = step["path"] as? String {
+                    p.openArchive(zip)
+                    p.navigate(to: (zip as NSString).deletingLastPathComponent)
+                } else { ok = false }
+            default: ok = false
+            }
+            record(step, ok: ok, ["path": cache.displayPath(p.path), "bar": p.archiveBar.text.stringValue])
+            done()
+
         case "navigate":
             let p = pane(step)
             wc.activate(pane: p.index)

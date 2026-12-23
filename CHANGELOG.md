@@ -20,6 +20,12 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Open zips like folders**: browse a zip in a read-only tab, preview its
+  files and copy or drag them out. Extract All keeps the usual extraction
+  and Undo. Paths show the zip's name, and Up returns to its real folder.
+  Downloads keep their quarantine warning; files opened in other apps get
+  a separate locked copy. Filee clears its browsing copies at quit. A double-click no longer extracts:
+  use Extract All or Extract Here.
 - **Settings in 8 sections**: General, Window, Sidebar, Look, Browsing, Copies
   and moves, Files and menus, Tools and keys, instead of 17 panes. Every
   setting has 1 plain sentence, and a key named in it is the key as it is now.

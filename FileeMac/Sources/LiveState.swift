@@ -64,6 +64,7 @@ enum LiveState {
             let pane = w.activePane
             let sel = pane.fileView == nil ? [] : pane.selectedItems
             state["active_path"] = pane.path
+            if let zip = ArchiveCache.shared.sourceZip(pane.path) { state["archive"] = zip }
             state["selection"] = sel.prefix(selectionLimit).map(\.path)
             state["selection_count"] = sel.count
             state["dual_pane"] = w.dualPane

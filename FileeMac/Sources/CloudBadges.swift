@@ -120,6 +120,7 @@ final class CloudStatusCache {
 
     /// The best status known now (nil: not a cloud item, or not read yet and the listing says nothing).
     func status(for item: FileItem) -> CloudStatus? {
+        guard !ArchiveCache.shared.isInside(item.path) else { return nil }
         let path = item.path
         let now = Date.timeIntervalSinceReferenceDate
         if var e = entries[path] {

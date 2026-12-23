@@ -3915,6 +3915,10 @@ def suites(fx: dict) -> dict:
             # 125, not 120 (DJ, 15th December 2026): the command bar and preview put this at 119-123 MB right after the
             # 10,000-file folder (main: 116-118), and the same build moves about 4 MB from hour to hour (freed malloc memory).
             {"op": "expect", "label": "memory under 125 MB with 2 panes and 5 tabs", "memoryBelowMB": 125},
+            {"op": "settingsTimes", "rounds": 3, "label": "how long Settings takes with nothing made ahead"},
+            {"op": "settingsTimes", "rounds": 3, "warm": True, "keepFor": 60, "label": "how long Settings takes to open again and to change section, as in the app"},
+            # Settings costs memory only while it's open: every page visited, then closed, over and over.
+            {"op": "settingsMemory", "rounds": 3, "keepsMB": 4, "label": "closing Settings gives its memory back"},
         ],
         "ux": ux_suite(fx),
         "search": search_suite(fx),
@@ -4102,6 +4106,9 @@ def customactions_suite(fx: dict) -> list:
         {"op": "actionRead", "write": seeded},
         {"op": "actionRemove", "name": "Back up", "statusContains": "Removed “Back up”", "canUndo": True},
         {"op": "actionRead", "names": ["Mark done"], "canUndo": True},
+        # Closed and opened again soon: the same window (the app keeps it 60 s). Later: a new one. Undo is there in both.
+        {"op": "settingsReopen", "keepFor": 30, "after": 0.3, "dropped": False, "label": "Settings opened again soon is the same window"},
+        {"op": "actionRead", "names": ["Mark done"], "canUndo": True, "label": "Undo is still there in the same window"},
         {"op": "actionKey", "close": True, "settingsOpen": False},
         {"op": "wait", "ms": 300},
         {"op": "settingsShow", "pane": "files/actionsFile"},
@@ -4959,6 +4966,12 @@ def resizable_panels_steps(fx: dict) -> list:
         {"op": "settingsShots", "pane": "sidebar", "name": "panels-settings-wide-sidebar", "keepOpen": True},
         {"op": "settingsShow", "pane": "look"},
         {"op": "panelSize", "panel": "settings", "expect": [900, 500], "label": "another pane keeps the size the user chose"},
+        # A closed window waits a minute, so opening it again is instant, and is then dropped; either way it opens as it was left.
+        {"op": "settingsReopen", "keepFor": 60, "after": 0.5, "dropped": False, "label": "closed and opened again soon: the same window"},
+        {"op": "settingsReopen", "keepFor": 1, "after": 1.6, "dropped": True, "label": "after the wait the closed window is dropped"},
+        {"op": "settingsReopen", "label": "closed and opened again: a new window, same section, same size"},
+        {"op": "settingsReopen", "field": "terminalApp", "typed": "Terminal", "label": "words typed and not sent are kept when Settings closes"},
+        {"op": "settingsSet", "key": "terminalApp", "value": "iTerm"},
         {"op": "settingsShots", "pane": "look/locationColours", "name": "panels-settings-wide-colours"},
         {"op": "panelSize", "panel": "settings", "forget": True},
         # Get Info.
@@ -5186,7 +5199,7 @@ def recovery_suite(fx: dict) -> list:
         {"op": "expect", "label": "the cancelled copy left nothing half-done", "missing": [sub + "/alpha.txt", sub + "/IMG02.png"]},
 
         # Eject: a disk a copy uses asks first.
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 1200},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 3000},  # long enough for a slow Mac to draw the question
         {"op": "wait", "ms": 400},
         {"op": "alertShot", "kind": "eject", "volume": "B", "name": "recovery-04-eject", "defaultButton": "Wait, Then Eject",
          "label": "eject during a copy asks; Return waits"},

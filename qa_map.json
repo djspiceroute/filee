@@ -114,7 +114,7 @@
     "FileeMac/Sources/RenameSheet.swift": ["rename", "settings", "macos27", "a11y"],
     "FileeMac/Sources/RowHover.swift": ["rows", "sizes", "browse", "pathbar"],
     "FileeMac/Sources/SelectPatternSheet.swift": ["select", "a11y"],
-    "FileeMac/Sources/SettingsWindow.swift": ["slow", "settings", "browse", "sizes", "search", "recovery", "queue", "menubar", "verify", "quick", "cloud", "info", "compare", "workspaces", "sorts", "menuicons", "colours", "panes", "icons", "topbar", "navigation", "access", "groups", "select", "zip", "actions", "menus", "macos27", "customactions", "customactions-readonly", "a11y"],
+    "FileeMac/Sources/SettingsWindow.swift": ["budgets", "slow", "settings", "browse", "sizes", "search", "recovery", "queue", "menubar", "verify", "quick", "cloud", "info", "compare", "workspaces", "sorts", "menuicons", "colours", "panes", "icons", "topbar", "navigation", "access", "groups", "select", "zip", "actions", "menus", "macos27", "customactions", "customactions-readonly", "a11y"],
     "FileeMac/Sources/Sidebar.swift": ["rows", "browse", "ux", "settings", "workspaces", "menuicons", "ops", "navigation", "colours", "a11y"],
     "FileeMac/Sources/SizeView.swift": ["rows", "sizes", "icons", "a11y"],
     "FileeMac/Sources/ThumbnailsView.swift": ["slow", "browse", "ux", "ops", "search", "cloud", "compare", "workspaces", "groups", "a11y"],

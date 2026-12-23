@@ -137,7 +137,8 @@ final class RowHover: NSResponder {
 
     private func find(animated: Bool) {
         let now = rowUnderPointer()
-        guard now !== row else { return }
+        // The same view can come back as another row, its tint gone.
+        guard now !== row || now?.hoverTint.pointed == false else { return }
         if let old = row {
             old.hoverTint.pointed = false
             old.updateHover(animated: false)

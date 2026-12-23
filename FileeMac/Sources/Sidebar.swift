@@ -417,7 +417,9 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
 
     func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool { item is Section }
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { item is Row }
-    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { SidebarRowView() }
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        outlineView.reusedRow(NSUserInterfaceItemIdentifier("sidebarRow")) { SidebarRowView() }
+    }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
         guard let section = item as? Section else { return SidebarMetrics.rowHeight }
@@ -862,6 +864,12 @@ extension SidebarController: NSMenuDelegate {
 /// Its corners follow settings.json "cornerRadius" (the system's source list selection is always rounded).
 final class SidebarRowView: NSTableRowView, PointedRow {
     let hoverTint = HoverTint()
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        hoverTint.pointed = false
+        updateHover(animated: false)
+    }
 
     override var isSelected: Bool { didSet { updateHover(animated: false) } }
 

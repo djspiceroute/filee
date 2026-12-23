@@ -137,7 +137,7 @@ class FileRowView: NSTableRowView, PointedRow {
     }
 
     private var isOnScreenForGlow: Bool {
-        guard let table = superview as? NSTableView, ArrivalGlow.isSeen(table.window) else { return false }
+        guard let table = superview as? NSTableView, ArrivalGlow.isSeen(table) else { return false }
         return frame.intersects(table.visibleRect)
     }
 

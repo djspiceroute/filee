@@ -250,9 +250,7 @@ final class FolderModel {
         loadMilliseconds = run.milliseconds
         if run.error == nil {
             lastLoadedAt = ProcessInfo.processInfo.systemUptime
-            if !run.foundArrivals.isEmpty, !OperationCenter.shared.hasStartedJobWriting(into: path) {
-                ArrivalGlow.notice(run.foundArrivals)
-            }
+            ArrivalGlow.noticeFound(run.foundArrivals, in: path)
         }
         if !folderSizes.isEmpty {
             let present = Set(items.map(\.path))

@@ -161,6 +161,20 @@ final class ArrivalsTests: XCTestCase {
         XCTAssertEqual(Arrivals.found(old: safariOld, new: safariNew, now: 2000, sinceLast: 120), ["/dir/movie.mp4"])
     }
 
+    func testTransferNames() {
+        let names = TransferNames(sources: ["/src/Report.txt", "/src/Photos 2024", "/src/shot 3.png"])
+        XCTAssertTrue(names.covers("Report.txt"))
+        // Keep Both, and a folder merged into one that differs in case only.
+        XCTAssertTrue(names.covers("Report 2.txt"))
+        XCTAssertTrue(names.covers("photos 2024"))
+        XCTAssertTrue(names.covers("shot 4.png"))
+        // What another app puts there.
+        XCTAssertFalse(names.covers("Report.pdf"))
+        XCTAssertFalse(names.covers("Report final.txt"))
+        XCTAssertFalse(names.covers("other.txt"))
+        XCTAssertTrue(TransferNames(sources: [], anyName: true).covers("other.txt"))
+    }
+
     func testUndoRecordArrivals() {
         XCTAssertEqual(UndoRecord.created(["/a", "/b"]).arrivals, ["/a", "/b"])
         XCTAssertEqual(UndoRecord.moved([.init("/src/a", "/dst/a")]).arrivals, ["/dst/a"])

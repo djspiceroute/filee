@@ -191,3 +191,39 @@ public struct Arrivals: Sendable {
         return partialExtensions.contains(name[name.index(after: dot)...].lowercased())
     }
 }
+
+/// The names a copy or move gives the items it makes in its folder: its sources' names, and "name 2" when both are kept.
+/// Built once, when first asked, on the caller's thread.
+public final class TransferNames: @unchecked Sendable {
+    private let sources: [String]
+    private let anyName: Bool
+    private let lock = NSLock()
+    private var bases: Set<String>?
+
+    /// `anyName`: the names can't be told beforehand, so every name counts as the transfer's.
+    public init(sources: [String], anyName: Bool = false) {
+        self.sources = sources
+        self.anyName = anyName
+    }
+
+    /// True when the transfer may be making an item called `name`.
+    public func covers(_ name: String) -> Bool {
+        if anyName { return true }
+        lock.lock()
+        defer { lock.unlock() }
+        let known = bases ?? Set(sources.map { Self.base(($0 as NSString).lastPathComponent) })
+        bases = known
+        return known.contains(Self.base(name))
+    }
+
+    /// "Report 2.txt" -> "report.txt", as FileOps.uniqueName counts, in lower case like the disk compares.
+    private static func base(_ name: String) -> String {
+        let ns = name.lowercased() as NSString
+        let ext = ns.pathExtension
+        var stem = ns.deletingPathExtension
+        if let space = stem.lastIndex(of: " "), space != stem.startIndex, let n = Int(stem[stem.index(after: space)...]), n >= 2 {
+            stem = String(stem[..<space])
+        }
+        return ext.isEmpty ? stem : stem + "." + ext
+    }
+}

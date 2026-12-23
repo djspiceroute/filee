@@ -7,6 +7,8 @@ final class ListNode {
     var children: [ListNode]?
     weak var parent: ListNode?
     var watchID: UUID?
+    /// While it's open: finds what arrives in it (item 31).
+    var listing = NestedListing()
 
     init(_ item: FileItem, parent: ListNode?) {
         self.item = item
@@ -591,6 +593,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     private func loadChildren(of node: ListNode) -> [ListNode] {
         guard let delegate, let model else { return [] }
         var items = delegate.listing(of: node.item.path)
+        node.listing.update(items, folder: node.item.path)
         if !model.showHidden { items.removeAll { $0.isHidden } }
         if model.types != .all { items.removeAll { !model.types.matches($0) } }
         items = FolderModel.sortItems(items, order: model.sort, sizes: model.folderSizes)
@@ -885,6 +888,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         expandedPaths.remove(node.item.path)
         unwatch(node)
         node.children = nil
+        node.listing = NestedListing()
         autosize()
     }
 

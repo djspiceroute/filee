@@ -446,6 +446,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let w = b.width - x0 - previewW
         panesX = x0
         panesW = w
+        let hadHidden = panes.contains { $0.container.isHidden }
         if dualPane {
             let left = CGFloat(PaneSplit.leftWidth(total: Double(w), ratio: paneSplit))
             panes[0].container.isHidden = false
@@ -474,6 +475,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         toast.anchor = (x: b.midX, bottom: top + h - 24, maxWidth: max(200, b.width * 0.7))
         if !toast.isHidden { toast.place() }
         for p in panes { p.layout() }
+        if hadHidden { ArrivalGlow.revealed(in: window) }
     }
 
     /// The title bar's height, the top bar's included: the content runs under it (full-size content view).

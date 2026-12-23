@@ -20,13 +20,13 @@ enum ArrivalGlow {
     /// QA's window is behind the others and still counts as seen. Read once: the environment is copied at each call.
     private static let underQA = ProcessInfo.processInfo.environment["FILEE_QA"] != nil
 
-    /// Whether the person can see this window's files at all.
-    static func isSeen(_ window: NSWindow?) -> Bool {
-        guard let window else { return false }
+    /// Whether the person can see this view at all: not in a window behind others, nor in the pane that Single Pane hides.
+    static func isSeen(_ view: NSView) -> Bool {
+        guard let window = view.window, !view.isHiddenOrHasHiddenAncestor else { return false }
         return underQA || window.occlusionState.contains(.visible)
     }
 
-    /// QA: how many times each item name's glow transitioned from not-started to started.
+    /// QA: how many times each item name's glow started. Stays empty outside QA.
     private(set) static var qaGlowStarts: [String: Int] = [:]
 
     static var isEmpty: Bool { store.isEmpty }
@@ -60,6 +60,22 @@ enum ArrivalGlow {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
+    /// Items that a new listing of `folder` has and the last one didn't. What a running copy or move is making there waits
+    /// for `land`, when it's whole and has its Undo; anything else that came in meanwhile glows now.
+    static func noticeFound(_ paths: [String], in folder: String) {
+        guard !paths.isEmpty else { return }
+        let writers = OperationCenter.shared.writers(into: folder)
+        guard !writers.isEmpty else { return notice(paths) }
+        // Off the main thread: a copy can have 100,000 sources.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let others = paths.filter { path in
+                !writers.contains { $0.names.covers($0.inside ?? (path as NSString).lastPathComponent) }
+            }
+            guard !others.isEmpty else { return }
+            DispatchQueue.main.async { notice(others) }
+        }
+    }
+
     /// Marks an item made by New Folder, New File or templates so a following listing does not glow it.
     static func ignore(_ path: String) {
         guard !path.isEmpty else { return }
@@ -74,9 +90,9 @@ enum ArrivalGlow {
     /// Starts the glow for `path` if eligible and not started yet, or returns its existing start time while active.
     static func start(_ path: String) -> TimeInterval? {
         let now = CACurrentMediaTime()
-        let wasStarted = store.started(path, at: now) != nil
+        let wasStarted = underQA && store.started(path, at: now) != nil
         guard let startedAt = store.start(path, at: now) else { return nil }
-        if !wasStarted {
+        if underQA, !wasStarted {
             let name = (path as NSString).lastPathComponent
             qaGlowStarts[name, default: 0] += 1
         }
@@ -128,6 +144,12 @@ enum ArrivalGlow {
         _ = wc?.perform("undo")
     }
 
+    /// A pane that was hidden shows again: what arrived in it meanwhile glows now.
+    static func revealed(in window: NSWindow?) {
+        guard waiting, let window else { return }
+        NotificationCenter.default.post(name: changed, object: window)
+    }
+
     static func undoStepsChanged() {
         NotificationCenter.default.post(name: undoChanged, object: nil)
     }
@@ -177,6 +199,25 @@ enum ArrivalGlow {
                   window.windowController is BrowserWindowController else { return }
             NotificationCenter.default.post(name: changed, object: window)
         }
+    }
+}
+
+/// The last listing of a folder opened in place (List) or shown in a deeper column (Columns), to find what arrived in it.
+/// The pane's own folder has the same in FolderModel.
+struct NestedListing {
+    private var items: [FileItem]?
+    private var listedAt: TimeInterval = 0
+
+    /// `new` is the folder listed again, before any filter. The first listing finds nothing: everything was there.
+    mutating func update(_ new: [FileItem], folder: String) {
+        guard !ArchiveCache.shared.isInsideResolved(folder) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let old = items
+        items = new
+        defer { listedAt = now }
+        guard let old else { return }
+        ArrivalGlow.noticeFound(Arrivals.found(old: old, new: new, now: Date().timeIntervalSince1970, sinceLast: now - listedAt),
+                                in: folder)
     }
 }
 

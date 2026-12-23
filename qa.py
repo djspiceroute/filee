@@ -4090,7 +4090,12 @@ def arrivals_suite(fx: dict) -> list:
         (outside / f"shot-plain-{theme}.txt").write_text("plain", encoding="utf-8")
         (outside / f"shot-selected-{theme}.txt").write_text("selected", encoding="utf-8")
         (outside / f"shot-thumb-{theme}.png").write_bytes(png_bytes(64, 48, (11, 107, 203)))
-    M, MD, OD, O = str(many), str(manyDst), str(otherDst), str(outside)
+    for name in ("slow-1.txt", "slow-2.txt", "hidden-pane.txt"):
+        (outside / name).write_text(name, encoding="utf-8")
+    nested = Path(A).parent / "Nested"
+    (nested / "Nest").mkdir(parents=True, exist_ok=True)
+    (nested / "Nest" / "there.txt").write_text("there before", encoding="utf-8")
+    M, MD, OD, O, NP = str(many), str(manyDst), str(otherDst), str(outside), str(nested)
     many_files = [str(many / f"m-{i:04d}.txt") for i in range(3000)]
     # The job is over, and the folder it went to is listed again.
     landed = [{"op": "waitTransfers"}, {"op": "wait", "ms": 300}]
@@ -4169,6 +4174,59 @@ def arrivals_suite(fx: dict) -> list:
         {"op": "arrivals", "action": "renameFile", "from": B + "/archive.crdownload", "to": B + "/archive.zip"},
         {"op": "arrivals", "pane": 1, "action": "reload"},
         {"op": "expect", "pane": 1, "label": "completed download glows once renamed to final name", "glowing": ["archive.zip"]},
+
+        # Another app's file glows while Filee copies into the same folder; the copy's own file waits for its end.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/slow-1.txt", O + "/slow-2.txt"], "into": B, "pauseMs": 1500},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/meanwhile.txt", "text": "hello"},
+        {"op": "wait", "ms": 1800},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "another app's file glows during a copy, the copy's own file not yet",
+         "exists": B + "/slow-1.txt", "glowStarts": {"meanwhile.txt": 1, "slow-1.txt": 0}},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "the copy's files glow once it ends",
+         "glowStarts": {"meanwhile.txt": 1, "slow-1.txt": 1, "slow-2.txt": 1}},
+
+        # A pane hidden by Single Pane keeps the glow for when it shows again.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "activate", "pane": 0},
+        {"op": "command", "id": "singlePane"},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/hidden-pane.txt"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "nothing glows in a hidden pane", "glowing": [], "glowStarts": {"hidden-pane.txt": 0}},
+        {"op": "command", "id": "dualPane"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "the pane shows again and its file glows",
+         "glowing": ["hidden-pane.txt"], "glowStarts": {"hidden-pane.txt": 1}},
+
+        # Inside a folder opened in place, and in a deeper column.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "activate", "pane": 1},
+        {"op": "navigate", "pane": 1, "path": NP},
+        {"op": "select", "pane": 1, "names": ["Nest"]},
+        {"op": "command", "id": "expand"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "writeFile", "path": NP + "/Nest/in-list.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "an outside file glows in a folder opened in place",
+         "glowing": ["in-list.txt"], "glowStarts": {"in-list.txt": 1, "there.txt": 0}},
+        {"op": "wait", "ms": 2200},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "wait", "ms": 300},
+        {"op": "select", "pane": 1, "names": ["Nest"]},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "writeFile", "path": NP + "/Nest/in-column.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "an outside file glows in a deeper column",
+         "glowing": ["in-column.txt"], "glowStarts": {"in-column.txt": 1, "in-list.txt": 1, "there.txt": 0}},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 1, "path": B},
 
         # New Folder never glows.
         {"op": "wait", "ms": 2200},

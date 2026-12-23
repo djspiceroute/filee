@@ -110,6 +110,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         let scroll = NSScrollView()
         let table = ColumnTableView()
         var watchID: UUID?
+        /// Finds what arrives in a deeper column (item 31); column 0 is the pane's folder.
+        var listing = NestedListing()
         var width: CGFloat = 220
         /// Measured while the folder was still listing.
         var provisional = false
@@ -239,7 +241,9 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     private func reloadColumn(_ c: Column) {
         guard let model = delegate?.folderModel, let i = columns.firstIndex(where: { $0 === c }) else { return }
         let selected = c.table.selectedRowIndexes.compactMap { $0 < c.items.count ? c.items[$0].path : nil }
-        c.items = sorted(delegate?.listing(of: c.folder) ?? [], model: model, folder: c.folder)
+        let listed = delegate?.listing(of: c.folder) ?? []
+        c.listing.update(listed, folder: c.folder)
+        c.items = sorted(listed, model: model, folder: c.folder)
         c.table.reloadData()
         reselect(c, selected)
         c.width = measure(c)
@@ -428,7 +432,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         truncate(after: t.column)
         if rows.count == 1, let r = rows.first, r < c.items.count, c.items[r].isFolder, let model = delegate?.folderModel {
             let folder = c.items[r].path
-            makeColumn(folder: folder, items: sorted(delegate?.listing(of: folder) ?? [], model: model, folder: folder))
+            let listed = delegate?.listing(of: folder) ?? []
+            makeColumn(folder: folder, items: sorted(listed, model: model, folder: folder)).listing.update(listed, folder: folder)
         }
         layoutColumns()
         delegate?.fileViewSelectionChanged()

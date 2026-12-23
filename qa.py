@@ -75,7 +75,7 @@ def build_fixtures(base: Path) -> dict:
         (pics / f"photo-{i}.png").write_bytes(png_bytes(120, 80, (40 * i, 100, 200 - 30 * i)))
     for i in range(10000):
         (big / f"file-{i:05d}.txt").write_text("", encoding="utf-8")
-    # A folder with a .filee-icon.svg shows that image in the sidebar; the same SVG is a volume's logo (volumeIcons).
+    # A volume's logo (volumeIcons), and the same SVG as a folder's icon file, which the sidebar leaves alone.
     logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#e2231a"/></svg>'
     (base / "Branded").mkdir(exist_ok=True)
     (base / "Branded" / ".filee-icon.svg").write_text(logo, encoding="utf-8")
@@ -3589,6 +3589,10 @@ def groups_suite(fx: dict) -> list:
         {"op": "command", "id": "groupBy", "args": "kind"},
         {"op": "expect", "label": "10,000 files in 1 group", "groups": ["Documents · 10,000"], "rows": 10001},
         {"op": "command", "id": "groupBy", "args": "date"},
+        # Bug 54: 10,000 tags are read in the background, the list without groups meanwhile.
+        {"op": "command", "id": "groupBy", "args": "tags", "groupsNow": [], "label": "Group By Tags doesn't hold up a big folder"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "the groups come when the tags are read", "groups": ["No Tags · 10,000"], "rows": 10001},
         {"op": "command", "id": "groupBy", "args": "none"},
         {"op": "expect", "label": "10,000 rows, no headers", "rows": 10000},
         {"op": "navigate", "pane": 0, "path": A},
@@ -3789,7 +3793,6 @@ def duplicates_suite(fx: dict) -> list:
 
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
-    branded = fx.get("branded", "")
     first, second = ("light", "dark") if system_is_dark() else ("dark", "light")
     return {
         "browse": [
@@ -3845,7 +3848,7 @@ def suites(fx: dict) -> dict:
             {"op": "wait", "ms": 300},
             {"op": "expect", "label": "under the tabs: the folder's folders and files, and the volume's free space",
              "countContains": ["1 folder · 7 files", " free"]},
-            {"op": "expect", "label": "a folder with a .filee-icon.svg shows that image", "customIcon": branded},
+            {"op": "expect", "label": "favourites show the plain folder icon", "plainFavourites": True},
             {"op": "expect", "label": "name column fits the longest name", "nameFits": True},
             {"op": "screenshot", "name": "01-list"},
             {"op": "select", "pane": 0, "names": ["sub"]},
@@ -3954,8 +3957,6 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "top bar: the chevrons, the folder and its path, above the panes", "titleBar": True},
             {"op": "expect", "label": "sidebar rows sized from sidebarFontSize (14)", "sidebarFont": 14},
             {"op": "expect", "label": "each mounted volume has an icon and its own colour", "volumeIcons": True},
-            *([{"op": "expect", "label": "the Dropbox folder shows the Dropbox logo (read only)", "customIcon": "~/Dropbox"}]
-              if (Path.home() / "Dropbox").is_dir() else []),
             {"op": "expect", "label": "volumeIcons gives a volume named Philips its logo", "volumeLogo": "Philips"},
             {"op": "navigate", "pane": 0, "path": A + "/sub"},
             {"op": "key", "keys": "shift+cmd+f"},
@@ -6355,6 +6356,54 @@ def verify_suite(fx: dict) -> list:
         {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG03.png"], "into": disk, "corruptCopy": True},
         {"op": "waitTransfers"},
         {"op": "transferRow", "contains": "Copied", "lacks": "verified", "label": "off: nothing is checked, even a copy that differs"},
+
+        # Bug 47: Undo and Redo of a move between 2 disks are jobs of the queue, with progress and Cancel.
+        {"op": "startTransfer", "mode": "move", "paths": [A + "/alpha.txt", A + "/beta.md"], "into": disk},
+        {"op": "waitTransfers"},
+        {"op": "command", "id": "undo", "pauseMs": 1200, "label": "Undo of a move between 2 disks"},
+        {"op": "queue", "label": "goes on in the queue, the app doesn't wait for it", "jobs": 1, "states": ["running"], "anyTitle": "Undo Move 2 Items"},
+        {"op": "command", "id": "undo", "label": "Undo again meanwhile"},
+        {"op": "queue", "label": "doesn't start another one", "jobs": 1},
+        {"op": "shots", "name": "verify-05-undo-running"},
+        {"op": "waitTransfers"},
+        {"op": "transferRow", "contains": "Undid: Move 2 Items", "label": "its row says it's done"},
+        {"op": "expect", "label": "both are back", "exists": [A + "/alpha.txt", A + "/beta.md"], "missing": [disk + "/alpha.txt", disk + "/beta.md"]},
+        {"op": "command", "id": "redo", "pauseMs": 1200, "label": "Redo"},
+        {"op": "queue", "label": "is a job too", "jobs": 1, "anyTitle": "Redo Move 2 Items"},
+        {"op": "queue", "awayRow": True, "label": "its row goes to another window"},
+        {"op": "waitTransfers"},
+        {"op": "queue", "awayText": "Redid: Move 2 Items", "label": "and ends there"},
+        {"op": "expect", "label": "moved again", "exists": [disk + "/alpha.txt", disk + "/beta.md"], "missing": [A + "/alpha.txt", A + "/beta.md"]},
+        {"op": "command", "id": "undo", "pauseMs": 1200},
+        {"op": "wait", "ms": 300},
+        {"op": "queue", "cancel": 0, "label": "Undo, cancelled on its row"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "nothing moved", "exists": [disk + "/alpha.txt", disk + "/beta.md"], "missing": [A + "/alpha.txt", A + "/beta.md"]},
+        {"op": "command", "id": "undo", "label": "Undo once more"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "does all of it", "exists": [A + "/alpha.txt", A + "/beta.md"], "missing": [disk + "/alpha.txt", disk + "/beta.md"]},
+
+        # Bug 48: New Folder with Selection for items on another disk.
+        {"op": "newFolderWith", "paths": [A + "/alpha.txt", A + "/beta.md"], "into": disk, "pauseMs": 800, "later": True,
+         "label": "New Folder with Selection between 2 disks doesn't hold up the app"},
+        {"op": "queue", "label": "it's a job of the queue", "jobs": 1, "anyTitle": "New Folder With Items"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "the items are in the new folder", "missing": [A + "/alpha.txt", A + "/beta.md"],
+         "exists": [disk + "/New Folder With Items/alpha.txt", disk + "/New Folder With Items/beta.md"]},
+        {"op": "command", "id": "undo", "label": "Undo puts them back"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "and the folder goes", "exists": [A + "/alpha.txt", A + "/beta.md"], "missing": disk + "/New Folder With Items"},
+        {"op": "newFolderWith", "paths": [A + "/alpha.txt"], "into": A, "label": "on 1 disk it's made at once"},
+        {"op": "command", "id": "undo"},
+        {"op": "navigate", "pane": 1, "path": disk},
+        {"op": "command", "id": "newFromTemplate", "args": A + "/note.txt", "pauseMs": 800, "label": "New from a template on another disk"},
+        {"op": "queue", "label": "is a job too", "jobs": 1, "anyTitle": "New “note.txt”"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "the new file is there", "exists": disk + "/note.txt"},
+
+        # Bug 55: ended jobs leave the memory once their rows are gone.
+        {"op": "wait", "ms": 6500},
+        {"op": "queue", "label": "no ended transfer stays in memory", "jobs": 0, "alive": 0},
     ]
 
 

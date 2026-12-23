@@ -46,7 +46,9 @@ extension Icons {
     }()
 
     private static var proxies: [String: (image: NSImage, name: String, style: SymbolStyle)] = [:]
+    /// The SVGs read so far. Behind a lock: `warm` reads the top bar's on another thread.
     private static var svgs: [String: NSImage] = [:]
+    private static let svgLock = NSLock()
     private static var systemImages: [String: NSImage] = [:]
 
     /// Phosphor and the Filee symbols (default), or SF Symbols (settings.json `iconSet: "system"`).
@@ -128,12 +130,29 @@ extension Icons {
 
     /// The SVG Resources/Icons/<file>.svg, read once.
     static func svg(_ file: String) -> NSImage? {
-        if let hit = svgs[file] { return hit }
+        if let hit = svgLock.withLock({ svgs[file] }) { return hit }
         guard let url = Bundle.main.url(forResource: file, withExtension: "svg", subdirectory: "Icons"),
               let img = NSImage(contentsOf: url) else { return nil }
         img.isTemplate = true
-        svgs[file] = img
-        return img
+        // Read twice at once: the first one stays, for the images already made with it (`painted` goes by its address).
+        return svgLock.withLock {
+            if let first = svgs[file] { return first }
+            svgs[file] = img
+            return img
+        }
+    }
+
+    /// Reads the icons the window needs first on another thread, while the menus and the window are made.
+    static func warm(_ names: [String], size: CGFloat) {
+        guard usesPhosphor else { return }
+        let duotone = duotoneOn
+        var files: [String] = []
+        for name in names {
+            guard let e = symbolTable[name] else { continue }
+            files.append("\(e.icon)-\(e.weight ?? weight(for: size))")
+            if duotone, e.duotone == true || e.feature == true { files.append("\(e.icon)-duofill") }
+        }
+        DispatchQueue.global(qos: .userInteractive).async { for f in files { _ = svg(f) } }
     }
 
     private static func systemSymbol(_ name: String, size: CGFloat) -> NSImage? {
@@ -183,10 +202,20 @@ extension Icons {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    /// The bitmaps `paint` made, by icon, colour and size: an icon is painted once, not at every redraw.
+    /// Behind a lock: AppKit may draw an image on any thread.
+    private static var painted: [String: NSBitmapImageRep] = [:]
+    private static let paintLock = NSLock()
+
     /// `image`'s shape filled with `colour`, through a bitmap at 3x: the fill can't touch what is already drawn.
     /// The colour resolves with the appearance being drawn (dynamic colours, the accent).
     private static func paint(_ image: NSImage, _ colour: NSColor, in rect: NSRect, alpha: CGFloat = 1) {
         let solid = colour.usingColorSpace(.deviceRGB) ?? colour
+        let key = "\(ObjectIdentifier(image).hashValue)|\(solid)|\(rect.width)x\(rect.height)"
+        if let hit = paintLock.withLock({ painted[key] }) {
+            hit.draw(in: rect, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
+            return
+        }
         let w = max(1, Int(rect.width * 3)), h = max(1, Int(rect.height * 3))
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -200,6 +229,11 @@ extension Icons {
         full.fill(using: .sourceIn)
         NSGraphicsContext.restoreGraphicsState()
         rep.size = rect.size
+        // A theme or accent switch leaves the old colours behind: start again before they add up (9 KB for an icon of 16 pt).
+        paintLock.withLock {
+            if painted.count >= 200 { painted.removeAll() }
+            painted[key] = rep
+        }
         rep.draw(in: rect, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
     }
 

@@ -54,13 +54,48 @@ final class FolderModel {
     var groupBy: GroupBy = .none {
         didSet { if groupBy != oldValue { onChange?(false) } }
     }
-    /// Group by Tags: each item's first Finder tag, read once per listing (1 getxattr a file).
+    /// Group by Tags: each item's first Finder tag, read once per listing (1 getxattr a file). After a listing the tags
+    /// known so far stay in use until the new ones are read, so the groups never go away for a moment.
     private var tagCache: [String: String?] = [:]
-    func firstTag(_ item: FileItem) -> String? {
-        if let t = tagCache[item.path] { return t }
-        let t = FileTags.names(item.path).first
-        tagCache[item.path] = t
-        return t
+    private var tagsStale = true
+    private var tagReading: CancelToken?
+    func firstTag(_ item: FileItem) -> String? { tagCache[item.path] ?? nil }
+
+    /// Whether every shown item's tag is known, so the list can group by it. A few tags are read at once; a big folder's,
+    /// or a network drive's, in the background: `onChange` follows when they are there. Until then the list has no groups.
+    func tagsReady() -> Bool {
+        guard loading == .no else { return false }
+        let atOnce = !NetworkFolders.contains(path)
+        if atOnce, tagsStale, items.count <= FileTags.fewItems {
+            tagCache = [:]
+            tagsStale = false
+        }
+        let missing = visible.filter { tagCache[$0.path] == nil }
+        if atOnce, missing.count <= FileTags.fewItems {
+            for it in missing { tagCache[it.path] = .some(FileTags.names(it.path).first) }
+        }
+        if tagsStale || (!missing.isEmpty && !(atOnce && missing.count <= FileTags.fewItems)), tagReading == nil { readTags() }
+        // A few new files among known ones: the groups stay, with those under No Tags until their tags are read.
+        return missing.count <= FileTags.fewItems && (atOnce || missing.isEmpty || !tagCache.isEmpty)
+    }
+
+    private func readTags() {
+        let cancel = CancelToken()
+        tagReading = cancel
+        // A listing that ends meanwhile sets it again: the tags are then read once more.
+        tagsStale = false
+        let paths = items.map(\.path)
+        Self.queue.async { [weak self] in
+            let tags = FileTags.firstNames(paths, cancel: cancel)
+            DispatchQueue.main.async {
+                guard let self, let tags, !cancel.isCancelled else { return }
+                self.tagReading = nil
+                let new = Dictionary(zip(paths, tags), uniquingKeysWith: { a, _ in a })
+                guard new != self.tagCache || self.tagsStale else { return }
+                self.tagCache = new
+                if self.groupBy == .tags { self.onChange?(false) }
+            }
+        }
     }
     /// Folder sizes calculated on request (⌃⌘S), by path.
     var folderSizes: [String: Int64] = [:]
@@ -91,6 +126,7 @@ final class FolderModel {
         diskSearch?.stop()
         listing?.cancel()
         sizing?.cancel()
+        tagReading?.cancel()
     }
 
     var isSearch: Bool { search != nil }
@@ -247,7 +283,7 @@ final class FolderModel {
         guard gen == generation, run === listing else { return }
         listing = nil
         items = run.result
-        tagCache = [:]
+        tagsStale = true
         error = run.error
         refusal = run.refusal
         loaded = true
@@ -276,7 +312,7 @@ final class FolderModel {
         if loading != .slow || arrived.count != items.count {
             loading = .slow
             items = arrived
-            tagCache = [:]
+            tagsStale = true
             resort(notify: false)
             onChange?(true)
         }
@@ -289,6 +325,9 @@ final class FolderModel {
     func stopLoading() {
         listing?.cancel()
         listing = nil
+        tagReading?.cancel()
+        tagReading = nil
+        tagsStale = true
         generation += 1
         loading = .no
         loadAgain = false
@@ -322,7 +361,7 @@ final class FolderModel {
         s.onResults = { [weak self, weak s] in
             guard let self, let s, s === self.diskSearch else { return }
             self.items = s.items
-            self.tagCache = [:]
+            self.tagsStale = true
             self.error = s.query.isEmpty ? "Type a name or a filter to search." : nil
             self.loaded = s.finished || !s.items.isEmpty
             self.loadMilliseconds = s.milliseconds

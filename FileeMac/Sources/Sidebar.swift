@@ -501,6 +501,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             switch row.kind {
             case .stack: v.icon.image = Icons.small(NSWorkspace.shared.icon(forFile: row.path))
             case .recent: v.icon.image = Icons.symbol("clock")
+            // Never the folder's own Finder icon or logo: asking a cloud folder for it held up the start (DJ, 24th December 2026).
             case .favourite: v.icon.image = Icons.symbol(row.path == NSHomeDirectory() ? "house" : "folder")
             case .branch, .volume: v.icon.image = Icons.symbol("folder")
             case .cloud: v.icon.image = Icons.symbol(CloudLocation.symbol(provider: row.name))
@@ -512,11 +513,6 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
             // The workspace opened or saved last: in the accent colour.
             if row.kind == .workspace, AppDelegate.shared.state.currentWorkspace.map({ WorkspaceList.same($0, row.name) }) == true {
                 v.icon.contentTintColor = Theme.accent
-            }
-            // A folder with its own icon (Dropbox) shows it.
-            if row.kind == .favourite || row.kind == .branch, let own = Icons.customFolderIcon(row.path) {
-                v.icon.image = own
-                v.icon.contentTintColor = nil
             }
             if row.kind == .cloud {
                 // Each provider's own mark in Phosphor's line style, in the accent colour (CLAUDE.md, Locations); or the
@@ -543,8 +539,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         }
         if row.kind == .branch {
             v.name.textColor = Theme.muted
-            // A logo (Dropbox) stays in full colour.
-            if v.icon.contentTintColor != nil { v.icon.alphaValue = 0.6 }
+            v.icon.alphaValue = 0.6
         }
         if row.kind == .favourite || row.kind == .branch {
             // Favourites keep a chevron column, so icons line up whether a row has children or not.

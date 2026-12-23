@@ -8,6 +8,18 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **No more freezes**: Undo and Redo of a move between 2 disks, New Folder
+  with Selection and New from a template run in the transfer queue when files
+  have to be copied, with progress and Cancel. Group By Tags reads a big
+  folder's tags in the background.
+- **Less to build at start**: the buttons of the Compare and archive bars, the
+  Transfers header, the search switch and the message buttons are made when
+  they first show. The top bar's icons are read on another thread, and
+  a two-colour icon is painted once.
+- **Plain folder icons in the sidebar**: favourites no longer show a folder's
+  own icon or logo (`.filee-icon.svg`, Dropbox). Looking for them slowed the
+  start.
+- **Finished copies leave the memory**: each one stayed until Filee quit.
 - **Safer with odd files**: Git badges can't start another program, whatever a
   folder's Git settings say. Duplicate and Keep Both work on a name that ends
   in a very large number (it crashed). The `filee` command shows a name's

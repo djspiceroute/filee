@@ -42,6 +42,9 @@ final class OperationCenter {
     /// Why a transfer was stopped from outside (its disk is being ejected), shown on its row.
     var stopReasons: [ObjectIdentifier: String] = [:]
 
+    /// The undo or redo that is copying files back between 2 disks ("Undo Move"): the next one waits for it.
+    var slowStep: String?
+
     init() {
         watchUnmounts()
         undoStack.onChange = {
@@ -348,25 +351,14 @@ final class OperationCenter {
         }
     }
 
-    func newFolder(in folder: String, moving items: [String] = []) -> String? {
-        guard !refuseIfReadOnly([folder] + items) else { return nil }
+    func newFolder(in folder: String) -> String? {
+        guard !refuseIfReadOnly([folder]) else { return nil }
         do {
-            if items.isEmpty {
-                let path = try FileOps.newFolder(in: folder)
-                undoStack.push(.created([path]))
-                ArrivalGlow.ignore(path)
-                touched([folder])
-                return path
-            }
-            let made = try FileOps.newFolder(in: folder, name: "New Folder With Items", moving: items)
-            // 1 undo step: the items move back, then the folder goes to the Trash.
-            let step = undoStack.push(.group([.created([made.path]), .moved(made.moved)]))
-            if let first = made.errors.first {
-                window?.showMessage("⚠️ \(Format.items(made.errors.count)) not moved: \(first)", undo: step)
-            }
-            ArrivalGlow.ignore(made.path)
-            touched([folder] + made.moved.map { ($0.from as NSString).deletingLastPathComponent })
-            return made.path
+            let path = try FileOps.newFolder(in: folder)
+            undoStack.push(.created([path]))
+            ArrivalGlow.ignore(path)
+            touched([folder])
+            return path
         } catch {
             window?.showMessage("❌ \(error.localizedDescription)", error: true)
             return nil
@@ -395,21 +387,6 @@ final class OperationCenter {
             ArrivalGlow.ignore(path)
             touched([folder])
             return path
-        } catch {
-            window?.showMessage("❌ \(error.localizedDescription)", error: true)
-            return nil
-        }
-    }
-
-    /// 1 of the person's own templates (~/.filee/templates), copied under its own name.
-    func newFromOwnTemplate(_ path: String, in folder: String) -> String? {
-        guard !refuseIfReadOnly([folder]) else { return nil }
-        do {
-            let made = try FileOps.newFromTemplate(path, in: folder)
-            undoStack.push(.created([made]))
-            ArrivalGlow.ignore(made)
-            touched([folder])
-            return made
         } catch {
             window?.showMessage("❌ \(error.localizedDescription)", error: true)
             return nil
@@ -534,53 +511,8 @@ final class OperationCenter {
 
     // MARK: Undo
 
-    func undo() -> [String]? {
-        waitForComment()
-        guard !refuseIfReadOnly(undoStack.undo.last.map(pathsOf) ?? []) else { return nil }
-        let next = undoStack.undo.last
-        do {
-            guard let (r, redo) = try undoStack.runUndo() else {
-                window?.showMessage("Nothing to undo")
-                return nil
-            }
-            window?.showMessage("↩︎ Undid: \(r.title)")
-            touched(foldersOf(r) + foldersOf(redo))
-            detailsChanged()
-            if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
-            return redo.resultPaths
-        } catch {
-            window?.showMessage("❌ Undo failed: \(error.localizedDescription)", error: true)
-            // A part of it may be undone.
-            if let next { touched(foldersOf(next)) }
-            detailsChanged()
-            return nil
-        }
-    }
-
-    func redo() -> [String]? {
-        waitForComment()
-        guard !refuseIfReadOnly(undoStack.redo.last.map(pathsOf) ?? []) else { return nil }
-        let next = undoStack.redo.last
-        do {
-            guard let (r, back, step) = try undoStack.runRedo() else {
-                window?.showMessage("Nothing to redo")
-                return nil
-            }
-            window?.showMessage("↪︎ Redid: \(back.title)", undo: step)
-            touched(foldersOf(r) + foldersOf(back))
-            detailsChanged()
-            if Self.changesMode(r) { InfoPanel.shared.refreshMode() }
-            return back.resultPaths
-        } catch {
-            window?.showMessage("❌ Redo failed: \(error.localizedDescription)", error: true)
-            if let next { touched(foldersOf(next)) }
-            detailsChanged()
-            return nil
-        }
-    }
-
     /// Whether the record changes an item's permissions: Get Info then shows the mode again.
-    private static func changesMode(_ r: UndoRecord) -> Bool {
+    static func changesMode(_ r: UndoRecord) -> Bool {
         switch r {
         case .mode: return true
         case .group(let records): return records.contains(where: changesMode)
@@ -589,7 +521,7 @@ final class OperationCenter {
     }
 
     /// Undo checks both ends before it changes anything, including paths reached through links.
-    private func pathsOf(_ record: UndoRecord) -> [String] {
+    func pathsOf(_ record: UndoRecord) -> [String] {
         switch record {
         case .moved(let pairs), .trashed(let pairs): return pairs.flatMap { [$0.from, $0.to] }
         case .created(let paths), .hidden(let paths, _): return paths
@@ -599,7 +531,7 @@ final class OperationCenter {
         }
     }
 
-    private func foldersOf(_ r: UndoRecord) -> [String] {
+    func foldersOf(_ r: UndoRecord) -> [String] {
         switch r {
         case .moved(let p): return p.flatMap { [($0.from as NSString).deletingLastPathComponent, ($0.to as NSString).deletingLastPathComponent] }
         case .created(let p): return p.map { ($0 as NSString).deletingLastPathComponent }

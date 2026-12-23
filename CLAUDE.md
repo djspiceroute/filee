@@ -56,7 +56,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Corners (FileeWindow and FileePanel: square window corners from settings.json, gated by macOS version),
                   MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus; `decorate` gives
                   every right-click menu item its icon from FileeCore's MenuIcons: by command, else by title),
-                  Operations, ActionRunner, QuickLook, HotKey,
+                  SlowSteps (SPEC 5.1: Undo, Redo, New Folder with Selection and New from a template as queue jobs when they copy between
+                  2 disks; FileeCore's StepWork is what their work reports to), Operations, ActionRunner, QuickLook, HotKey,
                   ArchiveBrowser (SPEC 5.3: the read-only archive bar, path boundaries and locked copies for external apps),
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   ProgressBar (roadmap item 25: a copy's bar, gliding, never ahead of the last report; ProgressQA measures it and the panel's slide),
@@ -133,8 +134,8 @@ No brand logos ship with the app. Interface icons are Phosphor (MIT, credited in
 SF Symbols called directly: every icon goes through `Icons.symbol` (or `Icons.feature` for Filee's own features), and a new one
 is added to `icons.json` and copied in with `icons.py`. Brand logos: none, except Locations' cloud providers (DJ, 21st December 2026: Google Drive, Dropbox, OneDrive, Proton Drive as line marks in Phosphor's style, like Finder's sidebar; `CloudLocation.symbol`) and Apple's own app icons (Preview, Photos, QuickTime Player, TextEdit,
 Pages, Numbers, Keynote) used as safe, recognizable fallbacks for the type-filter bar when no real app is
-installed for a family — see `FileTypeFilter.bundledFallbackIconName`. A folder shows its own icon in the
-sidebar from a `.filee-icon.svg` or `.filee-icon.png` inside it (`Icons.folderIconFiles`); a volume's logo
+installed for a family — see `FileTypeFilter.bundledFallbackIconName`. Favourites in the sidebar always
+have the plain folder icon (DJ, 24th December 2026: no folder logos, they slowed the start); a volume's logo
 comes from `volumeIcons` in `settings.json`.
 
 ## Commands

@@ -64,7 +64,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
                   FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: 8 sections, each page built from FileeCore's SettingsCatalog; `buildControls` gives every setting its
-                  control; a page is made when first shown (`page(for:)`), never all 8; `show(setting:)` opens and tints one, for the menus that lead to it),
+                  control; a page is made when first shown (`page(for:)`) or, once the window is up, ahead of time (`warmNext`; not under QA); 60 s after closing the window is dropped (at once under QA; `shared` makes a new one, so never keep a reference to it); `show(setting:)` opens and tints one, for the menus that lead to it),
                   DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
                   SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
@@ -275,6 +275,8 @@ filee tabs --json                     # every pane's tabs
   with apps, libraries and many file kinds cost 60 MB in decoded raw icons (worst suite, 7th November 2026).
 - Layer colours set outside `draw` resolve with the Mac's appearance, not Filee's pinned theme: resolve them inside
   `effectiveAppearance.performAsCurrentDrawingAppearance` and again in `viewDidChangeEffectiveAppearance` (`TabStrip`).
+- A row view needs an `identifier`: AppKit keeps every row without one that it ever took out of a table (`_rowViewPurgatory`). Make rows with
+  `reusedRow` (`FileRowView.reused(in:)`), and reset them in `prepareForReuse`.
 - A name can hold a line break: 1-line labels show `name.singleLine` (⏎), never the raw name.
 - `reloadData` in the list loses the selection: `Pane.styleChanged` selects the same paths again (zoom, settings.json).
 - `Icons.symbol` images are proxies (`NSImage(size:flipped:drawingHandler:)`, `cacheMode = .never`) that draw the current icon

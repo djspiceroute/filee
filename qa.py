@@ -585,14 +585,22 @@ def glass_suite(fx: dict) -> list:
             *([{"op": "windowShot", "name": f"glass-light-black-notch{n}"}] if n == 1 else []))],
         {"op": "settingsControls", "want": {"glassSidebar": True, "glassStrength": 3}, "hidden": {"glassStrength": False}, "glassNote": "",
          "spoken": {"glassStrength": ["Glass strength", "Standard"]}, "label": "the slider shows, with a name and a value for VoiceOver"},
+        # Settings closed (QA drops its window at once) and opened again: new controls, the same answers.
+        {"op": "settingsShow", "pane": "look"},
+        {"op": "settingsReopen", "label": "Settings dropped and opened again on Look"},
+        {"op": "settingsControls", "want": {"glassSidebar": True, "glassStrength": 3}, "hidden": {"glassStrength": False}, "glassNote": "", "label": "the slider is there again"},
         {"op": "settingsSet", "key": "glassSidebar", "value": False},
         {"op": "glass", "isGlass": False, "label": "Glass sidebar off: solid, and the window opaque"},
         {"op": "settingsControls", "want": {"glassSidebar": False}, "hidden": {"glassStrength": True}, "glassNote": "", "label": "no slider while it's off"},
+        {"op": "settingsReopen", "label": "dropped and opened again, with the glass off"},
+        {"op": "settingsControls", "want": {"glassSidebar": False}, "hidden": {"glassStrength": True}, "glassNote": "", "label": "still no slider"},
         {"op": "settingsSet", "key": "glassSidebar", "value": True},
         {"op": "glass", "isGlass": True, "label": "on: glass again"},
         {"op": "glass", "reduceTransparency": True, "isGlass": False, "label": "Reduce transparency with the switch on"},
         {"op": "settingsControls", "want": {"glassSidebar": True}, "hidden": {"glassStrength": True}, "glassNote": "Reduce transparency",
          "label": "no slider, and 1 line says why"},
+        {"op": "settingsReopen", "label": "dropped and opened again, while macOS keeps it solid"},
+        {"op": "settingsControls", "want": {"glassSidebar": True}, "hidden": {"glassStrength": True}, "glassNote": "Reduce transparency", "label": "the line says it again"},
         {"op": "glass", "reduceTransparency": False, "isGlass": True, "label": "and without it"},
         {"op": "command", "id": "toggleSidebar"},
         {"op": "expect", "label": "hidden", "sidebarShape": "hidden"},
@@ -3962,7 +3970,12 @@ def suites(fx: dict) -> dict:
             {"op": "measure", "pane": 0, "query": "fl9"},
             {"op": "expect", "label": "10,000 files listed", "visible": 10000},
             {"op": "screenshot", "name": "07-big"},
+            # Rows that scroll away are given back: each stayed alive once, 7 MB for every 600 (glass: 25 MB).
+            {"op": "select", "pane": 0, "names": ["file-00000.txt", "file-00001.txt", "file-00002.txt"]},
+            *[{"op": "scrollRows", "pane": 0, "notches": 200, "label": f"200 notches of the wheel down and up, round {n}: no old rows kept, none mixed up"} for n in (1, 2, 3)],
             {"op": "navigate", "pane": 0, "path": A},
+            {"op": "wait", "ms": 3000},
+            {"op": "expect", "label": "memory under 125 MB after scrolling 10,000 files", "memoryBelowMB": 125},
             {"op": "key", "keys": "cmd+t"},
             {"op": "key", "keys": "cmd+t"},
             {"op": "key", "keys": "tab"},
@@ -3972,6 +3985,10 @@ def suites(fx: dict) -> dict:
             # 125, not 120 (DJ, 15th December 2026): the command bar and preview put this at 119-123 MB right after the
             # 10,000-file folder (main: 116-118), and the same build moves about 4 MB from hour to hour (freed malloc memory).
             {"op": "expect", "label": "memory under 125 MB with 2 panes and 5 tabs", "memoryBelowMB": 125},
+            {"op": "settingsTimes", "rounds": 3, "label": "how long Settings takes with nothing made ahead"},
+            {"op": "settingsTimes", "rounds": 3, "warm": True, "keepFor": 60, "label": "how long Settings takes to open again and to change section, as in the app"},
+            # Settings costs memory only while it's open: every page visited, then closed, over and over.
+            {"op": "settingsMemory", "rounds": 3, "keepsMB": 4, "label": "closing Settings gives its memory back"},
         ],
         "ux": ux_suite(fx),
         "search": search_suite(fx),
@@ -4843,6 +4860,12 @@ def resizable_panels_steps(fx: dict) -> list:
         {"op": "settingsShots", "pane": "sidebar", "name": "panels-settings-wide-sidebar", "keepOpen": True},
         {"op": "settingsShow", "pane": "look"},
         {"op": "panelSize", "panel": "settings", "expect": [900, 500], "label": "another pane keeps the size the user chose"},
+        # A closed window waits a minute, so opening it again is instant, and is then dropped; either way it opens as it was left.
+        {"op": "settingsReopen", "keepFor": 60, "after": 0.5, "dropped": False, "label": "closed and opened again soon: the same window"},
+        {"op": "settingsReopen", "keepFor": 1, "after": 1.6, "dropped": True, "label": "after the wait the closed window is dropped"},
+        {"op": "settingsReopen", "label": "closed and opened again: a new window, same section, same size"},
+        {"op": "settingsReopen", "field": "terminalApp", "typed": "Terminal", "label": "words typed and not sent are kept when Settings closes"},
+        {"op": "settingsSet", "key": "terminalApp", "value": "iTerm"},
         {"op": "settingsShots", "pane": "look/locationColours", "name": "panels-settings-wide-colours"},
         {"op": "panelSize", "panel": "settings", "forget": True},
         # Get Info.
@@ -5070,7 +5093,7 @@ def recovery_suite(fx: dict) -> list:
         {"op": "expect", "label": "the cancelled copy left nothing half-done", "missing": [sub + "/alpha.txt", sub + "/IMG02.png"]},
 
         # Eject: a disk a copy uses asks first.
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 1200},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 3000},  # long enough for a slow Mac to draw the question
         {"op": "wait", "ms": 400},
         {"op": "alertShot", "kind": "eject", "volume": "B", "name": "recovery-04-eject", "defaultButton": "Wait, Then Eject",
          "label": "eject during a copy asks; Return waits"},

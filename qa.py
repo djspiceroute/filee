@@ -1509,6 +1509,8 @@ def colours_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "shots", "name": "colours-01-mac-and-backup"},
 
+        # A click on a well opens its grid of colours; picking 1 there doesn't open the round colour panel as well.
+        {"op": "pickLocationColour", "key": "Backup", "hex": "#16a085", "label": "Settings > Look: Backup's well clicked, teal picked, no colour panel"},
         # A colour well in Settings: Backup goes orange, in the pane and in the sidebar.
         {"op": "locationColour", "key": "Backup", "hex": "#e08a1e", "label": "Settings > Look: Backup's well to orange"},
         {"op": "expect", "label": "Backup's pane follows the new colour", "pane": 1, "tint": "#e08a1e", "tintSource": "Backup",

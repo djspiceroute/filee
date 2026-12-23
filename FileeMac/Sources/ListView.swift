@@ -1181,9 +1181,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let kept = widths[.folder].map { Double(min($0, larger ? minName : .infinity) + gap) } ?? 0
         let hidden = Set(giving.prefix(ColumnFit.hidden(name: Double(widths[.name] ?? 0), giving: least, kept: kept, gap: Double(gap),
                                                         available: Double(room), text: text)))
+        var othersShow = false
         for col in outline.tableColumns {
             let hide = ListColumn(rawValue: col.identifier.rawValue).map { hidden.contains($0) } ?? false
-            if col.isHidden != hide { col.isHidden = hide }
+            if col.isHidden != hide {
+                col.isHidden = hide
+                othersShow = true
+            }
         }
         let shown = columns.filter { !hidden.contains($0) }
         // The table adds the spacing after every column, the last one too: with 1 less it was wider than the pane.
@@ -1208,6 +1212,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let total = visible.reduce(CGFloat(0)) { $0 + $1.width }
         guard let last = visible.last else { return }
         if total < available { last.width += available - total }
+        guard othersShow else { return }
         // Once more: when columns hide, the table goes on answering the old width for the one that is last now, and its cells and
         // heading take that (bug 63: "158 B" read "1 B").
         let width = last.width

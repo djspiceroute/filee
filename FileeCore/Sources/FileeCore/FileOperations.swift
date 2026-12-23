@@ -252,7 +252,7 @@ public enum FileOps {
     }
 
     /// Nothing is at `path` for sure: a folder that can't be read now may still hold it.
-    static func isGone(_ path: String) -> Bool {
+    public static func isGone(_ path: String) -> Bool {
         var st = stat()
         return lstat(path, &st) != 0 && (errno == ENOENT || errno == ENOTDIR)
     }

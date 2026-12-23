@@ -1468,8 +1468,8 @@ final class QAHarness {
             // "run" a command, or "select" a folder in Columns: what opens a slow folder inside the view.
             if step["run"] != nil || step["select"] != nil {
                 let p = pane(step), t = ProcessInfo.processInfo.systemUptime
-                if let id = step["run"] as? String { _ = wc.run(id) }
-                if let name = step["select"] as? String { p.fileView.select(paths: [(p.path as NSString).appendingPathComponent(name)]) }
+                if let id = step["run"] as? String { _ = wc.perform(id) }
+                if let name = step["select"] as? String { p.fileView.select(paths: [(p.path as NSString).appendingPathComponent(name)], scroll: true) }
                 p.container.layoutSubtreeIfNeeded()
                 p.container.displayIfNeeded()
                 held = (ProcessInfo.processInfo.systemUptime - t) * 1000

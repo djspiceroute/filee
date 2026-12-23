@@ -608,7 +608,7 @@ def textsize_suite(fx: dict) -> list:
         {"op": "textSize", "list": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
         *shots("textsize-list-14"),
         # A long name and 1 jump from 14 to 28 (bug 63): the sizes stay whole.
-        *both(fx["names"], fx["names"]),
+        *both(fx.get("names", A), fx.get("names", A)),
         {"op": "settingsSet", "key": "fontSize", "value": 28}, {"op": "wait", "ms": 300},
         {"op": "textSize", "list": 28, "label": "28", "shown": ["name", "size"]},
         *shots("textsize-jump-28"),
@@ -3191,7 +3191,7 @@ def build_name_fixtures(base: Path) -> str:
     for n in ("260320-roadmap.pptx", "IMG_20261223_screenshot_final_version.png", "Screenshot 2026-12-23 at 14.01.33.png", "short.txt",
               "a" * 60 + ".gz", "日本語のとても長いファイル名です本当に長い名前.pdf", "تقرير المشروع النهائي الطويل جدا.pdf",
               "family" + "👨‍👩‍👧‍👦" * 6 + " pictures.heic"):
-        (d / n).write_text("", encoding="utf-8")
+        (d / n).write_text("x" * 158, encoding="utf-8")
     return str(d)
 
 
@@ -5447,8 +5447,8 @@ def more_leftovers(fx: dict, f: dict) -> list:
             {"op": "navigate", "pane": 0, "path": two},
             {"op": "command", "id": "viewThumbnails"},
             {"op": "wait", "ms": 300},
-            {"op": "select", "pane": 0, "names": ["a.txt"]},
-            {"op": "thumbGrey", "pane": 0, "name": "a.txt", "label": f"{theme}: a selected thumbnail takes the grey of Filee's theme"})],
+            {"op": "select", "pane": 0, "names": ["b.txt"]},
+            {"op": "thumbGrey", "pane": 0, "name": "b.txt", "label": f"{theme}: a selected thumbnail takes the grey of Filee's theme"})],
         {"op": "command", "id": "viewList"},
 
         # 60: 1 icon for a command everywhere.

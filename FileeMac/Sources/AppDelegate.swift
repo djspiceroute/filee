@@ -55,6 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.append(w)
         let qa = ProcessInfo.processInfo.environment["FILEE_QA"] != nil
         if qa {
+            // The glass suite's pictures need the window on screen, also under Stage Manager and beside a full screen app:
+            // a window takes this up only when it's first ordered in.
+            if ProcessInfo.processInfo.environment["FILEE_QA_EVERY_SPACE"] == "1" {
+                w.window?.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .fullScreenAuxiliary]
+            }
             // QA runs behind Nic's work: never take the keyboard.
             w.window?.orderBack(nil)
         } else {

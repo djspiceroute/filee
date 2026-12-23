@@ -5922,7 +5922,8 @@ def window_shots(out: Path, stop: threading.Event, tool: "list | None" = None):
 
 # Extra environment for a suite. macos27-fallback: Filee acts as on macOS 27.4, a release the square-corner override
 # isn't tested on (QA only: MacOSCompat.current reads FILEE_QA_MACOS only under FILEE_QA).
-SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}}
+# glass: its window is on screen in every space, for the pictures.
+SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "glass": {"FILEE_QA_EVERY_SPACE": "1"}}
 
 
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:

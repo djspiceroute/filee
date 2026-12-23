@@ -2670,8 +2670,7 @@ final class QAHarness {
                 let under = NSWindow(contentRect: w.frame.insetBy(dx: -20, dy: -20), styleMask: [.borderless], backing: .buffered, defer: false)
                 under.isReleasedWhenClosed = false
                 under.contentView = QABackdrop(what)
-                // Both whole on screen, behind the person's windows, also under Stage Manager and beside a full screen app.
-                for each in [w, under] { each.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .fullScreenAuxiliary] }
+                under.collectionBehavior = w.collectionBehavior
                 under.order(.below, relativeTo: w.windowNumber)
                 qaBehind = under
             }

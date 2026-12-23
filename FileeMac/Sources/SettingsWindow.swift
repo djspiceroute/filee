@@ -449,7 +449,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .slider(_, let get, _):
             inputs[id]?.doubleValue = get()
             sliderValues[id]?.stringValue = "\(Int(get().rounded()))"
-        case .steps(_, _, _, let get, _): inputs[id]?.integerValue = get()
+        case .steps(_, _, let name, let get, _):
+            inputs[id]?.integerValue = get()
+            sliderValues[id]?.stringValue = name(get())
         case .field(_, let get, _):
             // Not while it's being typed in: a change elsewhere would take the words away.
             if let f = inputs[id], f.currentEditor() == nil { f.stringValue = get() }
@@ -627,8 +629,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             s.translatesAutoresizingMaskIntoConstraints = false
             s.widthAnchor.constraint(equalToConstant: 180).isActive = true
             input(s, #selector(stepped(_:)))
+            // The step in words, on the name's line: it can't move the slider or widen the row. VoiceOver has it from the slider.
+            let step = NSTextField(labelWithString: name(get()))
+            step.textColor = Theme.fg2
+            step.setAccessibilityElement(false)
+            sliderValues[item.id] = step
             // The slider with its 2 ends under the name: beside it they wouldn't fit the smallest window.
-            views = [named, line([captionLabel(ends.0), s, captionLabel(ends.1)]), caption]
+            views = [line([named, step]), line([captionLabel(ends.0), s, captionLabel(ends.1)]), caption]
         case .field(let kind, _, _):
             let f = NSTextField(string: "")
             f.translatesAutoresizingMaskIntoConstraints = false
@@ -717,8 +724,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// Sent for every move of a drag: only a new step counts.
     @objc private func stepped(_ sender: NSSlider) {
-        guard let id = sender.identifier?.rawValue, case .steps(_, _, _, let get, let set)? = controls[id] else { return }
+        guard let id = sender.identifier?.rawValue, case .steps(_, _, let name, let get, let set)? = controls[id] else { return }
         let step = Int(sender.doubleValue.rounded())
+        sliderValues[id]?.stringValue = name(step)
         if step != get() { set(step) }
     }
 
@@ -1804,6 +1812,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .buttons, .view: return nil
         }
     }
+
+    /// QA: a setting's control, to move with mouse events, and a stepped slider's words beside its name.
+    func qaInput(_ id: String) -> NSControl? {
+        qaMake(id)
+        return inputs[id]
+    }
+    func qaStepName(_ id: String) -> String { sliderValues[id]?.stringValue ?? "" }
 
     /// QA: whether a setting's row is hidden, what its control tells VoiceOver, and the line on why the sidebar is solid.
     func qaHidden(_ id: String) -> Bool {

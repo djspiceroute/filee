@@ -84,6 +84,8 @@ final class QAHarness {
     private var qaClashAnswers: [[String: Any]] = []
     /// The plain window under Filee's while a step tests the glass sidebar.
     private var qaBehind: NSWindow?
+    /// windowShot "sidebar": the colour of a plain spot of the sidebar in each picture, by its name.
+    private var qaShotColours: [String: [Double]] = [:]
     /// The menu of a transfer row, opened by the "rowMenu" step.
     private var qaRowMenu: NSMenu?
     private var archiveCacheBefore: Set<String> = []
@@ -2049,18 +2051,48 @@ final class QAHarness {
         case "windowShot":
             // The window as macOS draws it, glass and traffic lights included: qa.py runs `screencapture -l` for the
             // request file and writes <name>.png. Without Screen Recording permission no picture comes: "captured" false.
+            // "sidebar": the colour of an empty spot of the sidebar in it, 0 to 255, "apart" from another picture's by 1 or more,
+            // or the "same" (within 1).
             let name = step["name"] as? String ?? "window-\(index)"
             let png = out.appendingPathComponent(name + ".png")
             let request = out.appendingPathComponent(name + ".capture")
             try? FileManager.default.removeItem(at: png)
-            try? "\(wc.window?.windowNumber ?? 0)".write(to: request, atomically: true, encoding: .utf8)
-            let start = ProcessInfo.processInfo.systemUptime
+            let wid = "\(wc.window?.windowNumber ?? 0)"
+            try? wid.write(to: request, atomically: true, encoding: .utf8)
+            var start = ProcessInfo.processInfo.systemUptime, again = step["sidebar"] != nil
             func poll() {
                 let have = FileManager.default.fileExists(atPath: png.path)
                     && !FileManager.default.fileExists(atPath: request.path)
                 if have || ProcessInfo.processInfo.systemUptime - start > 6 {
                     try? FileManager.default.removeItem(at: request)
-                    self.record(step, ["captured": have])
+                    guard let what = step["sidebar"] as? [String: Any] else {
+                        self.record(step, ["captured": have])
+                        return done()
+                    }
+                    // A colour that wasn't seen isn't right: 1 more try, then the step fails.
+                    if !have {
+                        guard again else {
+                            self.record(step, ok: false, ["captured": false, "error": "no picture came"])
+                            return done()
+                        }
+                        again = false
+                        start = ProcessInfo.processInfo.systemUptime
+                        try? wid.write(to: request, atomically: true, encoding: .utf8)
+                        return DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: poll)
+                    }
+                    var ok = false, now: [Double] = []
+                    if let w = self.wc.window, let c = Self.colour(png, NSRect(x: 100, y: 700, width: 40, height: 40), of: w.frame.size) {
+                        now = c
+                        self.qaShotColours[name] = c
+                        ok = true
+                        for (key, far) in [("apart", true), ("same", false)] {
+                            guard let other = what[key] as? String else { continue }
+                            guard let then = self.qaShotColours[other] else { ok = false; continue }
+                            let by = zip(c, then).map { abs($0 - $1) }.max() ?? 0
+                            ok = ok && (far ? by >= what["by"] as? Double ?? 3 : by <= 1)
+                        }
+                    }
+                    self.record(step, ok: ok, ["captured": true, "colour": now])
                     done()
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll)
@@ -2899,7 +2931,7 @@ final class QAHarness {
                             let dragged = (self.pane(step).fileView as? ListView)?.outlineView(table as! NSOutlineView, pasteboardWriterForItem: node) as? NSURL
                             fine = fine && cell?.name.stringValue == node.item.name.singleLine && cell?.icon.image != nil && dragged?.path == node.item.path
                         }
-                        if let r = rv as? any PointedRow { fine = fine && !r.hoverTint.qaShown }
+                        if let r = rv as? any PointedRow { fine = fine && !r.hoverTint.isShown }
                         if !fine { wrong.append(row) }
                     }
                     self.record(step, ok: alive <= most && wrong.isEmpty && seen.count > 10, ["rowsShown": seen.count, "rowsAlive": alive, "most": most, "wrongRows": wrong,
@@ -3045,6 +3077,65 @@ final class QAHarness {
                                            "macIncreasesContrast": NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast, "heldMB": [heldBefore, Double(AppDelegate.memoryHeld()) / 1_048_576],
                                            "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
                 done()
+            }
+
+        case "glassSlider":
+            // Settings > Look > Glass strength moved as a hand does, with mouse events: pressed on its knob, dragged to "to", let
+            // go. Each step on the way must be on the sidebar's layer, as drawn, within 100 ms, before the mouse is let go, with
+            // the step's name beside the slider, and nothing in the row may move. "close": then Settings closes, and it stays.
+            guard let slider = SettingsWindowController.shared.qaInput("glassStrength") as? NSSlider, let win = slider.window else { record(step, ok: false); return done() }
+            slider.scrollToVisible(slider.bounds)
+            let to = step["to"] as? Int ?? 1, from = slider.integerValue, dark = wc.sidebarPanel.effectiveAppearance.isDark
+            func post(_ type: NSEvent.EventType, _ n: Double) {
+                // The knob's centre stops half a knob from each end.
+                let x = 10 + (slider.bounds.width - 20) * CGFloat(n - 1) / 4
+                if let e = NSEvent.mouseEvent(with: type, location: slider.convert(NSPoint(x: x, y: slider.bounds.midY), to: nil), modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { win.sendEvent(e) }
+            }
+            let place = slider.convert(slider.bounds, to: nil), width = win.contentView?.fittingSize.width ?? 0
+            var set: [Int: Double] = [:], drawn: [Int: Double] = [:], names: [Int: String] = [:], moved = false, letGo = false, live = true
+            let watch = Timer(timeInterval: 0.004, repeats: true) { _ in
+                let n = Theme.settings.glassStrength, now = PanelSlides.now * 1000
+                if set[n] == nil {
+                    set[n] = now
+                    if letGo { live = false }
+                }
+                if drawn[n] == nil, abs((self.wc.sidebarPanel.qaDrawn["shown"] ?? -1) - SidebarGlass.veil(n, dark: dark)) < 0.004 {
+                    drawn[n] = now - (set[n] ?? now)
+                    names[n] = SettingsWindowController.shared.qaStepName("glassStrength")
+                }
+                win.layoutIfNeeded()
+                if slider.convert(slider.bounds, to: nil) != place || (win.contentView?.fittingSize.width ?? 0) != width { moved = true }
+            }
+            RunLoop.main.add(watch, forMode: .common)
+            for i in 1...20 {
+                let t = Timer(timeInterval: 0.1 + Double(i) * 0.04, repeats: false) { _ in post(.leftMouseDragged, Double(from) + Double(to - from) * Double(i) / 20) }
+                RunLoop.main.add(t, forMode: .common)
+            }
+            let up = Timer(timeInterval: 1.2, repeats: false) { _ in
+                letGo = true
+                post(.leftMouseUp, Double(to))
+            }
+            RunLoop.main.add(up, forMode: .common)
+            post(.leftMouseDown, Double(from))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                watch.invalidate()
+                let steps = Array(min(from, to)...max(from, to))
+                var ok = Theme.settings.glassStrength == to && live && !moved
+                ok = ok && steps.allSatisfy { (drawn[$0] ?? 1000) <= 100 && names[$0] == SidebarGlass.name($0) }
+                let info: [String: Any] = ["from": from, "drawnMs": steps.map { drawn[$0] ?? -1 }, "names": steps.map { names[$0] ?? "" }, "beforeLetGo": live, "moved": moved]
+                guard step["close"] as? Bool == true else {
+                    self.record(step, ok: ok, info)
+                    return done()
+                }
+                win.performClose(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    let left = self.wc.sidebarPanel.qaDrawn
+                    ok = ok && !win.isVisible && abs((left["shown"] ?? -1) - SidebarGlass.veil(to, dark: dark)) < 0.004 && left["cover"] == 0
+                    self.record(step, ok: ok, info.merging(["afterClose": left]) { a, _ in a })
+                    done()
+                }
             }
 
         case "strip":
@@ -3227,7 +3318,7 @@ final class QAHarness {
                     let r = hit.table.rect(ofRow: hit.index)
                     hit.hover.move(to: hit.table.convert(NSPoint(x: min(r.midX, hit.table.visibleRect.midX), y: r.midY), to: nil))
                     if let rv = hit.table.rowView(atRow: hit.index, makeIfNecessary: false) as? any PointedRow {
-                        look = !rv.hoverTint.qaShown ? "none" : rv.hoverTint.qaFading ? "fading" : "still"
+                        look = !rv.hoverTint.isShown ? "none" : rv.hoverTint.qaFading ? "fading" : "still"
                     }
                     if let n = step["scroll"] as? Int, let clip = hit.table.enclosingScrollView?.contentView {
                         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + CGFloat(n) * hit.table.rowHeight))
@@ -3235,6 +3326,7 @@ final class QAHarness {
                 } else { ok = false }
             } else {
                 rows.forEach { $0.hover.move(to: nil) }
+                wc.sidebar.outline.hover.move(to: nil)
             }
             if let want = step["from"] as? String { ok = ok && look == want }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -4073,7 +4165,7 @@ final class QAHarness {
         for key in ["pointed", "pointedSidebar"] {
             guard let want = step[key] as? String else { continue }
             let lit = pointedRows(step).filter {
-                ($0.table.rowView(atRow: $0.index, makeIfNecessary: false) as? any PointedRow)?.hoverTint.qaShown == true
+                ($0.table.rowView(atRow: $0.index, makeIfNecessary: false) as? any PointedRow)?.hoverTint.isShown == true
             }
             ok = ok && lit.map(\.name) == (want.isEmpty ? [] : [want])
         }
@@ -4766,6 +4858,21 @@ final class QAHarness {
             }
         }
         return ok
+    }
+
+    /// The mean colour of `spot` (from the window's top left, in points) in a picture of a window of that size.
+    private static func colour(_ png: URL, _ spot: NSRect, of size: NSSize) -> [Double]? {
+        guard let data = try? Data(contentsOf: png), let rep = NSBitmapImageRep(data: data) else { return nil }
+        let k = CGFloat(rep.pixelsWide) / size.width
+        var sum = [0.0, 0, 0], n = 0.0
+        for x in stride(from: spot.minX, to: spot.maxX, by: 4) {
+            for y in stride(from: spot.minY, to: spot.maxY, by: 4) {
+                guard let c = rep.colorAt(x: Int(x * k), y: Int(y * k)) else { return nil }
+                sum[0] += Double(c.redComponent); sum[1] += Double(c.greenComponent); sum[2] += Double(c.blueComponent)
+                n += 1
+            }
+        }
+        return sum.map { ($0 / n * 2550).rounded() / 10 }
     }
 
     private var themeStuck: String?

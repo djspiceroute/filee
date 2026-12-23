@@ -35,7 +35,7 @@ struct SearchSpec: Equatable {
 final class DiskSearch {
     enum Engine: String { case spotlight, walk }
 
-    /// More than this many results: the first ones show, and the count says so (Settings > Search).
+    /// More than this many results: the first ones show, and the count says so (Settings > Browsing > Search).
     let limit = Theme.settings.searchLimit
 
     let spec: SearchSpec
@@ -63,7 +63,7 @@ final class DiskSearch {
         self.showHidden = showHidden
         let query = SearchQuery.parse(spec.text, base: spec.base)
         self.query = query
-        // No in: folder: Settings > Search says where (every local disk, home, or the folder it starts from).
+        // No in: folder: Settings > Browsing > Search says where (every local disk, home, or the folder it starts from).
         var scopes = query.scopes
         // A tag without in: (the sidebar's Tags) lists every file with it, as Finder does: the whole Mac.
         if scopes.isEmpty, query.tags.isEmpty {

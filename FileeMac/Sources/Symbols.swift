@@ -1,7 +1,7 @@
 import AppKit
 
 /// Interface icons (SPEC 3, Icons): Phosphor 2.1.1 (MIT, phosphoricons.com) and Filee's own symbols, as SVGs in
-/// Resources/Icons, or SF Symbols (Settings > Appearance > Icons). The code asks for SF Symbols' names; icons.json
+/// Resources/Icons, or SF Symbols (Settings > Look > Icons). The code asks for SF Symbols' names; icons.json
 /// maps each one to its Phosphor or Filee icon. Every view gets its icon here, 1 image per name, size and style.
 ///
 /// The images are proxies drawn when shown (`cacheMode = .never`): a change in Settings (icon set, weight, duotone) and

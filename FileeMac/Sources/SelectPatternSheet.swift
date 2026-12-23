@@ -73,7 +73,7 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
         for (_, t) in Self.modes { modePopup.addItem(withTitle: t) }
         modePopup.selectItem(at: Theme.settings.selectPatternMode == "regex" ? 1 : 0)
         modePopup.target = self
-        modePopup.action = #selector(modeChanged)
+        modePopup.action = #selector(modePicked)
         modePopup.frame = NSRect(x: popupX, y: 47, width: 160, height: 26)
         modePopup.setAccessibilityLabel("Pattern type")
         caseBox.frame = NSRect(x: edge, y: 80, width: 130, height: 20)
@@ -104,7 +104,14 @@ final class SelectPatternSheet: NSObject, NSTextFieldDelegate {
 
     private var mode: SelectPattern.Mode { Self.modes[max(0, modePopup.indexOfSelectedItem)].0 }
 
-    @objc private func modeChanged() {
+    /// The popup, by hand: the next Select by Pattern starts with it.
+    @objc private func modePicked() {
+        let picked = mode == .wildcard ? "wildcard" : "regex"
+        if Theme.settings.selectPatternMode != picked { AppDelegate.shared.updateSettings { $0.selectPatternMode = picked } }
+        modeChanged()
+    }
+
+    private func modeChanged() {
         help.stringValue = mode == .wildcard
             ? "* any characters, ? 1 character, [a-z] 1 of them. Several: *.jpg; *.png. No wildcard: names that contain it."
             : "Found anywhere in the name: ^ and $ anchor it. \\d a digit, (a|b) either, .* anything."

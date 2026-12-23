@@ -2,7 +2,7 @@ import Foundation
 
 /// The icon of each right-click menu item (roadmap R15, SPEC 3 Icons): the file list's menus (a file, a folder, a
 /// selection, the empty area), a folder's menu (path crumbs, tabs), the sidebar's rows and the drive bar.
-/// Names are icons.json's (SF Symbols' names, drawn as Phosphor unless Settings > Icons picks SF Symbols).
+/// Names are icons.json's (SF Symbols' names, drawn as Phosphor unless Settings > Look picks SF Symbols).
 ///
 /// The menu bar stays text only (`MacOSCompat.menuImagesVisible`): these icons are for right-click menus.
 /// Choice lists (Sort By's keys, Group By's groups, the type filter's families) keep their check mark and no icon,
@@ -72,6 +72,7 @@ public enum MenuIcons {
         "Reveal in Finder": "macwindow.on.rectangle",
         "Close Tab": "xmark", "Close Other Tabs": "xmark.square", "Duplicate Tab": "square.on.square",
         "Eject": "eject.fill",
+        "Show Sidebar": "sidebar.left", "Hide Sidebar": "eye.slash",
         "Empty Trash": "trash",
         "Remove from Drop Stack": "xmark", "Remove from Recent": "xmark",
         "Show Files Tagged": "tag", "Show Them in the Other Pane": "rectangle.split.2x1",
@@ -117,6 +118,8 @@ public enum MenuIcons {
         }
         if let s = titles[k] { return s }
         if k.hasPrefix("Open "), k.hasSuffix(" Here") { return "terminal" }
+        // "Tags Settings…", "Drive Bar Settings…": each opens its setting in Settings.
+        if k.hasSuffix(" Settings") { return "gearshape" }
         if k.hasPrefix("Convert to JPEG") { return "photo" }
         return nil
     }

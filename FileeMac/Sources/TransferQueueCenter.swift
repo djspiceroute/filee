@@ -294,7 +294,6 @@ extension OperationCenter {
     // MARK: History
 
     private func remember(_ e: TransferHistoryEntry) {
-        guard Theme.settings.transferHistory else { return }
         history.add(e)
         saveHistory()
     }
@@ -376,9 +375,7 @@ extension OperationCenter {
         }
         items.append(nil)
         items.append(("Cancel", { [weak self] in self?.cancelJob(id) }))
-        if Theme.settings.transferHistory {
-            items.append(("Show History", { [weak job] in job?.panel?.show(history: true) }))
-        }
+        items.append(("Show History", { [weak job] in job?.panel?.show(history: true) }))
         return TransferPanel.menu(items)
     }
 
@@ -396,7 +393,6 @@ extension OperationCenter {
     /// Wires a window's panel to the queue and the history.
     func connect(_ panel: TransferPanel) {
         panel.historyEntries = { [weak self] in self?.history.entries ?? [] }
-        panel.historyEnabled = { Theme.settings.transferHistory }
         panel.queueCounts = { [weak self] in
             let jobs = self?.jobs ?? []
             return (jobs.count, jobs.filter { $0.state == .paused }.count)

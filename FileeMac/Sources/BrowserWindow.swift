@@ -175,7 +175,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) var panes: [PaneController] = []
     private(set) var activePaneIndex = 0
     private(set) var dualPane = true
-    private(set) var sidebarVisible = true
+    /// The sidebar the person chose, shown or hidden (saved, and in workspaces). A narrow window folds a shown one to a strip
+    /// (`sidebarFold.shape`) without changing it.
+    var sidebarVisible: Bool { sidebarFold.visible }
+    private(set) var sidebarFold = SidebarFold(visible: true)
     private(set) var showHidden = false
     /// Compare Panes (SPEC 3.8), while it's on.
     var compare: CompareSession?
@@ -205,6 +208,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     var qaPreviewOff: Bool { previewVisible && previewPane?.qaOff == true }
     func qaClickShowPreview() { previewPane?.qaClickShow() }
     var qaPreviewPath: String? { previewVisible ? previewPane?.qaPreviewPath : nil }
+    /// QA: where the preview starts (the window's right edge while it's hidden).
+    var qaPreviewEdge: CGFloat { previewPane.map { $0.isHidden ? root.bounds.width : $0.frame.minX } ?? root.bounds.width }
     /// QA: the preview's text against its background (contrast ratio), 0 while it's hidden.
     var qaPreviewContrast: Double { previewVisible ? (previewPane?.qaContrast ?? 0) : 0 }
     /// QA: makes the preview again while AppKit draws in `appearance`, as on a Mac whose own theme isn't Filee's.
@@ -230,6 +235,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let transfers = TransferPanel()
     let toast = Toast()
     private let sidebarDivider = ColorView(Theme.line)
+    private(set) lazy var sidebarPanel = SidebarPanel(sidebar.scroll)
+    /// The sidebar's stand-in in a narrow window.
+    let sidebarStrip = SidebarStrip()
+    private(set) lazy var slides = PanelSlides(view: root)
+    /// The sidebar's width when it isn't open: the strip's, or 0. Kept while it slides open.
+    private var sidebarClosedWidth: CGFloat = 0
     private let paneDivider = ColorView(Theme.line)
     private let sidebarHandle = ResizeHandle(says: "Sidebar width")
     private let paneHandle = ResizeHandle(says: "Divider between the panes")
@@ -288,7 +299,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             DispatchQueue.main.async { if self?.panes.count == 2 { self?.layoutAll() } }
         }
         dualPane = state.dualPane
-        sidebarVisible = state.sidebarVisible
+        sidebarFold = SidebarFold(visible: state.sidebarVisible)
         toolbarVisible = state.toolbarVisible
         window.toolbar = topBar.toolbar
         topBar.toolbar.isVisible = toolbarVisible
@@ -321,6 +332,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         statusBar.onClickSelection = { [weak self] in _ = self?.perform("info") }
         var t = Profile.now
         sidebar = SidebarController(window: self)
+        slides.onFrame = { [weak self] in self?.layoutAll() }
+        sidebarStrip.onOpen = { [weak self] in self?.openSidebar() }
+        sidebarStrip.onHide = { [weak self] in self?.setSidebar(shown: false) }
         t = Profile.mark("launch: sidebar", t)
         for i in 0..<2 {
             let p = PaneController(window: self, index: i, state: i < state.panes.count ? state.panes[i] : nil)
@@ -364,7 +378,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [topStrip, topLine, sidebar.scroll, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
+        for v in [topStrip, topLine, sidebarPanel, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }
@@ -379,7 +393,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func layoutAll() {
+    /// Places everything by hand. `animated`: a panel that opens or shuts slides there (PanelSlides then calls this for
+    /// each frame); without it, at once.
+    func layoutAll(animated: Bool = false) {
         let b = root.bounds
         let top = titleBarHeight
         topStrip.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
@@ -387,19 +403,40 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let statusH: CGFloat = 24
         let transferH = transfers.height
         let h = b.height - top - statusH - transferH
-        let sideW: CGFloat = sidebarVisible ? sidebarWidth : 0
-        sidebar.scroll.isHidden = !sidebarVisible
-        sidebarDivider.isHidden = !sidebarVisible
-        sidebarHandle.isHidden = !sidebarVisible
-        sidebar.scroll.frame = NSRect(x: 0, y: top, width: sideW, height: h)
-        sidebarDivider.frame = NSRect(x: sideW, y: top, width: sidebarVisible ? 1 : 0, height: h)
+
+        // A narrow window folds the sidebar to its strip, a wide one brings it back.
+        let before = sidebarFold.shape
+        if b.width > 0 { sidebarFold.windowWidth(Double(b.width)) }
+        let shape = sidebarFold.shape
+        if shape != before { sidebarFolded() }
+        switch shape {
+        case .strip: sidebarClosedWidth = CGFloat(SidebarFold.strip)
+        case .hidden: sidebarClosedWidth = 0
+        case .open: break
+        }
+        // Where the sidebar ends up, then the preview: it takes its width from the panes' right, never below 2 × 220 px of them.
+        let sideRest = shape == .open ? sidebarWidth : sidebarClosedWidth
+        let previewFull = min(PreviewPane.width, max(0, b.width - sideRest - 1 - 440))
+        slides.go(sidebar: shape == .open, preview: previewVisible && previewFull > 0, animated: animated || shape != before)
+        let sideOpen = slides.sidebar, sideMoving = slides.sidebarMoving
+        let sideW = (sidebarClosedWidth + (sidebarWidth - sidebarClosedWidth) * sideOpen).rounded()
+        let sideShown = shape == .open || sideMoving
+        sidebarPanel.isHidden = !sideShown
+        sidebarStrip.isHidden = shape != .strip
+        sidebarDivider.isHidden = sideW == 0
+        sidebarHandle.isHidden = shape != .open || sideMoving
+        // The whole sidebar moves in from the left edge: its rows never squeeze.
+        sidebarPanel.frame = NSRect(x: sideW - sidebarWidth, y: top, width: sidebarWidth, height: h)
+        sidebarStrip.frame = NSRect(x: 0, y: top, width: CGFloat(SidebarFold.strip), height: h)
+        sidebarDivider.frame = NSRect(x: sideW, y: top, width: sideW == 0 ? 0 : 1, height: h)
         sidebarHandle.frame = NSRect(x: sideW - 3, y: top, width: 7, height: h)
-        let x0 = sideW + (sidebarVisible ? 1 : 0)
-        // The preview takes its width from the panes' right, never below 2 × 220 px of panes.
-        let previewW: CGFloat = previewVisible ? min(PreviewPane.width, max(0, b.width - x0 - 440)) : 0
+        let x0 = sideW + (sideW == 0 ? 0 : 1)
+        let previewW = (previewFull * slides.preview).rounded()
         if previewVisible || previewPane != nil {
-            preview.setShown(previewVisible && previewW > 0)
-            preview.frame = NSRect(x: b.width - previewW, y: top, width: previewW, height: h)
+            let wasHidden = preview.isHidden
+            preview.setShown(previewFull > 0 && (previewVisible || slides.previewMoving))
+            if wasHidden && !preview.isHidden { preview.show(activePane.selectedItems) }
+            preview.frame = NSRect(x: b.width - previewW, y: top, width: previewFull, height: h)
         }
         let w = b.width - x0 - previewW
         panesX = x0
@@ -414,7 +451,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             paneDivider.frame = NSRect(x: x0 + left, y: top, width: 1, height: h)
             paneHandle.frame = NSRect(x: x0 + left - 3, y: top, width: 7, height: h)
             let g = DividerGrip.size
-            paneGrip.isHidden = !Theme.settings.dividerGrip || h < g.height * 3
+            paneGrip.isHidden = h < g.height * 3
             paneGrip.frame = NSRect(x: x0 + left - 3, y: (top + (h - g.height) / 2).rounded(), width: g.width, height: g.height)
             panes[1].container.frame = NSRect(x: x0 + left + 1, y: top, width: w - left - 1, height: h)
         } else {
@@ -444,6 +481,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func windowDidEnterFullScreen(_ notification: Notification) { layoutAll() }
     func windowDidExitFullScreen(_ notification: Notification) { layoutAll() }
 
+    // MARK: Sidebar
+
+    /// The person's choice (Settings, a workspace, Hide Sidebar), in any width. A narrow window shows its strip.
+    func setSidebar(shown: Bool) {
+        guard shown != sidebarVisible else { return }
+        changeSidebar { $0.set(visible: shown) }
+    }
+
+    /// Whole, in a narrow window too: the strip's button, dragged files held over it, the keys that go to the sidebar.
+    func openSidebar() { changeSidebar { $0.open() } }
+
+    private func changeSidebar(_ change: (inout SidebarFold) -> Void) {
+        let before = sidebarFold.shape
+        change(&sidebarFold)
+        if sidebarFold.shape != before { sidebarFolded() }
+        layoutAll(animated: true)
+        stateChanged()
+    }
+
+    /// The sidebar opened, folded or went: the button that shows it follows, and the keyboard doesn't stay in a hidden list.
+    private func sidebarFolded() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panes.count == 2 else { return }
+            if self.sidebarFold.shape != .open, let v = self.window?.firstResponder as? NSView, v.isDescendant(of: self.sidebarPanel) {
+                self.activePane.focusContent()
+            }
+            self.refreshCommandBar()
+        }
+    }
+
     // MARK: Active pane
 
     func activate(pane index: Int) {
@@ -466,7 +533,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         activePane.focusContent()
     }
 
-    /// A folder was granted (Grant Access…, Settings > Folder Access): panes that macOS refused list again.
+    /// A folder was granted (Grant Access…, Settings > General > Folder access): panes that macOS refused list again.
     func folderAccessChanged() {
         for p in panes where p.folderModel.refusal == .privacy { p.folderModel.load() }
     }
@@ -617,13 +684,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let f = FileTypeFilter(rawValue: args ?? "") else { return false }
             pane.setTypeFilter(f)
         case "toggleSidebar":
-            sidebarVisible.toggle()
-            layoutAll()
-            stateChanged()
+            changeSidebar { $0.toggle() }
         case "togglePreview":
             previewVisible.toggle()
-            layoutAll()
-            preview.show(activePane.selectedItems)
+            layoutAll(animated: true)
+            // Turned round while it slid shut, it never hid: the selection may have changed since.
+            if previewVisible { preview.show(activePane.selectedItems) }
             stateChanged()
         case "togglePreviewTechnical":
             // With the preview hidden: shows it, with the details open.
@@ -658,7 +724,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             stateChanged()
         case "transferHistory":
             // Window > Transfer History: the panel open on History (SPEC 5.7).
-            guard Theme.settings.transferHistory else { return false }
             transfers.show(history: true)
         case "pauseAllTransfers":
             OperationCenter.shared.pauseAll()
@@ -830,7 +895,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if ops.trash(sel.map(\.path)), let next { pane.fileView.select(paths: [next], scroll: true) }
         case "emptyTrash": emptyTrash()
         case "deleteNow":
-            guard Theme.settings.deleteImmediately else { return turnedOff("Delete Immediately") }
+            guard Theme.settings.deleteImmediately else { return turnedOff("Delete Immediately is off", setting: "deleteImmediately") }
             let sel = pane.selectedItems
             guard !sel.isEmpty else { return beep() }
             let next = nextSelection(after: sel, in: pane)
@@ -838,15 +903,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                 if ok, let next { pane?.fileView.select(paths: [next], scroll: true) }
             }
         case "share":
-            guard Theme.settings.shareMenu else { return turnedOff("The Share menu") }
             let sel = pane.selectedItems
             guard !sel.isEmpty else { return beep() }
             showSharePicker(sel, in: pane)
         case "cloudDownload", "cloudRemoveDownload":
-            guard Theme.settings.cloudDownloads else {
-                showMessage("Download Now and Remove Download are off: turn them on in Settings > Cloud")
-                return true
-            }
             // Read-only mode (FILEE_READONLY=1): nothing on disk changes, a download or an eviction neither.
             if OperationCenter.shared.readOnly {
                 showMessage("Read-only mode (FILEE_READONLY=1): nothing was changed", error: true)
@@ -856,7 +916,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard !sel.isEmpty else { return beep() }
             runCloudCommand(sel, removeDownload: id == "cloudRemoveDownload")
         case "connectServer":
-            guard Theme.settings.connectToServer else { return turnedOff("Connect to Server") }
             ConnectToServer.shared.show(in: self)
         case "undo":
             if let paths = ops.undo() { selectInPanes(paths) }
@@ -933,7 +992,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "openActions": AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
         case "showMemory": showMessage("Memory footprint: \(Format.size(Int64(AppDelegate.memoryFootprint()), base1000: Theme.settings.sizeUnitBase1000))")
         case "newWindow": AppDelegate.shared.newWindow()
-        // Workspaces (SPEC 3.7): Window > Workspaces, the sidebar's Workspaces, the palette, Settings > Workspaces.
+        // Workspaces (SPEC 3.7): Window > Workspaces, the sidebar's Workspaces, the palette, Settings > Window > Workspaces.
         case "saveWorkspace": askWorkspaceName()
         case "updateWorkspace":
             guard let name = AppDelegate.shared.state.currentWorkspace else { return beep() }
@@ -941,7 +1000,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "openWorkspace":
             guard let a = args else { return false }
             openWorkspace(named: a)
-        case "manageWorkspaces": SettingsWindowController.shared.show(pane: "workspaces")
+        case "manageWorkspaces": SettingsWindowController.shared.show(setting: "workspaces")
         case "expand": return pane.fileView.expandSelected(true)
         case "collapse": return pane.fileView.expandSelected(false)
         case "expandAll": return pane.fileView.expandAll(true)
@@ -964,10 +1023,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return true
     }
 
-    /// A command whose Settings switch (Settings > Actions) is off: it says where to turn it on.
-    private func turnedOff(_ what: String) -> Bool {
-        showMessage("\(what) is off: turn it on in Settings > Actions")
+    /// A command whose Settings switch is off: the message says where the switch is and opens it.
+    func turnedOff(_ text: String, setting: String) -> Bool {
+        showMessage(text, setting: setting)
         return true
+    }
+
+    /// A message about a setting: where it is in Settings, and a button that opens it there (item 76).
+    func showMessage(_ text: String, setting: String) {
+        qaLastMessage = text
+        toast.show(text, detail: SettingsCatalog.path(setting).map { "Settings > \($0)" }, action: "Open Settings") {
+            SettingsWindowController.shared.show(setting: setting)
+        }
+        refreshCommandBar()
     }
 
     /// The share popover (AirDrop, Mail, Messages…) under the first selected item, else in the middle of the pane.
@@ -1004,7 +1072,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// A workspace's layout (SPEC 3.7): panes, divider, sidebar and preview, through the same paths as their commands.
     func applyWorkspaceLayout(_ ws: Workspace) {
         if dualPane != ws.dualPane { setDual(ws.dualPane) }
-        if sidebarVisible != ws.sidebarVisible { sidebarVisible = ws.sidebarVisible }
+        setSidebar(shown: ws.sidebarVisible)
         setSidebarWidth(CGFloat(ws.sidebarWidth))
         if previewVisible != ws.previewVisible { _ = perform("togglePreview") }
         paneSplit = PaneSplit.clamp(ws.paneSplit)
@@ -1156,11 +1224,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌥⌘S (Favourites) and ⇧⌥⌘S (Volumes): the keyboard moves to the sidebar. ↑↓ move, ←→ fold, ↩ opens, Esc comes back.
     func focusSidebar(section: Int) {
-        if !sidebarVisible {
-            sidebarVisible = true
-            layoutAll()
-            stateChanged()
-        }
+        if sidebarFold.shape != .open { openSidebar() }
         sidebar.focus(section: section, current: activePane.path)
     }
 
@@ -1358,13 +1422,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
             return hasSelection
         case "deleteNow": return hasSelection && Theme.settings.deleteImmediately
-        case "share": return hasSelection && Theme.settings.shareMenu
-        case "connectServer": return Theme.settings.connectToServer
+        case "share": return hasSelection
+        case "connectServer": return true
         case "cloudDownload", "cloudRemoveDownload":
             // Only where cloud items can be: a cloud folder, search results (anywhere), or a cloud folder's items
             // selected in an expanded row or a deeper column of a local folder.
             let p = activePane
-            guard hasSelection, Theme.settings.cloudDownloads else { return false }
+            guard hasSelection else { return false }
             let src = CloudStatusCache.shared.source
             if p.folderModel.isSearch || src.isCloudFolder(p.path) { return true }
             return p.tab.view != .thumbnails && p.selectedItems.contains { src.isCloudFolder($0.parent) }
@@ -1383,14 +1447,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "stackCopyHere", "stackMoveHere", "stackClear": return !AppDelegate.shared.state.dropStack.isEmpty
         case "pauseAllTransfers": return OperationCenter.shared.jobs.contains { $0.state != .paused }
         case "resumeAllTransfers": return OperationCenter.shared.jobs.contains { $0.state == .paused }
-        case "transferHistory": return Theme.settings.transferHistory
+        case "transferHistory": return true
         case "updateWorkspace": return AppDelegate.shared.currentWorkspace != nil
         case "findDuplicates":
             return !activePane.folderModel.isSearch || (activePane.selectedItems.count == 1 && activePane.selectedItems[0].isFolder)
         case "selectPattern", "invertSelection": return !activePane.folderModel.visible.isEmpty
         // On: it can always be ended. Off: 2 folders (a single pane turns dual), not search results.
         case "comparePanes":
-            return compare != nil || (Theme.settings.comparePanes && !panes.contains { $0.folderModel.isSearch })
+            return compare != nil || !panes.contains { $0.folderModel.isSearch }
         case "compareSelectDifferences":
             guard let c = compare, c.note == nil else { return false }
             return c.result.counts(activePaneIndex).differences > 0
@@ -1432,7 +1496,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "viewSizes": return activePane.tab.view == .sizes
         case "toggleHidden": return showHidden
         case "toggleDualPane": return dualPane
-        case "toggleSidebar": return sidebarVisible
+        case "toggleSidebar": return sidebarFold.shape == .open
         case "toggleToolbar": return toolbarVisible
         case "toggleToolbarLabels": return Theme.settings.toolbarLabels
         case "togglePathBar": return pathBarVisible
@@ -1697,21 +1761,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Select All", "selectAll")
             add("Select by Pattern…", "selectPattern")
             add("Invert Selection", "invertSelection")
-            if Theme.settings.comparePanes {
-                // Compare Panes (SPEC 3.8): on and off, and what it offers while it's on.
-                let compare = NSMenu()
-                compare.autoenablesItems = false
-                add("Compare Panes", "comparePanes", to: compare)
-                compare.items.last?.state = isOn("comparePanes") ? .on : .off
-                add("Select Differences", "compareSelectDifferences", to: compare)
-                add("Differences Only", "compareDifferencesOnly", to: compare)
-                compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
-                submenu("Compare", compare)
-            }
+            // Compare Panes (SPEC 3.8): on and off, and what it offers while it's on.
+            let compare = NSMenu()
+            compare.autoenablesItems = false
+            add("Compare Panes", "comparePanes", to: compare)
+            compare.items.last?.state = isOn("comparePanes") ? .on : .off
+            add("Select Differences", "compareSelectDifferences", to: compare)
+            add("Differences Only", "compareDifferencesOnly", to: compare)
+            compare.items.last?.state = isOn("compareDifferencesOnly") ? .on : .off
+            submenu("Compare", compare)
             menu.addItem(.separator())
             add(pane.folderModel.isSearch ? "Change Search…" : "Search the Mac…", "searchDisk")
             if !pane.folderModel.isSearch { add("Search in This Folder…", "searchHere") }
-            if Theme.settings.connectToServer { add("Connect to Server…", "connectServer") }
+            add("Connect to Server…", "connectServer")
             menu.addItem(.separator())
             if !AppDelegate.shared.state.dropStack.isEmpty {
                 add("Copy Drop Stack Here", "stackCopyHere")
@@ -1767,7 +1829,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add(otherPaneTitle(id), id)
             menu.items.last?.toolTip = otherPaneTip
         }
-        if Theme.settings.shareMenu { menu.addItem(ShareMenu.item(for: items.map(\.url))) }
+        menu.addItem(ShareMenu.item(for: items.map(\.url)))
         appendCloudItems(to: menu, items: items, add: { add($0, $1) })
         add("Add to Drop Stack", "stackAdd")
         add("New Folder with Selection", "newFolderWithSelection")
@@ -1824,7 +1886,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// Download Now and Remove Download, for items in a cloud folder (SPEC 3, Cloud status): each only when it has
     /// something to do, as far as the statuses on screen tell (an item not read yet offers both).
     private func appendCloudItems(to menu: NSMenu, items: [FileItem], add: (String, String) -> Void) {
-        guard Theme.settings.cloudDownloads else { return }
         let cache = CloudStatusCache.shared
         let cloud = items.filter { cache.source.isCloudFolder($0.parent) }
         guard !cloud.isEmpty else { return }

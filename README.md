@@ -72,7 +72,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 - **Type to filter.** Type any letters and the folder narrows to fuzzy matches. The filter field in the top bar does the same.
 - **Disk search** through Spotlight, with a query language (`ext:pdf modified:<7d in:~/Projects`), and a Names / Contents switch that looks inside files. Results are a tab: every file command works on them.
-- **File-type filter on each tab:** PDF, PowerPoint, Word, Excel, Markdown, video or images, each button showing the icon of the app that opens that type on your Mac.
+- **File-type filter on each tab:** PDF, PowerPoint, Word, Excel, Markdown, video or images, each button showing the icon of the app that opens that type on your Mac, with a short label.
 - **Select by Pattern** (⌃⌘A): wildcards or a regular expression, with the count as you type, and Invert Selection.
 - **Command palette** (⇧⌘P): every command with its key, your custom actions, favourites, recent folders and the files in the folder.
 
@@ -218,7 +218,7 @@ The full list is in **Help > Keyboard Shortcuts…** (`⌘/`), in the palette an
 
 ## Configuration
 
-Settings (⌘,) has a pane for each area, with a search field. Everything is also in `~/.filee/`, and Filee reloads the first 3 files when you save them.
+Settings (⌘,) has 8 sections, and its search field finds each setting by name. Everything is also in `~/.filee/`, and Filee reloads the first 3 files when you save them.
 
 | File               | Holds                                                                     |
 | -                  | -                                                                         |

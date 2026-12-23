@@ -4,7 +4,7 @@ import FileeCore
 /// Per-folder access (SPEC 3.6). Filee never asks for Full Disk Access: macOS asks once per protected folder, and after
 /// a refusal Grant Access… opens an open panel on that folder. A folder the user picks there is theirs to give, so macOS
 /// lets Filee in; Filee keeps it as a security-scoped bookmark in state.json (`folderGrants`) and opens each one again
-/// at launch. Settings > Folder Access lists them, with Remove.
+/// at launch. Settings > General > Folder access lists them, with Remove.
 final class FolderGrants {
     static let shared = FolderGrants()
 

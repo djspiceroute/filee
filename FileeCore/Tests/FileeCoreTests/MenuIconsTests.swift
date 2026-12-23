@@ -15,6 +15,7 @@ final class MenuIconsTests: XCTestCase {
         XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Open"), "arrow.up.right.square")
         XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Open “Backup”"), "arrow.up.right.square")
         XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Open Ghostty Here"), "terminal")
+        XCTAssertEqual(MenuIcons.symbol(command: nil, title: "Tags Settings…"), "gearshape")
         XCTAssertEqual(MenuIcons.symbol(command: "terminalHere", title: "Open Terminal Here"), "terminal")
         XCTAssertEqual(MenuIcons.symbol(command: "action:Mark done", title: "Mark done"), "bolt")
         XCTAssertEqual(MenuIcons.symbol(command: "convertToJPEG", title: "Convert to JPEG (3 files)"), "photo")

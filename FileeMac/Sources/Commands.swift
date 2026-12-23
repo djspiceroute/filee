@@ -204,14 +204,10 @@ enum CommandCatalog {
         .init(id: "newWindow", title: "New Window", key: "cmd+n", args: nil),
     ]
 
-    /// Commands a Settings switch turned off (Settings > Actions): not in the palette, hidden in the menus.
+    /// Commands a Settings switch turned off (Settings > Files and menus): not in the palette, hidden in the menus.
     static func isTurnedOff(_ id: String) -> Bool {
         switch id {
         case "deleteNow": return !Theme.settings.deleteImmediately
-        case "share": return !Theme.settings.shareMenu
-        case "connectServer": return !Theme.settings.connectToServer
-        case "cloudDownload", "cloudRemoveDownload": return !Theme.settings.cloudDownloads
-        case "comparePanes", "compareSelectDifferences", "compareDifferencesOnly": return !Theme.settings.comparePanes
         default: return false
         }
     }

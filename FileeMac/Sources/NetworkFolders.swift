@@ -1,7 +1,7 @@
 import AppKit
 import FileeCore
 
-/// Folders on network drives (item 21): their files get no thumbnails and no side preview unless Settings > Browser says so
+/// Folders on network drives (item 21): their files get no thumbnails and no side preview unless Settings > Browsing says so
 /// (`networkPreviews`). The answer comes from the mount table (FileeCore's NetworkVolumes), so it never waits for the drive.
 /// Main thread only.
 enum NetworkFolders {

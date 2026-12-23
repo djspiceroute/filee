@@ -8,6 +8,34 @@ this file is the human-readable summary of it.
 
 ## 2026-12-22
 
+- **Settings in 8 sections**: General, Window, Sidebar, Look, Browsing, Copies
+  and moves, Files and menus, Tools and keys, instead of 17 panes. Every
+  setting has 1 plain sentence, and a key named in it is the key as it is now.
+- **Search in Settings finds the setting itself** and says where it is
+  ("Copies and moves › Safety"). A click or ↩ opens its page there and tints it
+  for a moment.
+- **Menus that lead to a setting open that setting**: right-click a sidebar
+  section's title or a tag, the drive bar or the Git branch, or click the
+  Transfers panel's gear.
+- **18 settings are gone**, and Filee always does what they did by default:
+  the divider's grip, help in empty folders, the larger type filter, recovery
+  after a crash, the question before quitting during a copy, both items in the
+  name-clash sheet, transfer history, Get Info's checksums and permissions,
+  SHA-256 for checked copies, Share, Connect to Server, Names / Contents,
+  Compare Panes and its sizes, Download and Remove Download, folder menus in
+  the path bar, and the Size Browser's delay. An old `settings.json` still
+  loads.
+- **Copy progress moves smoothly**: the bar glides between real reports and
+  never runs ahead of them. A paused or failed copy stops it at once. When the
+  last copy is done, the panel slides away.
+- **Type filters have short labels**: PDF, PPT, DOC, XLS, MD, VID and IMG under
+  the app icons. Buttons that are off keep their full colours.
+- **The accent colour is for the selected row**: lit buttons, the drive, the
+  current folder and the active pane's edge take a light tint of it.
+- **The sidebar and the preview slide** in and out in 180 ms, and turn round
+  mid-way. At once under Reduce motion.
+- **Narrow windows fold the sidebar** to a thin strip below 900 points wide. Click it
+  to open the sidebar; it comes back by itself when the window is wider.
 - **Find Duplicates**: right-click a folder (Tools) or empty space to find
   files with the same contents in a folder or disk. Choose which copy stays;
   the others go to the Trash, with 1 Undo for all of them. A file that changed

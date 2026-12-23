@@ -770,26 +770,43 @@ final class QAHarness {
             record(step, ok: ok && qaRowMenu != nil, ["items": qaRowMenu?.items.map(\.title) ?? []])
             done()
 
-        case "actionSwitches":
-            // Settings > Actions: the 3 switches as drawn, against "on" (key -> Bool).
-            _ = SettingsWindowController.shared.qaPane("actions")
-            // qaPane refreshes only a pane not yet in a window: settingsShots may have put it in one.
-            SettingsWindowController.shared.refresh()
-            let drawn = SettingsWindowController.shared.qaActionSwitches
-            let want = step["on"] as? [String: Bool] ?? [:]
-            record(step, ok: want.allSatisfy { drawn[$0.key] == $0.value }, ["switches": drawn])
+        case "settingsControls":
+            // Settings' controls as drawn, against "want" (setting id -> value: a switch's Bool, a menu's value, a number).
+            let ctl = SettingsWindowController.shared
+            ctl.refresh()
+            let want = step["want"] as? [String: Any] ?? [:]
+            var drawn: [String: Any] = [:]
+            for k in want.keys { drawn[k] = ctl.qaValue(k) }
+            record(step, ok: !want.isEmpty && want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }, ["drawn": drawn])
             done()
 
-        case "verifyPickers":
-            // Settings > Actions: Verify copies and Verify with, as drawn, against "want" (verifyCopies,
-            // verifyAlgorithm, algorithmEnabled).
-            // refresh(): the pane may already sit in a window (settingsShots), where qaPane leaves it as it is.
-            _ = SettingsWindowController.shared.qaPane("actions")
-            SettingsWindowController.shared.refresh()
-            let drawn = SettingsWindowController.shared.qaVerifyPickers
-            let want = step["want"] as? [String: Any] ?? [:]
-            let ok = want.allSatisfy { k, v in (drawn[k] as? NSObject)?.isEqual(v) == true }
-            record(step, ok: ok, ["pickers": drawn])
+        case "settingsList":
+            // The list of settings against the window: each has 1 control on its page and a finished sentence, every key it
+            // names is a command's, and it is found by its own name. "captions": id -> words its sentence must hold (its key).
+            let ctl = SettingsWindowController.shared
+            var wrong = ctl.qaProblems()
+            for p in SettingsCatalog.places where !ctl.qaSearch(p.item.title).contains(p.item.id) { wrong.append("\(p.item.id): search doesn't find it") }
+            for p in SettingsCatalog.places {
+                // The menus' way in: the setting is on screen and tinted.
+                ctl.show(setting: p.item.id)
+                let at = ctl.qaPointsAt(p.item.id)
+                if !at.visible || !at.glowing || ctl.currentPane != p.section.id { wrong.append("\(p.item.id): Settings doesn't open on it (visible \(at.visible), tinted \(at.glowing))") }
+            }
+            for (id, words) in step["captions"] as? [String: String] ?? [:] where ctl.qaCaption(id)?.contains(words) != true {
+                wrong.append("\(id): \"\(ctl.qaCaption(id) ?? "")\" lacks \"\(words)\"")
+            }
+            record(step, ok: wrong.isEmpty, ["settings": SettingsCatalog.places.count, "wrong": wrong])
+            done()
+
+        case "settingsAt":
+            // Where Settings is after a menu or a search: "setting" on screen and tinted, on "pane".
+            let ctl = SettingsWindowController.shared
+            let id = step["setting"] as? String ?? ""
+            let at = ctl.qaPointsAt(id)
+            // "tinted": false checks that the tint has gone.
+            var ok = at.visible && at.glowing == (step["tinted"] as? Bool ?? true) && ctl.window?.isVisible == true
+            if let p = step["pane"] as? String { ok = ok && ctl.currentPane == p }
+            record(step, ok: ok, ["visible": at.visible, "tinted": at.glowing, "pane": ctl.currentPane, "last": ctl.lastSetting ?? ""])
             done()
 
         case "transferRow":
@@ -879,52 +896,35 @@ final class QAHarness {
                     case "hideSingleTabBar": return s.hideSingleTabBar == v as? Bool
                     case "sizeSkipFolders": return s.sizeSkipFolders == v as? [String]
                     case "sizeSkipPrivateFolders": return s.sizeSkipPrivateFolders == v as? Bool
-                    case "sizeRefreshDelay": return s.sizeRefreshDelay == (v as? NSNumber)?.doubleValue
                     case "searchScope": return s.searchScope == v as? String
                     case "searchEngine": return s.searchEngine == v as? String
                     case "searchLimit": return s.searchLimit == (v as? NSNumber)?.intValue
-                    case "searchContentsSwitch": return s.searchContentsSwitch == v as? Bool
                     case "selectPatternMode": return s.selectPatternMode == v as? String
                     case "colourTheme": return s.colourTheme == v as? String
                     case "locationColours": return s.locationColours == v as? [String: String]
                     case "openZipsInFilee": return s.openZipsInFilee == v as? Bool
                     case "activePaneEdge": return s.activePaneEdge == v as? Bool
                     case "sizeThreeDigits": return s.sizeThreeDigits == v as? Bool
-                    case "largeTypeFilter": return s.largeTypeFilter == v as? Bool
                     case "calmMotion": return s.calmMotion == v as? Bool
-                    case "emptyFolderHelp": return s.emptyFolderHelp == v as? Bool
-                    case "dividerGrip": return s.dividerGrip == v as? Bool
                     case "gitStatus": return s.gitStatus == v as? Bool
                     case "iconSet": return s.iconSet == v as? String
                     case "iconWeight": return s.iconWeight == v as? String
                     case "duotoneSymbols": return s.duotoneSymbols == v as? Bool
                     case "menuIcons": return s.menuIcons == v as? Bool
                     case "deleteImmediately": return s.deleteImmediately == v as? Bool
-                    case "shareMenu": return s.shareMenu == v as? Bool
                     case "quickActions": return s.quickActions == v as? Bool
-                    case "connectToServer": return s.connectToServer == v as? Bool
-                    case "transferRecovery": return s.transferRecovery == v as? Bool
-                    case "safeQuit": return s.safeQuit == v as? Bool
-                    case "clashSheetDetails": return s.clashSheetDetails == v as? Bool
                     case "transferQueue": return s.transferQueue == v as? Bool
-                    case "transferHistory": return s.transferHistory == v as? Bool
                     case "menuBarTransfers": return s.menuBarTransfers == v as? Bool
                     case "driveBar": return s.driveBar == v as? Bool
-                    case "pathFolderMenus": return s.pathFolderMenus == v as? Bool
                     case "sidebarLocations": return s.sidebarLocations == v as? Bool
                     case "locationProviderIcons": return s.locationProviderIcons == v as? Bool
                     case "sidebarRecent": return s.sidebarRecent == v as? Bool
                     case "sidebarTags": return s.sidebarTags == v as? Bool
                     case "sidebarWorkspaces": return s.sidebarWorkspaces == v as? Bool
-                    case "infoChecksums": return s.infoChecksums == v as? Bool
                     case "infoChecksumAlgorithm": return s.infoChecksumAlgorithm == v as? String
-                    case "infoEditPermissions": return s.infoEditPermissions == v as? Bool
                     case "cloudBadges": return s.cloudBadges == v as? Bool
                     case "networkPreviews": return s.networkPreviews == v as? Bool
-                    case "cloudDownloads": return s.cloudDownloads == v as? Bool
                     case "groupBy": return s.groupBy == v as? String
-                    case "comparePanes": return s.comparePanes == v as? Bool
-                    case "compareSizes": return s.compareSizes == v as? Bool
                     case "compareDates": return s.compareDates == v as? Bool
                     case "compareIgnoreCase": return s.compareIgnoreCase == v as? Bool
                     case "compareDifferencesOnly": return s.compareDifferencesOnly == v as? Bool
@@ -971,9 +971,9 @@ final class QAHarness {
             var ok = wrong.isEmpty && mine.count >= (step["atLeast"] as? Int ?? 1)
             if let v = step["installed"] as? Bool { ok = ok && WindowCorners.installed == v }
             if let v = step["effective"] as? String { ok = ok && (WindowCorners.square ? "square" : "rounded") == v }
-            // The note's words, and (once Settings has drawn its Appearance pane) the line under the menu.
+            // The note's words, and (once Settings exists) the line under the menu.
             let note = WindowCorners.unavailableNote
-            let line = SettingsWindowController.shared.windowCornersNote?.stringValue
+            let line = SettingsWindowController.shared.qaCornersLine
             if let v = step["note"] as? Bool { ok = ok && (note != nil) == v && (line == nil || line == note) }
             record(step, ok: ok, ["windows": mine.map { String(describing: type(of: $0)) + " " + $0.title }, "wrong": wrong,
                                   "installed": WindowCorners.installed, "macOS": WindowCorners.system.description,
@@ -1266,7 +1266,7 @@ final class QAHarness {
         case "folderAccess":
             // Per-folder access (SPEC 3.6). QA can't answer macOS's prompt, so "deny" lists a folder as macOS privacy
             // refuses it (EPERM), "grant" keeps a folder as Grant Access… would (a security-scoped bookmark, no panel),
-            // "revoke" forgets it as Settings > Folder Access's − does. The panes then list again.
+            // "revoke" forgets it as Settings > General's − does. The panes then list again.
             if let d = step["deny"] as? String { FolderModel.qaDenied.insert(canonicalFolder(d.expandingHome)) }
             if let a = step["allow"] as? String { FolderModel.qaDenied.remove(canonicalFolder(a.expandingHome)) }
             var ok = true
@@ -1457,6 +1457,13 @@ final class QAHarness {
                 done()
             }
 
+        case "progressGlide":
+            // A copy's bar and the panel's slide (roadmap item 25), measured on screen: ProgressQA. "motion": what to expect.
+            ProgressQA.run(wc.transfers, motion: step["motion"] as? Bool ?? true) { [weak self] problems, seen in
+                self?.record(step, ok: problems.isEmpty, ["problems": problems, "seen": seen])
+                done()
+            }
+
         case "transferDemo":
             // A copy halfway through, for the screenshot: real copies on APFS are clones and finish at once.
             // "keep": the row stays, for a capture.
@@ -1628,16 +1635,21 @@ final class QAHarness {
             done()
 
         case "settingsFind":
-            // The Settings search field: "query" typed as a user would. "listed" checks the sections left in the list
-            // (in order), "shown" the pane shown. Then "click" picks a section's row as a mouse click does.
+            // The Settings search field: "query" typed as a user would. "listed" checks the whole list (sections, or the
+            // settings found, in order), "first" its first row, "has" some of it, "place" the first row's second line.
+            // Then "click" picks a row as a mouse click does, or "return" presses ↩; "shown" is the page after it.
             let ctl = SettingsWindowController.shared
             let found = ctl.qaSearch(step["query"] as? String ?? "")
             var ok = true
-            // The click first: "shown" checks the pane after it.
-            if let id = step["click"] as? String { ok = ctl.qaClickSection(id) }
-            if let want = step["listed"] as? [String] { ok = ok && found.listed == want }
+            if let want = step["listed"] as? [String] { ok = found == want }
+            if let want = step["first"] as? String { ok = ok && found.first == want }
+            if let want = step["has"] as? [String] { ok = ok && Set(want).isSubset(of: found) }
+            let place = found.first.flatMap { ctl.qaResultPlace($0) }
+            if let want = step["place"] as? String { ok = ok && place == want }
+            if let id = step["click"] as? String { ok = ctl.qaClickRow(id) && ok }
+            if step["return"] as? Bool == true { ok = ctl.qaReturn() && ok }
             if let want = step["shown"] as? String { ok = ok && ctl.currentPane == want }
-            record(step, ok: ok, ["listed": found.listed, "shown": ctl.currentPane, "title": ctl.window?.title ?? ""])
+            record(step, ok: ok, ["listed": found, "place": place ?? "", "shown": ctl.currentPane, "title": ctl.window?.title ?? ""])
             done()
 
         case "demoVolumes":
@@ -1880,6 +1892,7 @@ final class QAHarness {
             }
             ok = ok && outside.isEmpty && overlaps.isEmpty
             record(step, ok: ok, ["items": items, "overflow": overflow, "outside": outside, "overlaps": overlaps,
+                                  "filter": wc.topBar.searchItem.map { NSStringFromRect($0.searchField.convert($0.searchField.bounds, to: nil)) } ?? "",
                                   "frames": frames.mapValues { NSStringFromRect($0) }, "height": wc.titleBarHeight])
             done()
 
@@ -2077,8 +2090,9 @@ final class QAHarness {
             done()
 
         case "sidebarMenu":
-            // A sidebar row's right-click menu: its items ("items", exact) and the one picked.
-            guard let menu = wc.sidebar.qaMenu(step["row"] as? String ?? "", in: step["section"] as? String ?? "Locations") else {
+            // A sidebar row's right-click menu: its items ("items", exact) and the one picked. No "row": the section title's own.
+            let section = step["section"] as? String ?? "Locations"
+            guard let menu = (step["row"] as? String).map({ wc.sidebar.qaMenu($0, in: section) }) ?? wc.sidebar.qaHeaderMenu(section) else {
                 record(step, ok: false); done(); return
             }
             let titles = menuTitles(menu)
@@ -2476,32 +2490,9 @@ final class QAHarness {
             record(step, ok: ok, ["items": menuTitles(menu)])
             done()
 
-        case "settingsSearch":
-            // Settings > Search: a popup ("scope", "engine", "limit") set to an item as a click does; "shot" draws the pane.
-            let sw = SettingsWindowController.shared
-            sw.qaShowPane("search")
-            var ok = true
-            if let c = step["control"] as? String { ok = sw.qaPickSearch(c, index: step["index"] as? Int ?? 0) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                if let name = step["shot"] as? String, let v = sw.window?.contentView {
-                    sw.window?.appearance = NSAppearance(named: .aqua)
-                    v.layoutSubtreeIfNeeded()
-                    self.screenshot(name + "-light", of: v)
-                    sw.window?.appearance = NSAppearance(named: .darkAqua)
-                    v.layoutSubtreeIfNeeded()
-                    self.screenshot(name + "-dark", of: v)
-                    sw.window?.appearance = nil
-                }
-                if step["close"] as? Bool == true { sw.close() }
-                let st = Theme.settings
-                self.record(step, ok: ok, ["searchScope": st.searchScope, "searchEngine": st.searchEngine, "searchLimit": st.searchLimit])
-                done()
-            }
-
         case "settingsPane":
-            // A Settings pane, drawn off screen in light and dark: <name>-light.png and <name>-dark.png. The switches
-            // animate to their new state: the pane is drawn 0.6 s after the refresh. "zipSwitchOn" checks the
-            // Open zips in Filee switch against the setting.
+            // A whole Settings page, as tall as it is, drawn off screen in light and dark: <name>-light.png and
+            // <name>-dark.png. The switches animate to their new state: the page is drawn 0.6 s after the refresh.
             let name = step["name"] as? String ?? "settings-\(index)"
             guard let pane = SettingsWindowController.shared.qaPane(step["id"] as? String ?? "general") else {
                 record(step, ok: false, ["error": "no such pane"])
@@ -2529,9 +2520,8 @@ final class QAHarness {
                     try? canvas.representation(using: .png, properties: [:])?.write(to: self.out.appendingPathComponent("\(name)-\(suffix).png"))
                 }
                 pane.appearance = nil
-                let on = SettingsWindowController.shared.qaOpenZipsSwitchOn
-                let ok = (step["zipSwitchOn"] as? Bool).map { $0 == on } ?? true
-                self.record(step, ok: ok, ["zipSwitchOn": on as Any])
+                SettingsWindowController.shared.qaPaneDone()
+                self.record(step, ["height": pane.stack.fittingSize.height])
                 done()
             }
 
@@ -2580,8 +2570,8 @@ final class QAHarness {
             }
 
         case "settingsSet":
-            // A Settings window control set as a click would: "key" (commandBar, sidebar, preview, dualPane,
-            // sidebarWidth, equalPanes, clearRecent, column.<id>, favourites, jumps) and "value".
+            // A Settings window control set as a click would: "key" (a setting's id, column.<id>, favourites, jumps,
+            // workspaceRows, accessRows) and "value".
             let ok = SettingsWindowController.shared.qaSet(step["key"] as? String ?? "", step["value"] ?? true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 self.record(step, ok: ok)
@@ -2609,6 +2599,62 @@ final class QAHarness {
             RowProgress.set([:])
             NotificationCenter.default.post(name: RowProgress.changed, object: nil)
             record(step, ok: true, ["motion": Theme.motion])
+            done()
+
+        case "slide":
+            // A command that opens or shuts the sidebar or the preview, with its slide as a person sees it (other steps move
+            // the panels at once). "again": ms after which the command runs a 2nd time, which turns the slide round.
+            // "moves" false: Reduce motion, so there at once. "shot": a picture of the window on its way.
+            let id = step["command"] as? String ?? "toggleSidebar"
+            func edge() -> CGFloat { id == "togglePreview" ? wc.qaPreviewEdge : wc.panesX }
+            let start = edge(), began = PanelSlides.now
+            var seen: [(ms: Double, x: CGFloat)] = [], turnedAt: CGFloat?, shot = step["shot"] as? String
+            let onFrame = wc.slides.onFrame
+            wc.slides.onFrame = {
+                onFrame?()
+                seen.append(((PanelSlides.now - began) * 1000, edge()))
+                if let name = shot, seen.count >= 2, abs(edge() - start) > 60 {
+                    shot = nil
+                    self.screenshot(name, frame: true)
+                }
+            }
+            PanelSlides.qaSlides = true
+            wc.perform(id)
+            let first = edge()
+            if let ms = step["again"] as? Double {
+                DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000) {
+                    turnedAt = edge()
+                    self.wc.perform(id)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                PanelSlides.qaSlides = false
+                self.wc.slides.onFrame = onFrame
+                let end = edge(), moves = step["moves"] as? Bool ?? true
+                let between = seen.filter { abs($0.x - start) > 1 && (step["again"] != nil || abs($0.x - end) > 1) }
+                let last = seen.last?.ms ?? 0
+                var ok = shot == nil || step["shot"] == nil
+                if !moves {
+                    ok = ok && seen.isEmpty && abs(first - end) < 1 && abs(end - start) > 30
+                } else if step["again"] != nil {
+                    // Back where it started, never having reached the other end.
+                    ok = ok && !between.isEmpty && abs(end - start) < 1 && turnedAt.map { abs($0 - start) > 1 } == true && last < 700
+                } else {
+                    ok = ok && between.count >= 2 && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
+                }
+                self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
+                                           "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
+                done()
+            }
+
+        case "strip":
+            // The folded sidebar's strip: a click on its button ("press"), or its right-click menu ("pick", "has").
+            var ok = !wc.sidebarStrip.isHidden
+            if step["press"] as? Bool == true { wc.sidebarStrip.button.performClick(nil) }
+            let menu = wc.sidebarStrip.makeMenu()
+            if let has = step["has"] as? [String] { ok = ok && menu.items.map(\.title) == has && menu.items.allSatisfy { $0.image != nil } }
+            if let title = step["pick"] as? String { ok = pick(menu, title) && ok }
+            record(step, ok: ok)
             done()
 
         case "a11y":
@@ -2803,17 +2849,6 @@ final class QAHarness {
             record(step)
             done()
 
-        case "iconSet":
-            // Settings > Appearance > Icons, picked as a click would; "duotone" turns the duotone switch.
-            let ctl = SettingsWindowController.shared
-            var ok = true
-            if let set = step["set"] as? String { ok = ctl.qaChooseIconSet(set) }
-            if let duo = step["duotone"] as? Bool { ok = ok && ctl.qaSetDuotone(duo) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                self.record(step, ok: ok)
-                done()
-            }
-
         case "closeUp":
             // A close-up at 3x, in light and dark: <name>-light.png and <name>-dark.png. "target": commandBar, sidebar
             // or titleBar. The window's theme switches quietly, as for "shots": the bars' layer colours follow it
@@ -2871,16 +2906,8 @@ final class QAHarness {
                 }
             }
 
-        case "colourTheme":
-            // The Colours pane's theme popup, picked as a click would.
-            let ok = SettingsWindowController.shared.qaPickColourTheme(step["theme"] as? String ?? "accent")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                self.record(step, ok: ok)
-                done()
-            }
-
         case "locationColour":
-            // A colour well in the Colours pane: the colour the panel would give it.
+            // A colour well in Settings' Location colours: the colour the panel would give it.
             let ok = SettingsWindowController.shared.qaSetLocationColour(key: step["key"] as? String ?? "", hex: step["hex"] as? String ?? "")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 self.record(step, ok: ok)
@@ -2889,7 +2916,7 @@ final class QAHarness {
 
         case "workspace":
             // Workspaces (SPEC 3.7) without the name sheet: "save" (a name, or "" for the suggested 1), "open", "delete",
-            // "rename" with "to", "settingsAdd" (Settings > Workspaces' +), "settingsOpen" (a row, then Open Selected).
+            // "rename" with "to", "settingsAdd" (Settings' Saved workspaces' +), "settingsOpen" (a row, then Open Selected).
             // Gone folders: "removeFolder" deletes a fixture folder, "restoreFolder" makes it again.
             var ok = true
             let name = step["name"] as? String ?? ""
@@ -2901,10 +2928,10 @@ final class QAHarness {
                 wc.deleteWorkspace(named: name)
             case "rename": wc.askRenameWorkspace(name, qaName: step["to"] as? String ?? "")
             case "settingsAdd":
-                ok = SettingsWindowController.shared.qaShow(pane: "workspaces") != nil
+                ok = SettingsWindowController.shared.qaShow(pane: "window/workspaces") != nil
                 SettingsWindowController.shared.qaAddWorkspace()
             case "settingsOpen":
-                ok = SettingsWindowController.shared.qaShow(pane: "workspaces") != nil
+                ok = SettingsWindowController.shared.qaShow(pane: "window/workspaces") != nil
                     && SettingsWindowController.shared.qaOpenWorkspaceRow(step["index"] as? Int ?? 0)
             case "removeFolder":
                 ok = (try? FileManager.default.removeItem(atPath: (step["path"] as? String ?? "").expandingHome)) != nil
@@ -2920,7 +2947,7 @@ final class QAHarness {
                 done()
             }
         case "sortSettings":
-            // Settings > Browser's Sort folders by (roadmap item 39): "key" (index in Sort By's order), "order" (0, 1).
+            // Settings > Browsing's Sort folders by (roadmap item 39): "key" (index in Sort By's order), "order" (0, 1).
             let ok = SettingsWindowController.shared.qaPickSortBy(key: step["key"] as? Int, order: step["order"] as? Int)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["sortBy": Theme.settings.sortBy]); done() }
 
@@ -2962,13 +2989,8 @@ final class QAHarness {
 
         case "groupHeader":
             // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
-            // the right mouse button opens it: "has", "pick"), "settings" (Settings > Browser's popup to "index").
+            // the right mouse button opens it: "has", "pick").
             let p = pane(step)
-            if let i = step["settingsIndex"] as? Int {
-                let ok = SettingsWindowController.shared.qaPickGroupBy(i)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.record(step, ok: ok, ["groupBy": Theme.settings.groupBy]); done() }
-                return
-            }
             guard let list = p.fileView as? ListView, let title = step["title"] as? String, let row = list.qaHeaderRow(title),
                   let w = list.outline.window else {
                 record(step, ok: false, ["error": "no such header", "groups": (p.fileView as? ListView)?.qaGroups ?? []]); done(); return
@@ -3318,7 +3340,7 @@ final class QAHarness {
             p.container.layoutSubtreeIfNeeded()
             // Shown: 26 px above the tabs, the tabs below it. Hidden: the tabs right under the pane's top bar.
             ok = ok && p.driveBar.isHidden == !want
-                && (want ? p.driveBar.frame.height == DriveBar.height && p.tabStrip.frame.minY >= p.driveBar.frame.maxY : p.tabStrip.frame.minY <= 3)
+                && (want ? p.driveBar.frame.height == DriveBar.height && p.tabStrip.frame.minY >= p.driveBar.frame.maxY : p.tabStrip.frame.minY < DriveBar.height)
         }
         if let want = step["searchScopeTitle"] as? String { ok = ok && p.folderModel.diskSearch?.scopeTitle == want }
         if let want = step["trailingArrow"] as? Bool { ok = ok && p.crumbs.qaTrailingArrow == want }
@@ -3503,20 +3525,35 @@ final class QAHarness {
             return abs(x.redComponent - y.redComponent) + abs(x.greenComponent - y.greenComponent) + abs(x.blueComponent - y.blueComponent)
                 + abs(x.alphaComponent - y.alphaComponent) < 0.02
         }
-        let fill = p.container.tint?.fill ?? Theme.accentFill
+        // On is a light tint; the accent itself is the selected row's (roadmap item 34).
+        let on = p.container.tint?.soft ?? Theme.accentOn
         if let t = (step["typeOn"] as? String).flatMap(FileTypeFilter.init(rawValue:)) {
-            // The type button that is on has the selected row's fill; the others have none.
+            // The type button that is on has the light accent, grey in the other pane (`typeGrey`); the others have none.
+            let fill = step["typeGrey"] as? Bool == true ? Theme.selectionInactive : on
             for f in FileTypeFilter.allCases { ok = ok && same(p.typeBar.qaFill(f), f == t ? fill : .clear) }
         }
         if let v = step["driveOn"] as? Bool {
-            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? fill : (p.container.tint?.soft ?? Theme.selectionInactive))
+            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? on : Theme.selectionInactive)
+                && same(p.crumbs.currentFill.cgColor(in: p.container), v ? on : Theme.selectionInactive)
+        }
+        if let v = step["accentOnlyOnRow"] as? Double {
+            // The selected row's accent stands out: at least v times as far from the background as anything else that is lit.
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance {
+                let row = NSColor.contrast(p.container.tint?.fill ?? Theme.accentFill, Theme.bg)
+                for lit in [on, Theme.accentOn, Theme.activeBar] {
+                    let c = NSColor.contrast(lit, Theme.bg)
+                    ok = ok && c > 1.05 && row >= v * c
+                }
+                // What is lit still differs from what is grey, and its text reads.
+                ok = ok && !same(Theme.accentOn.cgColor, Theme.selectionInactive) && NSColor.contrast(Theme.fg, Theme.accentOn) >= 4.5
+            }
         }
         if let ids = step["barAccent"] as? [String] {
-            // Buttons that are on, in a capsule that marks them in the row's accent (.selectOne would mark them grey).
+            // Buttons that are on, in a capsule that marks them in the light accent (.selectOne would mark them grey).
             for id in ids {
                 guard let (seg, i) = wc.topBar.qaSegments(id) else { ok = false; continue }
                 ok = ok && seg.isSelected(forSegment: i) && seg.trackingMode == .selectAny
-                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentFill) && seg.image(forSegment: i)?.isTemplate == true
+                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentOn) && seg.image(forSegment: i)?.isTemplate == true
             }
         }
         return ok
@@ -3595,8 +3632,9 @@ final class QAHarness {
         }
         if let h = step["typeButtonSize"] as? Double {
             p.container.layoutSubtreeIfNeeded()
-            ok = ok && Double(p.typeBar.qaButtonSize) == h && Double(p.typeBar.buttonHeight) == h
+            ok = ok && Double(p.typeBar.qaButtonSize) == h && p.typeBar.qaButtonsWhole
         }
+        if let w = step["typeWords"] as? [String] { ok = ok && p.typeBar.qaWords == w }
         if let t = step["typeHover"] as? String {
             ok = ok && p.typeBar.qaHovered == FileTypeFilter.allCases.firstIndex { $0.rawValue == t }
         }
@@ -3706,11 +3744,21 @@ final class QAHarness {
         if let n = step["selectedCount"] as? Int { ok = ok && p.selectedItems.count == n }
         if step["selectedLast"] as? Bool == true { ok = ok && names(p.selectedItems) == [p.folderModel.visible.last?.name ?? "?"] }
         if let v = step["visible"] as? Int { ok = ok && p.folderModel.visible.count == v }
-        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebar.scroll.isHidden == !s }
+        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebarPanel.isHidden == !s }
+        // "sidebarShape": open, strip (a narrow window) or hidden, as drawn; "sidebarSaved": the person's choice, in state.json.
+        if let v = step["sidebarShape"] as? String {
+            ok = ok && wc.sidebarFold.shape.rawValue == v && wc.sidebarPanel.isHidden == (v != "open") && wc.sidebarStrip.isHidden == (v != "strip")
+                && wc.isOn("toggleSidebar") == (v == "open")
+        }
+        if let v = step["sidebarSaved"] as? Bool {
+            AppDelegate.shared.saveState()
+            ok = ok && AppDelegate.shared.state.sidebarVisible == v
+        }
+        if let v = step["paneAtLeast"] as? Double { ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.width >= v } }
         if let z = step["zoom"] as? Int {
             p.container.layoutSubtreeIfNeeded()
             ok = ok && Theme.zoomSteps == z && p.tabStrip.frame.height == Theme.tabHeight
-                && p.tabStrip.titleFontSize == Theme.listSize && p.typeBar.buttonHeight == p.typeBar.qaButtonSize
+                && p.tabStrip.titleFontSize == Theme.listSize && (p.typeBar.isHidden || p.typeBar.qaButtonsWhole)
                 && p.crumbs.fontSize == Theme.listSize
         }
         if let c = step["corners"] as? String, let w = wc.window {
@@ -3838,10 +3886,8 @@ final class QAHarness {
                 case "searchScope": ok = ok && st.searchScope == v as? String
                 case "searchEngine": ok = ok && st.searchEngine == v as? String
                 case "searchLimit": ok = ok && st.searchLimit == (v as? NSNumber)?.intValue
-                case "searchContentsSwitch": ok = ok && st.searchContentsSwitch == v as? Bool
                 case "selectPatternMode": ok = ok && st.selectPatternMode == v as? String
                 case "groupBy": ok = ok && st.groupBy == v as? String
-                case "comparePanes": ok = ok && st.comparePanes == v as? Bool
                 case "compareDifferencesOnly": ok = ok && st.compareDifferencesOnly == v as? Bool
                 case "sortBy": ok = ok && st.sortBy == v as? String
                 case "menuIcons": ok = ok && st.menuIcons == v as? Bool
@@ -3869,9 +3915,9 @@ final class QAHarness {
         if let v = step["pathBar"] as? Bool {
             ok = ok && wc.pathBarVisible == v && p.crumbs.isHidden == !v && p.countLabel.isHidden == !v
         }
-        if let v = step["transfersShown"] as? Bool { ok = ok && (!wc.transfers.isHidden && wc.transfers.frame.height > 30) == v }
+        if let v = step["transfersShown"] as? Bool { ok = ok && (wc.transfers.targetHeight > 30) == v && (wc.transfers.isSliding || (!wc.transfers.isHidden && wc.transfers.frame.height > 30) == v) }
         if let t = step["transfersEmptyText"] as? String { ok = ok && wc.transfers.qaEmptyText == t }
-        if let n = step["transferRows"] as? Int { ok = ok && wc.transfers.rows.count == n && (n == 0 || wc.transfers.frame.height > 50) }
+        if let n = step["transferRows"] as? Int { ok = ok && wc.transfers.rows.count == n && (n == 0 || wc.transfers.targetHeight > 50) }
         if step["ejectButtons"] as? Bool == true {
             // Every volume under /Volumes has an eject button, the startup disk has none.
             let outline = wc.sidebar.outline
@@ -3919,7 +3965,7 @@ final class QAHarness {
                 && t.window != nil && t.logo.image != nil && t.path.stringValue == path
                 && t.name.stringValue == (wc.activePane.path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent)
             ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.minY >= top }
-                && wc.sidebar.scroll.frame.minY >= top
+                && wc.sidebarPanel.frame.minY >= top
             ok = ok && wc.window?.titleVisibility == .hidden
         }
         if step["volumeIcons"] as? Bool == true {
@@ -4084,9 +4130,6 @@ final class QAHarness {
             // A feature icon is drawn in 2 colours (not a template) only while duotone is on with Phosphor.
             ok = ok && Icons.feature("arrow.right.doc.on.clipboard")?.isTemplate == !on && Icons.feature("filee.sizeBrowser")?.isTemplate == !on
         }
-        if let want = step["iconControls"] as? [Any], want.count == 3, let have = SettingsWindowController.shared.qaIconControls {
-            ok = ok && have.0 == want[0] as? String && have.1 == want[1] as? String && have.2 == want[2] as? Bool
-        } else if step["iconControls"] != nil { ok = false }
         if let want = step["iconWeights"] as? [String: String] {
             // Point size -> the weight drawn at it ({"16": "bold", "24": "regular"}).
             ok = ok && want.allSatisfy { k, w in Double(k).map { Icons.weight(for: CGFloat($0)) == w } ?? false }

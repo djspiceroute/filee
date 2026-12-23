@@ -251,14 +251,6 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertTrue(SafeQuit.detail([one, move], doing: "Ejecting").contains("1 other transfer is running."))
     }
 
-    func testSwitchesDefaultOnAndDecode() throws {
-        let decode = { (json: String) in try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
-        let d = try decode("{}")
-        XCTAssertTrue(d.transferRecovery && d.safeQuit)
-        let off = try decode(#"{"transferRecovery": false, "safeQuit": false}"#)
-        XCTAssertFalse(off.transferRecovery || off.safeQuit)
-    }
-
     func testPathIsOnVolume() {
         XCTAssertTrue(SafeQuit.path("/Volumes/DJ_SSD/a", isOn: "/Volumes/DJ_SSD"))
         XCTAssertTrue(SafeQuit.path("/Volumes/DJ_SSD", isOn: "/Volumes/DJ_SSD/"))

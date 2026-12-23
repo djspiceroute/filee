@@ -4,7 +4,7 @@ import FileeCore
 /// Copies and moves in the menu bar (SPEC 5.7, item 66): while any runs, waits or is paused, an icon whose ring fills
 /// with the whole queue's progress, there even with Filee hidden or its window closed. Its menu lists each transfer
 /// with Pause or Resume, Cancel and Show in Filee. It comes after 1 second and goes with the last transfer.
-/// Settings > Actions: `menuBarTransfers` (on). What it says and when it shows: FileeCore's MenuBarProgress.
+/// Settings > Copies and moves: `menuBarTransfers` (on). What it says and when it shows: FileeCore's MenuBarProgress.
 final class MenuBarTransfers: NSObject, NSMenuDelegate {
     static let shared = MenuBarTransfers()
 
@@ -152,6 +152,8 @@ final class MenuBarTransfers: NSObject, NSMenuDelegate {
                 menu.addItem(ClosureMenuItem(title: "Resume All") { [weak self] in self?.ops.resumeAll() })
             }
         }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Menu Bar Icon Settings…") { SettingsWindowController.shared.show(setting: "menuBarTransfers") })
         updateLines()
         MenuImages.decorate(menu)
     }

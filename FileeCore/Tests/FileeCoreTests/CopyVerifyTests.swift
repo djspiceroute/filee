@@ -193,7 +193,7 @@ final class CopyVerifyTests: XCTestCase {
         write("dst/photo.raw", "old photo")
         let t = Transfer(mode: .copy, sources: [path("src/photo.raw")], into: path("dst"))
         t.verify = .moves
-        t.resolveConflict = { _ in (.replace, false) }
+        t.resolveClash = { _ in (.replace, false) }
         t.willVerify = Self.corrupt
         XCTAssertNil(t.run())
         XCTAssertEqual(read(path("dst/photo.raw")), "old photo", "the old item is never trashed for a bad copy")
@@ -202,7 +202,7 @@ final class CopyVerifyTests: XCTestCase {
 
         let ok = Transfer(mode: .copy, sources: [path("src/photo.raw")], into: path("dst"))
         ok.verify = .moves
-        ok.resolveConflict = { _ in (.replace, false) }
+        ok.resolveClash = { _ in (.replace, false) }
         XCTAssertNotNil(ok.run())
         XCTAssertEqual(ok.errors, [])
         XCTAssertEqual(ok.verified, 1)

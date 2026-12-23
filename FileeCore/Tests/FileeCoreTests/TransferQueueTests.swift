@@ -104,7 +104,7 @@ final class TransferQueueTests: XCTestCase {
         touch("src/b.txt")
         touch("dst/b.txt", "old")
         let t = Transfer(mode: .copy, sources: [path("src/a.txt"), path("src/gone.txt"), path("src/b.txt")], into: path("dst"))
-        t.resolveConflict = { _ in (.skip, false) }
+        t.resolveClash = { _ in (.skip, false) }
         _ = t.run()
         XCTAssertEqual(t.unfinished, [path("src/gone.txt")], "done and skipped items aren't retried")
         XCTAssertEqual(t.errors.count, 1)

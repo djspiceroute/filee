@@ -607,6 +607,15 @@ def textsize_suite(fx: dict) -> list:
         drag(14, "back to 14"),
         {"op": "textSize", "list": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
         *shots("textsize-list-14"),
+        # A long name and 1 jump from 14 to 28 (bug 63): the sizes stay whole.
+        *both(fx["names"], fx["names"]),
+        {"op": "settingsSet", "key": "fontSize", "value": 28}, {"op": "wait", "ms": 300},
+        {"op": "textSize", "list": 28, "label": "28", "shown": ["name", "size"]},
+        *shots("textsize-jump-28"),
+        {"op": "settingsSet", "key": "fontSize", "value": 14}, {"op": "wait", "ms": 300},
+        {"op": "textSize", "list": 14, "label": "14"},
+        *both(A, B),
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
         # A zoom: Settings shows the size drawn, and the slider ends the zoom.
         {"op": "key", "keys": "cmd+="},
         {"op": "textSize", "list": 15, "zoom": 1, "label": "15", "checkLabel": True, "knob": 15, "file": 14},
@@ -5223,7 +5232,7 @@ def build_leftovers_fixtures(base: Path) -> dict:
     root = base / "Leftovers"
     if root.exists():
         shutil.rmtree(root)
-    for folder in ("One", "Two", "Three", "Sorted", "Columns/Inner/Deep", "Links/Targets", "Links/Shortcuts"):
+    for folder in ("One", "Two", "Three", "Sorted", "Columns/Inner/Deep", "Disk", "Disk2", "Links/Targets", "Links/Shortcuts"):
         (root / folder).mkdir(parents=True)
     for folder in ("One", "Two", "Three", "Sorted", "Columns/Inner"):
         for n, name in enumerate(("a.txt", "b.txt", "c.txt")):
@@ -5235,7 +5244,7 @@ def build_leftovers_fixtures(base: Path) -> dict:
         (root / name).write_text(name, encoding="utf-8")
     (root / "Links" / "Targets" / "report.txt").write_text("report", encoding="utf-8")
     (root / "Links" / "Shortcuts" / "to report").symlink_to("../Targets/report.txt")
-    return {name: str(root / name) for name in ("One", "Two", "Three", "Sorted", "Columns", "Links", "Gone", "Open", "Stack", "Target")}
+    return {name: str(root / name) for name in ("One", "Two", "Three", "Sorted", "Columns", "Links", "Gone", "Open", "Stack", "Target", "Disk", "Disk2")}
 
 
 def write_leftovers_state(home: Path, f: dict) -> None:
@@ -5303,6 +5312,9 @@ def leftovers_suite(fx: dict) -> list:
         {"op": "settings", "set": {"uiFontName": "Menlo-Regular"}},
         {"op": "wait", "ms": 600},
         {"op": "expect", "label": "a font chosen in the font panel is used, bold too", "uiFonts": ["Menlo-Regular", "Menlo-Bold"]},
+        {"op": "expect", "label": "in the drive bar too (57)", "barFonts": ["Menlo-Regular", "Menlo-Bold"]},
+        {"op": "message", "text": "A message"},
+        {"op": "expect", "label": "and in messages", "toastFont": "Menlo-Bold"},
         {"op": "settings", "set": {"uiFontName": "Menlo"}},
         {"op": "wait", "ms": 600},
         {"op": "expect", "label": "and a family's name", "uiFonts": ["Menlo-Regular", "Menlo-Bold"]},
@@ -5409,6 +5421,38 @@ def more_leftovers(fx: dict, f: dict) -> list:
         {"op": "expect", "label": "invisible files on: inside Box too, at once", "rowNames": ["Box", ".unseen", "seen.txt"]},
         {"op": "command", "id": "toggleHidden"},
         {"op": "expect", "label": "and off", "rowNames": ["Box", "seen.txt"]},
+
+        # 52: in a deeper column, Invert Selection turns round that column's files.
+        {"op": "navigate", "pane": 0, "path": columns},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "select", "pane": 0, "names": ["Inner"]},
+        {"op": "key", "keys": "right"},
+        {"op": "select", "pane": 0, "names": ["a.txt"]},
+        {"op": "command", "id": "invertSelection"},
+        {"op": "expect", "label": "Invert Selection in the second column selects its other files", "selected": ["Deep", "b.txt", "c.txt"]},
+        {"op": "command", "id": "viewList"},
+
+        # 51: a disk goes: only the panes on it go home, not one on a disk whose name starts the same.
+        {"op": "navigate", "pane": 0, "path": f["Disk"]},
+        {"op": "navigate", "pane": 1, "path": f["Disk2"]},
+        {"op": "leaveVolume", "path": f["Disk"]},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "label": "the pane on the ejected disk goes home", "pane": 0, "path": "~"},
+        {"op": "expect", "label": "the pane on the other disk stays", "pane": 1, "path": f["Disk2"]},
+        {"op": "navigate", "pane": 1, "path": B},
+
+        # 56: a selected thumbnail in the pane that isn't active, in the theme that isn't the Mac's.
+        *[s for theme in ("dark", "light") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "navigate", "pane": 0, "path": two},
+            {"op": "command", "id": "viewThumbnails"},
+            {"op": "wait", "ms": 300},
+            {"op": "select", "pane": 0, "names": ["a.txt"]},
+            {"op": "thumbGrey", "pane": 0, "name": "a.txt", "label": f"{theme}: a selected thumbnail takes the grey of Filee's theme"})],
+        {"op": "command", "id": "viewList"},
+
+        # 60: 1 icon for a command everywhere.
+        {"op": "expect", "label": "Copy to the other pane has its own icon in the palette", "paletteIcons": {"copyToOther": "arrow.right.doc.on.clipboard", "copy": "doc.on.doc"}},
 
         # 44: Invert Selection with everything selected leaves nothing selected, in columns too.
         {"op": "navigate", "pane": 0, "path": two},
@@ -5770,6 +5814,36 @@ def slow_suite(fx: dict) -> list:
         {"op": "navigate", "pane": 0, "path": A},
         *slowly("columns", "slow-04-columns"),
         {"op": "command", "id": "viewList"},
+        # A slow folder opened inside a view (bug 58): as a row of the list, then as the next column.
+        {"op": "navigate", "pane": 0, "path": str(root)},
+        {"op": "select", "pane": 0, "names": ["Photos"]},
+        {"op": "slowFolder", "run": "expand", "heldMs": budget(250), "label": "list: the window isn't held for a slow folder opened in place"},
+        {"op": "expect", "label": "1 grey row stands for its files", "rowNames": ["Notes", "Photos"], "hasPlaceholders": True, "selected": ["Photos"]},
+        {"op": "command", "id": "selectAll"},
+        {"op": "expect", "label": "and it can't be selected", "selected": ["Notes", "Photos"]},
+        {"op": "select", "pane": 0, "names": ["Photos"]},
+        {"op": "shots", "name": "slow-08-inside-list"},
+        {"op": "wait", "ms": 6000},
+        {"op": "expect", "label": "then they're all there, the selection kept", "rowNames": ["Notes", "Photos", *names], "hasPlaceholders": False, "selected": ["Photos"]},
+        {"op": "command", "id": "collapse"},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "select", "pane": 0, "names": ["Notes"]},
+        {"op": "slowFolder", "select": "Photos", "heldMs": budget(250), "label": "columns: nor for the next column"},
+        {"op": "expect", "label": "grey rows in the new column", "hasPlaceholders": True, "columnsSelected": [["Photos"], []]},
+        {"op": "key", "keys": "right"},
+        {"op": "shots", "name": "slow-09-inside-columns"},
+        {"op": "wait", "ms": 6000},
+        {"op": "expect", "label": "the files come, and the first is selected: → went in before them", "hasPlaceholders": False, "columnsSelected": [["Photos"], [names[0]]]},
+        # Left while it lists.
+        {"op": "key", "keys": "left"},
+        {"op": "select", "pane": 0, "names": ["Notes"]},
+        {"op": "slowFolder", "select": "Photos"},
+        {"op": "select", "pane": 0, "names": ["Notes"]},
+        {"op": "wait", "ms": 6000},
+        {"op": "expect", "label": "a slow column that was left never lands in another", "hasPlaceholders": False, "columnsSelected": [["Notes"], []]},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 0, "path": P},
+        {"op": "waitLoaded"},
         # The side preview.
         {"op": "select", "pane": 0, "names": [names[2]]},
         {"op": "command", "id": "togglePreview"},
@@ -7555,6 +7629,8 @@ def suite_cli() -> int:
     ok(d and all(x["effect"] in ("read", "write", "destructive") for x in d["commands"]), "each command has an effect")
     rc, s = j(["status"])
     ok(rc == 0 and s and s["running"] is False and s["pid"] is None and s["stack"] == 1, "status --json without the app")
+    r = subprocess.run(cli + ["--json", "status"], env=env, capture_output=True, text=True)
+    ok(r.returncode == 0 and r.stdout.startswith("{") and json.loads(r.stdout)["running"] is False, "--json before the command counts too")
     rc, s = j(["stack"])
     ok(rc == 0 and s and s["count"] == 1 and s["paths"] == [str(a / "alpha.txt")], "stack --json reads state.json without the app")
     rc, s = j(["selection"])

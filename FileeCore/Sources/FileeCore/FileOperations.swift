@@ -263,6 +263,12 @@ public enum FileOps {
         return lstat(a, &sa) == 0 && lstat(b, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino
     }
 
+    /// A path as its disk compares names: "Photo" and "photo" are the same item unless the disk tells them apart.
+    static func comparable(_ path: String) -> String {
+        let folder = (path as NSString).deletingLastPathComponent
+        return pathconf(folder, _PC_CASE_SENSITIVE) == 1 ? path : path.lowercased()
+    }
+
     /// The paths without those inside another one of them: a folder takes its items along.
     public static func outermost(_ paths: [String]) -> [String] {
         let all = Set(paths)
@@ -439,7 +445,7 @@ public enum FileOps {
                 throw error
             }
         }
-        try before.remove(willRemove: willRemoveSource)
+        try before.remove(copy: destination, willRemove: willRemoveSource)
     }
 
     /// Renames in place. A change of case only ("abc" -> "ABC") works on case-insensitive volumes.
@@ -577,24 +583,35 @@ public enum FileOps {
 
     /// A new folder with these items moved into it. 1 item that can't move doesn't hold up the others; when none can,
     /// there's no folder and it throws. An item inside another one goes with it; a name taken twice gets a number.
+    /// `undo` takes it all back in 1 step, but never the only whole copy of an item (nil: nothing it could take back).
     public static func newFolder(in folder: String, name: String, moving items: [String]) throws
-        -> (path: String, moved: [UndoRecord.Pair], errors: [String]) {
+        -> (path: String, moved: [UndoRecord.Pair], undo: UndoRecord?, errors: [String]) {
         let path = try newFolder(in: folder, name: name)
         var moved: [UndoRecord.Pair] = []
+        // From another disk, with the original still there: whole, or only what's left of it (then the copy must stay).
+        var copied: [String] = []
+        var onlyCopies = false
         var errors: [Error] = []
         for p in outermost(items) {
             let target = (path as NSString).appendingPathComponent(uniqueName((p as NSString).lastPathComponent, in: path))
             do {
                 try moveItem(p, to: target)
                 moved.append(.init(p, target))
-            } catch { errors.append(error) }
+            } catch {
+                errors.append(error)
+                if case OperationError.sourceKept = error { copied.append(target) }
+                if case OperationError.sourcePartlyKept = error { onlyCopies = true }
+            }
         }
-        if moved.isEmpty, let first = errors.first {
+        if moved.isEmpty, copied.isEmpty, !onlyCopies, let first = errors.first {
             // Only if still empty.
             _ = rmdir(path)
             throw first
         }
-        return (path, moved, errors.map(\.localizedDescription))
+        // Undone last first: the items go back, then the folder goes to the Trash with the copies whose originals are whole.
+        var steps: [UndoRecord] = onlyCopies ? (copied.isEmpty ? [] : [.created(copied)]) : [.created([path])]
+        if !moved.isEmpty { steps.append(.moved(moved)) }
+        return (path, moved, steps.isEmpty ? nil : .group(steps), errors.map(\.localizedDescription))
     }
 
     public static func newFile(in folder: String, name: String = "untitled.txt") throws -> String {

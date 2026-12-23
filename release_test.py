@@ -239,6 +239,36 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("none (ad hoc)", p.stdout)
         self.assertIn("ad hoc DMG", p.stdout)
 
+    def install_step(self, stays):
+        """build.sh's quit_filee, as --install calls it, with a Filee that quits after 3 looks or never does."""
+        source = open(os.path.join(HERE, "build.sh"), encoding="utf-8").read()
+        start = source.index("quit_filee() {")
+        step = source[start:source.index("\n}\n", start) + 3]
+        self.assertLess(source.index("\n  quit_filee\n"), source.index("rm -rf /Applications/Filee.app"), "asked before the app goes")
+        with tempfile.TemporaryDirectory() as d:
+            looks = os.path.join(d, "looks")
+            for name, body in {
+                "pgrep": f'echo x >> "{looks}"; [ {int(stays)} = 1 ] || [ $(wc -l < "{looks}") -le 3 ]',
+                "osascript": f'echo asked >> "{d}/asked"',
+                "sleep": "exit 0",
+            }.items():
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write("#!/bin/bash\n" + body + "\n")
+                os.chmod(os.path.join(d, name), 0o755)
+            r = subprocess.run(["zsh", "-c", "set -euo pipefail\n" + step + "quit_filee\nwait\necho replaced"],
+                               env=dict(os.environ, PATH=d + ":" + os.environ["PATH"]), capture_output=True, text=True)
+            self.assertTrue(os.path.exists(os.path.join(d, "asked")), "Filee is asked to quit")
+        return r
+
+    def test_install_waits_for_filee_to_quit(self):
+        r = self.install_step(stays=False)
+        self.assertEqual((r.returncode, r.stdout), (0, "replaced\n"))
+
+    def test_install_leaves_a_filee_that_does_not_quit(self):
+        r = self.install_step(stays=True)
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("still running", r.stderr)
+
     def test_unknown_option(self):
         p = self.run_release("--publish")
         self.assertEqual(p.returncode, 2)

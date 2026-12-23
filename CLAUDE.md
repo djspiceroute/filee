@@ -70,7 +70,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   after the op menuBar's "allow"; rules in FileeCore's MenuBarProgress),
                   FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
-                  NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
+                  NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), SubfolderLoad (SPEC 3.10: the background listing of a folder opened in place or in a deeper column, bug 58), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
                   FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), ArrivalGlow (item 31: `GlowTint` 2 s CALayer glow, `RowUndoButton`, global purge and occlusion observer), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: 8 sections, each page built from FileeCore's SettingsCatalog; `buildControls` gives every setting its
                   control; a page is made when first shown (`page(for:)`) or, once the window is up, ahead of time (`warmNext`; not under QA); 60 s after closing the window is dropped (at once under QA; `shared` makes a new one, so never keep a reference to it); `show(setting:)` opens and tints one, for the menus that lead to it),
@@ -259,6 +259,8 @@ filee tabs --json                     # every pane's tabs
 
 ## AppKit lessons (don't undo these)
 
+- `Theme.settings` is read on the main thread only: background work gets values passed in, sizes use `Format.sizeStyle`. A QA run
+  fails with a `settingsThread` step that names the place.
 - Since macOS 14, views don't clip to their bounds. A view that fills `dirtyRect` in `draw(_:)` paints over its neighbours: `ColorView` fills `bounds.intersection(dirtyRect)` and sets `clipsToBounds`.
 - `NSOutlineView` can't remove its outline column: add the new columns first, set `outlineTableColumn`, then remove the old ones.
 - A column view's table finds its column by index: append the column to `columns` before `reloadData`.

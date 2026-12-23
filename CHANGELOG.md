@@ -8,6 +8,22 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **15 more bugs fixed** (45, 46, 49 to 53 and 56 to 63, issues #221 to #240):
+  - A move to a USB disk no longer removes an original that was saved while it
+    was being copied, on disks whose dates are too coarse to show it. Undo of
+    New Folder with Selection never puts a file's only copy in the Trash.
+  - Undo works for a rename that swaps 2 names' capitals, and an Undo of a
+    comment or a default app that fails can be tried again.
+  - A slow or sleeping drive no longer freezes Filee when a folder on it is
+    opened in place in the list or as the next column: grey rows show until
+    its files come.
+  - Ejecting "Work" leaves a pane on "Work 2" alone. Invert Selection in a
+    deeper column turns round that column's files. Large text no longer cuts
+    sizes. A selected thumbnail in the other pane has the right grey in Dark.
+    The drive bar and messages follow the interface font. Compare, Search and
+    Copy to Other have 1 icon each, everywhere.
+  - `filee --json status` prints JSON, as `filee status --json` does.
+    `build.sh --install` never replaces a Filee that is still running.
 - **Safer with odd files**: Git badges can't start another program, whatever a
   folder's Git settings say. Duplicate and Keep Both work on a name that ends
   in a very large number (it crashed). The `filee` command shows a name's

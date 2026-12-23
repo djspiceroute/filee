@@ -73,11 +73,22 @@ else
 fi
 codesign --verify --strict build/Filee.app
 
+# Quits a running Filee and waits until it's gone. It asks first while files are being copied (SPEC 5.6), and its app must not be
+# replaced under it: no answer, no install.
+quit_filee() {
+  pgrep -f /Applications/Filee.app/Contents/MacOS/Filee >/dev/null || return 0
+  # In the background: it returns only once the question is answered.
+  osascript -e 'tell application "Filee" to quit' >/dev/null 2>&1 &
+  for _ in $(seq 50); do
+    pgrep -f /Applications/Filee.app/Contents/MacOS/Filee >/dev/null || return 0
+    sleep 0.2
+  done
+  echo "❌ Filee is still running (it may be asking about a copy): nothing was installed. Quit it, then run this again." >&2
+  exit 1
+}
+
 if $INSTALL; then
-  if pgrep -f /Applications/Filee.app/Contents/MacOS/Filee >/dev/null; then
-    osascript -e 'tell application "Filee" to quit' >/dev/null 2>&1 || true
-    sleep 1
-  fi
+  quit_filee
   rm -rf /Applications/Filee.app
   cp -R build/Filee.app /Applications/Filee.app
   echo "✅ installed /Applications/Filee.app"

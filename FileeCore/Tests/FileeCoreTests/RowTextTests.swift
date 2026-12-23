@@ -28,12 +28,10 @@ final class RowTextTests: XCTestCase {
         XCTAssertFalse(RowText.words(file("a\nb.txt"), size: -1).contains("\n"))
     }
 
-    func testLabelsWithoutTheirKeyOrColon() {
+    func testLabelsWithoutTheirKey() {
         XCTAssertEqual("New Tab (⌘T)".withoutKey, "New Tab")
         XCTAssertEqual("Close (Esc)".withoutKey, "Close")
         XCTAssertEqual("Large (100 MB to 1 GB)".withoutKey, "Large (100 MB to 1 GB)")
-        XCTAssertEqual("Window corners:".withoutColon, "Window corners")
-        XCTAssertEqual("Theme".withoutColon, "Theme")
     }
 
     func testReadableReaches4Point5OnLightAndDark() throws {

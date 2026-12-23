@@ -105,6 +105,7 @@
     "FileeMac/Sources/DetailsEditing.swift": ["details", "newfiles", "hide", "preview", "menuicons", "ops", "ux", "topbar", "menus", "a11y"],
     "FileeMac/Sources/NetworkFolders.swift": ["slow", "preview", "browse", "clash"],
     "FileeMac/Sources/PlaceholderRows.swift": ["slow", "a11y"],
+    "FileeMac/Sources/SubfolderLoad.swift": ["slow", "leftovers", "browse", "ops", "sorts", "arrivals", "rows", "a11y"],
     "FileeMac/Sources/DiskSearch.swift": ["search", "select", "navigation"],
     "FileeMac/Sources/DiskColourMenu.swift": ["colours", "navigation", "menuicons", "browse"],
     "FileeMac/Sources/DriveBar.swift": ["a11y", "rows", "browse", "ux", "settings", "navigation", "colours"],

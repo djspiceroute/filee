@@ -141,6 +141,14 @@ final class Toast: FlippedView {
         applyColours()
     }
 
+    /// The interface font changed.
+    func styleChanged() {
+        title.font = Theme.ui(.message, weight: .bold)
+        detail.font = Theme.mono(.body)
+        applyColours()
+        if !isHidden { place() }
+    }
+
     /// Inverted colours: black pill in light mode, white pill in dark mode, red for errors (never the accent).
     func applyColours() {
         effectiveAppearance.performAsCurrentDrawingAppearance {

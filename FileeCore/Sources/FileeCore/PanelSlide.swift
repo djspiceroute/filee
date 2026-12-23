@@ -24,9 +24,6 @@ public struct PanelSlide: Equatable {
         duration = max(0, full) * min(1, abs(target - from))
     }
 
-    /// At `target` at once, whatever ran.
-    public mutating func jump(to target: Double) { self = PanelSlide(target) }
-
     /// Fast first, then slower (ease out). Never past the target.
     public func value(at now: TimeInterval) -> Double {
         guard isRunning(at: now) else { return target }

@@ -56,7 +56,8 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   Corners (FileeWindow and FileePanel: square window corners from settings.json, gated by macOS version),
                   MenuImages (macOS 27 menu icons: hidden in the menu bar, shown in right-click menus; `decorate` gives
                   every right-click menu item its icon from FileeCore's MenuIcons: by command, else by title),
-                  Operations, ActionRunner, QuickLook, HotKey,
+                  SlowSteps (SPEC 5.1: Undo, Redo, New Folder with Selection and New from a template as queue jobs when they copy between
+                  2 disks; FileeCore's StepWork is what their work reports to), Operations, ActionRunner, QuickLook, HotKey,
                   ArchiveBrowser (SPEC 5.3: the read-only archive bar, path boundaries and locked copies for external apps),
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   ProgressBar (roadmap item 25: a copy's bar, gliding, never ahead of the last report; ProgressQA measures it and the panel's slide),

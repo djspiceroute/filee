@@ -4,6 +4,8 @@ import FileeCore
 /// 1 copy or move in the queue (SPEC 5.7): its transfer, the disks it uses, and where its row is.
 final class TransferJob {
     private static var lastID = 0
+    /// QA: every job still in memory, to see that ended ones go.
+    static let qaAlive = NSHashTable<TransferJob>.weakObjects()
     let id: Int
     let transfer: Transfer
     let disks: Set<String>
@@ -28,12 +30,16 @@ final class TransferJob {
     var pausedByAll = false
     weak var panel: TransferPanel?
     let completion: (([String]) -> Void)?
+    /// A job that isn't a copy ends its own way (an undo, a new item: SlowSteps), with no History and no undo step of its
+    /// own. Called on the main thread, once, with why it was stopped from outside.
+    let ended: ((String?) -> Void)?
     /// The names it makes in its folder, so what other apps put there meanwhile still glows (item 31).
     let names: TransferNames
     let added = Date()
     var startedAt: Date?
 
-    init(_ t: Transfer, disks: Set<String>, needsLane: Bool, panel: TransferPanel?, completion: (([String]) -> Void)?) {
+    init(_ t: Transfer, disks: Set<String>, needsLane: Bool, panel: TransferPanel?, completion: (([String]) -> Void)?,
+         ended: ((String?) -> Void)? = nil) {
         Self.lastID += 1
         id = Self.lastID
         transfer = t
@@ -42,8 +48,10 @@ final class TransferJob {
         self.needsLane = needsLane
         self.panel = panel
         self.completion = completion
+        self.ended = ended
         // A Quick Action names its files its own way.
         names = TransferNames(sources: t.sources, anyName: t.work != nil)
+        if ProcessInfo.processInfo.environment["FILEE_QA"] != nil { Self.qaAlive.add(self) }
     }
 
     var slot: QueueSlot { QueueSlot(id: id, disks: disks, state: state, needsLane: needsLane) }
@@ -65,28 +73,32 @@ final class TransferJob {
 extension OperationCenter {
     // MARK: Adding and starting
 
-    func enqueue(_ t: Transfer, panel: TransferPanel?, completion: (([String]) -> Void)?) {
-        guard !refuseIfReadOnly([t.destinationFolder] + (t.work == nil ? [] : t.sources)) else { return }
+    /// False when it was refused and never queued. `ended`: see TransferJob.
+    @discardableResult
+    func enqueue(_ t: Transfer, panel: TransferPanel?, needsLane lane: Bool = true, completion: (([String]) -> Void)?,
+                 ended: ((String?) -> Void)? = nil) -> Bool {
+        guard !refuseIfReadOnly([t.destinationFolder] + (t.work == nil ? [] : t.sources)) else { return false }
         let archiveSources = t.sources.filter { ArchiveCache.shared.isInsideResolved($0) }
         if t.mode == .move, !archiveSources.isEmpty {
             guard archiveSources.count == t.sources.count else {
                 window?.showMessage("Archive items can only be copied. Copy this mixed selection instead.", error: true)
-                return
+                return false
             }
             transfer(.copy, t.sources, into: t.destinationFolder, completion: completion)
-            return
+            return true
         }
         if !archiveSources.isEmpty { t.journal = nil }
         let dest = disk(of: t.destinationFolder)
         var disks: Set<String> = [dest]
         for s in t.sources { disks.insert(disk(of: (s as NSString).deletingLastPathComponent)) }
         // A move within 1 disk is a rename: nothing to wait for.
-        let needsLane = !(t.mode == .move && disks == [dest])
-        let job = TransferJob(t, disks: disks, needsLane: needsLane, panel: panel, completion: completion)
+        let needsLane = lane && !(t.mode == .move && disks == [dest])
+        let job = TransferJob(t, disks: disks, needsLane: needsLane, panel: panel, completion: completion, ended: ended)
         jobs.append(job)
         if let panel { addRow(of: job, to: panel) }
         pumpQueue()
         LiveState.publish()
+        return true
     }
 
     /// A transfer's row in a window's panel, with its ✕ and its right-click menu.
@@ -94,7 +106,7 @@ extension OperationCenter {
         let t = job.transfer
         let start = OperationProgress(title: t.workTitle ?? (t.mode == .copy ? "Copying" : "Moving"), currentName: "", itemsDone: 0,
                                       itemsTotal: t.sources.count, bytesDone: 0, bytesTotal: 0)
-        panel.update(t, t.lastProgress ?? start, place: job.rowPlace, elapsed: job.elapsed) { [weak self] in self?.cancelJob(job.id) }
+        panel.update(t, t.lastProgress ?? start, place: job.rowPlace, elapsed: job.elapsed) { [weak self, id = job.id] in self?.cancelJob(id) }
         panel.setMenu(t) { [weak self, weak job] in job.flatMap { self?.menu(for: $0) } }
     }
 
@@ -188,13 +200,16 @@ extension OperationCenter {
             if let p { for path in filling { values[path] = p.currentFraction } }
             RowProgress.set(values)
         }
-        t.onProgress = { p in
+        // The transfer holds this closure and the job holds the transfer: the closure must not hold the job, or neither is
+        // ever freed.
+        t.onProgress = { [weak self, weak job] p in
             let now = ProcessInfo.processInfo.systemUptime
             guard now - lastUpdate > 0.1 || p.itemsDone == p.itemsTotal else { return }
             lastUpdate = now
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
+                guard let job else { return }
                 // The job's panel now: Show in Filee can move the row to another window.
-                job.panel?.update(t, p, place: job.rowPlace, elapsed: job.elapsed) { self?.cancelJob(job.id) }
+                job.panel?.update(t, p, place: job.rowPlace, elapsed: job.elapsed) { [weak self, id = job.id] in self?.cancelJob(id) }
                 fill(p)
                 Self.refreshFlows()
             }
@@ -216,17 +231,22 @@ extension OperationCenter {
         let folder = t.destinationFolder
         jobs.removeAll { $0 === job }
         let stopped = stopReasons.removeValue(forKey: ObjectIdentifier(t))
+        if let ended = job.ended {
+            ended(stopped)
+            guard pump else { return }
+            pumpQueue()
+            runWaiters()
+            return
+        }
         // The finished row offers this copy's own Undo.
         let undo: (step: Int, run: () -> Void)? = record.map { r in
-            (undoStack.push(r), { [weak panel] in
-                (AppDelegate.shared.windows.first { $0.transfers === panel } ?? AppDelegate.shared.activeWindow)?.perform("undo")
-            })
+            (undoStack.push(r), Self.undoFromRow(panel))
         }
         let verb = t.mode == .copy ? "Copied" : "Moved"
         // A Quick Action's job (SPEC 5.10) is started again from its menu, not retried as a copy.
         let unfinished = startedNever ? t.sources : t.unfinished
-        let retry: (() -> Void)? = unfinished.isEmpty || t.work != nil ? nil : { [weak self, weak panel] in
-            self?.retry(t.mode, unfinished, into: folder, panel: panel)
+        let retry: (() -> Void)? = unfinished.isEmpty || t.work != nil ? nil : { [weak self, weak panel, mode = t.mode] in
+            self?.retry(mode, unfinished, into: folder, panel: panel)
         }
         var errors = t.errors.map { ArchiveCache.shared.displayText($0) }
         if let stopped { errors.insert(ArchiveCache.shared.displayText(stopped), at: 0) }

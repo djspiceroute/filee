@@ -605,8 +605,24 @@ final class QAHarness {
             done()
 
         case "command":
-            let ok = wc.perform(step["id"] as? String ?? "", args: step["args"] as? String)
-            record(step, ok: ok)
+            // "pauseMs": a pause before each item a slow step copies (undo between 2 disks), so later steps find it running.
+            // "groupsNow": the list's groups the moment the command returns.
+            OperationCenter.shared.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+            var ok = wc.perform(step["id"] as? String ?? "", args: step["args"] as? String)
+            OperationCenter.shared.qaPauseBeforeItem = 0
+            let groups = (pane(step).fileView as? ListView)?.qaGroups ?? []
+            if let want = step["groupsNow"] as? [String] { ok = ok && groups == want }
+            record(step, ok: ok, step["groupsNow"] == nil ? [:] : ["groupsNow": groups])
+            done()
+
+        case "newFolderWith":
+            // New Folder with Selection for "paths" in "into", as from search results on another disk. "pauseMs" before each.
+            OperationCenter.shared.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+            var made = ""
+            OperationCenter.shared.newFolder(in: step["into"] as? String ?? "", moving: step["paths"] as? [String] ?? []) { path, _ in made = path }
+            OperationCenter.shared.qaPauseBeforeItem = 0
+            // Between 2 disks the folder isn't there yet: the main thread didn't wait for it.
+            record(step, ok: made.isEmpty == (step["later"] as? Bool ?? false), ["made": made])
             done()
 
         case "key":
@@ -850,6 +866,9 @@ final class QAHarness {
                 return want.count <= got.count && zip(want, got).allSatisfy { $1.hasPrefix($0) || $1.contains($0) }
             }
             if let n = step["jobs"] as? Int { ok = ok && ops.jobs.count == n }
+            // "alive": the jobs still in memory, ended ones too.
+            let alive = TransferJob.qaAlive.allObjects.count
+            if let n = step["alive"] as? Int { ok = ok && alive == n }
             if let want = step["states"] as? [String] { ok = ok && states == want }
             if let n = step["rows"] as? Int { ok = ok && rows.count == n }
             ok = ok && prefixes(step["titles"] as? [String], rows.map { $0.title })
@@ -873,7 +892,7 @@ final class QAHarness {
             }
             if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
             if let want = step["menu"] as? [String] { ok = ok && menu == want }
-            record(step, ok: ok, ["pressed": pressed, "states": states, "looks": looks, "menu": menu, "header": header,
+            record(step, ok: ok, ["pressed": pressed, "alive": alive, "states": states, "looks": looks, "menu": menu, "header": header,
                                   "worked": worked, "bytes": ops.history.entries.first?.bytes ?? 0,
                                   "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
@@ -1290,7 +1309,7 @@ final class QAHarness {
         case "comment":
             // The preview's comment, typed: "end" is return, escape, or stay (still typing). "undoNow": ⌘Z straight after it.
             let ok = wc.qaDetails?.qaComment(step["text"] as? String ?? "", end: step["end"] as? String ?? "return") == true
-            if step["undoNow"] as? Bool == true { _ = OperationCenter.shared.undo() }
+            if step["undoNow"] as? Bool == true { OperationCenter.shared.undo() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
                 let typing = (wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true
                 record(step, ok: ok && typing == (step["end"] as? String == "stay"), ["typing": typing, "preview": wc.qaPreviewText])

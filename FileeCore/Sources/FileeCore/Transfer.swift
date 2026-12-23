@@ -47,9 +47,10 @@ public enum UndoRecord: Sendable, Equatable {
     }
 
     /// Runs the inverse. Returns the record that redoes it. Throws `UndoIncomplete` when a part of it can't be done.
-    public func revert() throws -> UndoRecord {
+    /// `work`: progress and Cancel, for an inverse that copies between 2 disks (`crossesDisks`).
+    public func revert(_ work: StepWork? = nil) throws -> UndoRecord {
         switch self {
-        case .moved(let pairs): return try Self.moveBack(pairs)
+        case .moved(let pairs): return try Self.moveBack(pairs, work)
         case .created(let paths):
             var done: [Pair] = []
             var left: [String] = []
@@ -78,7 +79,7 @@ public enum UndoRecord: Sendable, Equatable {
             for p in pairs {
                 do {
                     guard !p.to.isEmpty else { throw OperationError.failed((p.from as NSString).lastPathComponent, "Filee doesn't know where it is in the Trash") }
-                    try FileOps.moveItem(p.to, to: p.from)
+                    if let work { try work.move(p.to, to: p.from) } else { try FileOps.moveItem(p.to, to: p.from) }
                     done.append(p.from)
                 } catch {
                     failed.append(error)
@@ -94,7 +95,7 @@ public enum UndoRecord: Sendable, Equatable {
             var redo: [UndoRecord] = []
             for (i, r) in records.enumerated().reversed() {
                 do {
-                    redo.append(try r.revert())
+                    redo.append(try r.revert(work))
                 } catch {
                     // The records before this one count on it (a new folder goes only once its items are out): they wait.
                     let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
@@ -137,7 +138,7 @@ public enum UndoRecord: Sendable, Equatable {
     }
 
     /// Moves every item back, last first. 1 that can't go back (its old name is taken) doesn't hold up the others.
-    private static func moveBack(_ pairs: [Pair]) throws -> UndoRecord {
+    private static func moveBack(_ pairs: [Pair], _ work: StepWork?) throws -> UndoRecord {
         // Names passed on in 1 batch rename ("1" to "2", "2" to "3", or a swap): an old name can still be held by
         // another item of the step. Those holders step aside first, under a hidden name.
         let wanted = Set(pairs.map(\.from))
@@ -156,7 +157,7 @@ public enum UndoRecord: Sendable, Equatable {
                 try? FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
             }
             do {
-                try FileOps.moveItem(aside[i] ?? p.to, to: p.from)
+                if let work { try work.move(aside[i] ?? p.to, to: p.from, original: p.to) } else { try FileOps.moveItem(aside[i] ?? p.to, to: p.from) }
                 aside[i] = nil
                 done.append(i)
             } catch {
@@ -243,7 +244,7 @@ public final class UndoStack: @unchecked Sendable {
     /// Each undo step's number, in step with `undo`: a message keeps the number of the step it reports, so its Undo
     /// button never reverts another one. Numbers are never used twice.
     private var steps: [Int] = []
-    private var lastStep = 0
+    public private(set) var lastStep = 0
     /// After every change to the undo steps: buttons whose step is no longer the next to undo go.
     public var onChange: (() -> Void)?
     public init() {}
@@ -281,13 +282,20 @@ public final class UndoStack: @unchecked Sendable {
     /// never reaches an older one instead. Nil: nothing to undo.
     public func runUndo() throws -> (undone: UndoRecord, redo: UndoRecord)? {
         guard let r = popUndo() else { return nil }
+        return try endUndo(of: r, Result { try r.revert() })
+    }
+
+    /// The end of an undo whose step was taken with `popUndo` and reverted elsewhere (a copy back between 2 disks).
+    /// `since`: `lastStep` when it was taken. Steps added meanwhile end Redo, as any new step does.
+    public func endUndo(of r: UndoRecord, _ result: Result<UndoRecord, Error>, since: Int? = nil) throws -> (undone: UndoRecord, redo: UndoRecord) {
+        let keepsRedo = since == nil || since == lastStep
         do {
-            let back = try r.revert()
-            pushRedo(back)
+            let back = try result.get()
+            if keepsRedo { pushRedo(back) }
             return (r, back)
         } catch {
             let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
-            if let done = part.done { pushRedo(done) }
+            if let done = part.done, keepsRedo { pushRedo(done) }
             if let left = part.left { pushUndoKeepingRedo(left) }
             throw part
         }
@@ -296,13 +304,19 @@ public final class UndoStack: @unchecked Sendable {
     /// The same for Redo. `step`: the number of the undo step it made.
     public func runRedo() throws -> (redone: UndoRecord, undo: UndoRecord, step: Int)? {
         guard let r = popRedo() else { return nil }
+        return try endRedo(of: r, Result { try r.revert() })
+    }
+
+    /// The end of a redo reverted elsewhere: `endUndo`'s other half.
+    public func endRedo(of r: UndoRecord, _ result: Result<UndoRecord, Error>, since: Int? = nil) throws -> (redone: UndoRecord, undo: UndoRecord, step: Int) {
+        let keepsRedo = since == nil || since == lastStep
         do {
-            let back = try r.revert()
+            let back = try result.get()
             return (r, back, pushUndoKeepingRedo(back))
         } catch {
             let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
             if let done = part.done { pushUndoKeepingRedo(done) }
-            if let left = part.left { pushRedo(left) }
+            if let left = part.left, keepsRedo { pushRedo(left) }
             throw part
         }
     }

@@ -158,6 +158,24 @@ public enum Grouping {
 public enum FileTags {
     public static func names(_ path: String) -> [String] { labelled(path).map(\.name) }
 
+    /// Reading this many files' tags takes a few milliseconds: no need for the background.
+    public static let fewItems = 200
+
+    /// Each file's first tag (nil: none), in the paths' order, read on several cores. Nil when cancelled.
+    public static func firstNames(_ paths: [String], cancel: CancelToken? = nil) -> [String?]? {
+        var out = [String?](repeating: nil, count: paths.count)
+        let chunk = 256
+        out.withUnsafeMutableBufferPointer { buffer in
+            // Each chunk writes its own part of the buffer.
+            let part = buffer
+            DispatchQueue.concurrentPerform(iterations: (paths.count + chunk - 1) / chunk) { n in
+                guard cancel?.isCancelled != true else { return }
+                for i in (n * chunk)..<min(paths.count, (n + 1) * chunk) { part[i] = names(paths[i]).first }
+            }
+        }
+        return cancel?.isCancelled == true ? nil : out
+    }
+
     /// The tags with macOS's colour number each (0: none), as Finder wrote them.
     public static func labelled(_ path: String) -> [(name: String, label: Int)] {
         #if os(macOS)

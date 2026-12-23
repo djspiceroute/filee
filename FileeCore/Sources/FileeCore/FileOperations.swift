@@ -576,8 +576,8 @@ public enum FileOps {
     }
 
     /// A new folder with these items moved into it. 1 item that can't move doesn't hold up the others; when none can,
-    /// there's no folder and it throws. An item inside another one goes with it; a name taken twice gets a number.
-    public static func newFolder(in folder: String, name: String, moving items: [String]) throws
+    /// there's no folder and it throws. `work`: progress and Cancel, for items on another disk. An item inside another one goes with it; a name taken twice gets a number.
+    public static func newFolder(in folder: String, name: String, moving items: [String], work: StepWork? = nil) throws
         -> (path: String, moved: [UndoRecord.Pair], errors: [String]) {
         let path = try newFolder(in: folder, name: name)
         var moved: [UndoRecord.Pair] = []
@@ -585,9 +585,13 @@ public enum FileOps {
         for p in outermost(items) {
             let target = (path as NSString).appendingPathComponent(uniqueName((p as NSString).lastPathComponent, in: path))
             do {
-                try moveItem(p, to: target)
+                if let work { try work.move(p, to: target) } else { try moveItem(p, to: target) }
                 moved.append(.init(p, target))
-            } catch { errors.append(error) }
+            } catch {
+                errors.append(error)
+                // Cancelled: what is in the folder already stays there, the rest where it was.
+                if work?.isCancelled == true { break }
+            }
         }
         if moved.isEmpty, let first = errors.first {
             // Only if still empty.

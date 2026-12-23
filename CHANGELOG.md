@@ -8,6 +8,11 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **No more freezes**: Undo and Redo of a move between 2 disks, New Folder
+  with Selection and New from a template run in the transfer queue when files
+  have to be copied, with progress and Cancel. Group By Tags reads a big
+  folder's tags in the background.
+- **Finished copies leave the memory**: each one stayed until Filee quit.
 - **Differences on the line between the panes**: Compare Panes puts a small
   tick beside each changed item's place in its folder, even off screen.
   Left ticks belong to the left pane, right ticks to the right. Click one

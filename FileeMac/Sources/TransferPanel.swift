@@ -11,6 +11,8 @@ final class TransferPanel: FlippedView {
     enum End { case done, failed, cancelled }
 
     final class Row: FlippedView {
+        /// What the row is for, held while it shows: rows are found by its address, which must not go to a new transfer.
+        var key: AnyObject?
         let title = label("", size: .control, weight: .bold, color: Theme.fg)
         let detail = label("", size: .body, color: Theme.muted)
         let bar = ProgressBar(Theme.accent)
@@ -660,6 +662,7 @@ final class TransferPanel: FlippedView {
         let id = ObjectIdentifier(key)
         if let r = rows[id] { return r }
         let row = Row(onCancel: onCancel)
+        row.key = key
         rows[id] = row
         order.append(id)
         row.isHidden = showingHistory

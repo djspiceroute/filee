@@ -39,7 +39,12 @@ final class DifferenceTicksView: NSView {
     /// Only vertical geometry matters; moving the divider sideways keeps the cached row positions.
     func reproject(force: Bool = false) {
         let next = session.window.panes.map { pane -> NSRect in
-            let r = convert(pane.contentHost.bounds, from: pane.contentHost)
+            // Beside the files only: not beside the column headings, nor the Size Browser's line of text.
+            let scroll = pane.fileView.scroll, clip = scroll.contentView
+            var area = clip.frame
+            area.size.height -= clip.contentInsets.top
+            if scroll.isFlipped { area.origin.y += clip.contentInsets.top }
+            let r = convert(area, from: scroll)
             return NSRect(x: 0, y: max(bounds.minY, r.minY), width: bounds.width,
                           height: max(0, min(bounds.maxY, r.maxY) - max(bounds.minY, r.minY)))
         }
@@ -217,6 +222,15 @@ enum DifferenceTicksQA {
         var ok = true
         var extra: [String: Any] = [:]
         if let on = step["on"] as? Bool { ok = (map != nil) == on }
+        if step["unmarked"] as? Bool == true {
+            // The rows ready just out of view too: they scroll in as they are.
+            for case let list as ListView in wc.panes.map(\.fileView) {
+                list.outline.enumerateAvailableRowViews { rv, _ in
+                    guard rv.numberOfColumns > 0, let cell = rv.view(atColumn: 0) as? NameCellView else { return }
+                    ok = ok && cell.compare.isHidden
+                }
+            }
+        }
         guard let map, let session = wc.compare else { done(ok && step["on"] as? Bool == false, extra); return }
         let action = step["action"] as? String ?? "check"
         if let counts = step["counts"] as? [Int] { ok = ok && session.maps.map { $0.differences.count } == counts }

@@ -2989,7 +2989,7 @@ def ticks_suite(fx: dict) -> list:
         {"op": "query", "pane": 0, "text": ""},
         {"op": "query", "pane": 1, "text": ""},
         {"op": "command", "id": "comparePanes"},
-        {"op": "ticks", "on": False, "label": "ending Compare removes the map"},
+        {"op": "ticks", "on": False, "unmarked": True, "label": "ending Compare removes the map, and the marks of rows just out of view"},
         {"op": "command", "id": "comparePanes"},
         {"op": "command", "id": "singlePane"},
         {"op": "ticks", "on": False, "label": "one pane removes the map"},

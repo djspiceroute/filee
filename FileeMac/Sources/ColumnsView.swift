@@ -435,10 +435,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             layoutColumns()
         }
         for c in columns {
-            let visible = c.table.rows(in: c.table.visibleRect)
-            guard visible.length > 0 else { continue }
             var rows = IndexSet()
-            for r in visible.location..<NSMaxRange(visible) where r < c.items.count && paths.contains(c.items[r].path) { rows.insert(r) }
+            // Also the rows AppKit keeps ready just out of view: they scroll in as they are.
+            c.table.enumerateAvailableRowViews { _, r in
+                if c.items.indices.contains(r), paths.contains(c.items[r].path) { rows.insert(r) }
+            }
             if !rows.isEmpty { c.table.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
         }
     }

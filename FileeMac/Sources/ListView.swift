@@ -1471,11 +1471,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         // A compare mark takes room after its name: the column grows for it.
         if n.name == CompareMarks.changed { autosize() }
         let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
-        let visible = outline.rows(in: outline.visibleRect)
-        guard col >= 0, visible.length > 0 else { return }
+        guard col >= 0 else { return }
         var rows = IndexSet()
-        for r in visible.location..<NSMaxRange(visible) {
-            if let node = outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
+        // Also the rows AppKit keeps ready just out of view: they scroll in as they are.
+        outline.enumerateAvailableRowViews { _, r in
+            if let node = self.outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
         }
         if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: col)) }
     }

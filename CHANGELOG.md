@@ -13,6 +13,8 @@ this file is the human-readable summary of it.
   Left ticks belong to the left pane, right ticks to the right. Click one
   to select and show both copies; drag it to move the divider. Next and
   Previous Difference (⌥⌘] and ⌥⌘[) do the same from the keyboard.
+- **Compare marks go when Compare ends**: rows just out of view kept their
+  mark and a shortened name until they were drawn again.
 - **Copy and Move on the line between the panes**: select files and 2
   buttons open on it, pointing at the other pane. 1 click copies or moves
   there, like F5 and F6. Settings > Window has a switch.

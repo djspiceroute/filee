@@ -23,6 +23,8 @@ protocol FileView: AnyObject {
     /// Keep an on-screen item still; otherwise bring it near the middle, without animation.
     /// `select` false: only scrolls, and opens nothing.
     @discardableResult func reveal(path: String, select: Bool) -> Bool
+    /// What scrolls the files, for the area they show in.
+    var scroll: NSScrollView { get }
     /// Moves the scroll bars this far in from the right edge: Compare Panes' ticks lie there on the left pane.
     func leaveScrollBarRoom(_ width: CGFloat)
     /// The folder new items, pastes and drops go to. Columns: the deepest folder in focus.

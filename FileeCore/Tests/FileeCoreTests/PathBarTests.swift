@@ -159,6 +159,33 @@ final class PathBarTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: ran))
     }
 
+    /// The settings can change between 2 calls of git, after its filters were listed: git still can't start a program.
+    func testGitStartsNoProgramEvenWithAFilterOn() throws {
+        try XCTSkipIf(GitRunner.executable == nil, "no git here")
+        try XCTSkipIf(getuid() == 0, "no process limit for root")
+        try write("r/a.txt", "one")
+        try write("r/.gitattributes", "*.txt filter=late\n")
+        let r = dir + "/r", ran = dir + "/ran"
+        try git("init", "-b", "main", at: r)
+        try git("add", "-A", at: r)
+        try git("commit", "-m", "1", at: r)
+        try write("late.sh", "#!/bin/sh\ntouch '\(ran)'\ncat\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/late.sh")
+        try write("r/a.txt", "two")
+        let repo = try XCTUnwrap(GitRepository.find(from: r))
+        // No overrides here: as if the filter came after the question for them.
+        for kind in ["clean", "process"] {
+            try git("config", "filter.late.\(kind)", dir + "/late.sh", at: r)
+            let out = try XCTUnwrap(GitRunner.run(["status", "--porcelain=v2", "-z", "--branch"], in: repo, timeout: 10))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ran), "the \(kind) filter ran")
+            if out.code == 0 { XCTAssertEqual(GitStatus(porcelain: out.output).changes, ["a.txt": .modified]) }
+        }
+        // The trap works: a plain git status springs it.
+        try git("config", "--unset", "filter.late.process", at: r)
+        try git("status", at: r)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ran))
+    }
+
     /// core.worktree could point git at another folder and name its files.
     func testAnotherWorkTreeIsIgnored() throws {
         try XCTSkipIf(GitRunner.executable == nil, "no git here")

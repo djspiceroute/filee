@@ -268,7 +268,7 @@ public struct GitStatus: Equatable, Sendable {
 
 /// Runs git for reading only. A repository you merely browse (one that came in a zip) has its own settings, and git runs
 /// commands named there during a plain `git status`: a file system monitor, filters for changed files. Every call
-/// switches those off, and allows no network, no lock and no prompt.
+/// switches those off, and allows no network, no lock, no prompt and no other program.
 public enum GitRunner {
     /// The first git found, never the /usr/bin/git stub: on a Mac without developer tools that one opens an install window.
     public static let executable: String? = {
@@ -318,6 +318,11 @@ public enum GitRunner {
         }
     }
 
+    /// Starts git where it can't start anything else: with at most 1 process allowed, every fork of git's own fails. The
+    /// overrides alone aren't enough, as git reads the settings again at each call and they can change in between. `-p`:
+    /// the shell takes no start-up file and no functions from the environment.
+    static let alone = ["-p", "-c", #"ulimit -u 1 || exit 125; exec "$@""#, "git"]
+
     /// No answer of git's that Filee reads is near this long.
     private static let outputLimit = 64 << 20
 
@@ -325,9 +330,9 @@ public enum GitRunner {
     static func run(_ arguments: [String], in repo: GitRepository, timeout: TimeInterval) -> (code: Int32, output: Data)? {
         guard let executable else { return nil }
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: executable)
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
         // The work tree is named here: a repository's own core.worktree could point git at another folder.
-        p.arguments = ["--no-optional-locks", "-C", repo.root, "--work-tree=" + repo.root] + hardening + arguments
+        p.arguments = alone + [executable, "--no-optional-locks", "-C", repo.root, "--work-tree=" + repo.root] + hardening + arguments
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         env["GIT_OPTIONAL_LOCKS"] = "0"
         env["GIT_NO_LAZY_FETCH"] = "1"

@@ -57,19 +57,32 @@ def count_of(n: int, one: str, many: str) -> str:
     return f"{n:,} {one if n == 1 else many}"
 
 
+def as_json(data: dict, indent: int | None = None) -> str:
+    """1 JSON document. The control characters json.dumps leaves as they are (DEL to U+009F) are escaped: a terminal acts on them."""
+    text = json.dumps(data, ensure_ascii=False, indent=indent)
+    return "".join(f"\\u{ord(c):04x}" if 127 <= ord(c) < 160 else c for c in text)
+
+
+def plain(text: str, stream=None) -> str:
+    """Text for a person: in a terminal, a file name's control characters show as \\x1b instead of acting. A pipe gets the name as it is."""
+    if not (stream or sys.stdout).isatty():
+        return text
+    return "".join(f"\\x{ord(c):02x}" if ord(c) < 32 or 127 <= ord(c) < 160 else c for c in text)
+
+
 def emit(data: dict, human: str = "") -> int:
     """Print the result: 1 JSON document with --json, else the human line."""
     if JSON:
-        print(json.dumps(data, ensure_ascii=False, indent=2))
+        print(as_json(data, 2))
     elif human:
-        print(human)
+        print(plain(human))
     return 0
 
 
 def fail(error: str, hint: str = "", code: int = 1) -> int:
-    print(f"❌ {error}" + (f" {hint}" if hint else ""), file=sys.stderr)
+    print(plain(f"❌ {error}" + (f" {hint}" if hint else ""), sys.stderr), file=sys.stderr)
     if JSON:
-        print(json.dumps({"ok": False, "error": error, "hint": hint}, ensure_ascii=False))
+        print(as_json({"ok": False, "error": error, "hint": hint}))
     return code
 
 
@@ -220,7 +233,7 @@ def cmd_selection(args: argparse.Namespace) -> int:
     if JSON:
         return emit({"ok": True, "folder": live.get("active_path"), "count": total, "paths": shown, "more": total > len(shown)})
     for p in shown:
-        print(p)
+        print(plain(p))
     if total > len(shown):
         print(f"… {total - len(shown):,} more", file=sys.stderr)
     return 0
@@ -237,7 +250,7 @@ def cmd_tabs(args: argparse.Namespace) -> int:
         mark = "▶" if i == live.get("active_pane") else " "
         print(f"{mark} pane {i + 1}")
         for j, t in enumerate(p.get("tabs") or []):
-            print(f"   {'•' if j == p.get('active_tab') else ' '} {t}")
+            print(f"   {'•' if j == p.get('active_tab') else ' '} {plain(t)}")
     return 0
 
 
@@ -249,7 +262,7 @@ def cmd_stack(args: argparse.Namespace) -> int:
     if JSON:
         return emit({"ok": True, "count": len(stack), "paths": shown, "more": len(stack) > len(shown)})
     for p in shown:
-        print(p)
+        print(plain(p))
     return 0
 
 

@@ -20,6 +20,10 @@ this file is the human-readable summary of it.
   own icon or logo (`.filee-icon.svg`, Dropbox). Looking for them slowed the
   start.
 - **Finished copies leave the memory**: each one stayed until Filee quit.
+- **Safer with odd files**: Git badges can't start another program, whatever a
+  folder's Git settings say. Duplicate and Keep Both work on a name that ends
+  in a very large number (it crashed). The `filee` command shows a name's
+  control characters as text in Terminal.
 - **Differences on the line between the panes**: Compare Panes puts a small
   tick beside each changed item's place in its folder, even off screen.
   Left ticks belong to the left pane, right ticks to the right. Click one

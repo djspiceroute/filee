@@ -973,7 +973,7 @@ final class QAHarness {
             if let v = step["effective"] as? String { ok = ok && (WindowCorners.square ? "square" : "rounded") == v }
             // The note's words, and (once Settings exists) the line under the menu.
             let note = WindowCorners.unavailableNote
-            let line = SettingsWindowController.shared.windowCornersNote?.stringValue
+            let line = SettingsWindowController.shared.qaCornersLine
             if let v = step["note"] as? Bool { ok = ok && (note != nil) == v && (line == nil || line == note) }
             record(step, ok: ok, ["windows": mine.map { String(describing: type(of: $0)) + " " + $0.title }, "wrong": wrong,
                                   "installed": WindowCorners.installed, "macOS": WindowCorners.system.description,
@@ -1457,6 +1457,13 @@ final class QAHarness {
                 done()
             }
 
+        case "progressGlide":
+            // A copy's bar and the panel's slide (roadmap item 25), measured on screen: ProgressQA. "motion": what to expect.
+            ProgressQA.run(wc.transfers, motion: step["motion"] as? Bool ?? true) { [weak self] problems, seen in
+                self?.record(step, ok: problems.isEmpty, ["problems": problems, "seen": seen])
+                done()
+            }
+
         case "transferDemo":
             // A copy halfway through, for the screenshot: real copies on APFS are clones and finish at once.
             // "keep": the row stays, for a capture.
@@ -1885,6 +1892,7 @@ final class QAHarness {
             }
             ok = ok && outside.isEmpty && overlaps.isEmpty
             record(step, ok: ok, ["items": items, "overflow": overflow, "outside": outside, "overlaps": overlaps,
+                                  "filter": wc.topBar.searchItem.map { NSStringFromRect($0.searchField.convert($0.searchField.bounds, to: nil)) } ?? "",
                                   "frames": frames.mapValues { NSStringFromRect($0) }, "height": wc.titleBarHeight])
             done()
 
@@ -2591,6 +2599,62 @@ final class QAHarness {
             RowProgress.set([:])
             NotificationCenter.default.post(name: RowProgress.changed, object: nil)
             record(step, ok: true, ["motion": Theme.motion])
+            done()
+
+        case "slide":
+            // A command that opens or shuts the sidebar or the preview, with its slide as a person sees it (other steps move
+            // the panels at once). "again": ms after which the command runs a 2nd time, which turns the slide round.
+            // "moves" false: Reduce motion, so there at once. "shot": a picture of the window on its way.
+            let id = step["command"] as? String ?? "toggleSidebar"
+            func edge() -> CGFloat { id == "togglePreview" ? wc.qaPreviewEdge : wc.panesX }
+            let start = edge(), began = PanelSlides.now
+            var seen: [(ms: Double, x: CGFloat)] = [], turnedAt: CGFloat?, shot = step["shot"] as? String
+            let onFrame = wc.slides.onFrame
+            wc.slides.onFrame = {
+                onFrame?()
+                seen.append(((PanelSlides.now - began) * 1000, edge()))
+                if let name = shot, seen.count >= 2, abs(edge() - start) > 60 {
+                    shot = nil
+                    self.screenshot(name, frame: true)
+                }
+            }
+            PanelSlides.qaSlides = true
+            wc.perform(id)
+            let first = edge()
+            if let ms = step["again"] as? Double {
+                DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000) {
+                    turnedAt = edge()
+                    self.wc.perform(id)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                PanelSlides.qaSlides = false
+                self.wc.slides.onFrame = onFrame
+                let end = edge(), moves = step["moves"] as? Bool ?? true
+                let between = seen.filter { abs($0.x - start) > 1 && (step["again"] != nil || abs($0.x - end) > 1) }
+                let last = seen.last?.ms ?? 0
+                var ok = shot == nil || step["shot"] == nil
+                if !moves {
+                    ok = ok && seen.isEmpty && abs(first - end) < 1 && abs(end - start) > 30
+                } else if step["again"] != nil {
+                    // Back where it started, never having reached the other end.
+                    ok = ok && !between.isEmpty && abs(end - start) < 1 && turnedAt.map { abs($0 - start) > 1 } == true && last < 700
+                } else {
+                    ok = ok && between.count >= 2 && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
+                }
+                self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
+                                           "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
+                done()
+            }
+
+        case "strip":
+            // The folded sidebar's strip: a click on its button ("press"), or its right-click menu ("pick", "has").
+            var ok = !wc.sidebarStrip.isHidden
+            if step["press"] as? Bool == true { wc.sidebarStrip.button.performClick(nil) }
+            let menu = wc.sidebarStrip.makeMenu()
+            if let has = step["has"] as? [String] { ok = ok && menu.items.map(\.title) == has && menu.items.allSatisfy { $0.image != nil } }
+            if let title = step["pick"] as? String { ok = pick(menu, title) && ok }
+            record(step, ok: ok)
             done()
 
         case "a11y":
@@ -3464,7 +3528,7 @@ final class QAHarness {
             p.container.layoutSubtreeIfNeeded()
             // Shown: 26 px above the tabs, the tabs below it. Hidden: the tabs right under the pane's top bar.
             ok = ok && p.driveBar.isHidden == !want
-                && (want ? p.driveBar.frame.height == DriveBar.height && p.tabStrip.frame.minY >= p.driveBar.frame.maxY : p.tabStrip.frame.minY <= 3)
+                && (want ? p.driveBar.frame.height == DriveBar.height && p.tabStrip.frame.minY >= p.driveBar.frame.maxY : p.tabStrip.frame.minY < DriveBar.height)
         }
         if let want = step["searchScopeTitle"] as? String { ok = ok && p.folderModel.diskSearch?.scopeTitle == want }
         if let want = step["trailingArrow"] as? Bool { ok = ok && p.crumbs.qaTrailingArrow == want }
@@ -3649,20 +3713,35 @@ final class QAHarness {
             return abs(x.redComponent - y.redComponent) + abs(x.greenComponent - y.greenComponent) + abs(x.blueComponent - y.blueComponent)
                 + abs(x.alphaComponent - y.alphaComponent) < 0.02
         }
-        let fill = p.container.tint?.fill ?? Theme.accentFill
+        // On is a light tint; the accent itself is the selected row's (roadmap item 34).
+        let on = p.container.tint?.soft ?? Theme.accentOn
         if let t = (step["typeOn"] as? String).flatMap(FileTypeFilter.init(rawValue:)) {
-            // The type button that is on has the selected row's fill; the others have none.
+            // The type button that is on has the light accent, grey in the other pane (`typeGrey`); the others have none.
+            let fill = step["typeGrey"] as? Bool == true ? Theme.selectionInactive : on
             for f in FileTypeFilter.allCases { ok = ok && same(p.typeBar.qaFill(f), f == t ? fill : .clear) }
         }
         if let v = step["driveOn"] as? Bool {
-            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? fill : (p.container.tint?.soft ?? Theme.selectionInactive))
+            ok = ok && same(p.driveBar.currentFill.cgColor(in: p.container), v ? on : Theme.selectionInactive)
+                && same(p.crumbs.currentFill.cgColor(in: p.container), v ? on : Theme.selectionInactive)
+        }
+        if let v = step["accentOnlyOnRow"] as? Double {
+            // The selected row's accent stands out: at least v times as far from the background as anything else that is lit.
+            p.container.effectiveAppearance.performAsCurrentDrawingAppearance {
+                let row = NSColor.contrast(p.container.tint?.fill ?? Theme.accentFill, Theme.bg)
+                for lit in [on, Theme.accentOn, Theme.activeBar] {
+                    let c = NSColor.contrast(lit, Theme.bg)
+                    ok = ok && c > 1.05 && row >= v * c
+                }
+                // What is lit still differs from what is grey, and its text reads.
+                ok = ok && !same(Theme.accentOn.cgColor, Theme.selectionInactive) && NSColor.contrast(Theme.fg, Theme.accentOn) >= 4.5
+            }
         }
         if let ids = step["barAccent"] as? [String] {
-            // Buttons that are on, in a capsule that marks them in the row's accent (.selectOne would mark them grey).
+            // Buttons that are on, in a capsule that marks them in the light accent (.selectOne would mark them grey).
             for id in ids {
                 guard let (seg, i) = wc.topBar.qaSegments(id) else { ok = false; continue }
                 ok = ok && seg.isSelected(forSegment: i) && seg.trackingMode == .selectAny
-                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentFill) && seg.image(forSegment: i)?.isTemplate == true
+                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentOn) && seg.image(forSegment: i)?.isTemplate == true
             }
         }
         return ok
@@ -3741,8 +3820,9 @@ final class QAHarness {
         }
         if let h = step["typeButtonSize"] as? Double {
             p.container.layoutSubtreeIfNeeded()
-            ok = ok && Double(p.typeBar.qaButtonSize) == h && Double(p.typeBar.buttonHeight) == h
+            ok = ok && Double(p.typeBar.qaButtonSize) == h && p.typeBar.qaButtonsWhole
         }
+        if let w = step["typeWords"] as? [String] { ok = ok && p.typeBar.qaWords == w }
         if let t = step["typeHover"] as? String {
             ok = ok && p.typeBar.qaHovered == FileTypeFilter.allCases.firstIndex { $0.rawValue == t }
         }
@@ -3852,11 +3932,21 @@ final class QAHarness {
         if let n = step["selectedCount"] as? Int { ok = ok && p.selectedItems.count == n }
         if step["selectedLast"] as? Bool == true { ok = ok && names(p.selectedItems) == [p.folderModel.visible.last?.name ?? "?"] }
         if let v = step["visible"] as? Int { ok = ok && p.folderModel.visible.count == v }
-        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebar.scroll.isHidden == !s }
+        if let s = step["sidebar"] as? Bool { ok = ok && wc.sidebarVisible == s && wc.sidebarPanel.isHidden == !s }
+        // "sidebarShape": open, strip (a narrow window) or hidden, as drawn; "sidebarSaved": the person's choice, in state.json.
+        if let v = step["sidebarShape"] as? String {
+            ok = ok && wc.sidebarFold.shape.rawValue == v && wc.sidebarPanel.isHidden == (v != "open") && wc.sidebarStrip.isHidden == (v != "strip")
+                && wc.isOn("toggleSidebar") == (v == "open")
+        }
+        if let v = step["sidebarSaved"] as? Bool {
+            AppDelegate.shared.saveState()
+            ok = ok && AppDelegate.shared.state.sidebarVisible == v
+        }
+        if let v = step["paneAtLeast"] as? Double { ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.width >= v } }
         if let z = step["zoom"] as? Int {
             p.container.layoutSubtreeIfNeeded()
             ok = ok && Theme.zoomSteps == z && p.tabStrip.frame.height == Theme.tabHeight
-                && p.tabStrip.titleFontSize == Theme.listSize && p.typeBar.buttonHeight == p.typeBar.qaButtonSize
+                && p.tabStrip.titleFontSize == Theme.listSize && (p.typeBar.isHidden || p.typeBar.qaButtonsWhole)
                 && p.crumbs.fontSize == Theme.listSize
         }
         if let c = step["corners"] as? String, let w = wc.window {
@@ -4013,9 +4103,9 @@ final class QAHarness {
         if let v = step["pathBar"] as? Bool {
             ok = ok && wc.pathBarVisible == v && p.crumbs.isHidden == !v && p.countLabel.isHidden == !v
         }
-        if let v = step["transfersShown"] as? Bool { ok = ok && (!wc.transfers.isHidden && wc.transfers.frame.height > 30) == v }
+        if let v = step["transfersShown"] as? Bool { ok = ok && (wc.transfers.targetHeight > 30) == v && (wc.transfers.isSliding || (!wc.transfers.isHidden && wc.transfers.frame.height > 30) == v) }
         if let t = step["transfersEmptyText"] as? String { ok = ok && wc.transfers.qaEmptyText == t }
-        if let n = step["transferRows"] as? Int { ok = ok && wc.transfers.rows.count == n && (n == 0 || wc.transfers.frame.height > 50) }
+        if let n = step["transferRows"] as? Int { ok = ok && wc.transfers.rows.count == n && (n == 0 || wc.transfers.targetHeight > 50) }
         if step["ejectButtons"] as? Bool == true {
             // Every volume under /Volumes has an eject button, the startup disk has none.
             let outline = wc.sidebar.outline
@@ -4063,7 +4153,7 @@ final class QAHarness {
                 && t.window != nil && t.logo.image != nil && t.path.stringValue == path
                 && t.name.stringValue == (wc.activePane.path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent)
             ok = ok && wc.panes.allSatisfy { $0.container.isHidden || $0.container.frame.minY >= top }
-                && wc.sidebar.scroll.frame.minY >= top
+                && wc.sidebarPanel.frame.minY >= top
             ok = ok && wc.window?.titleVisibility == .hidden
         }
         if step["volumeIcons"] as? Bool == true {

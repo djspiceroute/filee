@@ -478,6 +478,75 @@ def design_suite(fx: dict) -> list:
     return steps
 
 
+def panels_suite(fx: dict) -> list:
+    """The sidebar and the preview slide (item 24), and a narrow window folds the sidebar to a strip (item 32)."""
+    A, B = fx["A"], fx["B"]
+    wide, narrow = [{"op": "window", "width": w, "height": 900} for w in (1000, 860)]
+    return [
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "reduceMotion", "value": False},
+
+        {"op": "slide", "command": "toggleSidebar", "label": "the sidebar slides shut"},
+        {"op": "expect", "label": "and is hidden after", "sidebarShape": "hidden", "sidebarSaved": False},
+        {"op": "slide", "command": "toggleSidebar", "label": "it slides open", "shot": "panels-01-sidebar-half-way"},
+        {"op": "expect", "label": "whole again", "sidebarShape": "open", "sidebarSaved": True},
+        {"op": "slide", "command": "toggleSidebar", "again": 60, "label": "a 2nd click half way turns it round"},
+        {"op": "expect", "label": "open, as it was", "sidebarShape": "open"},
+        {"op": "slide", "command": "togglePreview", "label": "the preview slides open", "shot": "panels-02-preview-half-way"},
+        {"op": "expect", "label": "the preview is there", "preview": True},
+        {"op": "slide", "command": "togglePreview", "again": 60, "label": "the preview turns round too"},
+        {"op": "slide", "command": "togglePreview", "label": "and slides shut"},
+        {"op": "expect", "label": "the preview is gone", "preview": False},
+        {"op": "reduceMotion", "value": True},
+        {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: shut at once"},
+        {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: open at once"},
+        {"op": "slide", "command": "togglePreview", "moves": False, "label": "Reduce motion: the preview at once"},
+        {"op": "slide", "command": "togglePreview", "moves": False, "label": "and gone at once"},
+        {"op": "reduceMotion"},
+
+        wide,
+        {"op": "expect", "label": "1,000 pt wide: the whole sidebar", "sidebarShape": "open"},
+        narrow,
+        {"op": "expect", "label": "860 pt wide: a strip, both panes keep 400 pt, the choice stays saved",
+         "sidebarShape": "strip", "sidebarSaved": True, "paneAtLeast": 400},
+        *[s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "a11y", "label": f"the strip's button has a name and reads, {theme}", "names": ["Show Sidebar"]})],
+        {"op": "barLayout", "label": "the top bar at 860 pt: nothing cut, the rest in »"},
+        {"op": "shots", "name": "panels-03-narrow"},
+        {"op": "windowShot", "name": "panels-03-narrow-window"},
+        {"op": "strip", "press": True, "label": "a click on the strip's button"},
+        {"op": "expect", "label": "opens the sidebar in the narrow window", "sidebarShape": "open"},
+        {"op": "shots", "name": "panels-04-narrow-open"},
+        {"op": "bar", "id": "toggleSidebar", "label": "the top bar's Sidebar button"},
+        {"op": "expect", "label": "folds it again: still the person's sidebar", "sidebarShape": "strip", "sidebarSaved": True},
+        {"op": "command", "id": "focusFavourites"},
+        {"op": "expect", "label": "Go to Favourites opens it", "sidebarShape": "open"},
+        {"op": "key", "keys": "cmd+b"},
+        wide,
+        {"op": "expect", "label": "a wider window brings it back", "sidebarShape": "open"},
+        narrow,
+        {"op": "strip", "has": ["Show Sidebar", "Hide Sidebar"], "pick": "Hide Sidebar", "label": "right-click the strip > Hide Sidebar"},
+        {"op": "expect", "label": "no strip, and that is saved", "sidebarShape": "hidden", "sidebarSaved": False},
+        wide,
+        {"op": "expect", "label": "a wider window leaves it hidden", "sidebarShape": "hidden", "sidebarSaved": False},
+        {"op": "command", "id": "toggleSidebar"},
+        {"op": "reduceMotion", "value": False},
+        {"op": "expect", "label": "shown again", "sidebarShape": "open", "sidebarSaved": True},
+        narrow,
+        {"op": "settingsShow", "pane": "sidebar"},
+        {"op": "settingsSet", "key": "sidebarVisible", "value": False},
+        {"op": "expect", "label": "Settings > Show sidebar, off in a narrow window: hidden, not folded", "sidebarShape": "hidden", "sidebarSaved": False},
+        {"op": "settingsSet", "key": "sidebarVisible", "value": True},
+        {"op": "expect", "label": "and on: its strip", "sidebarShape": "strip", "sidebarSaved": True},
+        {"op": "reduceMotion"},
+        {"op": "window", "width": 1400, "height": 900},
+    ]
+
+
 def a11y_suite(fx: dict) -> list:
     """Accessibility (SPEC 3.11, issue #77): in each view, sheet and panel, light and dark, every control has a name, every
     row says name, kind, size and date, every button takes the keyboard and shows its focus ring, and all text reads at
@@ -1416,9 +1485,10 @@ def panes_suite(fx: dict) -> list:
         {"op": "expect", "label": "the other pane has none", "pane": 1, "activeEdge": False},
         # 6. Sizes: 3 significant digits, numbers and units each in a straight line, tabular digits.
         {"op": "expect", "label": "sizes in 3 digits, the unit apart, numbers and units lined up", "sizeCells": three},
-        # 10. Bigger type-filter buttons, with a hover.
+        # 10. Bigger type-filter buttons, with a hover, each with its word (roadmap item 33).
         {"op": "hoverType", "type": "images"},
-        {"op": "expect", "label": "type-filter buttons are 28 px; the pointer lights the Images button", "typeButtonSize": 28,
+        {"op": "expect", "label": "type-filter buttons are 28 px wide, each with its short word; the pointer lights the Images button",
+         "typeButtonSize": 28, "typeWords": ["ALL", "PDF", "PPT", "DOC", "XLS", "MD", "VID", "IMG"],
          "typeHover": "images"},
         {"op": "shots", "name": "panes-01-edge-sizes-types"},
         {"op": "hoverType"},
@@ -3131,8 +3201,8 @@ def rows_suite(fx: dict) -> list:
         {"op": "pointer", "name": "Hero loop.mp4", "from": "fading", "label": "Size Browser: the pointer on a file"},
         {"op": "expect", "label": "Size Browser: only that row has the tint", "pointed": "Hero loop.mp4"},
 
-        # Item 11: on is the accent, off is plain.
-        {"op": "expect", "label": "the views and the panes' buttons are on in the same accent", "barOn": {"viewSizes": True, "viewList": False},
+        # Items 11 and 34: on is a light tint of the accent, off is plain, and only the selected row has the accent itself.
+        {"op": "expect", "label": "the views and the panes' buttons are on in the same light accent", "barOn": {"viewSizes": True, "viewList": False},
          "barAccent": ["viewSizes", "toggleSidebar", "toggleDualPane"]},
         {"op": "shots", "name": "rows-07-pointer-sizes"},
         {"op": "closeUp", "target": "topBar", "name": "rows-08-bar-sizes"},
@@ -3141,14 +3211,17 @@ def rows_suite(fx: dict) -> list:
         {"op": "bar", "id": "viewList"},
         {"op": "expect", "label": "a 2nd click on List leaves it on", "view": "list", "barOn": {"viewList": True, "viewSizes": False},
          "barAccent": ["viewList"]},
-        {"op": "expect", "label": "All types, the pane's drive: the selected row's accent", "typeOn": "all", "driveOn": True},
-        {"op": "expect", "label": "the other pane's drive is grey, as its selection", "pane": 1, "typeOn": "all", "driveOn": False},
+        {"op": "expect", "label": "All types, the pane's drive and its current folder: the light accent", "typeOn": "all", "driveOn": True},
+        {"op": "expect", "label": "the other pane's drive, folder and type button are grey, as its selection", "pane": 1, "typeOn": "all", "typeGrey": True, "driveOn": False},
         {"op": "click", "target": "type:images"},
-        {"op": "expect", "label": "Images on: the accent moves to it", "types": "images", "typeOn": "images"},
+        {"op": "expect", "label": "Images on: the light accent moves to it, the others keep their full colours", "types": "images", "typeOn": "images",
+         "typeButtonSize": 28},
+        {"op": "select", "pane": 0, "names": ["Mood.png"]},
+        {"op": "expect", "label": "the selected row stands out from everything that is lit", "accentOnlyOnRow": 1.4},
         {"op": "shots", "name": "rows-09-on"},
         {"op": "closeUp", "target": "topBar", "name": "rows-10-bar-list"},
         {"op": "theme", "theme": "dark"},
-        {"op": "expect", "label": "the same in dark", "typeOn": "images", "driveOn": True, "barAccent": ["viewList", "toggleSidebar"]},
+        {"op": "expect", "label": "the same in dark", "accentOnlyOnRow": 1.4, "typeOn": "images", "driveOn": True, "barAccent": ["viewList", "toggleSidebar"]},
         {"op": "theme", "theme": "light"},
         {"op": "click", "target": "type:all"},
         {"op": "keyWindow", "value": False},
@@ -3867,6 +3940,7 @@ def suites(fx: dict) -> dict:
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
+        "progress": progress_suite(fx),
         "menubar": menubar_suite(fx),
         "quick": quick_suite(fx),
         "access": access_suite(fx),
@@ -3875,6 +3949,7 @@ def suites(fx: dict) -> dict:
         "workspaces": workspaces_suite(fx),
         "undo": undo_suite(fx),
         "design": design_suite(fx),
+        "panels": panels_suite(fx),
         "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
@@ -5315,6 +5390,33 @@ def quick_suite(fx: dict) -> list:
         {"op": "settingsControls", "want": {"quickActions": True}, "label": "Settings > Files and menus: Quick Actions on by default"},
         {"op": "settingsShots", "pane": "files/quickActions", "name": "quick-07-settings"},
         {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
+    ]
+
+
+def progress_suite(fx: dict) -> list:
+    """Roadmap item 25: a copy's bar glides between reports and never runs ahead of them, a paused or failed one stops at
+    once, Done holds, then the panel slides away. Under Reduce motion, all of it at once. Measured on screen every 10 ms."""
+    A, B = fx["A"], fx["B"]
+    return [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "reduceMotion", "value": False},
+        {"op": "progressGlide", "motion": True, "label": "the bar glides, stops, holds; the panel slides in and out, and turns round"},
+        {"op": "reduceMotion", "value": True},
+        {"op": "progressGlide", "motion": False, "label": "Reduce motion: the same, without the glide and the slide"},
+        {"op": "reduceMotion", "value": False},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "key", "keys": "f5"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a real copy: its row shows Done", "exists": B + "/alpha.txt", "transferRows": 1},
+        {"op": "wait", "ms": 600},
+        {"op": "shots", "name": "progress-01-done"},
+        {"op": "wait", "ms": 5500},
+        {"op": "expect", "label": "the row and the panel are gone", "transferRows": 0, "transfersShown": False},
+        {"op": "transferDemo", "keep": True, "file": "Hero loop.mp4"},
+        {"op": "wait", "ms": 600},
+        {"op": "shots", "name": "progress-02-halfway"},
+        {"op": "reduceMotion"},
     ]
 
 

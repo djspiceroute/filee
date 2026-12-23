@@ -73,8 +73,30 @@ enum Theme {
     }
     /// Text and icons on `accentFill`.
     static let accentFillText = NSColor.white
-    /// The bar over the active pane.
-    static let activeBar = NSColor.controlAccentColor
+    /// The bar over the active pane, and its edge: half the accent, so the selected row stands out (roadmap item 34).
+    /// Less in dark, where macOS darkens the selected row: at half, a blue or purple bar was nearly as strong as the row.
+    static let activeBar = lighter(0.5, dark: 0.35)
+    /// What is on, and where the active pane is: a lit button, the pane's drive, the current folder. A light tint of the
+    /// accent; the accent itself is the selected row's. Text on it: `fg`. Opaque, because AppKit picks a lit button's
+    /// black or white by the colour alone: over a see-through accent it drew white on pale.
+    static let accentOn = lighter(onShare, dark: onShare)
+    static let onShare: CGFloat = 0.3
+    private static func lighter(_ light: CGFloat, dark: CGFloat) -> NSColor {
+        NSColor(name: nil) { appearance in
+            var c = NSColor.controlAccentColor, under = NSColor.white
+            appearance.performAsCurrentDrawingAppearance {
+                c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c
+                under = bg.usingColorSpace(.sRGB) ?? under
+            }
+            let share = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return tint(c, share, over: under)
+        }
+    }
+    /// `accent` thinned to a share of itself, over `under`: opaque.
+    static func tint(_ accent: NSColor, _ share: CGFloat, over under: NSColor) -> NSColor {
+        guard let a = accent.rgb, let b = under.rgb else { return accent }
+        return NSColor(b.mixed(with: a, Double(share)))
+    }
     /// Accent-coloured text on the window background (links, active labels).
     static let accentText = NSColor(name: nil) { appearance in
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -84,7 +106,7 @@ enum Theme {
         guard let rgb = c.rgb, let on = (dark ? NSColor(hex: "#2c2c2e") : NSColor(hex: "#ececef")).rgb else { return c }
         return NSColor(rgb.readable(on: on))
     }
-    /// A light tint of the accent: filter bar, drop targets, a type filter that is on.
+    /// The lightest tint of the accent: filter bar, drop targets.
     static let accentSoft = NSColor(name: nil) { appearance in
         var c = NSColor.controlAccentColor
         appearance.performAsCurrentDrawingAppearance { c = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? c }
@@ -184,7 +206,8 @@ struct PaneTint: Equatable {
     /// Selected rows and the current folder: dark enough for white text (4.5:1), in both modes.
     var fill: NSColor { NSColor(base.fillForWhiteText) }
     var fillText: NSColor { .white }
-    /// The selection while the pane is not active, and drop targets: a tint that keeps the normal text colour.
+    /// The selection while the pane is not active; in the active one, its drive, its current folder and the type filter
+    /// that is on: a tint that keeps the normal text colour.
     var soft: NSColor {
         let b = base
         return NSColor(name: nil) { a in NSColor(b, alpha: a.isDark ? 0.34 : 0.2) }

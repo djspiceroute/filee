@@ -127,6 +127,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     let status = label("", size: .body, color: Theme.muted)
     let scroll = NSScrollView()
     let table = SizeTableView()
+    private let place = ListPlace()
     weak var delegate: FileViewDelegate?
     private var rows: [Row] = []
     private var dayStart = startOfDay()
@@ -568,6 +569,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         // New skip settings: the tree was walked without them.
         if skipKey != Self.currentSkipKey, walkingRoot != nil || tree != nil { rewalk() }
         table.rowHeight = Theme.rowHeight
+        table.sizeHeadings()
         table.backgroundColor = Theme.bg
         scroll.backgroundColor = Theme.bg
         status.font = Theme.listFont(size: max(11, Theme.listSize - 1))
@@ -584,6 +586,15 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         }
         table.reloadData()
         layout()
+    }
+
+    func sizeChanged(_ layout: () -> Void) {
+        let selected = selectedItems.map(\.path)
+        place.keep(in: table) {
+            layout()
+            styleChanged()
+            if !selected.isEmpty { select(paths: selected, scroll: false) }
+        }
     }
 
     func activeChanged(_ active: Bool) {

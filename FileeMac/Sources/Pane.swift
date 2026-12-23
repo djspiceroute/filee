@@ -2121,6 +2121,22 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         layout()
     }
 
+    /// The list's text size alone: nothing is loaded, sorted or looked up again (a slider asks for it at every step).
+    func sizeChanged() {
+        crumbs.styleChanged()
+        if pathField.isEditable {
+            pathField.font = Theme.listFont()
+        } else if let spec = folderModel.search {
+            pathField.attributedStringValue = searchTitle(spec)
+        }
+        gitBranch.needsDisplay = true
+        // The tab names, the path and the type filter follow the file list's size.
+        tabStrip.active = tabStrip.active
+        typeBar.styleChanged()
+        updateCount()
+        fileView.sizeChanged(layout)
+    }
+
     var selectedItems: [FileItem] { fileView.selectedItems }
     var hasSelection: Bool { fileView.hasSelection }
     var targetFolder: String { fileView.targetFolder }

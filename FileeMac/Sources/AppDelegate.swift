@@ -365,6 +365,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for w in windows { w.sidebarPanel.refresh() }
     }
 
+    /// The file list's text, live while its slider is dragged: the size picked is the size drawn, so a zoom ends.
+    func setListSize(_ size: Double) {
+        updateSettings(refresh: false) { $0.fontSize = size }
+        if Theme.zoomSteps != 0 {
+            Theme.zoomSteps = 0
+            scheduleSave()
+        }
+        DuplicatesWindow.current?.styleChanged()
+        for w in windows { for p in w.panes { p.sizeChanged() } }
+    }
+
+    /// The sidebar's text, live too: no file list draws again, no disk is asked.
+    func setSidebarSize(_ size: Double) {
+        updateSettings(refresh: false) { $0.sidebarFontSize = size }
+        for w in windows { w.sidebar.sizeChanged() }
+    }
+
     func saveColumns(_ cols: [String]) {
         updateSettings { $0.columns = cols }
         for w in windows { for p in w.panes { p.styleChanged() } }
@@ -605,9 +622,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Theme.zoomSteps = next
         DuplicatesWindow.current?.styleChanged()
         for w in windows {
-            for p in w.panes { p.styleChanged() }
+            for p in w.panes { p.sizeChanged() }
             w.showMessage("Zoom \(Int((Theme.zoom * 100).rounded()))%")
         }
+        // Settings shows the size there is, zoom included.
+        if SettingsWindowController.created { SettingsWindowController.shared.listSizeChanged() }
         scheduleSave()
     }
 

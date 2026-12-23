@@ -111,6 +111,47 @@ final class QAHarness {
         return Set(walker.allObjects.compactMap { $0 as? String })
     }
 
+    /// The size of the text drawn now: the file list's rows, tiles or columns (every pane must agree, else 0), or the sidebar's rows.
+    private func textSizeDrawn(_ sidebar: Bool) -> CGFloat {
+        func size(_ v: NSView) -> CGFloat? {
+            if v.isHidden || v.visibleRect.isEmpty { return nil }
+            if let c = v as? NameCellView { return c.name.font?.pointSize }
+            if let c = v as? SidebarCell { return c.name.font?.pointSize }
+            // The names under thumbnails are 1 pt smaller.
+            if let c = v as? ThumbTile {
+                return (c.subviews.lazy.compactMap { $0 as? NSTextField }.first?.font?.pointSize).map { $0 == 10 ? min(11, Theme.listSize) : $0 + 1 }
+            }
+            return v.subviews.lazy.compactMap(size).first
+        }
+        let all = sidebar ? [size(wc.sidebar.outline) ?? 0] : wc.panes.compactMap { size($0.fileView.root) }
+        return Set(all).count == 1 ? all[0] : 0
+    }
+
+    /// The rows on screen have been laid out and drawn since their size changed.
+    private var textDrawn: Bool {
+        func done(_ v: NSView) -> Bool {
+            if v.isHidden || v.visibleRect.isEmpty { return true }
+            return !v.needsLayout && !v.needsDisplay && v.subviews.allSatisfy(done)
+        }
+        return done(wc.sidebar.outline) && wc.panes.allSatisfy { done($0.fileView.root) }
+    }
+
+    /// The row that must stay where it is: the selected one on screen, else the first; and how far under the list's top it is
+    /// (its middle, or the top edge for the first row). `end`: it is the last one in full view, where a pane whose head grows holds it.
+    private func textPlace(_ p: PaneController) -> (row: Int, y: Double, end: Bool) {
+        guard let table = (p.fileView as? ListView)?.outline ?? (p.fileView as? ColumnsView)?.qaTables.first,
+              let clip = table.enclosingScrollView?.contentView else { return (0, 0, false) }
+        let top = clip.bounds.minY + clip.contentInsets.top
+        // A list that fits, or is at its top, has nowhere to go: its first row is its place.
+        if table.frame.height <= clip.bounds.height - clip.contentInsets.top || top <= 0 { return (0, 0, false) }
+        let rows = table.rows(in: NSRect(x: 0, y: top + 1, width: 1, height: max(1, clip.bounds.height - clip.contentInsets.top - 1)))
+        if let r = Range(rows), let i = table.selectedRowIndexes.first(where: { r.contains($0) }) {
+            let r = table.rect(ofRow: i)
+            return (i, Double(r.midY - top), r.maxY >= clip.bounds.maxY - 1.5)
+        }
+        return (rows.location, 0, false)
+    }
+
     private func record(_ step: [String: Any], ok: Bool = true, _ extra: [String: Any] = [:]) {
         var r: [String: Any] = ["op": step["op"] ?? "", "label": step["label"] ?? "", "ok": ok]
         for (k, v) in extra { r[k] = v }
@@ -3078,6 +3119,146 @@ final class QAHarness {
                                            "footprintMB": [footBefore, Double(AppDelegate.memoryFootprint()) / 1_048_576]])
                 done()
             }
+
+        case "textSize":
+            // The text sizes there are: "list" and "zoom" as drawn, "label" and "knob" in Settings, "file" in settings.json, the
+            // list's columns ("shown") and the least width of its names. "whole": sidebar labels that must not be cut.
+            wc.window?.contentView?.layoutSubtreeIfNeeded()
+            let ctl = SettingsWindowController.shared, p = pane(step)
+            var info: [String: Any] = ["drawn": Double(textSizeDrawn(false)), "side": Double(textSizeDrawn(true)), "zoom": Theme.zoomSteps,
+                                       "label": ctl.qaStepName("fontSize"), "knob": (ctl.qaInput("fontSize") as? NSSlider)?.doubleValue ?? -1]
+            let saved = (try? String(contentsOf: AppDelegate.shared.config.settingsURL, encoding: .utf8)) ?? ""
+            if let list = p.fileView as? ListView {
+                let cols = list.outline.tableColumns.filter { !$0.isHidden }
+                info["shown"] = cols.map(\.identifier.rawValue)
+                info["name"] = Double(cols.first { $0.identifier.rawValue == "name" }?.width ?? 0)
+                info["icon"] = (list.outline.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NameCellView).map { $0.layoutSubtreeIfNeeded(); return Double($0.icon.frame.width) } ?? 0
+                info["heading"] = Double((cols.first?.headerCell.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0)
+            }
+            // Every cell on screen, in both panes, is as wide as its column, and no size is cut.
+            var off: [String] = []
+            for list in wc.panes.compactMap({ $0.fileView as? ListView }) {
+                let t = list.outline
+                t.enumerateAvailableRowViews { rv, row in
+                    guard rv.frame.intersects(t.visibleRect), t.item(atRow: row) is ListNode else { return }
+                    for (i, col) in t.tableColumns.enumerated() where !col.isHidden && i < rv.numberOfColumns {
+                        let want = t.frameOfCell(atColumn: i, row: row)
+                        if let n = rv.view(atColumn: i) as? NameCellView, abs(n.frame.width - want.width) > 0.5 || abs(n.frame.minX - want.minX) > 0.5 {
+                            off.append("name \(row): \(n.frame), column \(want)")
+                        }
+                        guard let c = rv.view(atColumn: i) as? TextCellView else { continue }
+                        let cut = !c.unit.isHidden && c.text.frame.width < (c.text.cell?.cellSize.width ?? 0)
+                        if cut || abs(c.frame.width - want.width) > 0.5 || abs(c.frame.minX - want.minX) > 0.5 {
+                            off.append("\(col.identifier.rawValue) \(row): \(c.frame.minX) \(c.frame.width), column \(want.minX) \(want.width), number \(c.text.frame.width), unit \(c.unit.frame.minX) \(c.unit.frame.width)")
+                        }
+                    }
+                }
+            }
+            info["off"] = Array(off.prefix(4))
+            func same(_ key: String, _ got: String) -> Bool { (step[key] as? NSNumber).map { $0.doubleValue == info[got] as? Double } ?? true }
+            var ok = off.isEmpty && same("list", "drawn") && same("sidebar", "side") && same("knob", "knob") && same("icon", "icon") && same("heading", "heading")
+            if let z = step["zoom"] as? Int { ok = ok && Theme.zoomSteps == z }
+            if let l = step["label"] as? String, step["checkLabel"] as? Bool == true { ok = ok && ctl.qaStepName("fontSize") == l }
+            if let n = step["file"] as? Int { ok = ok && saved.contains("\"fontSize\" : \(n)") }
+            if let c = step["shown"] as? [String] { ok = ok && info["shown"] as? [String] == c }
+            if let n = step["nameAtLeast"] as? Double { ok = ok && (info["name"] as? Double ?? 0) >= n }
+            if let words = step["whole"] as? [String] {
+                var seen = Set<String>(), cut: [String] = []
+                func walk(_ v: NSView) {
+                    if v.isHidden { return }
+                    if let l = v as? NSTextField, words.contains(l.stringValue) {
+                        seen.insert(l.stringValue)
+                        let need = l.cell?.cellSize.width ?? 0
+                        if l.frame.width + 0.5 < need || l.frame.minX + need > (l.superview?.bounds.width ?? 0) + 4 { cut.append("\(l.stringValue): \(l.frame.width) of \(need)") }
+                    }
+                    v.subviews.forEach(walk)
+                }
+                walk(wc.sidebar.outline)
+                ok = ok && seen.count == words.count && cut.isEmpty
+                info["cut"] = cut
+                info["seen"] = seen.sorted()
+            }
+            record(step, ok: ok, info)
+            done()
+
+        case "textPlace":
+            // "row": the pane's list scrolled to it, as its first row. "keys": pressed 1 by 1, and every pane's place stays (`textPlace`).
+            if let row = step["row"] as? Int, let list = pane(step).fileView as? ListView {
+                let clip = list.scroll.contentView
+                clip.scroll(to: NSPoint(x: 0, y: list.outline.rect(ofRow: row).minY - clip.contentInsets.top))
+                list.scroll.reflectScrolledClipView(clip)
+            }
+            let start = wc.panes.map(textPlace)
+            var moved: [String] = []
+            for k in step["keys"] as? [String] ?? [] {
+                sendKey(k)
+                let now = wc.panes.map(textPlace)
+                if !zip(start, now).allSatisfy({ $0.row == $1.row && (abs($0.y - $1.y) <= 1.5 || $0.end || $1.end) }) { moved.append("\(k): \(start) to \(now)") }
+            }
+            record(step, ok: moved.isEmpty, ["moved": moved, "place": start.map { [Double($0.row), $0.y] }])
+            done()
+
+        case "textDrag":
+            // Settings' text size sliders moved as a hand does, with mouse events: pressed on the knob, dragged through every whole
+            // size to "to", let go. Each number and each size must show before the mouse is let go. "maxMs": the longest a step may
+            // take, from the mouse's move to the frame with the new size. "fast": moves every 4 ms, the text may skip sizes but must
+            // be on the last one 150 ms after the last move. The rows' places are compared before and after.
+            let id = step["id"] as? String ?? "fontSize", side = id != "fontSize", fast = step["fast"] as? Bool == true
+            let ctl = SettingsWindowController.shared
+            guard let slider = ctl.qaInput(id) as? NSSlider, let win = slider.window else { record(step, ok: false); return done() }
+            slider.scrollToVisible(slider.bounds)
+            let from = Int(slider.doubleValue.rounded()), to = step["to"] as? Int ?? 14
+            let way = from == to ? [] : Array(stride(from: from + (to - from).signum(), through: to, by: (to - from).signum()))
+            func post(_ type: NSEvent.EventType, _ n: Int) {
+                // The knob's centre stops half a knob from each end.
+                let x = 10 + (slider.bounds.width - 20) * CGFloat((Double(n) - slider.minValue) / (slider.maxValue - slider.minValue))
+                if let e = NSEvent.mouseEvent(with: type, location: slider.convert(NSPoint(x: x, y: slider.bounds.midY), to: nil), modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { win.sendEvent(e) }
+            }
+            let before = wc.panes.map(textPlace), asked = wc.sidebar.qaReloads
+            var labels: [String] = [], movedAt: [Int: Double] = [:], drawn: [Int: Double] = [:], lastMove = 0.0, letGo = false
+            // Right after Core Animation's commit (order 2,000,000), at the end of each turn of the run loop.
+            let watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_500_000) { _, _ in
+                let n = Int(self.textSizeDrawn(side))
+                if !letGo, movedAt[n] != nil, drawn[n] == nil, self.textDrawn { drawn[n] = PanelSlides.now * 1000 }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+            let gap = fast ? 0.004 : step["gap"] as? Double ?? 0.12
+            for (i, n) in way.enumerated() {
+                RunLoop.main.add(Timer(timeInterval: 0.1 + Double(i) * gap, repeats: false) { _ in
+                    lastMove = PanelSlides.now * 1000
+                    movedAt[n] = lastMove
+                    post(.leftMouseDragged, n)
+                    labels.append(ctl.qaStepName(id))
+                }, forMode: .common)
+            }
+            let end = 0.1 + Double(way.count) * gap + 0.3
+            RunLoop.main.add(Timer(timeInterval: end, repeats: false) { _ in
+                letGo = true
+                let live = Int(self.textSizeDrawn(side)) == to
+                post(.leftMouseUp, to)
+                CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    let ms = way.compactMap { n in drawn[n].map { $0 - (movedAt[n] ?? 0) } }.sorted()
+                    let after = self.wc.panes.map(self.textPlace)
+                    let last = drawn[to].map { $0 - lastMove } ?? 9999
+                    var ok = live && labels == way.map { "\($0)" } && Int(self.textSizeDrawn(side)) == to
+                    ok = ok && (fast ? last < 150 : ms.count == way.count)
+                    if let most = step["maxMs"] as? Double { ok = ok && (ms.last ?? 9999) <= most }
+                    // The same row at the same height: the selected one, else the first. Not at the list's very end.
+                    let kept = zip(before, after).allSatisfy { a, b in a.row == b.row && (abs(a.y - b.y) <= 1.5 || a.end || b.end) }
+                    if step["place"] as? Bool != false { ok = ok && kept }
+                    // No step reads the sidebar's volumes and folders again. 1 or 2 in the whole drag are the Mac's own: a disk's free space changed.
+                    let reloads = self.wc.sidebar.qaReloads - asked
+                    ok = ok && reloads < min(3, way.count)
+                    self.record(step, ok: ok, ["from": from, "live": live, "labels": labels, "sidebarReloads": reloads, "drawnSizes": way.filter { drawn[$0] != nil }, "ms": ms.map { ($0 * 10).rounded() / 10 },
+                                               "medianMs": ms.isEmpty ? -1 : ms[ms.count / 2], "longestMs": ms.last ?? -1, "lastMs": last, "placeKept": kept,
+                                               "before": before.map { [Double($0.row), $0.y] }, "after": after.map { [Double($0.row), $0.y] }])
+                    done()
+                }
+            }, forMode: .common)
+            post(.leftMouseDown, from)
 
         case "glassSlider":
             // Settings > Look > Glass strength moved as a hand does, with mouse events: pressed on its knob, dragged to "to", let

@@ -46,6 +46,15 @@ final class ThumbItem: NSCollectionViewItem {
     var path = ""
     var activePane = true
 
+    /// The name under the picture: folders bold.
+    static func font(for it: FileItem?) -> NSFont { Theme.listFont(bold: it?.isFolder == true, size: max(10, Theme.listSize - 1)) }
+
+    /// 2 lines of it.
+    static var nameHeight: CGFloat {
+        let f = font(for: nil)
+        return max(34, 2 * ceil(f.ascender - f.descender + f.leading) + 2)
+    }
+
     override func loadView() {
         let v = ThumbTile()
         v.wantsLayer = true
@@ -55,7 +64,7 @@ final class ThumbItem: NSCollectionViewItem {
         name.lineBreakMode = .byTruncatingMiddle
         name.maximumNumberOfLines = 2
         name.cell?.wraps = true
-        name.font = Theme.listFont(size: max(10, Theme.listSize - 1))
+        name.font = Self.font(for: nil)
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 4
         v.addSubview(thumb)
@@ -73,7 +82,7 @@ final class ThumbItem: NSCollectionViewItem {
     override func viewDidLayout() {
         super.viewDidLayout()
         let b = view.bounds
-        let labelH: CGFloat = 34, pad = Theme.Space.xs
+        let labelH = Self.nameHeight, pad = Theme.Space.xs
         thumb.frame = NSRect(x: pad, y: pad, width: b.width - 2 * pad, height: b.height - labelH - 2 * pad)
         name.frame = NSRect(x: pad, y: b.height - labelH, width: b.width - 2 * pad, height: labelH - 2)
         compare.frame = NSRect(x: pad, y: pad, width: 16, height: 16)
@@ -285,7 +294,40 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
 
     private func updateSize() {
         let s = thumbSize
-        layout.itemSize = NSSize(width: s + 12, height: s + 44)
+        layout.itemSize = NSSize(width: s + 12, height: s + 10 + ThumbItem.nameHeight)
+    }
+
+    /// Runs `change` and puts the first tile on screen, or the selected one, back at its height.
+    private func keepingPlace(_ change: () -> Void) {
+        let clip = scroll.contentView
+        func frame(_ ip: IndexPath) -> NSRect? { layout.layoutAttributesForItem(at: ip)?.frame }
+        let onScreen = grid.indexPathsForVisibleItems().filter { frame($0).map { $0.maxY > clip.bounds.minY + 1 && $0.minY < clip.bounds.maxY } ?? false }
+        guard let kept = onScreen.filter({ grid.selectionIndexPaths.contains($0) }).min() ?? onScreen.min(), let old = frame(kept) else { return change() }
+        let below = old.minY - clip.bounds.minY, selected = grid.selectionIndexPaths
+        change()
+        // reloadData loses the selection.
+        if grid.selectionIndexPaths != selected { grid.selectionIndexPaths = selected }
+        grid.layoutSubtreeIfNeeded()
+        guard let new = frame(kept) else { return }
+        var to = clip.bounds
+        to.origin.y = new.minY - below
+        clip.scroll(to: clip.constrainBoundsRect(to).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    func sizeChanged(_ pane: () -> Void) {
+        keepingPlace {
+            pane()
+            let old = layout.itemSize.width
+            updateSize()
+            // The pictures stay unless the zoom changed their size too.
+            guard layout.itemSize.width == old else { return grid.reloadData() }
+            for case let cell as ThumbItem in grid.visibleItems() {
+                guard let ip = grid.indexPath(for: cell), ip.item < items.count else { continue }
+                cell.name.font = ThumbItem.font(for: items[ip.item])
+                cell.view.needsLayout = true
+            }
+        }
     }
 
     func item(at i: Int) -> FileItem? { i >= 0 && i < items.count ? items[i] : nil }
@@ -328,7 +370,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let it = items[indexPath.item]
         cell.path = it.path
         cell.name.stringValue = it.name.singleLine
-        cell.name.font = Theme.listFont(bold: it.isFolder, size: max(10, Theme.listSize - 1))
+        cell.name.font = ThumbItem.font(for: it)
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.view.alphaValue = CutState.contains(it.path) ? Theme.fade : 1
@@ -460,7 +502,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let current = AppDelegate.shared.folderView(for: path)?.thumbnailSize ?? Theme.settings.thumbnailSize
         let next = step == 0 ? Theme.settings.thumbnailSize : min(384, max(64, current * (step > 0 ? 1.25 : 0.8)))
         AppDelegate.shared.rememberThumbnailSize(for: path, next)
-        styleChanged()
+        keepingPlace { styleChanged() }
     }
 
     func screenFrame(of path: String) -> NSRect? {

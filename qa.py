@@ -580,6 +580,78 @@ def panels_suite(fx: dict) -> list:
     ]
 
 
+def textsize_suite(fx: dict) -> list:
+    """Settings' 2 text size sliders: live, fast, the size really drawn, the reader's place, and names first at large sizes."""
+    A, B, big = fx["A"], fx["B"], fx["big"]
+    def look(page): return [{"op": "settingsShow", "pane": page}, {"op": "wait", "ms": 300}]
+    def drag(to, label, id="fontSize", **k): return {"op": "textDrag", "id": id, "to": to, "label": label, **k}
+    def shots(name): return [{"op": "wait", "ms": 200}, {"op": "shots", "name": name}]
+    def both(p, q): return [{"op": "navigate", "pane": 0, "path": p}, {"op": "navigate", "pane": 1, "path": q}, {"op": "wait", "ms": 600}]
+    side = "sidebarFontSize"
+    return [
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
+        *both(A, B),
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        *look("look"),
+        {"op": "textSize", "list": 14, "label": "14", "checkLabel": True, "knob": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
+        # Live, at every whole size, both ends.
+        drag(28, "14 to 28, live"),
+        {"op": "textSize", "list": 28, "file": 28, "label": "28", "checkLabel": True, "shown": ["name", "size"], "nameAtLeast": 320, "icon": 36, "heading": 22},
+        {"op": "expect", "label": "28: sizes whole", "sizesWhole": True},
+        *shots("textsize-list-28"),
+        drag(9, "28 to 9, live"),
+        {"op": "textSize", "list": 9, "file": 9, "label": "9", "checkLabel": True, "shown": ["name", "size", "modified", "kind"], "heading": 11},
+        *shots("textsize-list-09"),
+        drag(14, "back to 14"),
+        {"op": "textSize", "list": 14, "icon": 18, "heading": 11, "shown": ["name", "size", "modified", "kind"]},
+        *shots("textsize-list-14"),
+        # A zoom: Settings shows the size drawn, and the slider ends the zoom.
+        {"op": "key", "keys": "cmd+="},
+        {"op": "textSize", "list": 15, "zoom": 1, "label": "15", "checkLabel": True, "knob": 15, "file": 14},
+        {"op": "key", "keys": "cmd+-"}, {"op": "key", "keys": "cmd+-"},
+        {"op": "textSize", "list": 13, "zoom": -1, "label": "13", "checkLabel": True, "knob": 13},
+        drag(17, "13 to 17 while zoomed out"),
+        {"op": "textSize", "list": 17, "zoom": 0, "label": "17", "checkLabel": True, "file": 17},
+        *[{"op": "key", "keys": "cmd+="} for _ in range(8)],
+        {"op": "textSize", "list": 36, "zoom": 8, "label": "36", "checkLabel": True, "knob": 28},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "textSize", "list": 17, "zoom": 0, "label": "17", "checkLabel": True, "knob": 17},
+        drag(14, "back to 14"),
+        # 10,000 files in both panes: fast, and the reader keeps their place.
+        *both(big, big),
+        {"op": "select", "pane": 0, "names": ["file-05000.txt"]},
+        {"op": "textPlace", "pane": 1, "row": 3000},
+        {"op": "wait", "ms": 500},
+        drag(20, "10,000 files: 14 to 20", maxMs=100),
+        drag(10, "10,000 files: 20 to 10", maxMs=100),
+        drag(28, "10,000 files: as fast as a mouse", fast=True),
+        drag(14, "10,000 files: and back, fast", fast=True),
+        {"op": "textPlace", "label": "zoom keeps the place", "keys": ["cmd+=", "cmd+=", "cmd+-", "cmd+-", "cmd+-", "cmd+0"]},
+        {"op": "menu", "path": ["View", "Group By", "Kind"], "press": True, "label": "groups"},
+        {"op": "wait", "ms": 400},
+        drag(18, "10,000 files in groups"),
+        drag(14, "10,000 files in groups, back"),
+        {"op": "menu", "path": ["View", "Group By", "None"], "press": True, "label": "no groups"},
+        # The sidebar.
+        *look("sidebar"),
+        drag(24, "sidebar: 14 to 24", id=side, maxMs=100),
+        {"op": "textSize", "list": 14, "sidebar": 24, "whole": ["Macintosh HD", "WORKSPACES", "FAVOURITES", "LOCATIONS"]},
+        *shots("textsize-sidebar-24"),
+        drag(10, "sidebar: 24 to 10", id=side, maxMs=100),
+        *shots("textsize-sidebar-10"),
+        drag(14, "sidebar: back to 14", id=side),
+        {"op": "textSize", "sidebar": 14, "whole": ["Macintosh HD", "412 GB"]},
+        # Columns and Thumbnails.
+        *both(A, B),
+        *look("look"),
+        *[s for view in ("Columns", "Thumbnails") for s in (
+            {"op": "command", "id": "view" + view}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "view" + view}, {"op": "wait", "ms": 500},
+            drag(28, f"{view}: 14 to 28"), *shots(f"textsize-{view}-28"),
+            drag(9, f"{view}: 28 to 9"), *shots(f"textsize-{view}-09"), drag(14, f"{view}: back to 14"))],
+        {"op": "command", "id": "viewList"}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "viewList"},
+    ]
+
+
 def glass_suite(fx: dict) -> list:
     """The glass sidebar (item 73): only the sidebar, solid under Reduce transparency, its memory. The windowShot pictures are
     macOS's own, over a white, a black, a striped and a picture-like window: they need an unlocked screen, so this suite runs on a Mac."""
@@ -4078,6 +4150,7 @@ def suites(fx: dict) -> dict:
         "design": design_suite(fx),
         "panels": panels_suite(fx),
         "glass": glass_suite(fx),
+        "textsize": textsize_suite(fx),
         "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
@@ -6369,7 +6442,7 @@ def window_shots(out: Path, stop: threading.Event, tool: "list | None" = None):
 # isn't tested on (QA only: MacOSCompat.current reads FILEE_QA_MACOS only under FILEE_QA).
 # glass: its window is on screen in every space, for the pictures.
 SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "customactions-readonly": {"FILEE_READONLY": "1"},
-             "glass": {"FILEE_QA_EVERY_SPACE": "1"}}
+             "glass": {"FILEE_QA_EVERY_SPACE": "1"}, "textsize": {"FILEE_QA_EVERY_SPACE": "1"}}
 
 
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:

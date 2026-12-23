@@ -8,6 +8,17 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Text size sliders change the text as you drag**: File list > Text size
+  and Sidebar > Text size show every size before you let go, about 5 times
+  faster than before with 10,000 files. After a zoom, Settings shows the size
+  you see, and the slider ends the zoom. The list keeps your place: the
+  selected file, or the first one on screen, stays where it is (⌘+ and ⌘-
+  too).
+- **Large text leaves names their room**: above 14 pt, Kind hides first, then
+  the date, then the size, always whole columns. File icons and column titles
+  grow with the text. In a large sidebar, free space gives way to the disk's
+  name.
+
 - **Glass strength changes what you see**: the 5 steps are further apart, so
   each one shows. Before, one step could change the sidebar's colour by 2 of
   255. The step's name (Standard, More see-through) is beside the setting,

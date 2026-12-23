@@ -293,6 +293,9 @@ final class SortHeaderCell: NSTableHeaderCell {
         }
     }
 
+    /// The number is wider in larger headings.
+    static var markGrowth: CGFloat { (Theme.headingFont.pointSize - Theme.TextSize.caption.rawValue).rounded() }
+
     /// True while AppKit draws the title in less room: its arrow would move with it.
     private var titleOnly = false
 
@@ -301,14 +304,14 @@ final class SortHeaderCell: NSTableHeaderCell {
         // AppKit ends the first column's title before its arrow, but only in a heading of 46 pt or more. All other
         // titles run to the edge. Either way the title now ends 30 pt from it, just before the number.
         var title = cellFrame
-        title.size.width = max(0, title.width - (mark.rank == 1 && title.width >= 50 ? 4 : 24))
+        title.size.width = max(0, title.width - (mark.rank == 1 && title.width >= 50 ? 4 : 24) - Self.markGrowth)
         titleOnly = true
         super.drawInterior(withFrame: title, in: controlView)
         titleOnly = false
         // Priority 0: AppKit draws no arrow for the others.
         super.drawSortIndicator(withFrame: cellFrame, in: controlView, ascending: mark.ascending, priority: 0)
         let arrow = sortIndicatorRect(forBounds: cellFrame)
-        let size = max(9, (font?.pointSize ?? Theme.TextSize.caption.rawValue) - 1)
+        let size = max(9, Theme.headingFont.pointSize - 1)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
             .foregroundColor: Theme.muted,
@@ -419,6 +422,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 
     private var lastWidth: CGFloat = 0
+    private let place = ListPlace()
 
     var root: NSView { scroll }
     var focusTarget: NSView { outline }
@@ -479,6 +483,33 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         outline.reloadData()
     }
 
+    func sizeChanged(_ layout: () -> Void) {
+        place.keep(in: outline) {
+            layout()
+            outline.rowHeight = Theme.rowHeight
+            // The widths first, as in styleChanged.
+            if contents == nil { autosize() } else { fitColumns() }
+            let small = Theme.listFont(size: max(9, Theme.listSize - 1))
+            outline.enumerateAvailableRowViews { rv, row in
+                let item = self.outline.item(atRow: row)
+                for i in 0..<rv.numberOfColumns {
+                    // AppKit gives cells their column's new width only at the next change: they were always 1 size behind.
+                    if let c = rv.view(atColumn: i) as? NSView, !(c is GroupHeaderView), !self.outline.tableColumns[i].isHidden {
+                        let r = self.outline.frameOfCell(atColumn: i, row: row)
+                        c.frame = NSRect(x: r.minX, y: c.frame.minY, width: r.width, height: r.height)
+                    }
+                    switch rv.view(atColumn: i) {
+                    case let c as NameCellView: if let n = item as? ListNode { c.resize(for: n.item) }
+                    case let c as TextCellView: c.resize(small)
+                    case let c as GroupHeaderView: if let h = item as? GroupHeader { self.show(h, in: c) }
+                    case let c as PlaceholderCell: c.needsDisplay = true
+                    default: break
+                    }
+                }
+            }
+        }
+    }
+
     func activeChanged(_ active: Bool) {
         outline.activePane = active
         outline.enumerateAvailableRowViews { rv, _ in
@@ -508,6 +539,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             cancelInlineRename()
         }
         deferredReload = false
+        place.forget()
         let marks = sortHeader.marks
         syncSortIndicator(model)
         var t0 = Profile.now
@@ -796,6 +828,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         return rv
     }
 
+    private func show(_ h: GroupHeader, in cell: GroupHeaderView) {
+        cell.show(title: h.title, count: h.nodes.count, collapsed: collapsedGroups.contains(h.id))
+    }
+
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         if let h = item as? GroupHeader {
             // 1 view across every column.
@@ -806,7 +842,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 c.identifier = id
                 return c
             }()
-            cell.show(title: h.title, count: h.nodes.count, collapsed: collapsedGroups.contains(h.id))
+            show(h, in: cell)
             return cell
         }
         if let p = item as? PlaceholderRow, let id = tableColumn?.identifier, let col = ListColumn(rawValue: id.rawValue) {
@@ -821,7 +857,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 return c
             }()
             cell.name.stringValue = it.name.singleLine
-            cell.name.font = Theme.listFont(bold: it.isFolder, italic: it.kind == .symlink)
+            cell.name.font = NameCellView.font(for: it)
             cell.name.textColor = Theme.fg
             cell.name.isEditable = false
             cell.name.delegate = self
@@ -981,11 +1017,17 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     /// The narrowest Kind gets: most of its words still show whole ("Archive"), only the longest are cut.
     static func leastKind(_ font: NSFont) -> CGFloat { ceil(textWidth("Archive", font: font) + 14) }
 
+    /// What the widths are measured from, as the last `autosize()` found it: another text size measures the same words.
+    private struct Contents {
+        /// The 150 longest names, each with its depth.
+        var names: [(item: FileItem, level: Int)] = []
+        /// Every different text of the other columns.
+        var texts: [ListColumn: Set<String>] = [:]
+    }
+    private var contents: Contents?
+
     func autosize() {
         guard let model else { return }
-        let small = Theme.listFont(size: max(9, Theme.listSize - 1))
-        let bold = Theme.listFont(bold: true)
-        let regular = Theme.listFont()
         // Rows with their depth. Big folders: the top level only (children rarely hold the longest name).
         var rows: [(FileItem, Int)] = []
         if outline.numberOfRows <= 3000 {
@@ -998,63 +1040,106 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         // Dates, sizes and kinds have few distinct widths: a sample of 300 rows, plus every kind, is enough.
         let stride = max(1, rows.count / 300)
         let sample = Swift.stride(from: 0, to: rows.count, by: stride).map { rows[$0].0 }
+        var found = Contents()
+        for c in columns {
+            switch c {
+            case .name:
+                // Measure the longest names only: the 150 longest by character count.
+                found.names = rows.map { ($0, $0.0.name.utf16.count + $0.1 * 3) }.sorted { $0.1 > $1.1 }.prefix(150).map(\.0)
+            case .kind:
+                var exts = Set<String>()
+                for (it, _) in rows where exts.insert(it.isFolder ? "/" : it.ext).inserted { found.texts[c, default: []].insert(Format.shortKind(it)) }
+            case .size:
+                break
+            default:
+                for it in sample { found.texts[c, default: []].insert(c.text(it, size: model.size(of: it), scopes: model.diskSearch?.scopes ?? [])) }
+            }
+        }
+        contents = found
+        fitColumns()
+    }
+
+    /// The columns that hide, whole, when larger text leaves the name too little room, in this order (`ColumnFit.hidden`).
+    private static let giveWay: [ListColumn] = [.kind, .ext, .items, .added, .created, .modified, .size]
+
+    /// The widths for the text size there is now.
+    private func fitColumns() {
+        guard let model, let contents else { return }
+        outline.sizeHeadings()
+        let small = Theme.listFont(size: max(9, Theme.listSize - 1))
+        let bold = Theme.listFont(bold: true)
+        let regular = Theme.listFont()
         var widths: [ListColumn: CGFloat] = [:]
-        let headerFont = Theme.system(.caption)
+        let headerFont = Theme.headingFont
         func headingWidth(_ c: ListColumn) -> CGFloat {
-            textWidth(c.title, font: headerFont) + 24 + (sortHeader.marks[c.rawValue] == nil ? 0 : SortHeaderView.markExtraWidth)
+            textWidth(c.title, font: headerFont) + 24
+                + (sortHeader.marks[c.rawValue] == nil ? 0 : SortHeaderView.markExtraWidth + SortHeaderCell.markGrowth)
         }
         for c in columns {
             var w = headingWidth(c)
             switch c {
             case .name:
-                let iconSpace = NameCellView.iconX + min(18, (Theme.listSize * 1.3).rounded()) + NameCellView.iconGap + 10
-                // Measure the longest names only: the 150 longest by character count.
+                let iconSpace = NameCellView.iconX + Theme.listIcon + NameCellView.iconGap + 10
                 let owner = CompareMarks.owner(of: delegate)
                 let cloud = CloudStatusCache.shared.showsBadges(in: model.path) ? 1 : 0
-                let candidates = rows.map { ($0, $0.0.name.utf16.count + $0.1 * 3) }.sorted { $0.1 > $1.1 }.prefix(150)
-                for ((it, level), _) in candidates {
+                var measured: [(name: (item: FileItem, level: Int), width: CGFloat)] = []
+                for (it, level) in contents.names {
                     // A cloud badge, a compare mark and a Git tag each need their own room after the name.
                     let badges = cloud + (CompareMarks.hasBadge(it.path, owner: owner) ? 1 : 0) + (GitCenter.shared.mark(for: it) == nil ? 0 : 1)
-                    w = max(w, textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16
-                        + NameCellView.badgeRoom(badges))
+                    let wide = textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16
+                        + NameCellView.badgeRoom(badges)
+                    w = max(w, wide)
+                    measured.append(((it, level), wide))
                 }
-            case .kind:
-                var kinds = Set<String>()
-                var exts = Set<String>()
-                for (it, _) in rows where exts.insert(it.isFolder ? "/" : it.ext).inserted { kinds.insert(Format.shortKind(it)) }
-                for k in kinds { w = max(w, textWidth(k, font: small) + 14) }
+                // The widest stay the widest at another text size: the next one measures only those.
+                self.contents?.names = measured.sorted { $0.width > $1.width }.prefix(20).map(\.name)
             case .size:
                 // Room for the widest size there is, whatever the folder holds: folder sizes come in later (⌃⌘S).
                 w = max(w, TextCellView.sizeColumnWidth(small))
             default:
-                var seen = Set<String>()
-                for it in sample {
-                    let t = c.text(it, size: model.size(of: it), scopes: model.diskSearch?.scopes ?? [])
-                    if seen.insert(t).inserted { w = max(w, textWidth(t, font: small) + 14) }
-                }
+                let measured = (contents.texts[c] ?? []).map { ($0, textWidth($0, font: small)) }.sorted { $0.1 > $1.1 }
+                if let widest = measured.first { w = max(w, widest.1 + 14) }
+                self.contents?.texts[c] = Set(measured.prefix(20).map(\.0))
             }
             // Grey rows: room for names and dates still to come, so the columns don't jump as they arrive.
             if !placeholders.isEmpty { w = max(w, textWidth(c == .name ? "A file with a name of ordinary length.pdf" : "3 days ago", font: regular)) }
             widths[c] = ceil(w)
         }
+        let gap = outline.intercellSpacing.width, room = scroll.contentSize.width, text = Double(Theme.listSize)
+        let minKind = max(Self.leastKind(small), sortHeader.marks[ListColumn.kind.rawValue] == nil ? 0 : ceil(headingWidth(.kind)))
+        // Larger text: whole columns hide before the names are cut short. Where (search results) drops its middle first.
+        let larger = text > ColumnFit.standardText, minName = CGFloat(ColumnFit.minName(text: text))
+        let giving = Self.giveWay.filter { columns.contains($0) }
+        let least = giving.map { Double(min(widths[$0] ?? 60, $0 == .kind ? minKind : .infinity)) }
+        let kept = widths[.folder].map { Double(min($0, larger ? minName : .infinity) + gap) } ?? 0
+        let hidden = Set(giving.prefix(ColumnFit.hidden(name: Double(widths[.name] ?? 0), giving: least, kept: kept, gap: Double(gap),
+                                                        available: Double(room), text: text)))
+        for col in outline.tableColumns {
+            let hide = ListColumn(rawValue: col.identifier.rawValue).map { hidden.contains($0) } ?? false
+            if col.isHidden != hide { col.isHidden = hide }
+        }
+        let shown = columns.filter { !hidden.contains($0) }
         // The table adds the spacing after every column, the last one too: with 1 less it was wider than the pane.
-        let gaps = CGFloat(columns.count) * outline.intercellSpacing.width
-        let available = scroll.contentSize.width - gaps
-        let others = columns.filter { $0 != .name && $0 != .kind }.reduce(CGFloat(0)) { $0 + (widths[$1] ?? 60) }
-        let fit = ColumnFit.widths(name: Double(widths[.name] ?? 0), kind: widths[.kind].map { Double($0) },
-                                   minKind: Double(max(Self.leastKind(small), sortHeader.marks[ListColumn.kind.rawValue] == nil ? 0 : ceil(headingWidth(.kind)))),
-                                   others: Double(others), available: Double(available))
+        let available = room - CGFloat(shown.count) * gap
+        if larger, let whole = widths[.folder] {
+            let rest = shown.filter { $0 != .folder }.reduce(CGFloat(0)) { $0 + ($1 == .kind ? min(widths[$1] ?? 60, minKind) : widths[$1] ?? 60) }
+            widths[.folder] = min(whole, max(minName, available - rest))
+        }
+        let others = shown.filter { $0 != .name && $0 != .kind }.reduce(CGFloat(0)) { $0 + (widths[$1] ?? 60) }
+        let fit = ColumnFit.widths(name: Double(widths[.name] ?? 0), kind: shown.contains(.kind) ? widths[.kind].map { Double($0) } : nil,
+                                   minKind: Double(minKind), others: Double(others), available: Double(available))
         widths[.name] = CGFloat(fit.name)
         widths[.kind] = fit.kind.map { CGFloat($0) }
-        for col in outline.tableColumns {
+        let visible = outline.tableColumns.filter { !$0.isHidden }
+        for col in visible {
             guard let c = ListColumn(rawValue: col.identifier.rawValue), let w = widths[c] else { continue }
             // Dragged narrower, Size stops where its digits would be cut.
             if c == .size { col.minWidth = min(w, TextCellView.sizeColumnWidth(small)) }
             col.width = w
         }
         // The last column takes any space left, so the header line runs to the edge.
-        let total = outline.tableColumns.reduce(CGFloat(0)) { $0 + $1.width }
-        if total < available, let last = outline.tableColumns.last { last.width += available - total }
+        let total = visible.reduce(CGFloat(0)) { $0 + $1.width }
+        if total < available, let last = visible.last { last.width += available - total }
     }
 
     // MARK: Selection

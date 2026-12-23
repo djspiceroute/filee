@@ -382,7 +382,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.copyFolderPath(of: self.activePane)
         }
-        for v in [topStrip, topLine, backdrop, sidebarPanel, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
+        for v in [sidebarPanel, topStrip, topLine, backdrop, sidebarStrip, sidebarDivider, panes[0].container, paneDivider, panes[1].container, paneGrip, sidebarHandle,
                   paneHandle, transfers, statusBar, toast] as [NSView] {
             root.addSubview(v)
         }

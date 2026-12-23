@@ -74,6 +74,8 @@ final class SidebarPanel: FlippedView {
     /// Between the glass and the text: enough of the sidebar's own neutral colour for 4.5:1 on any desktop picture.
     private let veil = LayerColorView(.clear)
     private let holder = FlippedView()
+    /// Glass brightens or darkens along its own edges: they lie this far outside the panel, which cuts them off.
+    private static let rim: CGFloat = 40
     /// The glass came or went: the window is clear behind it, or opaque.
     var onChange: (() -> Void)?
 
@@ -138,10 +140,14 @@ final class SidebarPanel: FlippedView {
 
     override func layout() {
         super.layout()
-        glass?.frame = bounds
-        holder.frame = bounds
-        veil.frame = bounds
-        content.frame = bounds
+        guard let glass else {
+            content.frame = bounds
+            return
+        }
+        glass.frame = bounds.insetBy(dx: -Self.rim, dy: -Self.rim)
+        holder.frame = glass.bounds
+        veil.frame = holder.bounds
+        content.frame = bounds.offsetBy(dx: Self.rim, dy: Self.rim)
     }
 }
 

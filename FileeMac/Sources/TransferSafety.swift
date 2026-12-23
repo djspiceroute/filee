@@ -21,7 +21,7 @@ extension OperationCenter {
     func transfers(on volume: String?) -> [Transfer] {
         guard let volume else { return running }
         return running.filter { t in
-            SafeQuit.path(t.destinationFolder, isOn: volume) || t.sources.contains { SafeQuit.path($0, isOn: volume) }
+            t.destinations.contains { SafeQuit.path($0, isOn: volume) } || t.sources.contains { SafeQuit.path($0, isOn: volume) }
         }
     }
 

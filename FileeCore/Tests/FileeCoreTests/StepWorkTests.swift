@@ -75,6 +75,20 @@ final class StepWorkTests: XCTestCase {
         #endif
     }
 
+    /// An undo can put items back on several disks: the queue and the eject question need every one.
+    func testUndoNamesEveryFolderItWritesInto() {
+        let r = UndoRecord.group([
+            .created(["/Volumes/C/all"]),
+            .moved([.init("/Volumes/A/1", "/Volumes/C/all/1"), .init("/Volumes/B/2", "/Volumes/C/all/2"), .init("/Volumes/A/3", "/Volumes/C/all/3")]),
+        ])
+        XCTAssertEqual(r.homeFolders, ["/Volumes/A", "/Volumes/B"])
+        let t = Transfer(mode: .copy, sources: r.movedNow, into: r.homeFolders[0])
+        XCTAssertEqual(t.destinations, ["/Volumes/A"])
+        t.otherDestinations = Array(r.homeFolders.dropFirst())
+        XCTAssertEqual(t.destinations, ["/Volumes/A", "/Volumes/B"])
+        XCTAssertEqual(UndoRecord.created(["/x"]).homeFolders, [])
+    }
+
     func testNewFolderCancelledBeforeItsFirstItemLeavesNothing() {
         let items = [path("b/1.txt"), path("b/2.txt")]
         let t = Transfer(mode: .copy, sources: items, into: path("a"))

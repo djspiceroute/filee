@@ -399,6 +399,11 @@ public final class Transfer: @unchecked Sendable {
     /// new files only: it reports through `report`, `made`, `skipped` and `failed`, and checks `cancel` and `pause`.
     public var workTitle: String?
     public var work: ((Transfer) -> Void)?
+    /// The other folders the work writes into, when they're more than `destinationFolder`: an undo that puts items back
+    /// on several disks. The queue and the eject question count their disks too.
+    public var otherDestinations: [String] = []
+    /// Every folder it writes into.
+    public var destinations: [String] { [destinationFolder] + otherDestinations }
     /// What the work left alone, and why ("clip.mov is already 720p or smaller").
     public private(set) var skippedNotes: [String] = []
 

@@ -31,15 +31,15 @@ final class TransferJob {
     weak var panel: TransferPanel?
     let completion: (([String]) -> Void)?
     /// A job that isn't a copy ends its own way (an undo, a new item: SlowSteps), with no History and no undo step of its
-    /// own. Called on the main thread, once, with why it was stopped from outside.
-    let ended: ((String?) -> Void)?
+    /// own. Called on the main thread, once, with why it was stopped from outside and the panel its row is in now.
+    let ended: ((String?, TransferPanel?) -> Void)?
     /// The names it makes in its folder, so what other apps put there meanwhile still glows (item 31).
     let names: TransferNames
     let added = Date()
     var startedAt: Date?
 
     init(_ t: Transfer, disks: Set<String>, needsLane: Bool, panel: TransferPanel?, completion: (([String]) -> Void)?,
-         ended: ((String?) -> Void)? = nil) {
+         ended: ((String?, TransferPanel?) -> Void)? = nil) {
         Self.lastID += 1
         id = Self.lastID
         transfer = t
@@ -76,8 +76,8 @@ extension OperationCenter {
     /// False when it was refused and never queued. `ended`: see TransferJob.
     @discardableResult
     func enqueue(_ t: Transfer, panel: TransferPanel?, needsLane lane: Bool = true, completion: (([String]) -> Void)?,
-                 ended: ((String?) -> Void)? = nil) -> Bool {
-        guard !refuseIfReadOnly([t.destinationFolder] + (t.work == nil ? [] : t.sources)) else { return false }
+                 ended: ((String?, TransferPanel?) -> Void)? = nil) -> Bool {
+        guard !refuseIfReadOnly(t.destinations + (t.work == nil ? [] : t.sources)) else { return false }
         let archiveSources = t.sources.filter { ArchiveCache.shared.isInsideResolved($0) }
         if t.mode == .move, !archiveSources.isEmpty {
             guard archiveSources.count == t.sources.count else {
@@ -89,7 +89,7 @@ extension OperationCenter {
         }
         if !archiveSources.isEmpty { t.journal = nil }
         let dest = disk(of: t.destinationFolder)
-        var disks: Set<String> = [dest]
+        var disks = Set(t.destinations.map { disk(of: $0) })
         for s in t.sources { disks.insert(disk(of: (s as NSString).deletingLastPathComponent)) }
         // A move within 1 disk is a rename: nothing to wait for.
         let needsLane = lane && !(t.mode == .move && disks == [dest])
@@ -136,11 +136,14 @@ extension OperationCenter {
         let target = canonicalFolder(folder)
         return jobs.compactMap { job -> (names: TransferNames, inside: String?)? in
             guard job.started else { return nil }
-            let dest = canonicalFolder(job.transfer.destinationFolder)
-            if target == dest { return (job.names, nil) }
-            let above = dest == "/" ? "/" : dest + "/"
-            guard target.hasPrefix(above) else { return nil }
-            return (job.names, target.dropFirst(above.count).split(separator: "/").first.map(String.init))
+            let dests = job.transfer.destinations.map { canonicalFolder($0) }
+            if dests.contains(target) { return (job.names, nil) }
+            for dest in dests {
+                let above = dest == "/" ? "/" : dest + "/"
+                guard target.hasPrefix(above) else { continue }
+                return (job.names, target.dropFirst(above.count).split(separator: "/").first.map(String.init))
+            }
+            return nil
         }
     }
 
@@ -178,7 +181,7 @@ extension OperationCenter {
 
     private func begin(_ job: TransferJob) {
         let guarded = job.transfer
-        let paths = [guarded.destinationFolder] + (guarded.mode == .move || guarded.work != nil ? guarded.sources : [])
+        let paths = guarded.destinations + (guarded.mode == .move || guarded.work != nil ? guarded.sources : [])
         // A queued destination may have been replaced with a link since it was accepted.
         guard !refuseIfReadOnly(paths) else {
             guarded.cancel.cancel()
@@ -232,7 +235,7 @@ extension OperationCenter {
         jobs.removeAll { $0 === job }
         let stopped = stopReasons.removeValue(forKey: ObjectIdentifier(t))
         if let ended = job.ended {
-            ended(stopped)
+            ended(stopped, panel)
             guard pump else { return }
             pumpQueue()
             runWaiters()

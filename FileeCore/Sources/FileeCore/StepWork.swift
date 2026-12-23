@@ -89,4 +89,19 @@ extension UndoRecord {
         default: return []
         }
     }
+
+    /// The folders the inverse puts its items back in, each once, the first item's first: where a queued undo is going.
+    public var homeFolders: [String] {
+        var seen = Set<String>()
+        return homes.filter { seen.insert($0).inserted }
+    }
+
+    private var homes: [String] {
+        switch self {
+        case .moved(let pairs), .trashed(let pairs):
+            return pairs.filter { !$0.to.isEmpty }.map { ($0.from as NSString).deletingLastPathComponent }
+        case .group(let records): return records.flatMap(\.homes)
+        default: return []
+        }
+    }
 }

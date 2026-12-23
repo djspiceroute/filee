@@ -21,6 +21,7 @@ final class QAHarness {
     private var qaEjected = false
     /// The seconds the 1st job had worked at the last queue step.
     private var queueWorked: TimeInterval = 0
+    private var queueAway: TransferPanel?
     /// The command palette's top edge at the last paletteList step.
     private var paletteTop: CGFloat = 0
 
@@ -856,6 +857,17 @@ final class QAHarness {
             // "cancel": the ✕ of job n.
             if let n = step["cancel"] as? Int { if n < ops.jobs.count { ops.cancelJob(ops.jobs[n].id) } else { ok = false } }
             if let m = step["move"] as? [Int], m.count == 2, m[0] < ops.jobs.count { ops.moveJob(ops.jobs[m[0]].id, to: m[1]) }
+            // "awayRow": job 0's row goes to another window's panel, as when its own window is closed and Show in Filee
+            // is chosen. "awayText": how that row ended (contains).
+            if step["awayRow"] as? Bool == true {
+                if let job = ops.jobs.first {
+                    let away = TransferPanel()
+                    queueAway = away
+                    ops.showRow(of: job, in: away)
+                    panel.finish(job.transfer, .done, text: "Shown in another window")
+                } else { ok = false }
+            }
+            if let t = step["awayText"] as? String { ok = ok && (queueAway?.qaLastFinishedText?.contains(t) ?? false) }
             let rows = panel.qaRows
             let hist = panel.qaHistoryRows
             let header = panel.qaHeader

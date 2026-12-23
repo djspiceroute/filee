@@ -32,7 +32,9 @@ extension OperationCenter {
             stepEnded(way, r, Result { try r.revert() }, since: undoStack.lastStep, then)
             return
         }
-        let t = Transfer(mode: .copy, sources: r.movedNow, into: r.homeFolder ?? (first as NSString).deletingLastPathComponent)
+        let homes = r.homeFolders
+        let t = Transfer(mode: .copy, sources: r.movedNow, into: homes.first ?? (first as NSString).deletingLastPathComponent)
+        t.otherDestinations = Array(homes.dropFirst())
         t.workTitle = "\(way.verb) \(r.title)"
         t.pauseBeforeEachItem = qaPauseBeforeItem
         var result: Result<UndoRecord, Error> = .failure(UndoIncomplete(done: nil, left: r, reason: "Cancelled before it started"))
@@ -40,11 +42,10 @@ extension OperationCenter {
             let work = StepWork(t)
             result = Result { try r.revert(work) }
         }
-        let panel = window?.transfers
         _ = way == .undo ? undoStack.popUndo() : undoStack.popRedo()
         let since = undoStack.lastStep
         slowStep = t.workTitle
-        let queued = enqueue(t, panel: panel, completion: nil) { [weak self, weak panel, unowned t] stopped in
+        let queued = enqueue(t, panel: window?.transfers, completion: nil) { [weak self, unowned t] stopped, panel in
             guard let self else { return }
             self.slowStep = nil
             self.stepEnded(way, r, result, since: since, row: (t, panel, stopped), then)
@@ -164,9 +165,8 @@ extension OperationCenter {
         t.pauseBeforeEachItem = qaPauseBeforeItem
         var result: Result<NewItem, Error> = .failure(OperationError.cancelled)
         t.work = { t in result = Result { try make(StepWork(t)) } }
-        let panel = window?.transfers
         let started = ProcessInfo.processInfo.systemUptime
-        enqueue(t, panel: panel, needsLane: lane, completion: nil) { [weak panel, unowned t] stopped in
+        enqueue(t, panel: window?.transfers, needsLane: lane, completion: nil) { [unowned t] stopped, panel in
             switch result {
             case .success(let item):
                 made(item, late: ProcessInfo.processInfo.systemUptime - started > 1, row: (t, panel))
@@ -178,17 +178,6 @@ extension OperationCenter {
                                   tip: error.localizedDescription, sticky: true)
                 }
             }
-        }
-    }
-}
-
-private extension UndoRecord {
-    /// The folder the inverse puts its items back in: where a queued undo is going.
-    var homeFolder: String? {
-        switch self {
-        case .moved(let pairs), .trashed(let pairs): return pairs.first.map { ($0.from as NSString).deletingLastPathComponent }
-        case .group(let records): return records.lazy.compactMap(\.homeFolder).first
-        default: return nil
         }
     }
 }

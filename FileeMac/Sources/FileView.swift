@@ -429,7 +429,8 @@ final class NameCellView: NSTableCellView {
         var rightEdge = bounds.width - 2
         if let b = undoButton, !b.isHidden {
             let bw = b.preferredWidth
-            let bh = min(max(16, h - 4), 18)
+            // Clear of an arrival's ring, which runs just inside the row's edge.
+            let bh = min(max(14, h - 8), 16)
             b.frame = NSRect(x: max(x, bounds.width - Theme.Space.xs - bw), y: (h - bh) / 2, width: bw, height: bh)
             rightEdge = b.frame.minX - Theme.Space.xs
         }

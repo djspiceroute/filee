@@ -5307,6 +5307,7 @@ final class QAHarness {
         var active: [(name: String, still: Bool)] = []
         var ringInside: [String] = []
         var undoRow = ""
+        var undoClear = false
         var labels: [String: String] = [:]
         func collectRows(_ table: NSTableView, _ nameAt: (Int) -> String?) {
             table.enumerateAvailableRowViews { rv, row in
@@ -5316,6 +5317,7 @@ final class QAHarness {
                 if let cell = r.subviews.first(where: { $0 is NameCellView }) as? NameCellView,
                    let b = cell.undoButton, !b.isHidden {
                     undoRow = name
+                    undoClear = r.glow.qaRingClear(of: b.convert(b.bounds, to: r))
                 }
                 if let w = r.accessibilityLabel() { labels[name] = w }
             }
@@ -5344,6 +5346,9 @@ final class QAHarness {
         }
         if let want = step["glowRingInside"] as? [String] {
             ok = ok && Set(ringInside) == Set(want)
+        }
+        if let want = step["undoClearOfRing"] as? Bool {
+            ok = ok && undoClear == want
         }
         if let want = step["glowStill"] as? Bool {
             ok = ok && !active.isEmpty && active.allSatisfy { $0.still == want }

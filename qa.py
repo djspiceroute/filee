@@ -4488,6 +4488,8 @@ def arrivals_suite(fx: dict) -> list:
             {"op": "expect", "pane": 1, "label": f"the glow's ring is inside the selected row's colour, {theme}",
              "glowRingInside": [f"shot-selected-{theme}.txt"]},
             {"op": "pointer", "pane": 1, "name": f"shot-selected-{theme}.txt"},
+            {"op": "expect", "pane": 1, "label": f"the Undo button is clear of the glow's ring, {theme}",
+             "undoOnRow": f"shot-selected-{theme}.txt", "undoClearOfRing": True},
             {"op": "windowShot", "name": f"arrivals-selected-undo-{theme}"},
             {"op": "pointer", "pane": 1},
             {"op": "command", "id": "viewThumbnails"},

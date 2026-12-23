@@ -75,9 +75,11 @@ final class SidebarPanel: FlippedView {
     static var qaReduceTransparency: Bool?
     /// QA's own pictures (cacheDisplay) can't draw glass: its scripts keep the solid sidebar unless a step asks for glass.
     static var qaGlass = false
+    /// Not `QAHarness.isRunning`: the window, and its sidebar, are made before the script starts.
+    private static let isQA = ProcessInfo.processInfo.environment["FILEE_QA"] != nil
 
     static var wantsGlass: Bool {
-        if QAHarness.isRunning && !qaGlass { return false }
+        if isQA && !qaGlass { return false }
         let w = NSWorkspace.shared
         return !(qaReduceTransparency ?? w.accessibilityDisplayShouldReduceTransparency) && !w.accessibilityDisplayShouldIncreaseContrast
     }

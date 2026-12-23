@@ -1651,6 +1651,7 @@ final class SettingsSectionsTable: NSTableView {
 
 /// 1 setting on a page: its control, its sentence, and the tint behind it when search or a menu brought the user here.
 final class SettingsRow: NSView {
+    /// Hidden, not just clear, while it isn't lit: a clear view keeps its bitmap, 4 MB for 1 page's settings.
     private let glow = SettingsGlow()
     /// Counts the glows: only the last one's timer ends it.
     private var turn = 0
@@ -1661,7 +1662,7 @@ final class SettingsRow: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         column.translatesAutoresizingMaskIntoConstraints = false
         glow.translatesAutoresizingMaskIntoConstraints = false
-        glow.alphaValue = 0
+        glow.isHidden = true
         addSubview(glow)
         addSubview(column)
         let out = Theme.Space.s
@@ -1685,18 +1686,22 @@ final class SettingsRow: NSView {
     func stopGlow() {
         turn += 1
         isGlowing = false
-        glow.alphaValue = 0
+        glow.isHidden = true
     }
 
     func startGlow() {
         turn += 1
         let mine = turn
         isGlowing = true
+        glow.isHidden = false
         glow.alphaValue = 1
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.glowTime) { [weak self] in
             guard let self, self.turn == mine else { return }
             self.isGlowing = false
-            Theme.animate(.panel) { self.glow.animator().alphaValue = 0 }
+            Theme.animate(.panel, { self.glow.animator().alphaValue = 0 }, done: { [weak self] in
+                guard let self, self.turn == mine else { return }
+                self.glow.isHidden = true
+            })
         }
     }
 }

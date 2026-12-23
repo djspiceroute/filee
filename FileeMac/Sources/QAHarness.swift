@@ -2650,6 +2650,14 @@ final class QAHarness {
             var log: [[String: Any]] = []
             var slowest = 0.0
             let usual = SettingsWindowController.keepFor
+            // macOS slows a program that isn't in front (QA never is), as the app in use never is: this asks for full speed.
+            // "cpuMs", the same sum each round, shows whether it got it: a round where that rises says nothing about Settings.
+            let fullSpeed = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Timing Settings")
+            func cpu() -> Double {
+                var x: UInt64 = 1
+                let t = ms { for i in 0..<20_000_000 { x = (x &* 6_364_136_223_846_793_005) &+ UInt64(i) } }
+                return x == 0 ? -1 : t
+            }
             SettingsWindowController.warms = step["warm"] as? Bool ?? false
             SettingsWindowController.keepFor = step["keepFor"] as? Double ?? 0
             func ms(_ work: () -> Void) -> Double {
@@ -2668,10 +2676,12 @@ final class QAHarness {
                     let most = step["underMs"] as? Double ?? .infinity
                     SettingsWindowController.warms = false
                     SettingsWindowController.keepFor = usual
+                    ProcessInfo.processInfo.endActivity(fullSpeed)
                     record(step, ok: slowest <= most, ["rounds": log, "slowestMs": slowest])
                     done()
                     return
                 }
+                let cpuBefore = cpu()
                 let make = ms { _ = SettingsWindowController.shared }
                 let show = ms { SettingsWindowController.shared.show() }
                 let drawn = ms(draw)
@@ -2684,7 +2694,7 @@ final class QAHarness {
                 func visit(_ i: Int) {
                     guard i < visits.count else {
                         let refresh = ms { SettingsWindowController.shared.refresh() }
-                        log.append(["open": times[0], "make": make, "show": show, "draw": drawn, "refreshAll": refresh, "clicks": clicks])
+                        log.append(["open": times[0], "make": make, "show": show, "draw": drawn, "refreshAll": refresh, "clicks": clicks, "cpuMs": [cpuBefore, cpu()]])
                         if n > 0 { slowest = max(slowest, times.max() ?? 0) }
                         SettingsWindowController.shared.close()
                         later { round(n + 1) }

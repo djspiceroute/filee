@@ -8,6 +8,9 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Location colours: 1 colour picker, not 2**: picking a colour from the
+  small grid in Settings > Look no longer opens the round colour window too.
+  **Show Colors…** in the grid still opens it.
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

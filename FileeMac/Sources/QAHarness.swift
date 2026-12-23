@@ -3300,6 +3300,13 @@ final class QAHarness {
                 }
             }
 
+        case "pickLocationColour":
+            // The same well, clicked first: its grid of colours opens, and picking 1 must not open the colour panel too.
+            SettingsWindowController.shared.qaPickLocationColour(key: step["key"] as? String ?? "", hex: step["hex"] as? String ?? "") { ok, seen in
+                self.record(step, ok: ok, seen)
+                done()
+            }
+
         case "locationColour":
             // A colour well in Settings' Location colours: the colour the panel would give it.
             let ok = SettingsWindowController.shared.qaSetLocationColour(key: step["key"] as? String ?? "", hex: step["hex"] as? String ?? "")

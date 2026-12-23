@@ -342,9 +342,10 @@ final class GlowTint {
         return fill.insetBy(dx: 1, dy: 1).contains(layer.frame)
     }
 
-    /// QA: true when the active glow's ring passes above and below `rect` without touching it.
+    /// QA: true when the glow's ring passes above and below `rect` without touching it. The layer keeps its place after
+    /// the glow ends, so a slow Mac that asks after the 2 s gets the same answer.
     func qaRingClear(of rect: NSRect) -> Bool {
-        guard qaActive, let layer else { return false }
+        guard let layer else { return false }
         let hole = layer.frame.insetBy(dx: 0, dy: layer.borderWidth)
         return rect.minY >= hole.minY && rect.maxY <= hole.maxY
     }

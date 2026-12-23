@@ -19,6 +19,8 @@ final class QAHarness {
     private var failures = 0
     /// An eject that `ejectAsk` asked about would have gone ahead (SPEC 5.6).
     private var qaEjected = false
+    /// The seconds the 1st job had worked at the last queue step.
+    private var queueWorked: TimeInterval = 0
     /// The command palette's top edge at the last paletteList step.
     private var paletteTop: CGFloat = 0
 
@@ -857,6 +859,12 @@ final class QAHarness {
             let looks = panel.qaLooks
             if let want = step["looks"] as? [String] { ok = ok && want == looks }
             if let n = step["history"] as? Int { ok = ok && ops.history.entries.count == n }
+            // "historyBytes": the last transfer's bytes. "workedStill": the 1st job has worked no longer
+            // than at the queue step before (it was paused all along).
+            if let n = step["historyBytes"] as? Int { ok = ok && ops.history.entries.first?.bytes == Int64(n) }
+            let worked = ops.jobs.first?.elapsed ?? 0
+            if step["workedStill"] as? Bool == true { ok = ok && worked > 0 && worked - queueWorked < 0.05 }
+            queueWorked = worked
             if let t = step["historyTitle"] as? String { ok = ok && (hist.first?.title.contains(t) ?? false) }
             if let b = step["historyRetry"] as? Bool { ok = ok && (hist.first?.retry ?? false) == b }
             for key in ["headerShown", "showingHistory", "pauseAll", "resumeAll", "clearHistory"] {
@@ -866,6 +874,7 @@ final class QAHarness {
             if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
             if let want = step["menu"] as? [String] { ok = ok && menu == want }
             record(step, ok: ok, ["pressed": pressed, "states": states, "looks": looks, "menu": menu, "header": header,
+                                  "worked": worked, "bytes": ops.history.entries.first?.bytes ?? 0,
                                   "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
             done()
@@ -958,7 +967,8 @@ final class QAHarness {
         case "settingsControls":
             // Settings' controls as drawn, against "want" (setting id -> value: a switch's Bool, a menu's value, a number).
             let ctl = SettingsWindowController.shared
-            ctl.refresh()
+            // "asIs": what is on screen now, without reading the settings again first.
+            if step["asIs"] as? Bool != true { ctl.refresh() }
             let want = step["want"] as? [String: Any] ?? [:]
             var drawn: [String: Any] = [:]
             for k in want.keys { drawn[k] = ctl.qaValue(k) }
@@ -1976,6 +1986,12 @@ final class QAHarness {
             record(step, ok: ok)
             done()
 
+        case "remove":
+            // A file or folder that goes away outside Filee. Only in QA's own folder.
+            let path = (step["path"] as? String ?? "").expandingHome
+            record(step, ok: path.contains("/filee-qa") && (try? FileManager.default.removeItem(atPath: path)) != nil)
+            done()
+
         case "settingsFile":
             // settings.json as an editor leaves it: "do": "break" (a typing mistake at its end), "same" (still exactly that),
             // "fix" (the text from before).
@@ -2314,7 +2330,10 @@ final class QAHarness {
             case "move": if ok { p.tabStrip.onMove?(i, step["to"] as? Int ?? 0) }
             case "drop":
                 let paths = (step["paths"] as? [String] ?? []).map { $0.expandingHome }
-                ok = ok && p.tabStrip.drop(on: i, urls: paths.map { URL(fileURLWithPath: $0) }, copy: step["copy"] as? Bool ?? false)
+                // "refused": true for a tab that takes no drop.
+                let took = ok && p.tabStrip.drop(on: i, urls: paths.map { URL(fileURLWithPath: $0) }, copy: step["copy"] as? Bool ?? false)
+                let refused = step["refused"] as? Bool ?? false
+                ok = ok && took != refused && (p.tabStrip.folder(of: i) == nil) == refused
             case "menu":
                 if ok, let menu = p.tabStrip.menu(forTab: i) {
                     extra["items"] = menuTitles(menu)
@@ -3050,6 +3069,50 @@ final class QAHarness {
                 done()
             }
 
+        case "sizePause":
+            // Calculate Folder Sizes waits this long before each folder, so the next steps find it running.
+            FolderModel.qaPauseBeforeSize = (step["ms"] as? Double ?? 0) / 1000
+            record(step)
+            done()
+
+        case "previewLate":
+            // The file "name" chosen, then nothing: its details, read in the background, must not appear.
+            let p = pane(step)
+            let item = p.folderModel.visible.first { $0.name == step["name"] as? String }
+            if let item { wc.qaPreviewLate(item) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let text = self.wc.qaPreviewText
+                self.record(step, ok: item != nil && text.isEmpty, ["text": text])
+                done()
+            }
+
+        case "thumbnailTwice":
+            // 2 tiles ask for the same picture (2 panes on 1 folder): both get it.
+            let p = pane(step)
+            guard let item = p.folderModel.visible.first(where: { $0.name == step["name"] as? String }) else {
+                record(step, ok: false)
+                done()
+                return
+            }
+            var got = [0, 0]
+            for i in 0..<2 {
+                // A size nothing else asks for: never in the cache already.
+                if ThumbnailCache.shared.image(for: item, size: 77, scale: 1, done: { _ in got[i] += 1 }) != nil { got[i] = -1 }
+            }
+            let until = Date().addingTimeInterval(10)
+            func poll() {
+                if got != [1, 1], Date() < until { return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: poll) }
+                record(step, ok: got == [1, 1], ["got": got])
+                done()
+            }
+            poll()
+
+        case "workspaceColumns":
+            // Settings > Window > Workspaces: which columns can be typed in ("editable").
+            let editable = SettingsWindowController.shared.qaWorkspaceColumnsEditable
+            record(step, ok: editable == step["editable"] as? [Bool], ["editable": editable])
+            done()
+
         case "keyWindow":
             // The window as key or not (QA never activates Filee, so its window counts as key by default).
             wc.qaKey = step["value"] as? Bool
@@ -3306,7 +3369,7 @@ final class QAHarness {
                                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber,
                                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { win.sendEvent(e) }
             }
-            let before = wc.panes.map(textPlace), asked = wc.sidebar.qaReloads
+            let before = wc.panes.map(textPlace), asked = wc.sidebar.qaReloads, fromFile = AppDelegate.shared.qaSettingsFromFile
             var labels: [String] = [], movedAt: [Int: Double] = [:], drawn: [Int: Double] = [:], lastMove = 0.0, letGo = false
             // Right after Core Animation's commit (order 2,000,000), at the end of each turn of the run loop.
             let watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_500_000) { _, _ in
@@ -3342,7 +3405,10 @@ final class QAHarness {
                     // No step reads the sidebar's volumes and folders again. 1 or 2 in the whole drag are the Mac's own: a disk's free space changed.
                     let reloads = self.wc.sidebar.qaReloads - asked
                     ok = ok && reloads < min(3, way.count)
-                    self.record(step, ok: ok, ["from": from, "live": live, "labels": labels, "sidebarReloads": reloads, "drawnSizes": way.filter { drawn[$0] != nil }, "ms": ms.map { ($0 * 10).rounded() / 10 },
+                    // Every step saves settings.json, and Filee reads it back: never as a change, which would move the slider.
+                    let readBack = AppDelegate.shared.qaSettingsFromFile - fromFile
+                    ok = ok && readBack == 0
+                    self.record(step, ok: ok, ["from": from, "live": live, "labels": labels, "sidebarReloads": reloads, "readBack": readBack, "drawnSizes": way.filter { drawn[$0] != nil }, "ms": ms.map { ($0 * 10).rounded() / 10 },
                                                "medianMs": ms.isEmpty ? -1 : ms[ms.count / 2], "longestMs": ms.last ?? -1, "lastMs": last, "placeKept": kept,
                                                "before": before.map { [Double($0.row), $0.y] }, "after": after.map { [Double($0.row), $0.y] }])
                     done()
@@ -4702,6 +4768,10 @@ final class QAHarness {
             ok = ok && t.allSatisfy { (try? String(contentsOfFile: $0.key.expandingHome, encoding: .utf8)) == $0.value }
         }
         if let s = step["selected"] as? [String] { ok = ok && names(p.selectedItems) == s }
+        // "filesFocused": the keyboard is with the active pane's files.
+        if let v = step["filesFocused"] as? Bool { ok = ok && (wc.window?.firstResponder === wc.activePane.fileView.focusTarget) == v }
+        // "emphasis": the pane's list draws its selection as the one with the keys.
+        if let v = step["emphasis"] as? Bool { ok = ok && (p.fileView as? ListView)?.outline.activePane == v }
         if let n = step["selectedCount"] as? Int { ok = ok && p.selectedItems.count == n }
         if step["selectedLast"] as? Bool == true { ok = ok && names(p.selectedItems) == [p.folderModel.visible.last?.name ?? "?"] }
         if let v = step["visible"] as? Int { ok = ok && p.folderModel.visible.count == v }
@@ -4806,6 +4876,7 @@ final class QAHarness {
         if step["messageFits"] as? Bool == true { ok = ok && p.qaMessageFits }
         if step["pathNameWhole"] as? Bool == true { ok = ok && p.crumbs.qaCurrentWhole }
         if let s = step["statusContains"] as? String { ok = ok && wc.toast.text.contains(s) }
+        if let s = step["statusLacks"] as? String { ok = ok && !wc.toast.text.contains(s) }
         if let s = step["statusBar"] as? String { ok = ok && wc.statusBar.left.stringValue.contains(s) }
         if let s = step["countLacks"] as? String { ok = ok && !p.countLabel.stringValue.contains(s) }
         if let s = step["messageContains"] as? String { ok = ok && !p.messageLabel.isHidden && p.messageLabel.stringValue.contains(s) }

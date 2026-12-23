@@ -576,6 +576,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 }
             }
         }
+        // Invisible files or the type filter changed: the folders opened in place show the same kinds of files as the rest.
+        // Also those a filter hides just now.
+        let shows = ChildrenShow(hidden: model.showHidden, types: model.types)
+        if shows != childrenShow, model.loading == .no {
+            for node in nodeCache.values where node.children != nil { node.children = loadChildren(of: node) }
+            childrenShow = shows
+        }
         // Sorted another way: the files inside folders opened in place follow, also those a filter hides just now.
         if model.sort != childrenSort {
             for node in nodeCache.values where node.children != nil { sortChildren(of: node, model) }
@@ -591,7 +598,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         restoreExpansion(headers.isEmpty ? roots : top.compactMap { $0 as? ListNode })
         restoringExpansion = false
         // Columns fit when the folder loads or changes on disk; a filter keystroke keeps them. New 1 and 2 marks need room.
-        if reloaded || model.query.isEmpty || sortHeader.marks != marks { autosize() }
+        if reloaded || model.query.isEmpty || sortHeader.marks != marks { autosize() } else { contents = nil }
         t = Profile.mark("autosize", t)
         t0 = t
         if !model.query.isEmpty, let best = model.bestMatch {
@@ -608,6 +615,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if let c = n.children { restoreExpansion(c) }
         }
     }
+
+    /// Which files the rows inside open folders show.
+    private struct ChildrenShow: Equatable { var hidden: Bool, types: FileTypeFilter }
+    private var childrenShow: ChildrenShow?
 
     /// The sort the rows inside open folders have.
     private var childrenSort: FileSortOrder?
@@ -907,6 +918,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 node.children = self.loadChildren(of: node)
                 let selected = Set(self.selectedItems.map(\.path))
                 self.outline.reloadItem(node, reloadChildren: true)
+                self.contents = nil
                 self.select(paths: Array(selected), scroll: false)
             }
         }
@@ -1022,6 +1034,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         /// Every different text of the other columns.
         var texts: [ListColumn: Set<String>] = [:]
     }
+    /// Nil once the rows changed without `autosize()`: the next text size looks at every row again.
     private var contents: Contents?
 
     func autosize() {

@@ -941,7 +941,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     /// Workspaces: name (renamed in place) and what it holds; + saves the front window, ↑ ↓ order, − deletes.
     private func workspacesEditor() -> NSView {
-        let t = SettingsListTable(title: "Saved workspaces", columns: [("Name", 220), ("Holds", 180)], reorderable: true)
+        let t = SettingsListTable(title: "Saved workspaces", columns: [("Name", 220), ("Holds", 180)], reorderable: true, readOnlyColumns: [1])
         t.onAdd = { [weak self] in
             guard let w = AppDelegate.shared.activeWindow else { return }
             w.saveWorkspace(named: w.suggestedWorkspaceName)
@@ -1787,6 +1787,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         if let place = SettingsCatalog.place(setting) { _ = page(for: place.section.id) }
     }
 
+    /// QA: which columns of the workspaces table can be typed in.
+    var qaWorkspaceColumnsEditable: [Bool] {
+        qaMake("workspaces")
+        return workspacesTable?.qaEditable ?? []
+    }
+
     /// QA: sets 1 control as a click would, and sends its action. False when there's no such setting, value, or it's greyed.
     func qaSet(_ key: String, _ value: Any) -> Bool {
         qaMake(key.hasPrefix("column.") ? "columns" : ["workspaceRows": "workspaces", "accessRows": "folderGrants"][key] ?? key)
@@ -2077,7 +2083,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
         set { addButton.isEnabled = newValue }
     }
 
-    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true, addToolTip: String = "Add a folder…") {
+    init(title: String, columns: [(String, CGFloat)], reorderable: Bool, editable: Bool = true, readOnlyColumns: Set<Int> = [], addToolTip: String = "Add a folder…") {
         addButton = NSButton(title: "+", target: nil, action: nil)
         removeButton = NSButton(title: "−", target: nil, action: nil)
         super.init(frame: .zero)
@@ -2086,7 +2092,7 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
             let c = NSTableColumn(identifier: .init("c\(i)"))
             c.title = name
             c.width = width
-            c.isEditable = editable
+            c.isEditable = editable && !readOnlyColumns.contains(i)
             table.addTableColumn(c)
         }
         table.dataSource = self
@@ -2147,6 +2153,9 @@ final class SettingsListTable: NSView, NSTableViewDataSource, NSTableViewDelegat
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// QA: which columns can be typed in.
+    var qaEditable: [Bool] { table.tableColumns.map(\.isEditable) }
 
     /// The selected row, if any.
     var selectedRow: Int? { table.selectedRow >= 0 ? table.selectedRow : nil }

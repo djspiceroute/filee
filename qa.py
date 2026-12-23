@@ -5019,7 +5019,7 @@ def recovery_suite(fx: dict) -> list:
         {"op": "expect", "label": "the cancelled copy left nothing half-done", "missing": [sub + "/alpha.txt", sub + "/IMG02.png"]},
 
         # Eject: a disk a copy uses asks first.
-        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 1200},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png", A + "/IMG03.png"], "into": B, "pauseMs": 3000},  # long enough for a slow Mac to draw the question
         {"op": "wait", "ms": 400},
         {"op": "alertShot", "kind": "eject", "volume": "B", "name": "recovery-04-eject", "defaultButton": "Wait, Then Eject",
          "label": "eject during a copy asks; Return waits"},

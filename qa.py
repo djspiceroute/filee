@@ -7510,6 +7510,7 @@ def suite_cli() -> int:
     fake `open` (FILEE_OPEN_TOOL), and the app's own echo runs through the QA harness `url` op.
     """
     import re
+    import select
     import threading
     fails = 0
     checks = 0
@@ -7585,17 +7586,16 @@ def suite_cli() -> int:
     live.write_text(json.dumps(dict(json.loads(was), selection=[odd], stack=[odd], panes=[{"tabs": [odd], "active_tab": 0}])), encoding="utf-8")
     for command in (["selection"], ["stack"], ["tabs"], ["selection", "--json"], ["reveal", odd]):
         main_end, term = os.openpty()
-        r = subprocess.run(cli + command, env=env, stdout=term, stderr=term)
-        os.close(term)
+        r = subprocess.Popen(cli + command, env=env, stdout=term, stderr=term)
         shown = b""
+        # Read while our own end stays open: macOS drops what nobody read once the last one closes.
         while True:
-            try:
-                part = os.read(main_end, 4096)
-            except OSError:
+            over = r.poll() is not None
+            if select.select([main_end], [], [], 0.05)[0]:
+                shown += os.read(main_end, 4096)
+            elif over:
                 break
-            if not part:
-                break
-            shown += part
+        os.close(term)
         os.close(main_end)
         text = shown.decode("utf-8")
         ok("hi" in text and not any(ord(c) < 32 and c not in "\r\n" or 127 <= ord(c) < 160 for c in text), f"{' '.join(command[:1])}: no terminal codes from a name")

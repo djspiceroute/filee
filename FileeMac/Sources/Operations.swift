@@ -91,6 +91,14 @@ final class OperationCenter {
         // A network share often has no Trash: the sheet then says that Replace deletes.
         let noTrashFolders = qaNoTrashFolders
         t.hasTrash = { !noTrashFolders.contains(canonicalFolder($0)) && FileOps.hasTrash($0) }
+        if !noTrashFolders.isEmpty {
+            t.trash = { p in
+                if noTrashFolders.contains(canonicalFolder((p as NSString).deletingLastPathComponent)) {
+                    throw OperationError.noTrash((p as NSString).lastPathComponent)
+                }
+                return try FileOps.trash(p)
+            }
+        }
         t.verify = VerifyMode(rawValue: Theme.settings.verifyCopies) ?? .off
         if qaCorruptCopy { t.willVerify = Self.corrupt }
         let askIn = window?.window

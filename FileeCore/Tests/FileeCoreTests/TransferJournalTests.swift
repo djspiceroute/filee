@@ -213,6 +213,25 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertFalse(exists("dst/.filee-replace-1234"))
     }
 
+    func testRecoveryWorksOnADiskWithoutATrash() throws {
+        let none: (String) throws -> String = { throw OperationError.noTrash(($0 as NSString).lastPathComponent) }
+        touch("src/a.txt", "new")
+        touch("dst/a.txt", "old")
+        touch("dst/.filee-replace-1234", "new")
+        let r = crashed(sources: ["src/a.txt"], cursor: 0, phase: .replacing, target: "dst/a.txt", landing: "dst/.filee-replace-1234")
+        XCTAssertThrowsError(try r.prepareResume(trash: none, hasTrash: { _ in true }), "a Trash that refuses isn't no Trash")
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "old")
+        XCTAssertEqual(try r.prepareResume(trash: none, hasTrash: { _ in false }), [])
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "new", "finished as the sheet said: the old one deleted")
+        XCTAssertFalse(exists("dst/.filee-replace-1234"))
+
+        touch("dst/b.txt", "hal")
+        touch("src/b.txt", "half")
+        let half = crashed(sources: ["src/b.txt"], cursor: 0, phase: .copying, target: "dst/b.txt", landing: "dst/b.txt")
+        try half.cleanUp(trash: none)
+        XCTAssertFalse(exists("dst/b.txt"), "Remove Partial Copy works there too")
+    }
+
     /// A move to another disk removes its original last: after a crash before that, Filee says it's still there.
     func testResumeOfAMovesReplaceSaysTheOriginalStayed() throws {
         touch("src/a.txt", "new")

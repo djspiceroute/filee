@@ -349,8 +349,8 @@ public final class Transfer: @unchecked Sendable {
     public var verifyAlgorithm: ChecksumAlgorithm = .sha256
     /// Tests and QA: runs on the copy just before it's checked (to change a byte of it).
     public var willVerify: ((String) -> Void)?
-    /// Where a Replace sends the old item. Replaced by tests.
-    var trash: (String) throws -> String = { try FileOps.trash($0) }
+    /// Where a Replace sends the old item. Replaced by tests and QA.
+    public var trash: (String) throws -> String = { try FileOps.trash($0) }
     /// Whether the volume holding a folder has a Trash (a network share often doesn't). Replaced by tests and QA.
     public var hasTrash: (String) -> Bool = FileOps.hasTrash
     /// How many items were checked and matched.
@@ -769,14 +769,18 @@ public final class Transfer: @unchecked Sendable {
 
     /// Puts the staged item in place of `target`: the old item to the Trash, then the staged one renamed.
     /// On failure the old item is back where it was and the staged item is removed (a move goes back to `source`).
-    /// `deletesOld`: the volume has no Trash and the sheet said so, so the old item is deleted once the new one is in place.
+    /// `deletesOld`: the sheet said that there is no Trash, so when the Trash really refuses the old item, it's deleted once
+    /// the new one is in place.
     private func finishReplace(staged: String, target: String, source: String, stagedIsCopy: Bool = false,
                                deletesOld: Bool = false) throws -> UndoRecord.Pair? {
         let isMove = mode == .move && !stagedIsCopy
         let undoStage = {
             if isMove { try? FileOps.moveItem(staged, to: source) } else { try? FileManager.default.removeItem(atPath: staged) }
         }
-        if deletesOld {
+        let inTrash: String
+        do {
+            inTrash = try trash(target)
+        } catch OperationError.noTrash where deletesOld {
             do {
                 try FileOps.replaceForGood(target, with: staged)
             } catch let kept as OperationError {
@@ -786,10 +790,6 @@ public final class Transfer: @unchecked Sendable {
                 throw error
             }
             return nil
-        }
-        let inTrash: String
-        do {
-            inTrash = try trash(target)
         } catch {
             undoStage()
             throw error

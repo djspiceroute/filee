@@ -315,6 +315,21 @@ final class NothingLostTests: XCTestCase {
         XCTAssertEqual(names(path("share")), ["a.txt"])
     }
 
+    /// The sheet was wrong about the disk: the old item goes to its Trash all the same, and Undo brings it back.
+    func testReplaceUsesATrashThatIsThereAfterAll() throws {
+        try write(path("in/a.txt"), "new")
+        try write(path("share/a.txt"), "old")
+        let t = intoShare(.copy, [path("in/a.txt")])
+        t.trash = { [self] p in
+            try fm.moveItem(atPath: p, toPath: path("old.txt"))
+            return path("old.txt")
+        }
+        t.resolveClash = { c in XCTAssertTrue(c.deletesTarget); return (.replace, false) }
+        _ = t.run()
+        XCTAssertEqual(read(path("share/a.txt")), "new")
+        XCTAssertEqual(read(path("old.txt")), "old", "never deleted while there is a Trash")
+    }
+
     func testATickCoversReplacesThatDeleteOnlyWhenItsSheetSaidSo() throws {
         for f in ["a.txt", "b.txt"] {
             try write(path("in/" + f), "new")
@@ -337,7 +352,9 @@ final class NothingLostTests: XCTestCase {
 
     func testDisksHaveATrash() throws {
         XCTAssertTrue(FileOps.hasTrash(root))
-        XCTAssertTrue(FileOps.hasTrash(try DiskImage.attach(format: "APFS", in: root)), "a disk whose Trash isn't made yet")
+        let disk = try DiskImage.attach(format: "APFS", in: root)
+        XCTAssertTrue(FileOps.hasTrash(disk), "a disk whose Trash isn't made yet")
+        XCTAssertEqual(names(disk).filter { $0.hasPrefix(".filee") }, [])
     }
 
     func testALinksTargetStartsFromItsOwnFolder() throws {
@@ -364,8 +381,15 @@ final class NothingLostTests: XCTestCase {
         }
         try write(path("src/B.txt"), "b")
         let t = Transfer(mode: .copy, sources: [path("src/A"), path("src/B.txt")], into: path("dst"))
-        t.resolveClash = { c in (c.bothFolders ? .merge : .stop, false) }
+        // Stop at the last clash: nothing is left in the folder that could show that it isn't done.
+        var files = 0
+        t.resolveClash = { c in
+            if c.bothFolders { return (.merge, false) }
+            files += 1
+            return (files == 2 ? .stop : .skip, false)
+        }
         _ = t.run()
+        XCTAssertEqual(files, 2)
         XCTAssertEqual(t.unfinished, [path("src/A"), path("src/B.txt")], "the folder isn't done")
         XCTAssertEqual(t.results, [])
     }

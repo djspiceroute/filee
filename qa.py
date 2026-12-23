@@ -956,7 +956,7 @@ def pathbar_suite(fx: dict) -> list:
         {"op": "touch", "path": repo + "/later.txt"},
         {"op": "gitExpect", "label": "a file made later gets its tag by itself", "gitMarks": {"later.txt": "U"}},
         {"op": "select", "names": ["index.html"]},
-        {"op": "inlineRename", "cancel": True, "label": "Rename, then Esc"},
+        {"op": "inlineRename", "cancel": True, "reload": False, "label": "Rename, then Esc"},
         {"op": "gitExpect", "ms": 500, "label": "Esc in a rename: the file's tag is back", "gitMarks": {"index.html": "M"}},
         {"op": "command", "id": "viewColumns"},
         {"op": "gitExpect", "label": "tags in the columns, the names whole", "gitMarks": marks, "taggedNamesWhole": True},
@@ -4663,7 +4663,10 @@ def leftovers_suite(fx: dict) -> list:
         {"op": "expect", "label": "a workspace keeps the sort of a tab not shown yet",
          "savedTabs": {"Mixed": [f["Gone"] + "|list|name", one + "|list|name", f["Sorted"] + "|list|size", B + "|list|name"]}},
 
-        # Closing other tabs leaves the shown tab's selection alone.
+        # Closing other tabs leaves the shown tab's selection alone. The tab has an older one from the last visit to go back to.
+        {"op": "select", "pane": 0, "names": ["a.txt"]},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 2},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 1},
         {"op": "select", "pane": 0, "names": ["b.txt", "c.txt"]},
         {"op": "tab", "pane": 0, "action": "close", "tab": 0},
         {"op": "expect", "label": "the × of another tab: this one's selection stays", "tabs": 2, "activeTab": 0, "path": one, "selected": ["b.txt", "c.txt"]},
@@ -6110,7 +6113,8 @@ def menubar_suite(fx: dict) -> list:
         {"op": "settings", "set": {"menuBarTransfers": True}},
         {"op": "menuBar", "label": "switched on: it's back", "shown": True},
         {"op": "settingsShots", "pane": "copies/menuBarTransfers", "name": "menubar-05-settings"},
-        {"op": "waitTransfers"},
+        # The copy is held for 18 s (above).
+        {"op": "waitTransfers", "ms": 30000},
         {"op": "menuBar", "allow": False, "label": "gone at the end", "shown": False},
         {"op": "expect", "label": "the copy without a window landed", "exists": [C + "/IMG02.png"]},
     ]

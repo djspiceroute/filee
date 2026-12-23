@@ -75,7 +75,7 @@ def build_fixtures(base: Path) -> dict:
         (pics / f"photo-{i}.png").write_bytes(png_bytes(120, 80, (40 * i, 100, 200 - 30 * i)))
     for i in range(10000):
         (big / f"file-{i:05d}.txt").write_text("", encoding="utf-8")
-    # A folder with a .filee-icon.svg shows that image in the sidebar; the same SVG is a volume's logo (volumeIcons).
+    # A volume's logo (volumeIcons), and the same SVG as a folder's icon file, which the sidebar leaves alone.
     logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#e2231a"/></svg>'
     (base / "Branded").mkdir(exist_ok=True)
     (base / "Branded" / ".filee-icon.svg").write_text(logo, encoding="utf-8")
@@ -3793,7 +3793,6 @@ def duplicates_suite(fx: dict) -> list:
 
 def suites(fx: dict) -> dict:
     A, B, big, pics = fx["A"], fx["B"], fx["big"], fx.get("pics", "")
-    branded = fx.get("branded", "")
     first, second = ("light", "dark") if system_is_dark() else ("dark", "light")
     return {
         "browse": [
@@ -3849,7 +3848,7 @@ def suites(fx: dict) -> dict:
             {"op": "wait", "ms": 300},
             {"op": "expect", "label": "under the tabs: the folder's folders and files, and the volume's free space",
              "countContains": ["1 folder · 7 files", " free"]},
-            {"op": "expect", "label": "a folder with a .filee-icon.svg shows that image", "customIcon": branded},
+            {"op": "expect", "label": "favourites show the plain folder icon", "plainFavourites": True},
             {"op": "expect", "label": "name column fits the longest name", "nameFits": True},
             {"op": "screenshot", "name": "01-list"},
             {"op": "select", "pane": 0, "names": ["sub"]},
@@ -3958,8 +3957,6 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "top bar: the chevrons, the folder and its path, above the panes", "titleBar": True},
             {"op": "expect", "label": "sidebar rows sized from sidebarFontSize (14)", "sidebarFont": 14},
             {"op": "expect", "label": "each mounted volume has an icon and its own colour", "volumeIcons": True},
-            *([{"op": "expect", "label": "the Dropbox folder shows the Dropbox logo (read only)", "customIcon": "~/Dropbox"}]
-              if (Path.home() / "Dropbox").is_dir() else []),
             {"op": "expect", "label": "volumeIcons gives a volume named Philips its logo", "volumeLogo": "Philips"},
             {"op": "navigate", "pane": 0, "path": A + "/sub"},
             {"op": "key", "keys": "shift+cmd+f"},

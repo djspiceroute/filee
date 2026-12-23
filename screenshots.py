@@ -32,16 +32,6 @@ MARKER = ".filee-demo"
 OUT = ROOT / "assets/screenshots"
 NOW = datetime.now()
 
-LOGOS = {
-    "Website": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#0e9f9a"/>'
-                          '<path d="M15 47 L33 17 H49 L31 47 Z" fill="#fff"/></svg>',
-    "Annual Report": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#1d3a8a"/>'
-                             '<path d="M8 36 q12 -10 24 0 t24 0 v6 q-12 -10 -24 0 t-24 0 z" fill="#f59e0b"/></svg>',
-    "Podcast": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#7c3aed"/>'
-               '<rect x="25" y="12" width="14" height="25" rx="7" fill="#fff"/><path d="M18 30 a14 14 0 0 0 28 0" stroke="#fff" '
-               'stroke-width="4" fill="none"/><rect x="30" y="44" width="4" height="9" fill="#fff"/></svg>',
-}
-
 PALETTES = [  # sky top, sky bottom, sun, near hills, far hills
     ((255, 183, 120), (255, 120, 120), (255, 241, 200), (92, 52, 84), (190, 104, 120)),
     ((120, 180, 240), (200, 228, 250), (255, 255, 235), (34, 84, 74), (110, 160, 150)),
@@ -223,9 +213,6 @@ def build_demo():
     for i, name in enumerate(sorted(names)):
         fake(archive / name, rnd.randint(20_000, 3_000_000), days(rnd.randint(2, 300), rnd.randint(8, 18), rnd.randint(0, 59)))
 
-    for folder in [site, report, photos, podcast, archive]:
-        if folder.name in LOGOS:
-            (folder / ".filee-icon.svg").write_text(LOGOS[folder.name], encoding="utf-8")
     # Folders take the date of their newest item, so only the files meant to be new show the "new today" dot.
     for folder in sorted((p for p in DEMO.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
         newest = max((c.stat().st_mtime for c in folder.iterdir() if not c.name.startswith(".")), default=days(30).timestamp())

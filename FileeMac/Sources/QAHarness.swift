@@ -5159,9 +5159,18 @@ final class QAHarness {
             }
             ok = ok && volumes > 0
         }
-        if let f = step["customIcon"] as? String {
-            // A folder with its own Finder icon (the Dropbox folder) has it in the sidebar. Reads 1 extended attribute.
-            ok = ok && Icons.customFolderIcon(f.expandingHome) != nil
+        if step["plainFavourites"] as? Bool == true {
+            // Every favourite has the plain folder (or the house), whatever icon its folder has of its own.
+            let outline = wc.sidebar.outline
+            let plain = ["folder", "house"].compactMap { Icons.symbol($0) }
+            var seen = 0
+            for r in 0..<outline.numberOfRows {
+                guard let row = outline.item(atRow: r) as? SidebarController.Row, row.kind == .favourite || row.kind == .branch,
+                      let cell = outline.view(atColumn: 0, row: r, makeIfNecessary: true) as? SidebarCell else { continue }
+                seen += 1
+                ok = ok && plain.contains { $0 === cell.icon.image }
+            }
+            ok = ok && seen > 0
         }
         if let f = step["volumeLogo"] as? String {
             // volumeIcons gives a volume (Philips) its logo; another volume keeps its symbol.

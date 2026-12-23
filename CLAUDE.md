@@ -134,8 +134,8 @@ No brand logos ship with the app. Interface icons are Phosphor (MIT, credited in
 SF Symbols called directly: every icon goes through `Icons.symbol` (or `Icons.feature` for Filee's own features), and a new one
 is added to `icons.json` and copied in with `icons.py`. Brand logos: none, except Locations' cloud providers (DJ, 21st December 2026: Google Drive, Dropbox, OneDrive, Proton Drive as line marks in Phosphor's style, like Finder's sidebar; `CloudLocation.symbol`) and Apple's own app icons (Preview, Photos, QuickTime Player, TextEdit,
 Pages, Numbers, Keynote) used as safe, recognizable fallbacks for the type-filter bar when no real app is
-installed for a family — see `FileTypeFilter.bundledFallbackIconName`. A folder shows its own icon in the
-sidebar from a `.filee-icon.svg` or `.filee-icon.png` inside it (`Icons.folderIconFiles`); a volume's logo
+installed for a family — see `FileTypeFilter.bundledFallbackIconName`. Favourites in the sidebar always
+have the plain folder icon (DJ, 24th December 2026: no folder logos, they slowed the start); a volume's logo
 comes from `volumeIcons` in `settings.json`.
 
 ## Commands

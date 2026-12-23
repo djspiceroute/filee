@@ -14,8 +14,11 @@ this file is the human-readable summary of it.
   folder's tags in the background.
 - **Less to build at start**: the buttons of the Compare and archive bars, the
   Transfers header, the search switch and the message buttons are made when
-  they first show. The top bar's icons and the favourites' own icons are read
-  on other threads, and a two-colour icon is painted once.
+  they first show. The top bar's icons are read on another thread, and
+  a two-colour icon is painted once.
+- **Plain folder icons in the sidebar**: favourites no longer show a folder's
+  own icon or logo (`.filee-icon.svg`, Dropbox). Looking for them slowed the
+  start.
 - **Finished copies leave the memory**: each one stayed until Filee quit.
 - **Differences on the line between the panes**: Compare Panes puts a small
   tick beside each changed item's place in its folder, even off screen.

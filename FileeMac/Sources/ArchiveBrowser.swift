@@ -95,8 +95,10 @@ final class ArchiveBar: NSView {
         let buttonHeight = min(bounds.height - gap, extractButton.frame.height)
         extractButton.frame = NSRect(x: bounds.width - gap - buttonWidth, y: (bounds.height - buttonHeight) / 2,
                                      width: buttonWidth, height: buttonHeight)
-        text.frame = NSRect(x: Theme.Space.m, y: gap / 2,
-                            width: max(0, extractButton.frame.minX - Theme.Space.m - gap), height: bounds.height - gap)
+        // A label draws from the top of its frame: its own height, centred, lines it up with the button.
+        let textHeight = min(bounds.height, text.intrinsicContentSize.height)
+        text.frame = NSRect(x: Theme.Space.m, y: ((bounds.height - textHeight) / 2).rounded(),
+                            width: max(0, extractButton.frame.minX - Theme.Space.m - gap), height: textHeight)
     }
 
     override func viewDidChangeEffectiveAppearance() {

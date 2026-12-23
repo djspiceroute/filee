@@ -79,8 +79,15 @@ def build_fixtures(base: Path) -> dict:
     (base / "Branded").mkdir(exist_ok=True)
     (base / "Branded" / ".filee-icon.svg").write_text(logo, encoding="utf-8")
     (base / "volume-logo.svg").write_text(logo, encoding="utf-8")
+    # Long names for the thumbnails (textsize): spaces, dashes, none of either, other scripts, a folder.
+    names = base / "names"
+    (names / "A folder. With a dot in its long name and more").mkdir(parents=True)
+    for n in ("260320-roadmap.pptx", "IMG_20261223_screenshot_final_version.png", "Screenshot 2026-12-23 at 14.01.33.png", "short.txt",
+              "a" * 60 + ".gz", "日本語のとても長いファイル名です本当に長い名前.pdf", "تقرير المشروع النهائي الطويل جدا.pdf",
+              "family" + "👨‍👩‍👧‍👦" * 6 + " pictures.heic"):
+        (names / n).write_text("", encoding="utf-8")
     build_zip_fixtures(base / "zips")
-    return {"A": str(a), "B": str(b), "big": str(big), "pics": str(pics), "branded": str(base / "Branded"),
+    return {"names": str(names), "A": str(a), "B": str(b), "big": str(big), "pics": str(pics), "branded": str(base / "Branded"),
             "volumeLogo": str(base / "volume-logo.svg"), "zips": str(base / "zips")}
 
 
@@ -588,6 +595,7 @@ def textsize_suite(fx: dict) -> list:
     def shots(name): return [{"op": "wait", "ms": 200}, {"op": "shots", "name": name}]
     def both(p, q): return [{"op": "navigate", "pane": 0, "path": p}, {"op": "navigate", "pane": 1, "path": q}, {"op": "wait", "ms": 600}]
     side = "sidebarFontSize"
+    def named(at, cut): return {"op": "thumbNames", "label": f"names at {at}: whole, or with … and the extension", "cut": cut}
     return [
         {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
         *both(A, B),
@@ -645,9 +653,14 @@ def textsize_suite(fx: dict) -> list:
         *both(A, B),
         *look("look"),
         *[s for view in ("Columns", "Thumbnails") for s in (
+            *(both(fx["names"], A) if view == "Thumbnails" else []),
             {"op": "command", "id": "view" + view}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "view" + view}, {"op": "wait", "ms": 500},
-            drag(28, f"{view}: 14 to 28"), *shots(f"textsize-{view}-28"),
-            drag(9, f"{view}: 28 to 9"), *shots(f"textsize-{view}-09"), drag(14, f"{view}: back to 14"))],
+            *([named(14, 2)] if view == "Thumbnails" else []),
+            drag(28, f"{view}: 14 to 28"), *([named(28, 8)] if view == "Thumbnails" else []), *shots(f"textsize-{view}-28"),
+            drag(9, f"{view}: 28 to 9"), *([named(9, 1)] if view == "Thumbnails" else []), *shots(f"textsize-{view}-09"), drag(14, f"{view}: back to 14"))],
+        # The smallest thumbnails, and the largest text on them.
+        *[{"op": "key", "keys": "cmd+-"} for _ in range(4)], {"op": "wait", "ms": 300}, named("14, small thumbnails", 4),
+        *shots("textsize-names-small"), {"op": "key", "keys": "cmd+0"},
         {"op": "command", "id": "viewList"}, {"op": "key", "keys": "tab"}, {"op": "command", "id": "viewList"},
     ]
 

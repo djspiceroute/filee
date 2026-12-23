@@ -3198,6 +3198,46 @@ final class QAHarness {
             record(step, ok: moved.isEmpty, ["moved": moved, "place": start.map { [Double($0.row), $0.y] }])
             done()
 
+        case "thumbNames":
+            // Thumbnails: every name on screen is drawn to its last letter, or has "…" and its whole extension. "cut": at least
+            // this many have. Drawn twice, as the tile does and with all the lines it wants: the same ink, or letters are missing.
+            wc.window?.contentView?.layoutSubtreeIfNeeded()
+            func ink(_ from: NSTextField, lines: Int) -> Int {
+                let l = NSTextField(labelWithString: from.stringValue)
+                l.font = from.font
+                l.alignment = from.alignment
+                l.lineBreakMode = lines == 0 ? .byWordWrapping : from.lineBreakMode
+                l.maximumNumberOfLines = lines
+                l.cell?.wraps = true
+                l.drawsBackground = true
+                l.backgroundColor = .white
+                l.textColor = .black
+                l.appearance = NSAppearance(named: .aqua)
+                l.frame = NSRect(x: 0, y: 0, width: from.frame.width, height: lines == 0 ? 1000 : from.frame.height)
+                guard let rep = l.bitmapImageRepForCachingDisplay(in: l.bounds) else { return -1 }
+                l.cacheDisplay(in: l.bounds, to: rep)
+                guard let data = rep.bitmapData else { return -1 }
+                var dark = 0
+                for y in 0..<rep.pixelsHigh {
+                    for x in 0..<rep.pixelsWide where data[y * rep.bytesPerRow + x * rep.samplesPerPixel] < 128 { dark += 1 }
+                }
+                return dark
+            }
+            var lost: [String] = [], cut: [String] = [], seen = 0
+            for v in wc.panes.compactMap({ $0.fileView as? ThumbnailsView }) {
+                for case let cell as ThumbItem in v.grid.visibleItems() {
+                    guard let ip = v.grid.indexPath(for: cell), let it = v.item(at: ip.item) else { continue }
+                    seen += 1
+                    let shown = cell.name.stringValue, whole = it.name.singleLine
+                    let ext = it.isFolder ? "" : (whole as NSString).pathExtension
+                    if shown != whole { cut.append(shown) }
+                    let marked = shown == whole || (shown.contains("…") && shown.hasSuffix(ext) && (cell.view.accessibilityLabel() ?? "").hasPrefix(whole))
+                    if !marked || abs(ink(cell.name, lines: 2) - ink(cell.name, lines: 0)) > 0 { lost.append(shown) }
+                }
+            }
+            record(step, ok: seen > 0 && lost.isEmpty && cut.count >= (step["cut"] as? Int ?? 0), ["seen": seen, "lost": lost, "cut": cut, "size": Double(Theme.listSize)])
+            done()
+
         case "textDrag":
             // Settings' text size sliders moved as a hand does, with mouse events: pressed on the knob, dragged through every whole
             // size to "to", let go. Each number and each size must show before the mouse is let go. "maxMs": the longest a step may
@@ -4291,7 +4331,9 @@ final class QAHarness {
                 }
             }
         } else if let v = p.fileView as? ThumbnailsView {
-            for case let cell as ThumbItem in v.grid.visibleItems() { out[cell.name.stringValue] = shown(cell.git) }
+            for case let cell as ThumbItem in v.grid.visibleItems() {
+                if let ip = v.grid.indexPath(for: cell), let it = v.item(at: ip.item) { out[it.name.singleLine] = shown(cell.git) }
+            }
         }
         return out
     }

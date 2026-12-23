@@ -12,7 +12,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
                   DuplicateFinder (SPEC 5.11: Find Duplicates, staged hashes, stamped results, keeper/selection and Trash safety),
                   SelectPattern (Select by Pattern: wildcards, regular expressions with a time budget),
-                  ColumnFit (the list's Name and Kind widths in a narrow pane),
+                  ColumnFit (the list's Name and Kind widths in a narrow pane), NameCut (a long name under a thumbnail),
                   Grouping (the list's Group By: GroupBy, kind/date/size/tag groups; FileTags reads Finder tags),
                   NetworkVolumes (SPEC 3.10: which paths are on a network drive, from the mount table; SlowFolder: the times and counts of placeholder rows),
                   FolderSort (sort per folder with optional second sort: `FileSortOrder.then` and pure click/menu rules; its own from state.json, else a folderSorts rule, else sortBy),

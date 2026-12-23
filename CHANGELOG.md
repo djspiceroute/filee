@@ -18,6 +18,8 @@ this file is the human-readable summary of it.
   the date, then the size, always whole columns. File icons and column titles
   grow with the text. In a large sidebar, free space gives way to the disk's
   name.
+- **Long names under thumbnails** show "…" in the middle and keep their whole
+  extension. Before, the letters that didn't fit were dropped without a sign.
 
 - **Glass strength changes what you see**: the 5 steps are further apart, so
   each one shows. Before, one step could change the sidebar's colour by 2 of

@@ -82,6 +82,7 @@
     "FileeCore/Sources/FileeCore/ZipCheck.swift": ["ops", "zip"],
 
     "FileeCore/Sources/FileeCore/NetworkVolumes.swift": ["slow", "preview"],
+    "FileeCore/Sources/FileeCore/NameCut.swift": ["textsize", "browse"],
     "FileeCore/Sources/FileeCore/RowText.swift": ["a11y"],
     "FileeMac/Sources/Accessibility.swift": ["a11y", "browse", "topbar", "search"],
     "FileeMac/Sources/SidebarPanel.swift": ["panels", "glass", "budgets", "browse", "workspaces", "settings", "a11y", "navigation", "colours"],

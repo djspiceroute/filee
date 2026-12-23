@@ -146,7 +146,7 @@ Switch-over (decision 42): Filee runs next to Path Finder. Path Finder is cancel
 
 | Key | View       | Notes                                                                         |
 | -   | -          | -                                                                             |
-| ⌘3  | Thumbnails | Grid, thumbnail size 64-384 px with ⌘+ and ⌘-, per folder                     |
+| ⌘3  | Thumbnails | Grid, thumbnail size 64-384 px with ⌘+ and ⌘-, per folder. A name too long for its 2 lines shows "…" in the middle and keeps its whole extension |
 | ⌘4  | Columns    | Miller columns. → enters a folder, ← goes back. Each column fits its content  |
 | ⌘5  | List       | Tree list: → expands a folder in place, ← collapses (decision 7). ⌥⌘→ expands all folders 1 level per press, ⌥⌘← collapses all |
 | ⌘6  | Size       | Size Browser (phase 1.5, section 3.5): largest first, with a bar for each item's share of the folder |

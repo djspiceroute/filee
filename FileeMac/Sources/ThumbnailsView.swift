@@ -55,6 +55,44 @@ final class ThumbItem: NSCollectionViewItem {
         return max(34, 2 * ceil(f.ascender - f.descender + f.leading) + 2)
     }
 
+    /// The whole name. The label shows it in 2 lines, or with "…" in its middle: AppKit drops what doesn't fit, without a sign.
+    private(set) var fullName = ""
+    private var isFolder = false
+    private var fitted: (name: String, font: NSFont, width: CGFloat)?
+
+    func show(_ it: FileItem) {
+        fullName = it.name.singleLine
+        isFolder = it.isFolder
+        name.font = Self.font(for: it)
+        fitName()
+    }
+
+    func fitName() {
+        guard let font = name.font, name.frame.width > 0 else { return name.stringValue = fullName }
+        if let f = fitted, f.name == fullName, f.font == font, f.width == name.frame.width { return }
+        fitted = (fullName, font, name.frame.width)
+        name.stringValue = NameCut.middle(fullName, keepsExtension: !isFolder) { Self.fits($0, font: font, width: name.frame.width) }
+    }
+
+    /// Measured by a label like the one that draws it: anything else breaks the lines elsewhere.
+    private static let ruler: NSTextField = {
+        let l = NSTextField(labelWithString: "")
+        l.alignment = .center
+        l.lineBreakMode = .byWordWrapping
+        l.maximumNumberOfLines = 0
+        l.cell?.wraps = true
+        return l
+    }()
+
+    private static func fits(_ s: String, font: NSFont, width: CGFloat) -> Bool {
+        guard textWidth(s, font: font) > width - 8 else { return true }
+        ruler.font = font
+        ruler.stringValue = s
+        func height(_ w: CGFloat) -> CGFloat { ruler.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: w, height: 10_000)).height ?? 0 }
+        // Against 1 line of this very text: other scripts' lines are taller.
+        return height(width) <= 2.5 * height(100_000)
+    }
+
     override func loadView() {
         let v = ThumbTile()
         v.wantsLayer = true
@@ -85,6 +123,7 @@ final class ThumbItem: NSCollectionViewItem {
         let labelH = Self.nameHeight, pad = Theme.Space.xs
         thumb.frame = NSRect(x: pad, y: pad, width: b.width - 2 * pad, height: b.height - labelH - 2 * pad)
         name.frame = NSRect(x: pad, y: b.height - labelH, width: b.width - 2 * pad, height: labelH - 2)
+        fitName()
         compare.frame = NSRect(x: pad, y: pad, width: 16, height: 16)
         dot.frame = NSRect(x: compare.isHidden ? 2 * pad : pad + 16 + pad, y: 2 * pad, width: 8, height: 8)
         cloud.frame = NSRect(x: b.width - pad - 16, y: pad, width: 16, height: 16)
@@ -369,8 +408,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let cell = collectionView.makeItem(withIdentifier: itemID, for: indexPath) as! ThumbItem
         let it = items[indexPath.item]
         cell.path = it.path
-        cell.name.stringValue = it.name.singleLine
-        cell.name.font = ThumbItem.font(for: it)
+        cell.show(it)
         cell.dot.isHidden = !(Theme.settings.newTodayMarker && it.isNew(since: dayStart))
         cell.showCloud(CloudStatusCache.shared.badge(for: it))
         cell.view.alphaValue = CutState.contains(it.path) ? Theme.fade : 1
@@ -464,7 +502,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     var qaCloudBadges: [String: String] {
         var out: [String: String] = [:]
         for case let cell as ThumbItem in grid.visibleItems() {
-            out[cell.name.stringValue] = cell.cloud.isHidden ? "" : (cell.cloud.badge?.rawValue ?? "")
+            out[cell.fullName] = cell.cloud.isHidden ? "" : (cell.cloud.badge?.rawValue ?? "")
         }
         return out
     }

@@ -290,7 +290,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         // Files and menus
         toggle("quickActions", \.quickActions)
         toggle("deleteImmediately", \.deleteImmediately)
-        controls["actionsFile"] = .view(actionsEditor(), stretches: true, refresh: { [weak self] in
+        controls["actionsFile"] = .view({ [unowned self] in self.actionsEditor() }, stretches: true, refresh: { [weak self] in
             self?.actionsChanged()
         })
         toggle("openZipsInFilee", \.openZipsInFilee)
@@ -391,6 +391,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         switch controls[id] {
         case .picker(_, let titles, _, _): return titles.joined(separator: " ")
         case .buttons(let list): return list.map(\.0).joined(separator: " ")
+        case .view where id == "actionsFile": return "Add Edit Remove"
         case .view where id == "columns": return ListColumn.allCases.map(\.title).joined(separator: " ")
         case .view where id == "sortBy": return (BrowserWindowController.sortTitles.map(\.1) + Self.sortDirections).joined(separator: " ")
         default: return ""
@@ -916,11 +917,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         stack.spacing = Theme.Space.s
         t.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
         statusRow.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
-        controlWords["actionsFile"] = "Add Edit actions.json key shortcut command"
         return stack
     }
 
     func actionsChanged() {
+        // Its page isn't made yet: it reads the file when it is.
+        guard actionsTable != nil else { return }
         reloadingActions = true
         defer { reloadingActions = false }
         guard let text = try? ActionsFile.read() else {
@@ -1119,7 +1121,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     // QA helpers for custom actions
-    var qaActionRows: [[String]] { actionsTable?.rows ?? [] }
+    var qaActionRows: [[String]] {
+        qaMake("actionsFile")
+        return actionsTable?.rows ?? []
+    }
     var qaActionStatus: String { actionsStatusLabel.stringValue }
     var qaActionAddEnabled: Bool { actionsTable?.addEnabled ?? false }
     var qaActionEditEnabled: Bool { editActionButton.isEnabled }
@@ -1142,6 +1147,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     func qaRemoveAction(named name: String) -> Bool {
+        qaMake("actionsFile")
         actionsChanged()
         guard let row = actionEntries.firstIndex(where: { $0.action.name == name }) else { return false }
         removeAction(at: row)

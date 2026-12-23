@@ -4632,9 +4632,13 @@ def build_leftovers_fixtures(base: Path) -> dict:
         for n, name in enumerate(("a.txt", "b.txt", "c.txt")):
             (root / folder / name).write_text("x" * (n + 1), encoding="utf-8")
     (root / "One" / ".invisible").write_text("x", encoding="utf-8")
+    for folder in ("Open/Box", "Stack", "Target"):
+        (root / folder).mkdir(parents=True)
+    for name in ("Open/Box/seen.txt", "Open/Box/.unseen", "Stack/a.txt", "Stack/b.txt", "Target/a.txt"):
+        (root / name).write_text(name, encoding="utf-8")
     (root / "Links" / "Targets" / "report.txt").write_text("report", encoding="utf-8")
     (root / "Links" / "Shortcuts" / "to report").symlink_to("../Targets/report.txt")
-    return {name: str(root / name) for name in ("One", "Two", "Three", "Sorted", "Columns", "Links", "Gone")}
+    return {name: str(root / name) for name in ("One", "Two", "Three", "Sorted", "Columns", "Links", "Gone", "Open", "Stack", "Target")}
 
 
 def write_leftovers_state(home: Path, f: dict) -> None:
@@ -4755,6 +4759,122 @@ def leftovers_suite(fx: dict) -> list:
          "tabOrder": ["One", "Three", "Sorted"], "activeTab": 0, "selected": ["b.txt", "c.txt"]},
         {"op": "tab", "pane": 0, "action": "select", "tab": 1},
         {"op": "expect", "label": "the 2nd has its own", "path": three, "selected": ["c.txt"]},
+        *more_leftovers(fx, f),
+    ]
+
+
+def more_leftovers(fx: dict, f: dict) -> list:
+    """The same hunt, 23 to 44: Codex's and agy's second round. Each step failed before its fix."""
+    B, one, two, three = fx["B"], f["One"], f["Two"], f["Three"]
+    stack, target, opened, columns = f["Stack"], f["Target"], f["Open"], f["Columns"]
+    return [
+        # 40: a click on a tab of the other pane gives it the keys, so ⌘⌫ never acts on the files left behind.
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "select", "pane": 0, "names": ["a.txt"]},
+        {"op": "key", "keys": "tab"},
+        {"op": "key", "keys": "tab"},
+        {"op": "expect", "label": "the left pane has the keyboard", "activePane": 0, "filesFocused": True},
+        {"op": "tab", "pane": 1, "action": "select", "tab": 0, "label": "a click on the right pane's tab"},
+        {"op": "expect", "label": "makes it the active pane, with the keyboard", "activePane": 1, "filesFocused": True},
+        {"op": "tab", "pane": 0, "action": "select", "tab": 0},
+        {"op": "expect", "label": "and back", "activePane": 0, "filesFocused": True, "path": one},
+
+        # 41: Move Here keeps in the Drop Stack what a clash left where it was.
+        {"op": "navigate", "pane": 0, "path": stack},
+        {"op": "select", "pane": 0, "names": ["a.txt", "b.txt"]},
+        {"op": "command", "id": "stackAdd"},
+        {"op": "navigate", "pane": 0, "path": target},
+        {"op": "autoConflict", "set": "skip"},
+        {"op": "command", "id": "stackMoveHere"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Move Here: the skipped file stays in the Drop Stack, the moved one leaves it", "stackNames": ["a.txt"],
+         "exists": [stack + "/a.txt", target + "/b.txt"], "missing": [stack + "/b.txt"]},
+        {"op": "autoConflict", "set": "keepBoth"},
+        {"op": "command", "id": "stackClear"},
+
+        # 42: search results are no folder, so a drop on their tab's name is refused.
+        {"op": "search", "text": "a.txt in:.", "base": three},
+        {"op": "wait", "ms": 600},
+        {"op": "tab", "pane": 0, "action": "drop", "tab": 0, "paths": [two + "/a.txt"], "copy": True, "refused": True,
+         "label": "a drop on a search tab's name is refused"},
+        {"op": "expect", "label": "and copies nothing", "missing": three + "/a 2.txt"},
+
+        # 43: a folder opened in place follows invisible files on and off.
+        {"op": "navigate", "pane": 0, "path": opened},
+        {"op": "command", "id": "viewList"},
+        {"op": "select", "pane": 0, "names": ["Box"]},
+        {"op": "command", "id": "expand"},
+        {"op": "expect", "label": "Box open: its 1 visible file", "rowNames": ["Box", "seen.txt"]},
+        {"op": "command", "id": "toggleHidden"},
+        {"op": "expect", "label": "invisible files on: inside Box too, at once", "rowNames": ["Box", ".unseen", "seen.txt"]},
+        {"op": "command", "id": "toggleHidden"},
+        {"op": "expect", "label": "and off", "rowNames": ["Box", "seen.txt"]},
+
+        # 44: Invert Selection with everything selected leaves nothing selected, in columns too.
+        {"op": "navigate", "pane": 0, "path": two},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "command", "id": "selectAll"},
+        {"op": "expect", "label": "columns: all selected", "selectedCount": 3},
+        {"op": "command", "id": "invertSelection"},
+        {"op": "expect", "label": "columns: inverted, nothing is", "selectedCount": 0},
+
+        # 25: the open column's folder goes: the keys and the target are the column before it.
+        {"op": "navigate", "pane": 0, "path": columns},
+        {"op": "select", "pane": 0, "names": ["Inner"]},
+        {"op": "key", "keys": "right"},
+        {"op": "expect", "label": "the keyboard is in Inner", "filesFocused": True, "columnsSelected": [["Inner"], ["Deep"], []]},
+        {"op": "remove", "path": columns + "/Inner"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "Inner deleted: the 1st column has the keyboard", "filesFocused": True, "columnsSelected": [[]]},
+        {"op": "command", "id": "viewList"},
+
+        # 26: another view opened while another window has the keys is grey like the rest.
+        {"op": "keyWindow", "value": False},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "command", "id": "viewList"},
+        {"op": "expect", "label": "a view changed in a window without the keys: a grey selection", "emphasis": False},
+        {"op": "keyWindow", "value": True},
+        {"op": "expect", "label": "with them: the accent colour", "emphasis": True},
+        {"op": "keyWindow"},
+
+        # 27: Calculate Folder Sizes stops with its folder, and when chosen again.
+        {"op": "sizePause", "ms": 700},
+        {"op": "navigate", "pane": 0, "path": opened},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "expect", "label": "folder sizes start", "statusContains": "Calculating 1 item"},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "expect", "label": "chosen again: they stop", "statusContains": "Stopped calculating"},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "and never say they're done", "statusContains": "Stopped calculating"},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "navigate", "pane": 0, "path": two},
+        {"op": "wait", "ms": 1200},
+        {"op": "expect", "label": "the folder left: no “Folder sizes calculated” for another one", "statusLacks": "calculated"},
+        {"op": "sizePause", "ms": 0},
+        {"op": "navigate", "pane": 0, "path": opened},
+        {"op": "command", "id": "folderSizes"},
+        {"op": "wait", "ms": 600},
+        {"op": "expect", "label": "left alone, they finish", "statusContains": "Folder sizes calculated"},
+
+        # 23: a file's details read too late never show under “Select a file”.
+        {"op": "navigate", "pane": 0, "path": two},
+        {"op": "command", "id": "togglePreview"},
+        {"op": "wait", "ms": 600},
+        {"op": "previewLate", "name": "a.txt", "label": "a file chosen, then none: its details don't come back"},
+        {"op": "command", "id": "togglePreview"},
+
+        # 24: the same picture asked for twice.
+        {"op": "navigate", "pane": 0, "path": fx["A"]},
+        {"op": "thumbnailTwice", "name": "IMG01.png", "label": "2 tiles wait for 1 picture: both get it"},
+
+        # 32: an open Settings window follows settings.json. 33: only a workspace's name can be typed.
+        {"op": "settingsControls", "want": {"menuIcons": True}, "label": "Settings: icons in menus on"},
+        {"op": "settings", "set": {"menuIcons": False}},
+        {"op": "wait", "ms": 600},
+        {"op": "settingsControls", "want": {"menuIcons": False}, "asIs": True, "label": "settings.json changed: the switch on screen follows"},
+        {"op": "settings", "set": {"menuIcons": True}},
+        {"op": "wait", "ms": 600},
+        {"op": "workspaceColumns", "editable": [True, False], "label": "Settings > Workspaces: Holds isn't a field"},
     ]
 
 
@@ -5718,6 +5838,13 @@ def quick_suite(fx: dict) -> list:
         {"op": "select", "pane": 0, "names": ["clip (720p).mov"]},
         {"op": "quick", "label": "the 720p copy: 720p is now already the size",
          "videoTitles": ["1080p · already", "720p · already", "480p · about "]},
+        # Cancelled before the 1st video: nothing was done, and History says so (bug 28).
+        {"op": "select", "pane": 0, "names": ["clip.mov"]},
+        {"op": "quick", "run": "quick.makeVideoSmaller", "args": "480", "pauseMs": 3000},
+        {"op": "queue", "cancel": 0, "label": "Cancel at once"},
+        {"op": "waitTransfers", "ms": 90000},
+        {"op": "queue", "label": "a cancelled video job counts 0 bytes done", "historyBytes": 0},
+        {"op": "wait", "ms": 5500},
         # 1 made, 1 skipped: the row stays with its note until dismissed, and still offers its own Undo.
         {"op": "select", "pane": 0, "names": ["clip.mov", "clip (720p).mov"]},
         {"op": "quick", "run": "quick.makeVideoSmaller", "args": "720"},
@@ -5809,6 +5936,8 @@ def queue_suite(fx: dict) -> list:
          "states": ["paused", "running", "running"], "titles": ["Paused · Copy 3 items to B"], "details": ["paused by you"],
          "actions": ["Resume", "Pause", "Pause"], "resumeAll": True},
         {"op": "shots", "name": "queue-02-paused"},
+        {"op": "wait", "ms": 1500},
+        {"op": "queue", "label": "the pause isn't work: it doesn't lower the speed", "workedBelow": 1.4},
         {"op": "queue", "press": "Resume", "row": 0, "label": "Resume: it waits for its disk again",
          "states": ["waiting", "running", "running"], "titles": ["Resuming · Copy 3 items to B"],
          "details": ["waiting for Copy 2 items to B"]},

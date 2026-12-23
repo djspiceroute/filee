@@ -6,7 +6,8 @@ import QuickLookThumbnailing
 final class ThumbnailCache {
     static let shared = ThumbnailCache()
     private let cache = NSCache<NSString, NSImage>()
-    private var inFlight = Set<String>()
+    /// Everyone who waits for a picture being made: 2 panes on 1 folder, or a tile scrolled away and back.
+    private var inFlight: [String: [(NSImage) -> Void]] = [:]
 
     init() {
         cache.totalCostLimit = 40 * 1024 * 1024
@@ -16,16 +17,16 @@ final class ThumbnailCache {
         guard !ArchiveCache.shared.leavesArchive(item.path) else { return nil }
         let key = "\(item.path)|\(Int(size))|\(Int(item.modified))" as NSString
         if let img = cache.object(forKey: key) { return img }
-        guard !inFlight.contains(key as String) else { return nil }
-        inFlight.insert(key as String)
+        inFlight[key as String, default: []].append(done)
+        guard inFlight[key as String]?.count == 1 else { return nil }
         let req = QLThumbnailGenerator.Request(fileAt: item.url, size: CGSize(width: size, height: size), scale: scale, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { [weak self] rep, _ in
             DispatchQueue.main.async {
-                self?.inFlight.remove(key as String)
+                let waiting = self?.inFlight.removeValue(forKey: key as String) ?? []
                 guard let cg = rep?.cgImage else { return }
                 let img = NSImage(cgImage: cg, size: NSSize(width: CGFloat(cg.width) / scale, height: CGFloat(cg.height) / scale))
                 self?.cache.setObject(img, forKey: key, cost: cg.bytesPerRow * cg.height)
-                done(img)
+                waiting.forEach { $0(img) }
             }
         }
         return nil

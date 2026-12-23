@@ -34,8 +34,12 @@ final class TabStrip: FlippedView {
     var active = 0 { didSet { revealActive = true; rebuild() } }
     var activePane = true { didSet { rebuild() } }
     var onSelect: ((Int) -> Void)?
+    /// Files held over a tab for a moment.
+    var onSpring: ((Int) -> Void)?
     var onClose: ((Int) -> Void)?
     var onNew: (() -> Void)?
+    /// Whether a tab shows search results: they aren't a folder, so nothing can be dropped on its name.
+    var isSearch: ((Int) -> Bool)?
     /// Each tab's folder: its tooltip, and what a right-click or a drop acts on.
     var paths: [String] = []
     var onMenu: ((Int) -> NSMenu?)?
@@ -108,9 +112,11 @@ final class TabStrip: FlippedView {
 
     func close(_ i: Int) { onClose?(i) }
     func select(_ i: Int) { onSelect?(i) }
+    func spring(_ i: Int) { onSpring?(i) }
     func menu(forTab i: Int) -> NSMenu? { onMenu?(i) }
     func drop(on i: Int, urls: [URL], copy: Bool) -> Bool { onDrop?(i, urls, copy) ?? false }
-    func folder(of i: Int) -> String? { paths.indices.contains(i) ? paths[i] : nil }
+    /// The folder a drop on the tab goes into, nil for search results.
+    func folder(of i: Int) -> String? { paths.indices.contains(i) && isSearch?(i) != true ? paths[i] : nil }
 
     /// A tab let go after a sideways drag: the slot under its centre is its new place.
     func finishDrag(_ b: TabButton) {
@@ -400,16 +406,20 @@ final class TabButton: NSButton {
     }
 
     override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
-        guard !operation(info).isEmpty else { return [] }
-        layer?.borderWidth = 2
-        layer?.borderColor = Theme.accent.cgColor
+        let op = operation(info)
+        // Search results take no drop on the tab's name, but show, for the folders among them.
+        guard !op.isEmpty || strip?.isSearch?(tag) == true else { return [] }
+        if !op.isEmpty {
+            layer?.borderWidth = 2
+            layer?.borderColor = Theme.accent.cgColor
+        }
         // Hovering shows the tab, so the drop can go into a folder inside it.
         springTimer?.invalidate()
         springTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
             guard let self, !self.isActiveTab else { return }
-            self.strip?.select(self.tag)
+            self.strip?.spring(self.tag)
         }
-        return operation(info)
+        return op
     }
 
     override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { operation(info) }
@@ -579,13 +589,27 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         forwardButton.action = #selector(clickForward)
         upButton.target = self
         upButton.action = #selector(clickUp)
-        tabStrip.onSelect = { [weak self] i in self?.showTab(i) }
+        // A click on a tab: that pane is the active one and has the keys, so Delete never acts on the other pane's files.
+        tabStrip.onSelect = { [weak self] i in
+            guard let self else { return }
+            self.window.activate(pane: self.index)
+            self.showTab(i)
+            self.focusContent()
+        }
+        // Files held over a tab show it. The drag isn't over: nothing takes the keys.
+        tabStrip.onSpring = { [weak self] i in self?.showTab(i) }
+        tabStrip.isSearch = { [weak self] i in self.map { $0.tabs.indices.contains(i) && $0.tabs[i].folder.isSearch } ?? false }
         tabStrip.onClose = { [weak self] i in self?.closeTab(i) }
-        tabStrip.onNew = { [weak self] in self?.newTab() }
+        tabStrip.onNew = { [weak self] in
+            guard let self else { return }
+            self.window.activate(pane: self.index)
+            self.newTab()
+            self.focusContent()
+        }
         tabStrip.onMenu = { [weak self] i in self?.tabMenu(i) }
         tabStrip.onMove = { [weak self] from, to in self?.moveTab(from, to: to) }
         tabStrip.onDrop = { [weak self] i, urls, copy in
-            guard let self, self.tabs.indices.contains(i) else { return false }
+            guard let self, self.tabs.indices.contains(i), !self.tabs[i].folder.isSearch else { return false }
             self.window.activate(pane: self.index)
             return self.window.drop(urls: urls, into: self.tabs[i].path, copy: copy)
         }
@@ -640,7 +664,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         click.delaysPrimaryMouseButtonEvents = false
     }
 
-    @objc private func headerClicked() { window.activate(pane: index) }
+    @objc private func headerClicked() { window.activate(pane: index); focusContent() }
 
     private static func navButton(symbol: String, tip: String) -> NSButton {
         let b = NSButton(image: Icons.symbol(symbol) ?? NSImage(), target: nil, action: nil)
@@ -2033,7 +2057,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             contentHost.addSubview(v.root)
             v.root.frame = contentHost.bounds
             v.root.autoresizingMask = [.width, .height]
-            v.activeChanged(isActivePane)
+            // As `activeChanged`: grey while another window has the keys.
+            v.activeChanged(isActivePane && window.isKey)
             if folderModel.loaded || folderModel.loading != .no {
                 v.modelChanged(reloaded: true)
                 v.select(paths: selection, scroll: true)

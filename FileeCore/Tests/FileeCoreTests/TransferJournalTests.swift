@@ -42,15 +42,17 @@ final class TransferJournalTests: XCTestCase {
 
     /// A transfer an earlier process (pid 999999, not running) left at `phase` on item `cursor`.
     func crashed(mode: String = "copy", sources: [String], cursor: Int, phase: JournalState.Phase,
-                 target: String = "", landing: String = "", failed: [Int] = [], volume: String? = "VOL-1") -> InterruptedTransfer {
-        let plan = JournalPlan(mode: mode, sources: sources.map(path), destinationFolder: path("dst"), destinationVolume: volume,
+                 target: String = "", landing: String = "", failed: [Int] = [], volume: String? = "VOL-1",
+                 crossVolume: Bool? = nil) -> InterruptedTransfer {
+        let plan = JournalPlan(mode: mode, sources: sources.map { $0.hasPrefix("/") ? $0 : path($0) }, destinationFolder: path("dst"), destinationVolume: volume,
                                destinationVolumeName: "DJ_SSD", pid: 999_999)
         let w = journal.writer(plan)
         for i in failed {
             w.begin(item: i, target: "", landing: "")
             w.finishItem(failed: true)
         }
-        w.begin(item: cursor, target: target.isEmpty ? "" : path(target), landing: landing.isEmpty ? "" : path(landing))
+        w.begin(item: cursor, target: target.isEmpty ? "" : path(target), landing: landing.isEmpty ? "" : path(landing),
+                crossVolume: crossVolume)
         if phase != .copying { w.phase(phase) }
         w.progress(done: 1_200_000_000, total: 1_900_000_000)
         let found = journal.interrupted { _ in false }
@@ -145,6 +147,32 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertNil(r.partial, "a moved item is whole: never removed")
         XCTAssertEqual(r.remaining, [path("src/b.txt")])
         XCTAssertEqual(r.title, "Filee quit while moving")
+    }
+
+    /// Bug 35: the original's disk is away after the crash. That says nothing about the copy, which stopped part way.
+    func testACutOffMoveIsPartialWhileItsOriginalsDiskIsAway() throws {
+        let gone = "/Volumes/FileeNoSuchDisk/a.txt"
+        touch("dst/a.txt", "half")
+        let r = crashed(mode: "move", sources: [gone], cursor: 0, phase: .copying, target: "dst/a.txt", landing: "dst/a.txt", crossVolume: true)
+        XCTAssertEqual(r.partial, path("dst/a.txt"))
+        XCTAssertTrue(r.sourceProblem?.contains("connect FileeNoSuchDisk") ?? false, r.sourceProblem ?? "nil")
+        XCTAssertTrue(r.detail.contains("connect FileeNoSuchDisk"), r.detail)
+    }
+
+    func testACutOffReplaceIsNeverFinishedWhileItsOriginalsDiskIsAway() throws {
+        touch("dst/a.txt", "old")
+        touch("dst/.filee-replace-1234", "half")
+        let r = crashed(mode: "move", sources: ["/Volumes/FileeNoSuchDisk/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt",
+                        landing: "dst/.filee-replace-1234", crossVolume: true)
+        XCTAssertNil(r.unfinishedReplace)
+        XCTAssertEqual(r.partial, path("dst/.filee-replace-1234"))
+    }
+
+    /// The same, in the record of a Filee that didn't say which kind of move it was.
+    func testAnOlderRecordWithItsDiskAwayIsPartialToo() throws {
+        touch("dst/a.txt", "half")
+        let r = crashed(mode: "move", sources: ["/Volumes/FileeNoSuchDisk/a.txt"], cursor: 0, phase: .copying, target: "dst/a.txt", landing: "dst/a.txt")
+        XCTAssertEqual(r.partial, path("dst/a.txt"))
     }
 
     func testMoveRemovingItsOriginalKeepsTheCopy() throws {

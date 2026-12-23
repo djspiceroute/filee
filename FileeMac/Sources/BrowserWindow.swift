@@ -199,6 +199,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// QA: the sheet that asks for a name (New > Other…, New Tag…) while it's up, and the preview's changeable rows.
     var qaAsk: (alert: NSAlert, field: NSTextField)?
     var qaDetails: PreviewDetailsView? { previewVisible ? previewPane?.qaDetails : nil }
+    /// QA: a file chosen and let go at once, while its details are read.
+    func qaPreviewLate(_ item: FileItem) { previewPane?.qaSelectThenNothing(item) }
     /// QA: the preview's metadata ("" while it shows none).
     var qaPreviewText: String { previewVisible ? (previewPane?.qaText ?? "") : "" }
     var qaPreviewTechnical: Bool { previewVisible && previewPane?.qaTechnical == true }
@@ -1006,11 +1008,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard !stack.isEmpty else { return beep() }
             let mode: Transfer.Mode = id == "stackCopyHere" ? .copy : .move
             ops.transfer(mode, stack, into: pane.targetFolder) { [weak self] r in
-                if mode == .move { AppDelegate.shared.removeFromStack(stack) }
+                // Only what left its place: an item skipped, refused or cancelled stays in the stack.
+                if mode == .move { AppDelegate.shared.removeFromStack(stack.filter { !FileManager.default.fileExists(atPath: $0) }) }
                 self?.selectInPanes(r)
             }
         case "stackClear": AppDelegate.shared.clearStack()
-        case "cancelOperation": ops.cancelAll()
+        case "cancelOperation":
+            for p in panes { stopSizing(p.folderModel) }
+            ops.cancelAll()
         case "openSettings": AppDelegate.shared.showSettingsWindow()
         case "editSettingsFile": AppDelegate.shared.openConfig(AppDelegate.shared.config.settingsURL)
         case "keyboardShortcuts": KeyboardShortcutsWindowController.shared.show()
@@ -1328,23 +1333,44 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if let error { showMessage("❌ Reveal in Finder: \(error[NSAppleScript.errorMessage] ?? "failed")", error: true) }
     }
 
+    /// Works out the size of the selected folders, or of all of them. The same command again stops it, and so does
+    /// leaving the folder or closing its tab (`FolderModel.sizing`).
     private func calculateFolderSizes(_ pane: PaneController) {
         let model = pane.folderModel
+        if stopSizing(model) { return showMessage("Stopped calculating folder sizes") }
         let folders = (pane.selectedItems.filter(\.isFolder).isEmpty ? model.visible : pane.selectedItems).filter { $0.kind == .directory }
         guard !folders.isEmpty else { return beepVoid() }
-        showMessage("Calculating \(Format.items(folders.count))…")
+        showMessage("Calculating \(Format.items(folders.count))…", detail: "Calculate Folder Sizes again stops it")
         let token = CancelToken()
-        DispatchQueue.global(qos: .utility).async {
+        model.sizing = token
+        let pause = FolderModel.qaPauseBeforeSize
+        DispatchQueue.global(qos: .utility).async { [weak self, weak model] in
             for f in folders {
-                if token.isCancelled { break }
-                let size = DirectoryLister.totalSize(f.path).bytes
+                if pause > 0 { Thread.sleep(forTimeInterval: pause) }
+                if token.isCancelled { return }
+                let size = DirectoryLister.totalSize(f.path) { token.isCancelled }.bytes
                 DispatchQueue.main.async {
+                    // Half a folder's size is no size.
+                    guard let model, !token.isCancelled else { return }
                     model.folderSizes[f.path] = size
                     model.resort()
                 }
             }
-            DispatchQueue.main.async { [weak self] in self?.showMessage("✅ Folder sizes calculated") }
+            DispatchQueue.main.async {
+                guard let model, !token.isCancelled else { return }
+                model.sizing = nil
+                self?.showMessage("✅ Folder sizes calculated")
+            }
         }
+    }
+
+    /// Stops a folder's sizes, if they're being calculated.
+    @discardableResult
+    private func stopSizing(_ model: FolderModel) -> Bool {
+        guard let token = model.sizing else { return false }
+        token.cancel()
+        model.sizing = nil
+        return true
     }
 
     private func beepVoid() { NSSound.beep() }

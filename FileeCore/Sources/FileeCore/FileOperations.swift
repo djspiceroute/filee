@@ -168,9 +168,19 @@ public enum OperationError: Error, LocalizedError {
     case oldItemKept(String, String)
     /// A move to another volume copied the item but couldn't remove the original.
     case sourceKept(String, String)
+    /// The same, but part of the original went before something stopped it: the copy is the whole item, what's left isn't.
+    case sourcePartlyKept(String, String)
     /// The copy didn't match its original (SPEC 5.9): the copy was removed, the original and any item it would
     /// have replaced stay as they were.
     case notVerified(String, String)
+
+    /// The item is whole at its new place, only the original wasn't (all) removed.
+    var copyIsWhole: Bool {
+        switch self {
+        case .sourceKept, .sourcePartlyKept: return true
+        default: return false
+        }
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -180,6 +190,7 @@ public enum OperationError: Error, LocalizedError {
         case .noTrash(let name): return "\(name): this volume has no Trash"
         case .oldItemKept(let name, let aside): return "\(name) was replaced, but the old one couldn't be deleted: it's hidden beside it as \(aside)"
         case .sourceKept(let name, let why): return "\(name): copied, but the original couldn't be removed: \(why)"
+        case .sourcePartlyKept(let name, let why): return "\(name): copied, but part of the original is still there: \(why)"
         case .notVerified(let name, let why): return "\(name): not verified. \(why), so Filee removed the copy and kept the original"
         }
     }
@@ -404,6 +415,7 @@ public enum FileOps {
     /// (the transfer journal's boundary: SPEC 5.6). The original is never removed before its copy is whole.
     /// `verify` (SPEC 5.9) runs on a move to another volume once the copy is complete, before `willRemoveSource`:
     /// if it throws, the copy is removed and the original stays where it was.
+    /// An original that changed while it was copied (a file added or saved) stays too: `sourceKept`.
     public static func moveItem(_ source: String, to destination: String, cancel: CancelToken? = nil,
                                 progress: ((Int64) -> Void)? = nil, verify: ((String, String) throws -> Void)? = nil,
                                 willRemoveSource: (() -> Void)? = nil) throws {
@@ -417,6 +429,7 @@ public enum FileOps {
             }
             return
         }
+        let before = SourceSnapshot(source)
         try copyItem(source, to: destination, cancel: cancel, progress: progress)
         if let verify {
             do {
@@ -426,12 +439,7 @@ public enum FileOps {
                 throw error
             }
         }
-        willRemoveSource?()
-        do {
-            try fm.removeItem(atPath: source)
-        } catch {
-            throw OperationError.sourceKept((source as NSString).lastPathComponent, error.localizedDescription)
-        }
+        try before.remove(willRemove: willRemoveSource)
     }
 
     /// Renames in place. A change of case only ("abc" -> "ABC") works on case-insensitive volumes.

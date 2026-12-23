@@ -63,6 +63,10 @@ final class FolderModel {
     }
     /// Folder sizes calculated on request (⌃⌘S), by path.
     var folderSizes: [String: Int64] = [:]
+    /// The sizes being worked out now. They stop with the folder: `deinit` cancels them.
+    var sizing: CancelToken?
+    /// QA: seconds before each folder's size, so a step can leave or stop in between.
+    static var qaPauseBeforeSize: TimeInterval = 0
 
     /// Called on main after every change of `visible`. `reloaded` is true when the content came from disk.
     var onChange: ((_ reloaded: Bool) -> Void)?
@@ -85,6 +89,7 @@ final class FolderModel {
         FolderWatch.shared.unsubscribe(watchID)
         diskSearch?.stop()
         listing?.cancel()
+        sizing?.cancel()
     }
 
     var isSearch: Bool { search != nil }

@@ -277,7 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if SettingsWindowController.created { SettingsWindowController.shared.actionsChanged() }
         let problems = [err, aerr].compactMap { $0 } + Keymap.shared.errors
         if let p = problems.first { activeWindow?.showMessage("❌ \(p)", error: true) }
-        if changed { applySettingsRefresh(hiddenWas: hidden) }
+        guard changed else { return }
+        applySettingsRefresh(hiddenWas: hidden)
+        // An open Settings window shows what the file says now, not what the next click would write back.
+        if SettingsWindowController.created { SettingsWindowController.shared.refresh() }
     }
 
     /// Reloads `actions.json`, updates action bindings and refreshes Settings and Keyboard Shortcuts.

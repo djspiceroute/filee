@@ -663,32 +663,37 @@ public final class Transfer: @unchecked Sendable {
                 progress.bytesDone = bytesBefore
                 publish(progress)
             }
+            /// A move to another disk whose copy is whole and in place, but whose original stayed: done, with the reason.
+            func copiedOnly(_ error: Error) {
+                // Undo takes the copy away only while the original is whole.
+                if case OperationError.sourceKept = error { copiedNotMoved.append(target) }
+                if !item.child { results.append(target) }
+                errors.append(error.localizedDescription)
+                finished(failed: false)
+            }
             do {
                 // A Replace copies or moves to a hidden name next to the target first, so a failure or a
                 // cancel leaves the old item untouched. Only then does the old item go to the Trash.
                 let landing = replacing ? Self.stagingPath(for: name, in: folder) : target
                 // An item inside a merge names its own source, so recovery judges it (and not the merged folder)
                 // and Resume goes back to the merged folder rather than past it.
-                record?.begin(item: index, target: target, landing: landing, itemSource: item.child ? source : nil)
+                record?.begin(item: index, target: target, landing: landing, itemSource: item.child ? source : nil,
+                              crossVolume: crossVolumeMove)
                 let sourceGoes: () -> Void = { record?.phase(.removingSource) }
                 if mode == .copy {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
                     if checks { try check(source, landing) }
                 } else if replacing, crossVolumeMove {
                     // To another disk: the original goes last, once the new item has the old one's place.
+                    let before = SourceSnapshot(source)
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
                     if checks { try check(source, landing) }
                     record?.phase(.replacing)
                     try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true, deletesOld: deletesOld).map { replaced.append($0) }
-                    sourceGoes()
                     do {
-                        try FileManager.default.removeItem(atPath: source)
+                        try before.remove(willRemove: sourceGoes)
                     } catch {
-                        // The copy is complete and in place, only the original stayed.
-                        copiedNotMoved.append(target)
-                        if !item.child { results.append(target) }
-                        errors.append(OperationError.sourceKept(name, error.localizedDescription).localizedDescription)
-                        finished(failed: false)
+                        copiedOnly(error)
                         continue
                     }
                     moved.append(.init(source, target))
@@ -696,8 +701,13 @@ public final class Transfer: @unchecked Sendable {
                     finished(failed: false)
                     continue
                 } else {
-                    try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, verify: checks ? check : nil,
-                                        willRemoveSource: sourceGoes)
+                    do {
+                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, verify: checks ? check : nil,
+                                            willRemoveSource: sourceGoes)
+                    } catch let e as OperationError where e.copyIsWhole {
+                        copiedOnly(e)
+                        continue
+                    }
                 }
                 if replacing {
                     // From here the new item is whole: a crash leaves it at the landing, and recovery finishes the Replace.

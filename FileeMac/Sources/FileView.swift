@@ -77,6 +77,16 @@ enum RowProgress {
     }
 }
 
+extension NSTableView {
+    /// A row view that scrolled away, or a new one with the identifier that lets AppKit hand it out again.
+    func reusedRow<Row: NSTableRowView>(_ id: NSUserInterfaceItemIdentifier, make: () -> Row) -> Row {
+        if let row = makeView(withIdentifier: id, owner: nil) as? Row { return row }
+        let row = make()
+        row.identifier = id
+        return row
+    }
+}
+
 /// Draws the selection in the accent colour when the pane is active, grey when not (Location colours: the pane's colour).
 /// With calm motion, the row of an item being copied fills with the copy's progress.
 class FileRowView: NSTableRowView, PointedRow {
@@ -88,6 +98,22 @@ class FileRowView: NSTableRowView, PointedRow {
     var path: String? { didSet { updateFill(animated: false) } }
     private var fill: CALayer?
     private var fillEdge: CALayer?
+
+    private static let reuseID = NSUserInterfaceItemIdentifier("fileRow")
+
+    /// A row for `table`: one that scrolled away, or a new one. AppKit keeps every row without an identifier it ever
+    /// took out of a table (3 for each notch of the wheel), so a new row each time never gives its memory back.
+    static func reused(in table: NSTableView) -> FileRowView { table.reusedRow(reuseID) { FileRowView() } }
+
+    /// Nothing of the last file stays: its copy fill, its words, the pointer's tint, a drag's fade.
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        words = nil
+        path = nil
+        alphaValue = 1
+        hoverTint.pointed = false
+        updateHover(animated: false)
+    }
 
     /// The copy fill: an accent tint from the left as far as the copy has gone, with a 2 px edge. 150 ms to each new
     /// width, none under Reduce Motion or with calm motion off.

@@ -23,6 +23,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   Workspaces (SPEC 3.7: Workspace, WorkspaceList's naming and table-edit rules, MissingFolder's words),
                   TransferTitle (the menus' "Copy to <folder>" words for F5 and F6),
                   PanelSlide (SPEC 3: PanelSlide, a reversible 0 to 1 slide by the clock; SidebarFold, open, strip or hidden by window width),
+                  SidebarGlass (SPEC 3: the 5 notches of Settings > Look > Glass strength, as the veil's opacity in dark and light),
                   FileDetails (Finder tags and comment writes, the invisible flag, default app Undo), NewItems (New's templates and typed names),
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts; metadata only),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
@@ -38,7 +39,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
 FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow (commands, status bar),
                   Design (SPEC 3, Design rules: Theme.Space, TextSize, Corner, Motion; every fixed size in a view comes from here),
                   Pane (tabs, path field, filter, drive bar), DriveBar (the drives above each pane's tabs, SPEC 3), FolderModel, ListView (Group By headers: GroupHeader rows, never file targets) / ColumnsView / ThumbnailsView,
-                  SidebarPanel (SPEC 3: the sidebar's view, which slides whole; PanelSlides, the frames of the sidebar's and preview's
+                  SidebarPanel (SPEC 3: the glass sidebar and its solid fallback; PanelSlides, the frames of the sidebar's and preview's
                   slide; SidebarStrip, what a narrow window shows),
                   Sidebar, Palette, PathCrumbs (the clickable path above each pane's files),
                   PathSuggestions (SPEC 4.4: the folder list under the path field, in the window's content view; the field keeps the keys),
@@ -159,6 +160,7 @@ python3 qa.py --only hide   # Hide File and Show File, Copy Name
 python3 qa.py --only a11y   # accessibility: names, row words, keyboard and focus rings, 4.5:1 contrast in every view, sheet and Settings pane
 python3 qa.py --only tabs   # a tab's × clear of its name at every zoom level, measured on the drawn tabs
 python3 qa.py --only panels # sliding sidebar and preview, turned round mid-way, and the strip of a narrow window
+python3 qa.py --only glass  # the glass sidebar: memory, Reduce transparency, real pictures over white, black, stripes and a picture (Mac, unlocked screen)
 python3 qa.py --only pathbar # the path row: folder suggestions, Git branch and tags, the folder's name whole
 python3 qa.py --only palette # the command palette: Copy, a height that fits the results
 python3 qa.py --only rows   # clear rows: names before Kind, sizes never cut, the tint under the pointer, on = a light tint of the accent
@@ -254,7 +256,9 @@ filee tabs --json                     # every pane's tabs
 - `getattrlistbulk` packs directory attributes only for folders and file attributes only for files. `ATTR_CMN_ERROR` sits right after the returned-attributes set, before the name.
 - Mounted volume names and free space can take 150 ms on network shares: the sidebar loads them in the background.
 - Layer colours (`layer.backgroundColor`) are fixed CGColors: they don't follow a theme switch. `RootView.viewDidChangeEffectiveAppearance` sets them again through `appearanceChanged()`. A new layer colour must be added there.
-- The window uses a full-size content view, a transparent title bar and the top bar as its unified toolbar: a flat strip (`topStrip`) sits under it at y=0 with the title bar's height (`titleBarHeight`, from `contentLayoutRect`, observed), and everything else starts below it. QA screenshots (`cacheDisplay`) draw the theme frame, toolbar included, but not its glass or the traffic lights; the `windowShot` op asks qa.py for `screencapture -l` (needs Screen Recording for the terminal).
+- `NSTableView.style = .sourceList` sets the layer opacity of each row's text and icons to 0.5 in a window that isn't the front
+  one (names fell to 2.9:1). The sidebar is `.inset`, which looks the same here: Filee draws its own rows and selection.
+- The window uses a full-size content view, a transparent title bar and the top bar as its unified toolbar: a flat strip (`topStrip`) sits under it at y=0 with the title bar's height (`titleBarHeight`, from `contentLayoutRect`, observed), and everything else starts below it. QA screenshots (`cacheDisplay`) draw the theme frame, toolbar included, but not its glass or the traffic lights; the `windowShot` op asks qa.py for `screencapture -l` (needs Screen Recording for the terminal). That takes the window alone, so its glass paints a grey patch that isn't on screen: the glass suite composites the window over its backdrop with ScreenCaptureKit (`COMPOSITE_SOURCE`). A picture taken during a slide stops it for 0.4 s: judge a slide by a step without a "shot".
 - The top bar's capsules are plain NSToolbarItems whose view is an NSSegmentedControl (`TopBarSegments`), not NSToolbarItemGroup subitems: per-segment enabled state, tooltips, on state and inline labels stay ours. Its order is autosaved in user defaults, except under QA (`FILEE_QA`), which shares Nic's defaults domain.
 - Never draw `NSApp.applicationIconImage` or a raw `NSWorkspace` icon in the window: AppKit decodes its 1024 px representations and the footprint grew 35-65 MB (budgets failed). The top bar uses the chevron symbol (`Icons.titleBarSymbol`, a 1 KB SVG); sidebar icons go through `Icons.small` (a 64 px bitmap).
 - Plain keys go to the sidebar while it has the keyboard: `Keymap.handle` steps aside for `SidebarOutline`, else ↩ would open the pane's selection.
@@ -277,6 +281,8 @@ filee tabs --json                     # every pane's tabs
   with apps, libraries and many file kinds cost 60 MB in decoded raw icons (worst suite, 7th November 2026).
 - Layer colours set outside `draw` resolve with the Mac's appearance, not Filee's pinned theme: resolve them inside
   `effectiveAppearance.performAsCurrentDrawingAppearance` and again in `viewDidChangeEffectiveAppearance` (`TabStrip`).
+- A row view needs an `identifier`: AppKit keeps every row without one that it ever took out of a table (`_rowViewPurgatory`). Make rows with
+  `reusedRow` (`FileRowView.reused(in:)`), and reset them in `prepareForReuse`.
 - A name can hold a line break: 1-line labels show `name.singleLine` (⏎), never the raw name.
 - `reloadData` in the list loses the selection: `Pane.styleChanged` selects the same paths again (zoom, settings.json).
 - `Icons.symbol` images are proxies (`NSImage(size:flipped:drawingHandler:)`, `cacheMode = .never`) that draw the current icon

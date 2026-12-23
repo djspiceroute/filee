@@ -784,7 +784,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         if item is GroupHeader { return GroupRowView() }
         if item is PlaceholderRow { return PlaceholderRowView() }
-        let rv = FileRowView()
+        let rv = FileRowView.reused(in: outlineView)
         rv.activePane = outline.activePane
         if let it = (item as? ListNode)?.item {
             rv.path = it.path

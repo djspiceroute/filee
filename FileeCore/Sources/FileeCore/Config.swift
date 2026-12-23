@@ -104,6 +104,10 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Calm motion (150 ms, no bounce): a dragged row lifts, the spring-loading ring pulses, a copied row fills with
     /// the copy's progress. Always off while System Settings > Accessibility > Display > Reduce motion is on.
     public var calmMotion: Bool
+    /// The sidebar is macOS's glass. Off: solid. Always solid while macOS's Reduce transparency or Increase contrast is on.
+    public var glassSidebar: Bool
+    /// How see-through the glass is, 1 to 5 (`SidebarGlass`).
+    public var glassStrength: Int
     /// Git (SPEC 3.9): the branch in the path bar and a small tag on changed files. Read only, in the background.
     public var gitStatus: Bool
     /// Interface icons (SPEC 3, Icons): "phosphor" (default: Phosphor and Filee's own symbols) or "system" (SF Symbols).
@@ -200,6 +204,8 @@ public struct Settings: Codable, Equatable, Sendable {
         activePaneEdge = true
         sizeThreeDigits = true
         calmMotion = true
+        glassSidebar = true
+        glassStrength = SidebarGlass.standard
         gitStatus = true
         iconSet = "phosphor"
         iconWeight = "auto"
@@ -269,6 +275,8 @@ public struct Settings: Codable, Equatable, Sendable {
         activePaneEdge = try c.decodeIfPresent(Bool.self, forKey: .activePaneEdge) ?? d.activePaneEdge
         sizeThreeDigits = try c.decodeIfPresent(Bool.self, forKey: .sizeThreeDigits) ?? d.sizeThreeDigits
         calmMotion = try c.decodeIfPresent(Bool.self, forKey: .calmMotion) ?? d.calmMotion
+        glassSidebar = try c.decodeIfPresent(Bool.self, forKey: .glassSidebar) ?? d.glassSidebar
+        glassStrength = (try? c.decodeIfPresent(Double.self, forKey: .glassStrength)).flatMap { $0 }.map(SidebarGlass.notch) ?? d.glassStrength
         gitStatus = try c.decodeIfPresent(Bool.self, forKey: .gitStatus) ?? d.gitStatus
         iconSet = try c.decodeIfPresent(String.self, forKey: .iconSet) == "system" ? "system" : d.iconSet
         let weight = try c.decodeIfPresent(String.self, forKey: .iconWeight)
@@ -312,6 +320,7 @@ public struct Settings: Codable, Equatable, Sendable {
         // networkPreviews: thumbnails and the side preview for files on network drives (Settings > Browsing).
         // colourTheme: accent (the macOS accent colour) or location (each pane in the colour of its folder or volume).
         // activePaneEdge, driveBar: Settings > Window. sizeThreeDigits, calmMotion: Settings > Look.
+        // glassSidebar: see-through, or solid. glassStrength: 1 (more see-through) to 5 (more solid) (Settings > Look).
         // gitStatus (the Git branch in the path bar, a tag on changed files): Settings > Browsing.
         // locationColours: folder path or volume name -> "#rrggbb" or a tag colour (red, orange, yellow, green, blue, purple, pink, teal, grey).
         // iconSet: phosphor or system (SF Symbols). iconWeight: auto (Bold at 16 pt and below), regular or bold.

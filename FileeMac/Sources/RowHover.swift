@@ -3,6 +3,9 @@ import AppKit
 extension Theme {
     /// The tint under the pointer: neutral, so it never reads as a selection (the accent, or grey in the other pane).
     static let rowHover = NSColor.pair("#1d1d1f12", "#f2f2f71a")
+    /// The same on the sidebar's glass: opaque, so the small text reads at 4.5:1 whatever is behind the window, and a step
+    /// away from the glass at its lightest (dark, over white) and its darkest (light, over black).
+    static let rowHoverOnGlass = NSColor.pair("#d4d4d7", "#414143")
 }
 
 /// A row that can show the pointer is on it.
@@ -69,7 +72,10 @@ final class HoverTint {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        row.effectiveAppearance.performAsCurrentDrawingAppearance { layer.backgroundColor = Theme.rowHover.cgColor }
+        let onGlass = row is SidebarRowView && row.enclosingScrollView?.drawsBackground == false
+        row.effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer.backgroundColor = (onGlass ? Theme.rowHoverOnGlass : Theme.rowHover).cgColor
+        }
         CATransaction.commit()
     }
 
@@ -131,7 +137,8 @@ final class RowHover: NSResponder {
 
     private func find(animated: Bool) {
         let now = rowUnderPointer()
-        guard now !== row else { return }
+        // The same view can come back as another row, its tint gone.
+        guard now !== row || now?.hoverTint.pointed == false else { return }
         if let old = row {
             old.hoverTint.pointed = false
             old.updateHover(animated: false)

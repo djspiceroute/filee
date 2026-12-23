@@ -55,6 +55,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.append(w)
         let qa = ProcessInfo.processInfo.environment["FILEE_QA"] != nil
         if qa {
+            // The glass suite's pictures need the window on screen, also under Stage Manager and in another app's full screen
+            // space: a window takes this up only when it's first ordered in, and only an app without a Dock icon may join that space.
+            if ProcessInfo.processInfo.environment["FILEE_QA_EVERY_SPACE"] == "1" {
+                NSApp.setActivationPolicy(.accessory)
+                w.window?.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .fullScreenAuxiliary]
+            }
             // QA runs behind Nic's work: never take the keyboard.
             w.window?.orderBack(nil)
         } else {
@@ -300,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 p.styleChanged()
             }
             w.sidebar.reload()
+            w.sidebarPanel.refresh()
             // Compare Panes: its rules changed.
             w.compare?.refresh()
             w.selectionChanged(in: w.activePane)
@@ -338,7 +345,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setQuitFinderOnLaunch(_ on: Bool) { updateSettings { $0.quitFinderOnLaunch = on } }
 
     /// Writes 1 key of settings.json without touching the rest of the file's text more than needed.
-    func updateSettings(_ change: (inout Settings) -> Void) {
+    /// `refresh` false: the caller shows the change itself.
+    func updateSettings(refresh: Bool = true, _ change: (inout Settings) -> Void) {
         var s = Theme.settings
         change(&s)
         Theme.settings = s
@@ -348,7 +356,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let text = (try? String(contentsOf: config.settingsURL, encoding: .utf8)) ?? ""
         let comments = text.split(separator: "\n", omittingEmptySubsequences: false).prefix { $0.hasPrefix("//") }.joined(separator: "\n")
         config.write((comments.isEmpty ? "" : comments + "\n\n") + String(decoding: data, as: UTF8.self) + "\n", to: config.settingsURL)
-        applySettingsRefresh()
+        if refresh { applySettingsRefresh() }
+    }
+
+    /// The sidebar's glass, live in every window while its slider is dragged: the lists don't load again for it.
+    func updateGlass(_ change: (inout Settings) -> Void) {
+        updateSettings(refresh: false, change)
+        for w in windows { w.sidebarPanel.refresh() }
     }
 
     func saveColumns(_ cols: [String]) {

@@ -92,6 +92,9 @@ def build_zip_fixtures(z: Path):
         f.writestr("fine/readme.txt", "fine")
         f.writestr("fine/second.txt", "second")
         f.writestr("fine/x.zip/folder.txt", "a folder named x.zip")
+    with zipfile.ZipFile(z / "many.zip", "w") as f:
+        for i in range(900):
+            f.writestr(f"file-{i:03d}." + ("txt", "pdf", "png")[i % 3], f"file {i}")
     # A zip inside a zip, and a link kept as a link rather than an entry written through it.
     import io
     nested = io.BytesIO()
@@ -517,15 +520,19 @@ def panels_suite(fx: dict) -> list:
 
         {"op": "slide", "command": "toggleSidebar", "label": "the sidebar slides shut"},
         {"op": "expect", "label": "and is hidden after", "sidebarShape": "hidden", "sidebarSaved": False},
-        {"op": "slide", "command": "toggleSidebar", "label": "it slides open", "shot": "panels-01-sidebar-half-way"},
+        {"op": "slide", "command": "toggleSidebar", "label": "it slides open"},
         {"op": "expect", "label": "whole again", "sidebarShape": "open", "sidebarSaved": True},
+        {"op": "slide", "command": "toggleSidebar", "label": "shut again"},
+        {"op": "slide", "command": "toggleSidebar", "label": "open, with a picture on the way", "shot": "panels-01-sidebar-half-way"},
         {"op": "slide", "command": "toggleSidebar", "again": 60, "label": "a 2nd click half way turns it round"},
         {"op": "expect", "label": "open, as it was", "sidebarShape": "open"},
-        {"op": "slide", "command": "togglePreview", "label": "the preview slides open", "shot": "panels-02-preview-half-way"},
+        {"op": "slide", "command": "togglePreview", "label": "the preview slides open"},
         {"op": "expect", "label": "the preview is there", "preview": True},
         {"op": "slide", "command": "togglePreview", "again": 60, "label": "the preview turns round too"},
         {"op": "slide", "command": "togglePreview", "label": "and slides shut"},
         {"op": "expect", "label": "the preview is gone", "preview": False},
+        {"op": "slide", "command": "togglePreview", "label": "open, with a picture on the way", "shot": "panels-02-preview-half-way"},
+        {"op": "slide", "command": "togglePreview", "label": "and shut"},
         {"op": "reduceMotion", "value": True},
         {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: shut at once"},
         {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: open at once"},
@@ -570,6 +577,68 @@ def panels_suite(fx: dict) -> list:
         {"op": "expect", "label": "and on: its strip", "sidebarShape": "strip", "sidebarSaved": True},
         {"op": "reduceMotion"},
         {"op": "window", "width": 1400, "height": 900},
+    ]
+
+
+def glass_suite(fx: dict) -> list:
+    """The glass sidebar (item 73): only the sidebar, solid under Reduce transparency, its memory. The windowShot pictures are
+    macOS's own, over a white, a black, a striped and a picture-like window: they need an unlocked screen, so this suite runs on a Mac."""
+    A, B = fx["A"], fx["B"]
+    return [
+        {"op": "demoVolumes", "volumes": [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True}]},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "glass", "on": True, "reduceTransparency": False, "isGlass": True, "label": "the sidebar takes the glass"},
+        {"op": "wait", "ms": 2500},
+        {"op": "expect", "label": "memory under 125 MB with the glass sidebar", "memoryBelowMB": 125},
+        {"op": "glass", "reduceTransparency": True, "isGlass": False, "label": "Reduce transparency: solid, at once"},
+        {"op": "windowShot", "name": "glass-00-solid"},
+        {"op": "glass", "reduceTransparency": False, "isGlass": True, "label": "and glass again"},
+        *[s for theme in ("light", "dark") for behind in ("white", "black", "stripes", "picture") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "glass", "behind": behind, "isGlass": True, "label": f"glass over {behind}, {theme}"},
+            {"op": "windowShot", "name": f"glass-{theme}-{behind}"})],
+        *[s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "glass", "behind": "white", "appActive": False, "isGlass": True, "label": f"another app in front: solid, {theme}"},
+            {"op": "windowShot", "name": f"glass-{theme}-white-behind"},
+            {"op": "glass", "behind": "white", "appActive": True, "isGlass": True, "label": f"Filee in front: glass again, {theme}"})],
+        # Settings > Look: the switch, and the slider's 5 notches, live in both themes.
+        *[s for n, dark, light in ((1, .66, .70), (2, .70, .78), (4, .85, .90), (5, .92, .95), (3, .75, .85)) for s in (
+            {"op": "settingsSet", "key": "glassStrength", "value": n},
+            {"op": "theme", "theme": "dark", "quiet": True},
+            {"op": "glass", "behind": "white", "isGlass": True, "veil": dark, "label": f"Glass strength {n}, dark"},
+            *([{"op": "windowShot", "name": f"glass-dark-white-notch{n}"}] if n == 1 else []),
+            {"op": "theme", "theme": "light", "quiet": True},
+            {"op": "glass", "behind": "black", "isGlass": True, "veil": light, "label": f"Glass strength {n}, light"},
+            *([{"op": "windowShot", "name": f"glass-light-black-notch{n}"}] if n == 1 else []))],
+        {"op": "settingsControls", "want": {"glassSidebar": True, "glassStrength": 3}, "hidden": {"glassStrength": False}, "glassNote": "",
+         "spoken": {"glassStrength": ["Glass strength", "Standard"]}, "label": "the slider shows, with a name and a value for VoiceOver"},
+        # Settings closed (QA drops its window at once) and opened again: new controls, the same answers.
+        {"op": "settingsShow", "pane": "look"},
+        {"op": "settingsReopen", "label": "Settings dropped and opened again on Look"},
+        {"op": "settingsControls", "want": {"glassSidebar": True, "glassStrength": 3}, "hidden": {"glassStrength": False}, "glassNote": "", "label": "the slider is there again"},
+        {"op": "settingsSet", "key": "glassSidebar", "value": False},
+        {"op": "glass", "isGlass": False, "label": "Glass sidebar off: solid, and the window opaque"},
+        {"op": "settingsControls", "want": {"glassSidebar": False}, "hidden": {"glassStrength": True}, "glassNote": "", "label": "no slider while it's off"},
+        {"op": "settingsReopen", "label": "dropped and opened again, with the glass off"},
+        {"op": "settingsControls", "want": {"glassSidebar": False}, "hidden": {"glassStrength": True}, "glassNote": "", "label": "still no slider"},
+        {"op": "settingsSet", "key": "glassSidebar", "value": True},
+        {"op": "glass", "isGlass": True, "label": "on: glass again"},
+        {"op": "glass", "reduceTransparency": True, "isGlass": False, "label": "Reduce transparency with the switch on"},
+        {"op": "settingsControls", "want": {"glassSidebar": True}, "hidden": {"glassStrength": True}, "glassNote": "Reduce transparency",
+         "label": "no slider, and 1 line says why"},
+        {"op": "settingsReopen", "label": "dropped and opened again, while macOS keeps it solid"},
+        {"op": "settingsControls", "want": {"glassSidebar": True}, "hidden": {"glassStrength": True}, "glassNote": "Reduce transparency", "label": "the line says it again"},
+        {"op": "glass", "reduceTransparency": False, "isGlass": True, "label": "and without it"},
+        {"op": "command", "id": "toggleSidebar"},
+        {"op": "expect", "label": "hidden", "sidebarShape": "hidden"},
+        {"op": "windowShot", "name": "glass-hidden"},
+        {"op": "command", "id": "toggleSidebar"},
+        {"op": "glass", "isGlass": True, "label": "nothing behind but the desktop"},
+        {"op": "wait", "ms": 3000},
+        {"op": "expect", "label": "memory under 125 MB after both themes", "memoryBelowMB": 125},
+        {"op": "glass", "on": False, "isGlass": False, "label": "solid again"},
     ]
 
 
@@ -3929,11 +3998,18 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "cmd+5 goes back to the list", "view": "list"},
         ],
         "budgets": [
+            # Reduce transparency off, whatever the Mac says: GitHub's virtual Macs draw no glass otherwise.
+            {"op": "glass", "on": True, "reduceTransparency": False, "isGlass": True, "label": "with the glass sidebar on, as a person has it"},
             {"op": "navigate", "pane": 0, "path": big},
             {"op": "measure", "pane": 0, "query": "fl9"},
             {"op": "expect", "label": "10,000 files listed", "visible": 10000},
             {"op": "screenshot", "name": "07-big"},
+            # Rows that scroll away are given back: each stayed alive once, 7 MB for every 600 (glass: 25 MB).
+            {"op": "select", "pane": 0, "names": ["file-00000.txt", "file-00001.txt", "file-00002.txt"]},
+            *[{"op": "scrollRows", "pane": 0, "notches": 200, "label": f"200 notches of the wheel down and up, round {n}: no old rows kept, none mixed up"} for n in (1, 2, 3)],
             {"op": "navigate", "pane": 0, "path": A},
+            {"op": "wait", "ms": 3000},
+            {"op": "expect", "label": "memory under 125 MB after scrolling 10,000 files", "memoryBelowMB": 125},
             {"op": "key", "keys": "cmd+t"},
             {"op": "key", "keys": "cmd+t"},
             {"op": "key", "keys": "tab"},
@@ -3982,6 +4058,7 @@ def suites(fx: dict) -> dict:
         "undo": undo_suite(fx),
         "design": design_suite(fx),
         "panels": panels_suite(fx),
+        "glass": glass_suite(fx),
         "a11y": a11y_suite(fx),
         "tabs": tabs_suite(fx),
         "palette": palette_suite(fx),
@@ -5881,6 +5958,18 @@ def zip_browse_steps(fx: dict) -> list:
         {"op": "archive", "action": "wait"},
         {"op": "archive", "path": Z + "/fine.zip", "inside": True, "label": "Open as Folder works with the switch off"},
         {"op": "settings", "set": {"openZipsInFilee": True}},
+        # Rows are used again while a zip scrolls, as in any folder: each keeps its own name, icon and file to drag.
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "select", "pane": 0, "names": ["many.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "select", "pane": 0, "names": ["file-000.txt", "file-001.pdf"]},
+        {"op": "scrollRows", "pane": 0, "notches": 120, "label": "900 files in a zip scrolled: no old rows kept, none mixed up"},
+        {"op": "shots", "name": "zip-many"},
+        {"op": "command", "id": "copyToOther"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "the 2 selected files copy out after the scroll", "fileText": {B + "/file-000.txt": "file 0", B + "/file-001.pdf": "file 1"}},
+        {"op": "archive", "fileText": {"file-000.txt": "file 0"}, "label": "and stay in the zip"},
     ]
     return steps
 
@@ -6196,17 +6285,60 @@ def worst_suite(fx: dict) -> list:
     return steps
 
 
-def window_shots(out: Path, stop: threading.Event):
+# window id, png: the window as macOS composites it over the other windows of its own app (the glass suite's backdrop), and
+# no other app's. `screencapture -l` takes a window alone: its glass then has nothing behind it, and paints a grey patch.
+COMPOSITE_SOURCE = """
+import AppKit
+import ScreenCaptureKit
+
+@main struct Composite {
+    static func main() async throws {
+        guard CGPreflightScreenCaptureAccess(), let id = CGWindowID(CommandLine.arguments[1]) else { exit(1) }
+        _ = await MainActor.run { NSApplication.shared }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: { $0.windowID == id }), let app = window.owningApplication,
+              let display = content.displays.first(where: { $0.frame.contains(window.frame) }) else { exit(1) }
+        let own = content.windows.filter { $0.owningApplication?.processID == app.processID }
+        let shot = SCStreamConfiguration()
+        shot.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        shot.width = Int(window.frame.width * 2)
+        shot.height = Int(window.frame.height * 2)
+        shot.showsCursor = false
+        let image: CGImage = try await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(display: display, including: own), configuration: shot)
+        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+    }
+}
+"""
+
+
+def composite_tool(folder: Path) -> list:
+    """The command that runs COMPOSITE_SOURCE, compiled once. Empty without a Swift compiler: then no picture, not a false one."""
+    tool = folder / f"composite-{hashlib.sha1(COMPOSITE_SOURCE.encode()).hexdigest()[:8]}"
+    if not tool.exists():
+        source = tool.with_suffix(".swift")
+        source.write_text(COMPOSITE_SOURCE, encoding="utf-8")
+        try:
+            subprocess.run(["swiftc", "-parse-as-library", str(source), "-o", str(tool)], check=True, capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return []
+    return [str(tool)]
+
+
+def window_shots(out: Path, stop: threading.Event, tool: "list | None" = None):
     """The windowShot op: macOS's own picture of the window (the toolbar's glass, the traffic lights), which the app's
     cacheDisplay can't draw. The app writes <name>.capture with its window number; this writes <name>.png and removes
-    the request. Without Screen Recording permission screencapture fails and the step reports captured: false."""
+    the request. "tool": what takes the picture, instead of screencapture. Without Screen Recording permission, or with the
+    screen locked, no picture comes and the step reports captured: false."""
+    tool = ["screencapture", "-x", "-o", "-l"] if tool is None else tool
     while not stop.is_set():
         for req in out.glob("*.capture"):
             try:
                 wid = req.read_text(encoding="utf-8").strip()
                 png = req.with_suffix(".png")
-                subprocess.run(["screencapture", "-x", "-o", "-l", wid, str(png)], timeout=10,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if tool:
+                    subprocess.run([*tool, wid, str(png)], timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.TimeoutExpired):
                 pass
             req.unlink(missing_ok=True)
@@ -6215,7 +6347,9 @@ def window_shots(out: Path, stop: threading.Event):
 
 # Extra environment for a suite. macos27-fallback: Filee acts as on macOS 27.4, a release the square-corner override
 # isn't tested on (QA only: MacOSCompat.current reads FILEE_QA_MACOS only under FILEE_QA).
-SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "customactions-readonly": {"FILEE_READONLY": "1"}}
+# glass: its window is on screen in every space, for the pictures.
+SUITE_ENV = {"macos27-fallback": {"FILEE_QA_MACOS": "27.4"}, "customactions-readonly": {"FILEE_READONLY": "1"},
+             "glass": {"FILEE_QA_EVERY_SPACE": "1"}}
 
 
 def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
@@ -6228,11 +6362,12 @@ def run_suite(name: str, steps: list, home: Path, out: Path, fx: dict) -> dict:
     env.pop("PYTHONPATH", None)
     start = time.time()
     stop = threading.Event()
-    shooter = threading.Thread(target=window_shots, args=(out, stop), daemon=True)
+    tool = composite_tool(home) if name == "glass" else None
+    shooter = threading.Thread(target=window_shots, args=(out, stop, tool), daemon=True)
     shooter.start()
     try:
         # No saved window state: after a crash, AppKit's "reopen windows?" alert would wait for a click and stall the suite.
-        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300, "settings": 300}.get(name, 180),
+        subprocess.run([str(APP), "-ApplePersistenceIgnoreState", "YES"], env=env, timeout={"worst": 600, "a11y": 600, "ux": 300, "settings": 300, "glass": 300}.get(name, 180),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"suite": name, "error": "timeout"}

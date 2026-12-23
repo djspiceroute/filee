@@ -82,6 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleMidnight()
         if !qa { NSApp.activate(ignoringOtherApps: true) }
         OperationCenter.shared.offerRecovery(in: w)
+        if let p = settingsProblem {
+            w.showMessage("❌ settings.json has a mistake: Filee uses its default settings until it's fixed", detail: p, error: true)
+        }
         QAHarness.startIfRequested()
         LiveState.publish()
         DispatchQueue.global(qos: .background).async { ArchiveCache.shared.removeOldSessions() }
@@ -242,13 +245,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Config
 
+    /// Why settings.json couldn't be read, nil when it could: nothing is saved over it meanwhile.
+    private(set) var settingsProblem: String? {
+        didSet { if SettingsWindowController.created { SettingsWindowController.shared.showProblem(settingsProblem) } }
+    }
+
     private func loadConfig(initial: Bool) {
-        let (settings, err) = config.loadSettings()
+        let (read, err) = config.loadSettings()
+        // A mistake in the file: the settings in use stay until it's fixed.
+        let settings = err == nil || initial ? read : Theme.settings
         let changed = settings != Theme.settings
         Theme.settings = settings
         Keymap.shared.load(config.keybindingsURL)
         let (actions, aerr) = config.loadActions()
         ActionRunner.shared.load(actions)
+        settingsProblem = err
         guard !initial else { return }
         keysChanged()
         if SettingsWindowController.created { SettingsWindowController.shared.actionsChanged() }
@@ -345,17 +356,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setQuitFinderOnLaunch(_ on: Bool) { updateSettings { $0.quitFinderOnLaunch = on } }
 
     /// Writes 1 key of settings.json without touching the rest of the file's text more than needed.
-    /// `refresh` false: the caller shows the change itself.
+    /// `refresh` false: the caller shows the change itself. A file with a mistake in it stays as it is: nothing changes.
     func updateSettings(refresh: Bool = true, _ change: (inout Settings) -> Void) {
         var s = Theme.settings
         change(&s)
+        if let problem = config.saveSettings(s) {
+            settingsProblem = problem
+            activeWindow?.showMessage("❌ Not saved: fix the mistake in settings.json first", detail: problem, error: true)
+            // The control goes back to the setting still in use.
+            if SettingsWindowController.created { SettingsWindowController.shared.refresh() }
+            return
+        }
         Theme.settings = s
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? enc.encode(s) else { return }
-        let text = (try? String(contentsOf: config.settingsURL, encoding: .utf8)) ?? ""
-        let comments = text.split(separator: "\n", omittingEmptySubsequences: false).prefix { $0.hasPrefix("//") }.joined(separator: "\n")
-        config.write((comments.isEmpty ? "" : comments + "\n\n") + String(decoding: data, as: UTF8.self) + "\n", to: config.settingsURL)
         if refresh { applySettingsRefresh() }
     }
 

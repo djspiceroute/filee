@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Nothing lost** (bug hunt, 1 to 6): a typing mistake in `settings.json` no
+  longer lets the next change in Settings wipe your settings. An Undo that
+  can't finish stays the next step instead of being thrown away. New Folder
+  with Selection can always be undone. Move and Replace to another disk removes
+  the original last. A rename never replaces a broken link, nor `FOO.txt` with
+  `foo.txt` on a case-sensitive disk. Undo of a batch rename that passes names
+  on (1 to 2, 2 to 3) works.
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

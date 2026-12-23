@@ -891,9 +891,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // Next to the selected item: in a tree list, that can be inside an expanded folder.
             if let p = ops.newFolder(in: pane.selectedItems.first?.parent ?? pane.targetFolder) { selectAndRename(p, in: pane) }
         case "newFolderWithSelection":
-            let sel = pane.selectedItems
+            // In a tree list a folder and a file inside it can both be selected: the file goes with its folder.
+            let sel = FileOps.outermost(pane.selectedItems.map(\.path))
             guard let first = sel.first else { return beep() }
-            if let p = ops.newFolder(in: first.parent, moving: sel.map(\.path)) { selectAndRename(p, in: pane) }
+            if let p = ops.newFolder(in: (first as NSString).deletingLastPathComponent, moving: sel) { selectAndRename(p, in: pane) }
         case "newFile":
             if let p = ops.newFile(in: pane.targetFolder) { selectAndRename(p, in: pane) }
         case "newWordDoc": newFromTemplate(ext: "docx", baseName: "New Document")

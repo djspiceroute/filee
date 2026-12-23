@@ -337,17 +337,20 @@ final class OperationCenter {
     func newFolder(in folder: String, moving items: [String] = []) -> String? {
         guard !refuseIfReadOnly([folder] + items) else { return nil }
         do {
-            let path = try FileOps.newFolder(in: folder, name: items.isEmpty ? "untitled folder" : "New Folder With Items")
-            var pairs: [UndoRecord.Pair] = []
-            for p in items {
-                let target = (path as NSString).appendingPathComponent((p as NSString).lastPathComponent)
-                try FileOps.moveItem(p, to: target)
-                pairs.append(.init(p, target))
+            if items.isEmpty {
+                let path = try FileOps.newFolder(in: folder)
+                undoStack.push(.created([path]))
+                touched([folder])
+                return path
             }
+            let made = try FileOps.newFolder(in: folder, name: "New Folder With Items", moving: items)
             // 1 undo step: the items move back, then the folder goes to the Trash.
-            undoStack.push(pairs.isEmpty ? .created([path]) : .group([.created([path]), .moved(pairs)]))
-            touched([folder])
-            return path
+            let step = undoStack.push(.group([.created([made.path]), .moved(made.moved)]))
+            if let first = made.errors.first {
+                window?.showMessage("⚠️ \(Format.items(made.errors.count)) not moved: \(first)", undo: step)
+            }
+            touched([folder] + made.moved.map { ($0.from as NSString).deletingLastPathComponent })
+            return made.path
         } catch {
             window?.showMessage("❌ \(error.localizedDescription)", error: true)
             return nil
@@ -515,13 +518,12 @@ final class OperationCenter {
     func undo() -> [String]? {
         waitForComment()
         guard !refuseIfReadOnly(undoStack.undo.last.map(pathsOf) ?? []) else { return nil }
-        guard let r = undoStack.popUndo() else {
-            window?.showMessage("Nothing to undo")
-            return nil
-        }
+        let next = undoStack.undo.last
         do {
-            let redo = try r.revert()
-            undoStack.pushRedo(redo)
+            guard let (r, redo) = try undoStack.runUndo() else {
+                window?.showMessage("Nothing to undo")
+                return nil
+            }
             window?.showMessage("↩︎ Undid: \(r.title)")
             touched(foldersOf(r) + foldersOf(redo))
             detailsChanged()
@@ -529,6 +531,9 @@ final class OperationCenter {
             return redo.resultPaths
         } catch {
             window?.showMessage("❌ Undo failed: \(error.localizedDescription)", error: true)
+            // A part of it may be undone.
+            if let next { touched(foldersOf(next)) }
+            detailsChanged()
             return nil
         }
     }
@@ -536,13 +541,12 @@ final class OperationCenter {
     func redo() -> [String]? {
         waitForComment()
         guard !refuseIfReadOnly(undoStack.redo.last.map(pathsOf) ?? []) else { return nil }
-        guard let r = undoStack.popRedo() else {
-            window?.showMessage("Nothing to redo")
-            return nil
-        }
+        let next = undoStack.redo.last
         do {
-            let back = try r.revert()
-            let step = undoStack.pushUndoKeepingRedo(back)
+            guard let (r, back, step) = try undoStack.runRedo() else {
+                window?.showMessage("Nothing to redo")
+                return nil
+            }
             window?.showMessage("↪︎ Redid: \(back.title)", undo: step)
             touched(foldersOf(r) + foldersOf(back))
             detailsChanged()
@@ -550,6 +554,8 @@ final class OperationCenter {
             return back.resultPaths
         } catch {
             window?.showMessage("❌ Redo failed: \(error.localizedDescription)", error: true)
+            if let next { touched(foldersOf(next)) }
+            detailsChanged()
             return nil
         }
     }

@@ -153,6 +153,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         dropWork?.cancel()
         // The new page comes with live values: only pages made earlier need them again.
         refresh()
+        showProblem(AppDelegate.shared.settingsProblem)
         if detail.subviews.isEmpty { showPane(pane) }
         let wasVisible = window?.isVisible == true
         if QAHarness.isRunning {
@@ -165,6 +166,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
         if !wasVisible { window?.center() }
         warmSoon()
+    }
+
+    /// Under the title while settings.json has a mistake in it: no change is saved until it's fixed.
+    func showProblem(_ problem: String?) {
+        window?.subtitle = problem == nil ? "" : "Changes aren’t saved: settings.json has a mistake"
     }
 
     /// Opens Settings on 1 setting, by its id in `SettingsCatalog`: its page, scrolled to it, tinted for a moment (item 76).
@@ -405,7 +411,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func toggle(_ id: String, _ key: WritableKeyPath<Settings, Bool>) {
         controls[id] = .toggle(get: { Theme.settings[keyPath: key] }, set: { on in
             AppDelegate.shared.updateSettings { $0[keyPath: key] = on }
-            return on
+            // Not `on`: a settings.json with a mistake in it takes no change.
+            return Theme.settings[keyPath: key]
         })
     }
 

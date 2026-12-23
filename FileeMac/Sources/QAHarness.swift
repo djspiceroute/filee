@@ -5,6 +5,8 @@ import QuickLookThumbnailing
 /// Scripted checks, used only when FILEE_QA points to a script (JSON steps). Drives the real app: key
 /// events go through the same path as the keyboard. Writes report.json and screenshots to FILEE_QA_OUT.
 final class QAHarness {
+    /// settings.json before and after the settingsFile step broke it.
+    private var goodSettings = "", brokenSettings = ""
     static private(set) var isRunning = false
     /// The app `detailMenu`'s pickOtherApp chose.
     private var qaPicked = ""
@@ -1924,6 +1926,25 @@ final class QAHarness {
             let ok = FileManager.default.createFile(atPath: path, contents: (step["text"] as? String).map { Data($0.utf8) } ?? Data(count: step["bytes"] as? Int ?? 0))
             record(step, ok: ok)
             done()
+
+        case "settingsFile":
+            // settings.json as an editor leaves it: "do": "break" (a typing mistake at its end), "same" (still exactly that),
+            // "fix" (the text from before).
+            let url = AppDelegate.shared.config.settingsURL
+            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            var ok = true
+            switch step["do"] as? String {
+            case "break":
+                goodSettings = text
+                brokenSettings = text + "}, oops"
+                ok = (try? brokenSettings.write(to: url, atomically: true, encoding: .utf8)) != nil
+            case "same": ok = !brokenSettings.isEmpty && text == brokenSettings
+            default: ok = (try? goodSettings.write(to: url, atomically: true, encoding: .utf8)) != nil
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                self.record(step, ok: ok)
+                done()
+            }
 
         case "pastePath":
             // What ⌘V does in the open path field, without the real pasteboard.

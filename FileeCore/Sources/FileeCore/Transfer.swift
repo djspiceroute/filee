@@ -46,30 +46,33 @@ public enum UndoRecord: Sendable, Equatable {
         }
     }
 
-    /// Runs the inverse. Returns the record that redoes it.
+    /// Runs the inverse. Returns the record that redoes it. Throws `UndoIncomplete` when a part of it can't be done.
     public func revert() throws -> UndoRecord {
         switch self {
-        case .moved(let pairs):
-            var done: [Pair] = []
-            for p in pairs.reversed() {
-                // A merged move took its emptied folder away: undo puts the folder back first.
-                let parent = (p.from as NSString).deletingLastPathComponent
-                if !FileManager.default.fileExists(atPath: parent) {
-                    try? FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
-                }
-                try FileOps.moveItem(p.to, to: p.from)
-                done.append(Pair(p.to, p.from))
-            }
-            return .moved(done)
+        case .moved(let pairs): return try Self.moveBack(pairs)
         case .created(let paths):
             var done: [Pair] = []
+            var left: [String] = []
+            var failed: [Error] = []
             for p in paths {
-                let t = try FileOps.trash(p)
-                done.append(Pair(p, t))
+                do {
+                    let t = try FileOps.trash(p)
+                    done.append(Pair(p, t))
+                } catch {
+                    failed.append(error)
+                    // A volume without a Trash never takes it, and an item already gone has nothing to undo.
+                    if case OperationError.noTrash = error { continue }
+                    if !FileOps.isGone(p) { left.append(p) }
+                }
+            }
+            if let first = failed.first {
+                throw UndoIncomplete(done: done.isEmpty ? nil : .trashed(done), left: left.isEmpty ? nil : .created(left),
+                                     reason: Self.reason(first, failed.count, of: paths.count, "not moved to the Trash, the others were"))
             }
             return .trashed(done)
         case .trashed(let pairs):
             var done: [String] = []
+            var left: [Pair] = []
             var failed: [Error] = []
             // 1 item that can't come back (its name is taken, the Trash was emptied) doesn't leave the others there.
             for p in pairs {
@@ -77,33 +80,118 @@ public enum UndoRecord: Sendable, Equatable {
                     guard !p.to.isEmpty else { throw OperationError.failed((p.from as NSString).lastPathComponent, "Filee doesn't know where it is in the Trash") }
                     try FileOps.moveItem(p.to, to: p.from)
                     done.append(p.from)
-                } catch { failed.append(error) }
+                } catch {
+                    failed.append(error)
+                    if !p.to.isEmpty, !FileOps.isGone(p.to) { left.append(p) }
+                }
             }
             if let first = failed.first {
-                if pairs.count == 1 { throw first }
-                throw OperationError.failed("\(failed.count) of \(pairs.count) items", "not put back, the others were. \(first.localizedDescription)")
+                throw UndoIncomplete(done: done.isEmpty ? nil : .created(done), left: left.isEmpty ? nil : .trashed(left),
+                                     reason: Self.reason(first, failed.count, of: pairs.count, "not put back, the others were"))
             }
             return .created(done)
         case .group(let records):
             var redo: [UndoRecord] = []
-            for r in records.reversed() { redo.append(try r.revert()) }
+            for (i, r) in records.enumerated().reversed() {
+                do {
+                    redo.append(try r.revert())
+                } catch {
+                    // The records before this one count on it (a new folder goes only once its items are out): they wait.
+                    let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
+                    if let d = part.done { redo.append(d) }
+                    let left = Array(records[..<i]) + (part.left.map { [$0] } ?? [])
+                    throw UndoIncomplete(done: redo.isEmpty ? nil : .group(redo), left: left.isEmpty ? nil : .group(left), reason: part.reason)
+                }
+            }
             return .group(redo)
         case .mode(let path, let from, let to):
-            try FileOps.setMode(path, FileMode(from))
+            try orKeep(path) { try FileOps.setMode(path, FileMode(from)) }
             return .mode(path, from: to, to: from)
         case .tags(let path, let from, let to):
-            try FileTags.set(path, from)
+            try orKeep(path) { try FileTags.set(path, from) }
             return .tags(path, from: to, to: from)
         case .comment(let path, let from, let to):
-            if let later = FinderComment.setLater { later(path, from) } else { try FinderComment.set(path, from) }
+            try orKeep(path) { if let later = FinderComment.setLater { later(path, from) } else { try FinderComment.set(path, from) } }
             return .comment(path, from: to, to: from)
         case .hidden(let paths, let hidden):
-            for p in paths { try FileOps.setHidden(p, !hidden) }
+            var left: [String] = [], done: [String] = []
+            var failed: [Error] = []
+            for p in paths {
+                do {
+                    try FileOps.setHidden(p, !hidden)
+                    done.append(p)
+                } catch {
+                    failed.append(error)
+                    if !FileOps.isGone(p) { left.append(p) }
+                }
+            }
+            if let first = failed.first {
+                throw UndoIncomplete(done: done.isEmpty ? nil : .hidden(done, !hidden), left: left.isEmpty ? nil : .hidden(left, hidden),
+                                     reason: Self.reason(first, failed.count, of: paths.count, "not changed back, the others were"))
+            }
             return .hidden(paths, !hidden)
         case .defaultApp(let type, let from, let to):
             DefaultApp.set?(type, from)
             return .defaultApp(type, from: to, to: from)
         }
+    }
+
+    /// Moves every item back, last first. 1 that can't go back (its old name is taken) doesn't hold up the others.
+    private static func moveBack(_ pairs: [Pair]) throws -> UndoRecord {
+        // Names passed on in 1 batch rename ("1" to "2", "2" to "3", or a swap): an old name can still be held by
+        // another item of the step. Those holders step aside first, under a hidden name.
+        let wanted = Set(pairs.map(\.from))
+        let token = UUID().uuidString.prefix(8)
+        var aside: [Int: String] = [:]
+        for (i, p) in pairs.enumerated() where wanted.contains(p.to) && p.from != p.to {
+            let t = ((p.to as NSString).deletingLastPathComponent as NSString).appendingPathComponent(".filee-undo-\(token)-\(i)")
+            if (try? FileOps.moveItem(p.to, to: t)) != nil { aside[i] = t }
+        }
+        var done: [Pair] = [], left: [Pair] = []
+        var failed: [Error] = []
+        for (i, p) in pairs.enumerated().reversed() {
+            // A merged move took its emptied folder away: undo puts the folder back first.
+            let parent = (p.from as NSString).deletingLastPathComponent
+            if !FileManager.default.fileExists(atPath: parent) {
+                try? FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+            }
+            do {
+                try FileOps.moveItem(aside[i] ?? p.to, to: p.from)
+                done.append(Pair(p.to, p.from))
+            } catch {
+                failed.append(error)
+                left.insert(p, at: 0)
+                continue
+            }
+            aside[i] = nil
+        }
+        // What couldn't go back keeps the name it had. If an item that did go back took it, a free one next to it.
+        for (i, t) in aside {
+            let p = pairs[i]
+            let folder = (p.to as NSString).deletingLastPathComponent
+            let back = FileOps.itemExists(p.to)
+                ? (folder as NSString).appendingPathComponent(FileOps.uniqueName((p.to as NSString).lastPathComponent, in: folder)) : p.to
+            let now = (try? FileOps.moveItem(t, to: back)) != nil ? back : t
+            if now != p.to, let k = left.firstIndex(of: p) { left[k].to = now }
+        }
+        guard let first = failed.first else { return .moved(done) }
+        // An item that's gone can't be moved back later either.
+        left.removeAll { FileOps.isGone($0.to) }
+        throw UndoIncomplete(done: done.isEmpty ? nil : .moved(done), left: left.isEmpty ? nil : .moved(left),
+                             reason: reason(first, failed.count, of: pairs.count, "not put back, the others were"))
+    }
+
+    /// A change to 1 item: when it fails, the whole step is left (none when the item is gone).
+    private func orKeep(_ path: String, _ change: () throws -> Void) throws {
+        do { try change() } catch {
+            throw UndoIncomplete(done: nil, left: FileOps.isGone(path) ? nil : self, reason: error.localizedDescription)
+        }
+    }
+
+    private static func reason(_ first: Error, _ failed: Int, of count: Int, _ what: String) -> String {
+        if count == 1 { return first.localizedDescription }
+        if failed == count { return "\(Count.of(count, "item", "items")): \(first.localizedDescription)" }
+        return "\(failed) of \(count) items: \(what). \(first.localizedDescription)"
     }
 
     /// The paths to select after the record ran (or after its inverse ran, for the redo record).
@@ -118,6 +206,15 @@ public enum UndoRecord: Sendable, Equatable {
         case .defaultApp: return []
         }
     }
+}
+
+/// An undo or redo that couldn't do all of its step: what it did, what is left to try again (nil: nothing can be).
+public struct UndoIncomplete: Error, LocalizedError {
+    /// Undoes the part that was done.
+    public var done: UndoRecord?
+    public var left: UndoRecord?
+    public var reason: String
+    public var errorDescription: String? { reason }
 }
 
 /// The session's undo and redo stacks, 50 steps.
@@ -160,6 +257,36 @@ public final class UndoStack: @unchecked Sendable {
         steps.removeLast()
         onChange?()
         return r
+    }
+
+    /// Undoes the next step and keeps it for Redo. What fails stays the next step, so another Undo tries it again and
+    /// never reaches an older one instead. Nil: nothing to undo.
+    public func runUndo() throws -> (undone: UndoRecord, redo: UndoRecord)? {
+        guard let r = popUndo() else { return nil }
+        do {
+            let back = try r.revert()
+            pushRedo(back)
+            return (r, back)
+        } catch {
+            let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
+            if let done = part.done { pushRedo(done) }
+            if let left = part.left { pushUndoKeepingRedo(left) }
+            throw part
+        }
+    }
+
+    /// The same for Redo. `step`: the number of the undo step it made.
+    public func runRedo() throws -> (redone: UndoRecord, undo: UndoRecord, step: Int)? {
+        guard let r = popRedo() else { return nil }
+        do {
+            let back = try r.revert()
+            return (r, back, pushUndoKeepingRedo(back))
+        } catch {
+            let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
+            if let done = part.done { pushUndoKeepingRedo(done) }
+            if let left = part.left { pushRedo(left) }
+            throw part
+        }
     }
 
     public func popRedo() -> UndoRecord? { redo.popLast() }
@@ -214,6 +341,8 @@ public final class Transfer: @unchecked Sendable {
     public var verifyAlgorithm: ChecksumAlgorithm = .sha256
     /// Tests and QA: runs on the copy just before it's checked (to change a byte of it).
     public var willVerify: ((String) -> Void)?
+    /// Where a Replace sends the old item. Replaced by tests.
+    var trash: (String) throws -> String = { try FileOps.trash($0) }
     /// How many items were checked and matched.
     public private(set) var verified = 0
     /// The destination volume's UUID, read when the transfer starts. `volumeID` is replaced by tests.
@@ -522,21 +651,27 @@ public final class Transfer: @unchecked Sendable {
                 if mode == .copy {
                     try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
                     if checks { try check(source, landing) }
-                } else if replacing {
+                } else if replacing, crossVolumeMove {
+                    // To another disk: the original goes last, once the new item has the old one's place.
+                    try FileOps.copyItem(source, to: landing, cancel: cancel, progress: report)
+                    if checks { try check(source, landing) }
+                    record?.phase(.replacing)
+                    try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true).map { replaced.append($0) }
+                    sourceGoes()
                     do {
-                        try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, verify: checks ? check : nil,
-                                            willRemoveSource: { record?.phase(.replacing) })
-                    } catch OperationError.sourceKept(let n, let reason) {
-                        // The copy is complete (a failed copy removes its own partial target), only the
-                        // original stayed. Finish the Replace with the copy and report the original.
-                        record?.phase(.replacing)
-                        try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true).map { replaced.append($0) }
+                        try FileManager.default.removeItem(atPath: source)
+                    } catch {
+                        // The copy is complete and in place, only the original stayed.
                         copiedNotMoved.append(target)
                         if !item.child { results.append(target) }
-                        errors.append(OperationError.sourceKept(n, reason).localizedDescription)
+                        errors.append(OperationError.sourceKept(name, error.localizedDescription).localizedDescription)
                         finished(failed: false)
                         continue
                     }
+                    moved.append(.init(source, target))
+                    if !item.child { results.append(target) }
+                    finished(failed: false)
+                    continue
                 } else {
                     try FileOps.moveItem(source, to: landing, cancel: cancel, progress: report, verify: checks ? check : nil,
                                         willRemoveSource: sourceGoes)
@@ -608,7 +743,7 @@ public final class Transfer: @unchecked Sendable {
         }
         let inTrash: String
         do {
-            inTrash = try FileOps.trash(target)
+            inTrash = try trash(target)
         } catch {
             undoStage()
             throw error

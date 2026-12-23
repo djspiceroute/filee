@@ -201,7 +201,7 @@ public enum FileOps {
 
     /// "name 2.ext", "name 3.ext"... the first one free in `folder`. Folders: "name 2".
     public static func uniqueName(_ name: String, in folder: String, taken: Set<String> = []) -> String {
-        func exists(_ n: String) -> Bool { taken.contains(n) || fm.fileExists(atPath: (folder as NSString).appendingPathComponent(n)) }
+        func exists(_ n: String) -> Bool { taken.contains(n) || itemExists((folder as NSString).appendingPathComponent(n)) }
         if !exists(name) { return name }
         let ns = name as NSString
         var ext = ns.pathExtension
@@ -220,6 +220,37 @@ public enum FileOps {
             let candidate = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
             if !exists(candidate) { return candidate }
             n += 1
+        }
+    }
+
+    /// Something is at `path`: a broken link counts, `FileManager.fileExists` follows it and says no.
+    public static func itemExists(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0
+    }
+
+    /// Nothing is at `path` for sure: a folder that can't be read now may still hold it.
+    static func isGone(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) != 0 && (errno == ENOENT || errno == ENOTDIR)
+    }
+
+    /// Whether both paths are 1 item: "abc" and "ABC" are on most Macs' disks, and 2 items on a case-sensitive one.
+    static func sameItem(_ a: String, _ b: String) -> Bool {
+        var sa = stat(), sb = stat()
+        return lstat(a, &sa) == 0 && lstat(b, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino
+    }
+
+    /// The paths without those inside another one of them: a folder takes its items along.
+    public static func outermost(_ paths: [String]) -> [String] {
+        let all = Set(paths)
+        return paths.filter { p in
+            var up = (p as NSString).deletingLastPathComponent
+            while up.count > 1 {
+                if all.contains(up) { return false }
+                up = (up as NSString).deletingLastPathComponent
+            }
+            return true
         }
     }
 
@@ -397,7 +428,8 @@ public enum FileOps {
         let folder = (path as NSString).deletingLastPathComponent
         let target = (folder as NSString).appendingPathComponent(newName)
         if target == path { return path }
-        if fm.fileExists(atPath: target), target.lowercased() != path.lowercased() {
+        // rename(2) replaces what's there without a word: only the item itself, under another case, may be there.
+        if itemExists(target), target.lowercased() != path.lowercased() || !sameItem(path, target) {
             throw OperationError.failed(newName, "an item with this name already exists")
         }
         if Darwin.rename(path, target) != 0 {
@@ -453,6 +485,28 @@ public enum FileOps {
             throw OperationError.failed(n, error.localizedDescription)
         }
         return path
+    }
+
+    /// A new folder with these items moved into it. 1 item that can't move doesn't hold up the others; when none can,
+    /// there's no folder and it throws. An item inside another one goes with it; a name taken twice gets a number.
+    public static func newFolder(in folder: String, name: String, moving items: [String]) throws
+        -> (path: String, moved: [UndoRecord.Pair], errors: [String]) {
+        let path = try newFolder(in: folder, name: name)
+        var moved: [UndoRecord.Pair] = []
+        var errors: [Error] = []
+        for p in outermost(items) {
+            let target = (path as NSString).appendingPathComponent(uniqueName((p as NSString).lastPathComponent, in: path))
+            do {
+                try moveItem(p, to: target)
+                moved.append(.init(p, target))
+            } catch { errors.append(error) }
+        }
+        if moved.isEmpty, let first = errors.first {
+            // Only if still empty.
+            _ = rmdir(path)
+            throw first
+        }
+        return (path, moved, errors.map(\.localizedDescription))
     }
 
     public static func newFile(in folder: String, name: String = "untitled.txt") throws -> String {

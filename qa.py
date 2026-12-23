@@ -1089,6 +1089,40 @@ def undo_suite(fx: dict) -> list:
         {"op": "screenshot", "name": "undo-on-its-row-dark"},
         {"op": "wait", "ms": 5500},
         {"op": "expect", "label": "the row goes after 5 s", "transferRows": 0},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        # An Undo that can't finish stays the next one: ⌘Z again never reaches the older step.
+        {"op": "select", "pane": 0, "names": ["IMG01.png"]},
+        {"op": "bar", "id": "trash"},
+        {"op": "waitIdle"},
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "beta.md"]},
+        {"op": "key", "keys": "f6"},
+        {"op": "waitIdle"},
+        {"op": "touch", "path": A + "/alpha.txt", "text": "in the way"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a name is taken again: the other file goes back, and it says so", "statusContains": "1 of 2",
+         "exists": [A + "/beta.md", B + "/alpha.txt"], "missing": B + "/beta.md"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "⌘Z again tries the same step, not the older Trash", "statusContains": "Undo failed", "missing": A + "/IMG01.png"},
+        {"op": "workspace", "action": "removeFolder", "path": A + "/alpha.txt"},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "the name is free: the file goes back", "exists": A + "/alpha.txt", "missing": [B + "/alpha.txt", A + "/IMG01.png"]},
+        {"op": "key", "keys": "cmd+z"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "then the older step", "exists": A + "/IMG01.png"},
+        # New Folder with Selection is 1 step.
+        {"op": "select", "pane": 0, "names": ["alpha.txt", "sub"]},
+        {"op": "command", "id": "newFolderWithSelection"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "a file and a folder go into a new one", "exists": A + "/New Folder With Items/sub/inner.txt"},
+        {"op": "key", "keys": "escape"},
+        {"op": "command", "id": "undo"},
+        {"op": "waitIdle"},
+        {"op": "expect", "label": "Undo takes both back, then the folder goes", "exists": [A + "/alpha.txt", A + "/sub/inner.txt"],
+         "missing": A + "/New Folder With Items"},
     ]
 
 
@@ -5023,6 +5057,21 @@ def settings_suite(fx: dict) -> list:
         {"op": "expect", "label": "jumps: a duplicate letter is refused, nothing lost", "jumps": {"k": A, "p": pics}},
         {"op": "settingsShots", "pane": "sidebar/favourites", "name": "settings-sidebar-edited"},
         {"op": "settingsSet", "key": "jumps", "value": [["k", A], ["a", B]]},
+    ]
+    steps += [
+        # A typing mistake in settings.json: the settings in use stay, and nothing is written over the file.
+        {"op": "settingsFile", "do": "break", "label": "settings.json edited by hand, with a mistake"},
+        {"op": "expect", "label": "the settings in use stay, and a message says what's wrong", "favourites": ["A", "B"],
+         "jumps": {"k": A, "a": B}, "statusContains": "settings.json"},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": True},
+        {"op": "expect", "label": "a change in Settings isn't taken, and says why", "toolbarLabels": False, "statusContains": "Not saved"},
+        {"op": "settingsControls", "want": {"toolbarLabels": False}, "label": "its switch goes back"},
+        {"op": "settingsFile", "do": "same", "label": "the file is as it was left"},
+        {"op": "settingsShots", "pane": "window", "name": "settings-with-a-mistake"},
+        {"op": "settingsFile", "do": "fix", "label": "the mistake fixed"},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": True},
+        {"op": "expect", "label": "changes are saved again, nothing lost", "toolbarLabels": True, "favourites": ["A", "B"], "jumps": {"k": A, "a": B}},
+        {"op": "settingsSet", "key": "toolbarLabels", "value": False},
     ]
     steps += resizable_panels_steps(fx)
     return steps

@@ -147,8 +147,8 @@ public enum UndoRecord: Sendable, Equatable {
             let t = ((p.to as NSString).deletingLastPathComponent as NSString).appendingPathComponent(".filee-undo-\(token)-\(i)")
             if (try? FileOps.moveItem(p.to, to: t)) != nil { aside[i] = t }
         }
-        var done: [Pair] = [], left: [Pair] = []
-        var failed: [Error] = []
+        var done: [Int] = [], left: Set<Int> = []
+        var firstError: Error?
         for (i, p) in pairs.enumerated().reversed() {
             // A merged move took its emptied folder away: undo puts the folder back first.
             let parent = (p.from as NSString).deletingLastPathComponent
@@ -157,28 +157,36 @@ public enum UndoRecord: Sendable, Equatable {
             }
             do {
                 try FileOps.moveItem(aside[i] ?? p.to, to: p.from)
-                done.append(Pair(p.to, p.from))
+                aside[i] = nil
+                done.append(i)
             } catch {
-                failed.append(error)
-                left.insert(p, at: 0)
-                continue
+                firstError = firstError ?? error
+                left.insert(i)
             }
-            aside[i] = nil
         }
-        // What couldn't go back keeps the name it had. If an item that did go back took it, a free one next to it.
-        for (i, t) in aside {
-            let p = pairs[i]
-            let folder = (p.to as NSString).deletingLastPathComponent
-            let back = FileOps.itemExists(p.to)
-                ? (folder as NSString).appendingPathComponent(FileOps.uniqueName((p.to as NSString).lastPathComponent, in: folder)) : p.to
-            let now = (try? FileOps.moveItem(t, to: back)) != nil ? back : t
-            if now != p.to, let k = left.firstIndex(of: p) { left[k].to = now }
+        var kept = pairs
+        // What couldn't go back keeps the name it had. When an item that did go back took that name, it waits too: it
+        // returns to its new name first. So a later Undo and Redo still know every name of the rename.
+        func keepsItsName(_ i: Int, at now: String) {
+            let name = kept[i].to
+            if let k = done.firstIndex(where: { kept[$0].from == name }) {
+                let holder = done.remove(at: k)
+                left.insert(holder)
+                keepsItsName(holder, at: name)
+            }
+            if (try? FileOps.moveItem(now, to: name)) != nil { return }
+            // Something else took the name meanwhile: a free one next to it, never a hidden item.
+            let folder = (name as NSString).deletingLastPathComponent
+            let free = (folder as NSString).appendingPathComponent(FileOps.uniqueName((name as NSString).lastPathComponent, in: folder))
+            kept[i].to = (try? FileOps.moveItem(now, to: free)) != nil ? free : now
         }
-        guard let first = failed.first else { return .moved(done) }
+        for (i, hidden) in aside.sorted(by: { $0.key < $1.key }) { keepsItsName(i, at: hidden) }
+        let back = done.map { Pair(kept[$0].to, kept[$0].from) }
+        guard let first = firstError else { return .moved(back) }
         // An item that's gone can't be moved back later either.
-        left.removeAll { FileOps.isGone($0.to) }
-        throw UndoIncomplete(done: done.isEmpty ? nil : .moved(done), left: left.isEmpty ? nil : .moved(left),
-                             reason: reason(first, failed.count, of: pairs.count, "not put back, the others were"))
+        let again = left.sorted().map { kept[$0] }.filter { !FileOps.isGone($0.to) }
+        throw UndoIncomplete(done: back.isEmpty ? nil : .moved(back), left: again.isEmpty ? nil : .moved(again),
+                             reason: reason(first, left.count, of: pairs.count, "not put back, the others were"))
     }
 
     /// A change to 1 item: when it fails, the whole step is left (none when the item is gone).

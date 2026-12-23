@@ -302,6 +302,13 @@ public struct InterruptedTransfer: @unchecked Sendable {
         return nil
     }
 
+    /// A move to another disk that stopped while its new item took the old one's place: the original goes last, so it
+    /// is still there, whole. Filee never removes it on its own after a crash (it may have changed since): it says so.
+    public var originalKept: String? {
+        guard isMove, !insideMerge, state.phase == .replacing, let s = currentSource, Self.exists(s) else { return nil }
+        return s
+    }
+
     /// The sources Resume copies or moves again: those that failed, the one stopped part way, and the ones not
     /// started, that still exist. Not the ones done, nor 1 whose move finished its copy.
     public var remaining: [String] {
@@ -334,6 +341,7 @@ public struct InterruptedTransfer: @unchecked Sendable {
         text += "."
         if partial != nil { text += " The copied part is kept aside." }
         if unfinishedReplace != nil { text += " The new copy is complete; the old item is still in place." }
+        if let s = originalKept { text += " The original is still in “\(((s as NSString).deletingLastPathComponent as NSString).lastPathComponent)”." }
         if state.phase == .removingSource { text += " It was copied; part of the original may be left where it was." }
         return text
     }

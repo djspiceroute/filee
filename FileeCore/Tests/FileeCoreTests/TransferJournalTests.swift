@@ -185,6 +185,19 @@ final class TransferJournalTests: XCTestCase {
         XCTAssertFalse(exists("dst/.filee-replace-1234"))
     }
 
+    /// A move to another disk removes its original last: after a crash before that, Filee says it's still there.
+    func testResumeOfAMovesReplaceSaysTheOriginalStayed() throws {
+        touch("src/a.txt", "new")
+        touch("dst/a.txt", "old")
+        touch("dst/.filee-replace-1234", "new")
+        let r = crashed(mode: "move", sources: ["src/a.txt"], cursor: 0, phase: .replacing, target: "dst/a.txt", landing: "dst/.filee-replace-1234")
+        XCTAssertTrue(r.summary(base1000: true).contains("The original is still in “src”"), r.summary(base1000: true))
+        XCTAssertEqual(try r.prepareResume(trash: trash), [])
+        XCTAssertEqual(r.originalKept, path("src/a.txt"))
+        XCTAssertEqual(try String(contentsOfFile: path("src/a.txt")), "new", "never removed after a crash")
+        XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt")), "new")
+    }
+
     func testSameVolumeMoveReplaceAfterItsRenameIsFinishedOrPutBack() throws {
         // The rename to the hidden landing went through; the crash came before `.replacing` was written.
         touch("dst/a.txt", "old")

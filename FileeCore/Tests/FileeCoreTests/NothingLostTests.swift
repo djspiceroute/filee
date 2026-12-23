@@ -30,14 +30,14 @@ final class NothingLostTests: XCTestCase {
 
     func testSettingsWithAMistakeAreNeverWrittenOver() throws {
         let store = ConfigStore(home: URL(fileURLWithPath: path("home")))
-        let broken = "// mine\n{\n  \"jumps\": {\"p\": \"~/Projects\"},\n  \"fontSize\": 15,,\n}\n"
+        let broken = "// mine\n{\n  \"jumps\": {\"p\": \"~/Projects\"},\n  \"fontSize\": 15 oops\n}\n"
         try write(store.settingsURL.path, broken)
         XCTAssertNotNil(store.loadSettings().1)
         XCTAssertNotNil(store.saveSettings(Settings()), "it says why nothing was saved")
         XCTAssertEqual(read(store.settingsURL.path), broken)
 
         // Fixed: saved again, with the comment at the top.
-        try write(store.settingsURL.path, broken.replacingOccurrences(of: ",,", with: ""))
+        try write(store.settingsURL.path, broken.replacingOccurrences(of: " oops", with: ""))
         var (settings, err) = store.loadSettings()
         XCTAssertNil(err)
         settings.gitStatus = false
@@ -146,6 +146,27 @@ final class NothingLostTests: XCTestCase {
             XCTAssertNotNil(try s.runRedo())
             for (f, t) in zip(from, to) { XCTAssertEqual(read(folder + "/" + t), "was \(f)") }
         }
+    }
+
+    /// 1 old name is taken: the names of the others in the chain aren't mixed up, and a later Undo and Redo do it all.
+    func testAStuckRenameThatPassesNamesOnKeepsEveryName() throws {
+        try write(path("a"), "was a")
+        try write(path("b"), "was b")
+        let plan = RenamePlan(entries: [.init(path: path("a"), oldName: "a", newName: "b"), .init(path: path("b"), oldName: "b", newName: "c")])
+        let s = UndoStack()
+        s.push(.moved(try Renamer.apply(plan)))
+        try write(path("a"), "in the way")
+        XCTAssertThrowsError(try s.runUndo())
+        XCTAssertEqual(names(root), ["a", "b", "c"], "no numbered or hidden name")
+        XCTAssertEqual(read(path("b")), "was a")
+        XCTAssertEqual(read(path("c")), "was b")
+        try fm.removeItem(atPath: path("a"))
+        XCTAssertNotNil(try s.runUndo())
+        XCTAssertEqual([read(path("a")), read(path("b"))], ["was a", "was b"])
+        XCTAssertEqual(names(root), ["a", "b"])
+        while try s.runRedo() != nil {}
+        XCTAssertEqual([read(path("b")), read(path("c"))], ["was a", "was b"])
+        XCTAssertEqual(names(root), ["b", "c"])
     }
 
     func testUndoOfAChangeOfCase() throws {

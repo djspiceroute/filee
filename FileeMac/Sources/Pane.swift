@@ -506,7 +506,9 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private let messageIcon = NSImageView()
     /// Under the message: what to do about it (Clear Filter, Show All Files, New Folder and Paste, Open Privacy Settings),
     /// up to 2 side by side, centred, the first the main one.
-    private let messageButtons: [NSButton] = (0..<2).map { _ in NSButton(title: "", target: nil, action: nil) }
+    /// Made with the first message that has a button.
+    private var messageButtons: [NSButton] = []
+    private static let messageButtonCount = 2
     private var messageActions: [(String, () -> Void)] = []
     /// The empty-folder message with its Paste button shows: a clipboard change sets the buttons again.
     private var emptyHelpShown = false
@@ -640,22 +642,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         messageLabel.maximumNumberOfLines = 10
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.isHidden = true
-        for (i, b) in messageButtons.enumerated() {
-            b.bezelStyle = .rounded
-            b.tag = i
-            b.target = self
-            b.action = #selector(clickMessageAction(_:))
-            b.imagePosition = .imageLeading
-            b.isHidden = true
-        }
         messageIcon.imageScaling = .scaleProportionallyUpOrDown
         messageIcon.contentTintColor = Theme.muted
         messageIcon.isHidden = true
-        searchSwitch.target = self
-        searchSwitch.action = #selector(searchSwitchChanged)
-        // The message's button goes above contentHost (added last): under it, the file view took its clicks.
         headWash.isHidden = true
-        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, gitBranch, countLabel, searchSwitch, contentHost, compareBar, archiveBar, filterBar, messageIcon, messageLabel] + messageButtons + [activeEdge] as [NSView] { container.addSubview(v) }
+        for v in [headWash, accentBar, driveBar, tabStrip, typeBar, backButton, forwardButton, upButton, crumbs, pathField, gitBranch, countLabel, contentHost, compareBar, archiveBar, filterBar, messageIcon, messageLabel, activeEdge] as [NSView] { container.addSubview(v) }
         activeEdge.isHidden = true
         for icon in [filterIcon, messageIcon] { icon.skippedByVoiceOver() }
         let click = NSClickGestureRecognizer(target: self, action: #selector(headerClicked))
@@ -790,9 +781,26 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         focusContent()
     }
 
+    private func makeMessageButtons() {
+        messageButtons = (0..<Self.messageButtonCount).map { i in
+            let b = NSButton(title: "", target: self, action: #selector(clickMessageAction(_:)))
+            b.bezelStyle = .rounded
+            b.tag = i
+            b.imagePosition = .imageLeading
+            b.isHidden = true
+            // Above contentHost: under it, the file view took their clicks.
+            container.addSubview(b, positioned: .below, relativeTo: activeEdge)
+            return b
+        }
+    }
+
     /// Sets the buttons under the message (2 at most) and their icons, then lays them out.
     private func setMessageActions(_ actions: [(String, () -> Void)], images: [String?] = []) {
-        messageActions = Array(actions.prefix(messageButtons.count))
+        messageActions = Array(actions.prefix(Self.messageButtonCount))
+        if messageButtons.isEmpty {
+            guard !messageActions.isEmpty else { return }
+            makeMessageButtons()
+        }
         for (i, b) in messageButtons.enumerated() {
             b.isHidden = i >= messageActions.count
             b.title = i < messageActions.count ? messageActions[i].0 : ""
@@ -952,8 +960,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabRowFull
         // Editing a search: the Names / Contents switch takes the count's place.
         let switchShown = rowShown && editingSearch
-        searchSwitch.isHidden = !switchShown
-        let switchSize = searchSwitch.fittingSize
+        if switchShown || searchSwitchMade { searchSwitch.isHidden = !switchShown }
+        let switchSize = switchShown ? searchSwitch.fittingSize : .zero
         let countH = ceil(Theme.listSize * 1.3)
         let fieldH = (Theme.listSize * 1.35).rounded()
         // Below navMinWidth, Back/Forward/Up step aside and the crumbs/path field take the full row, as before.
@@ -1777,7 +1785,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     /// The search box's Names / Contents switch (roadmap item 5). Contents
     /// sends plain words as text: (inside the files, Spotlight's index). It never takes the keys: the box stays edited.
-    let searchSwitch: NSSegmentedControl = {
+    /// Made with the first search.
+    private(set) lazy var searchSwitch: NSSegmentedControl = {
         let c = QuietSegments(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
         c.selectedSegment = 0
         c.selectedSegmentBezelColor = Theme.accentOn
@@ -1787,10 +1796,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         c.setToolTip("Look for the words inside files (Spotlight's index): the same as typing text:word", forSegment: 1)
         c.setAccessibilityLabel("Search in names or contents")
         c.isHidden = true
+        c.target = self
+        c.action = #selector(searchSwitchChanged)
+        container.addSubview(c, positioned: .above, relativeTo: countLabel)
+        searchSwitchMade = true
         return c
     }()
+    private var searchSwitchMade = false
 
-    var searchingContents: Bool { searchSwitch.selectedSegment == 1 }
+    var searchingContents: Bool { searchSwitchMade && searchSwitch.selectedSegment == 1 }
 
     private func searchPlaceholder() {
         // On the cell: the control's own setter may end an edit in progress (the switch is clicked while typing).
@@ -2354,7 +2368,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
     private func endPathEdit() {
         if editingPath { suggestions.end() }
         editingSearch = false
-        searchSwitch.isHidden = true
+        if searchSwitchMade { searchSwitch.isHidden = true }
         defer { layout() }
         pathField.placeholderString = nil
         pathField.isEditable = false

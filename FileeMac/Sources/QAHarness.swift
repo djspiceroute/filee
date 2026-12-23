@@ -21,6 +21,7 @@ final class QAHarness {
     private var qaEjected = false
     /// The seconds the 1st job had worked at the last queue step.
     private var queueWorked: TimeInterval = 0
+    private var queueAway: TransferPanel?
     /// The command palette's top edge at the last paletteList step.
     private var paletteTop: CGFloat = 0
 
@@ -618,8 +619,24 @@ final class QAHarness {
             done()
 
         case "command":
-            let ok = wc.perform(step["id"] as? String ?? "", args: step["args"] as? String)
-            record(step, ok: ok)
+            // "pauseMs": a pause before each item a slow step copies (undo between 2 disks), so later steps find it running.
+            // "groupsNow": the list's groups the moment the command returns.
+            OperationCenter.shared.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+            var ok = wc.perform(step["id"] as? String ?? "", args: step["args"] as? String)
+            OperationCenter.shared.qaPauseBeforeItem = 0
+            let groups = (pane(step).fileView as? ListView)?.qaGroups ?? []
+            if let want = step["groupsNow"] as? [String] { ok = ok && groups == want }
+            record(step, ok: ok, step["groupsNow"] == nil ? [:] : ["groupsNow": groups])
+            done()
+
+        case "newFolderWith":
+            // New Folder with Selection for "paths" in "into", as from search results on another disk. "pauseMs" before each.
+            OperationCenter.shared.qaPauseBeforeItem = (step["pauseMs"] as? Double ?? 0) / 1000
+            var made = ""
+            OperationCenter.shared.newFolder(in: step["into"] as? String ?? "", moving: step["paths"] as? [String] ?? []) { path, _ in made = path }
+            OperationCenter.shared.qaPauseBeforeItem = 0
+            // Between 2 disks the folder isn't there yet: the main thread didn't wait for it.
+            record(step, ok: made.isEmpty == (step["later"] as? Bool ?? false), ["made": made])
             done()
 
         case "key":
@@ -853,6 +870,17 @@ final class QAHarness {
             // "cancel": the ✕ of job n.
             if let n = step["cancel"] as? Int { if n < ops.jobs.count { ops.cancelJob(ops.jobs[n].id) } else { ok = false } }
             if let m = step["move"] as? [Int], m.count == 2, m[0] < ops.jobs.count { ops.moveJob(ops.jobs[m[0]].id, to: m[1]) }
+            // "awayRow": job 0's row goes to another window's panel, as when its own window is closed and Show in Filee
+            // is chosen. "awayText": how that row ended (contains).
+            if step["awayRow"] as? Bool == true {
+                if let job = ops.jobs.first {
+                    let away = TransferPanel()
+                    queueAway = away
+                    ops.showRow(of: job, in: away)
+                    panel.finish(job.transfer, .done, text: "Shown in another window")
+                } else { ok = false }
+            }
+            if let t = step["awayText"] as? String { ok = ok && (queueAway?.qaLastFinishedText?.contains(t) ?? false) }
             let rows = panel.qaRows
             let hist = panel.qaHistoryRows
             let header = panel.qaHeader
@@ -863,9 +891,14 @@ final class QAHarness {
                 return want.count <= got.count && zip(want, got).allSatisfy { $1.hasPrefix($0) || $1.contains($0) }
             }
             if let n = step["jobs"] as? Int { ok = ok && ops.jobs.count == n }
+            // "alive": the jobs still in memory, ended ones too.
+            let alive = TransferJob.qaAlive.allObjects.count
+            if let n = step["alive"] as? Int { ok = ok && alive == n }
             if let want = step["states"] as? [String] { ok = ok && states == want }
             if let n = step["rows"] as? Int { ok = ok && rows.count == n }
             ok = ok && prefixes(step["titles"] as? [String], rows.map { $0.title })
+            // "anyTitle": 1 of the rows has it, wherever it is (failed rows from before stay above).
+            if let t = step["anyTitle"] as? String { ok = ok && rows.contains { $0.title.contains(t) } }
             ok = ok && prefixes(step["details"] as? [String], rows.map { $0.detail })
             if let want = step["actions"] as? [String] { ok = ok && want == rows.map { $0.action ?? "" } }
             // "looks": "failed", "empty" or "filled" per row (TransferPanel.qaLooks).
@@ -886,7 +919,7 @@ final class QAHarness {
             }
             if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
             if let want = step["menu"] as? [String] { ok = ok && menu == want }
-            record(step, ok: ok, ["pressed": pressed, "states": states, "looks": looks, "menu": menu, "header": header,
+            record(step, ok: ok, ["pressed": pressed, "alive": alive, "states": states, "looks": looks, "menu": menu, "header": header,
                                   "worked": worked, "bytes": ops.history.entries.first?.bytes ?? 0,
                                   "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
@@ -1303,7 +1336,7 @@ final class QAHarness {
         case "comment":
             // The preview's comment, typed: "end" is return, escape, or stay (still typing). "undoNow": ⌘Z straight after it.
             let ok = wc.qaDetails?.qaComment(step["text"] as? String ?? "", end: step["end"] as? String ?? "return") == true
-            if step["undoNow"] as? Bool == true { _ = OperationCenter.shared.undo() }
+            if step["undoNow"] as? Bool == true { OperationCenter.shared.undo() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
                 let typing = (wc.window?.firstResponder as? NSTextView)?.isFieldEditor == true
                 record(step, ok: ok && typing == (step["end"] as? String == "stay"), ["typing": typing, "preview": wc.qaPreviewText])
@@ -5177,9 +5210,18 @@ final class QAHarness {
             }
             ok = ok && volumes > 0
         }
-        if let f = step["customIcon"] as? String {
-            // A folder with its own Finder icon (the Dropbox folder) has it in the sidebar. Reads 1 extended attribute.
-            ok = ok && Icons.customFolderIcon(f.expandingHome) != nil
+        if step["plainFavourites"] as? Bool == true {
+            // Every favourite has the plain folder (or the house), whatever icon its folder has of its own.
+            let outline = wc.sidebar.outline
+            let plain = ["folder", "house"].compactMap { Icons.symbol($0) }
+            var seen = 0
+            for r in 0..<outline.numberOfRows {
+                guard let row = outline.item(atRow: r) as? SidebarController.Row, row.kind == .favourite || row.kind == .branch,
+                      let cell = outline.view(atColumn: 0, row: r, makeIfNecessary: true) as? SidebarCell else { continue }
+                seen += 1
+                ok = ok && plain.contains { $0 === cell.icon.image }
+            }
+            ok = ok && seen > 0
         }
         if let f = step["volumeLogo"] as? String {
             // volumeIcons gives a volume (Philips) its logo; another volume keeps its symbol.

@@ -922,7 +922,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // In a tree list a folder and a file inside it can both be selected: the file goes with its folder.
             let sel = FileOps.outermost(pane.selectedItems.map(\.path))
             guard let first = sel.first else { return beep() }
-            if let p = ops.newFolder(in: (first as NSString).deletingLastPathComponent, moving: sel) { selectAndRename(p, in: pane) }
+            ops.newFolder(in: (first as NSString).deletingLastPathComponent, moving: sel) { [weak self, weak pane] p, late in self?.showNew(p, late: late, in: pane) }
         case "newFile":
             if let p = ops.newFile(in: pane.targetFolder) { selectAndRename(p, in: pane) }
         case "newWordDoc": newFromTemplate(ext: "docx", baseName: "New Document")
@@ -930,7 +930,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "newPowerPointDoc": newFromTemplate(ext: "pptx", baseName: "New Presentation")
         case "newFromTemplate":
             guard let template = args else { return beep() }
-            if let p = ops.newFromOwnTemplate(template, in: newItemFolder) { selectAndRename(p, in: pane) }
+            ops.newFromOwnTemplate(template, in: newItemFolder) { [weak self, weak pane] p, late in self?.showNew(p, late: late, in: pane) }
         case "newOther":
             // args: the name, for a key of your own; else a sheet asks for it.
             if let name = args { createNamedFile(name, in: newItemFolder, pane: pane) } else { askNewFile() }
@@ -976,9 +976,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "connectServer":
             ConnectToServer.shared.show(in: self)
         case "undo":
-            if let paths = ops.undo() { selectInPanes(paths) }
+            ops.undo { [weak self] in self?.selectInPanes($0) }
         case "redo":
-            if let paths = ops.redo() { selectInPanes(paths) }
+            ops.redo { [weak self] in self?.selectInPanes($0) }
         case "eject":
             let sel = pane.selectedItems.first?.path ?? pane.path
             eject(sel)
@@ -1191,6 +1191,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard let last = visible.lastIndex(where: { gone.contains($0.path) }) else { return nil }
         if let after = visible[(last + 1)...].first(where: { !gone.contains($0.path) }) { return after.path }
         return visible[..<last].last(where: { !gone.contains($0.path) })?.path
+    }
+
+    /// A new item that may have been copied from another disk: named at once, or only selected when it took a while (the
+    /// person is typing or browsing somewhere else by then).
+    private func showNew(_ path: String, late: Bool, in pane: PaneController?) {
+        if late { selectInPanes([path]) } else if let pane { selectAndRename(path, in: pane) }
     }
 
     private func selectAndRename(_ path: String, in pane: PaneController) {

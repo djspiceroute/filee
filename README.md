@@ -93,7 +93,7 @@ This fork is developed independently. Nicolas Deville hasn't reviewed or endorse
 
 ### Sidebar and locations
 
-- **Favourites as a tree**, with folder logos: put a `.filee-icon.svg` or `.filee-icon.png` in a folder and the sidebar shows it.
+- **Favourites as a tree:** each one sits under the closest favourite that holds it.
 - **Locations:** iCloud Drive, Google Drive, Dropbox, OneDrive and Proton Drive with their own marks, and a badge on each cloud file that says whether it's synced, in the cloud only, uploading or in conflict. Download Now and Remove Download in the right-click menu.
 - **Volumes** with free space and eject, **Recent folders**, **Finder tags** and **Workspaces**.
 - **Per-folder access:** Filee never asks for Full Disk Access. A folder macOS keeps private shows a calm note and a Grant Access… button for just that folder.

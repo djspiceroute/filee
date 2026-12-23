@@ -55,17 +55,19 @@ public enum NewItems {
 
 extension FileOps {
     /// A copy of the template at `path` in `folder`, under its own name or the next free one, dated now.
-    public static func newFromTemplate(_ path: String, in folder: String) throws -> String {
+    public static func newFromTemplate(_ path: String, in folder: String, work: StepWork? = nil) throws -> String {
         let name = uniqueName((path as NSString).lastPathComponent, in: folder)
-        return try copyTemplate(path, name: name, in: folder)
+        return try copyTemplate(path, name: name, in: folder, work: work)
     }
 
-    static func copyTemplate(_ path: String, name: String, in folder: String) throws -> String {
+    static func copyTemplate(_ path: String, name: String, in folder: String, work: StepWork? = nil) throws -> String {
         let dest = (folder as NSString).appendingPathComponent(name)
         // A link in the templates folder stands for what it points to.
         let source = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         do {
-            try FileManager.default.copyItem(at: source, to: URL(fileURLWithPath: dest))
+            if let work { try work.copy(source.path, to: dest) } else { try FileManager.default.copyItem(at: source, to: URL(fileURLWithPath: dest)) }
+        } catch OperationError.cancelled {
+            throw OperationError.cancelled
         } catch {
             throw OperationError.failed(name, error.localizedDescription)
         }

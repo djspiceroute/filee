@@ -413,30 +413,6 @@ enum Icons {
         return out
     }
 
-    private static var customIcons: [String: NSImage?] = [:]
-
-    /// The folder's own icon, else nil: an image in the folder named `.filee-icon.svg` or `.filee-icon.png` (it syncs with the
-    /// folder), the Dropbox logo for a folder named Dropbox, else the folder's Finder icon (kHasCustomIcon in the Finder flags).
-    /// Cached as a small bitmap. Skipped under /Volumes: network shares can be slow.
-    static func customFolderIcon(_ path: String) -> NSImage? {
-        if let hit = customIcons[path] { return hit }
-        var icon: NSImage?
-        if !path.hasPrefix("/Volumes/") {
-            var info = [UInt8](repeating: 0, count: 32)
-            if let own = folderIconFiles.lazy.compactMap({ NSImage(contentsOfFile: (path as NSString).appendingPathComponent($0)) }).first {
-                icon = small(own)
-            } else if (path as NSString).lastPathComponent == "Dropbox",
-               let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.getdropbox.dropbox") {
-                // The folder's own icon is a folder with a small Dropbox mark, unreadable at sidebar size.
-                icon = small(NSWorkspace.shared.icon(forFile: app.path))
-            } else if getxattr(path, "com.apple.FinderInfo", &info, 32, 0, 0) == 32, info[8] & 0x04 != 0 {
-                icon = small(NSWorkspace.shared.icon(forFile: path))
-            }
-        }
-        customIcons[path] = icon
-        return icon
-    }
-
     /// A 64 px bitmap of an icon: drawing an app or folder icon as is keeps its large representations in memory.
     static func small(_ image: NSImage, px: Int = 64) -> NSImage {
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
@@ -450,9 +426,6 @@ enum Icons {
         out.addRepresentation(rep)
         return out
     }
-
-    /// A folder's own icon file: the 1st that exists wins.
-    static let folderIconFiles = [".filee-icon.svg", ".filee-icon.png"]
 
     /// The logo for a volume: the image file `volumeIcons` names for it, by its exact name, else by a key its name contains
     /// ("Philips" matches "PHILIPS DVT"). Nil when there is none.

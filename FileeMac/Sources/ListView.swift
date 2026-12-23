@@ -708,7 +708,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         }
         let fitting = Int((scroll.contentSize.height / max(1, outline.rowHeight)).rounded(.up))
         placeholders = model.loading == .slow ? (0..<SlowFolder.placeholders(rows: roots.count, fitting: fitting)).map { PlaceholderRow($0) } : []
-        guard model.groupBy != .none, !roots.isEmpty else {
+        guard model.groupBy != .none, !roots.isEmpty, model.groupBy != .tags || model.tagsReady() else {
             headers = []
             top = (roots as [AnyObject]) + (placeholders as [AnyObject])
             outline.hasHeaders = !placeholders.isEmpty

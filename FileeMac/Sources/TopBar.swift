@@ -436,7 +436,7 @@ final class TopBarSegments: QuietSegments {
             // A menu button with a word of its own (Type: "Images") always says it: the filter is on.
             let w = words[item.id].flatMap { $0 == item.label ? nil : $0 }
             setLabel(on ? (w ?? item.label) : (w ?? ""), forSegment: i)
-            setWidth(0, forSegment: i)
+            if width(forSegment: i) != 0 { setWidth(0, forSegment: i) }
         }
         invalidateIntrinsicContentSize()
         sizeToFit()

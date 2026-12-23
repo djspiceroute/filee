@@ -472,7 +472,19 @@ public enum FileOps {
             _ = try fm.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: URL(fileURLWithPath: folder), create: false)
             return true
         } catch CocoaError.featureUnsupported {
-            return false
+            // macOS says the same of a disk where nothing was ever moved to the Trash. Only trying tells them apart: an empty
+            // hidden file of Filee's own goes there and is removed again.
+            let probe = (folder as NSString).appendingPathComponent(".filee-trash-\(UUID().uuidString.prefix(8))")
+            guard fm.createFile(atPath: probe, contents: nil) else { return true }
+            do {
+                let inTrash = try trash(probe)
+                if !inTrash.isEmpty { try? fm.removeItem(atPath: inTrash) }
+                return true
+            } catch {
+                try? fm.removeItem(atPath: probe)
+                if case OperationError.noTrash = error { return false }
+                return true
+            }
         } catch {
             return true
         }

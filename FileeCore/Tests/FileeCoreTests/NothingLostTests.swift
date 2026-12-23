@@ -393,4 +393,135 @@ final class NothingLostTests: XCTestCase {
         XCTAssertEqual(t.unfinished, [path("src/A"), path("src/B.txt")], "the folder isn't done")
         XCTAssertEqual(t.results, [])
     }
+
+    // MARK: Moves to another disk (bugs 34, 37)
+
+    func testAFileAddedWhileAFolderMovesIsNeverLost() throws {
+        let disk = try DiskImage.attach(format: "APFS", in: root)
+        try write(path("src/F/big.bin"), String(repeating: "x", count: 24 << 20))
+        for replace in [false, true] {
+            try? fm.removeItem(atPath: path("src/F/late.txt"))
+            let t = Transfer(mode: .move, sources: [path("src/F")], into: disk)
+            t.resolveConflict = { _ in (.replace, false) }
+            t.trash = { [self] p in
+                try fm.moveItem(atPath: p, toPath: path("old"))
+                return path("old")
+            }
+            var added = false
+            // An app saves into the folder while its big file is copied.
+            t.onProgress = { [self] p in
+                guard !added, p.bytesDone > 0 else { return }
+                added = true
+                try? write(path("src/F/late.txt"), "late")
+            }
+            _ = t.run()
+            XCTAssertTrue(added, "replace \(replace)")
+            XCTAssertEqual([path("src/F/late.txt"), disk + "/F/late.txt"].compactMap(read).first, "late", "replace \(replace)")
+            XCTAssertNotNil(read(disk + "/F/big.bin"))
+            XCTAssertEqual(names(path("src/F")), ["big.bin", "late.txt"], "the whole original stays")
+            XCTAssertEqual(t.errors.count, 1)
+            XCTAssertTrue(t.errors.first?.contains("late.txt") ?? false, "\(t.errors)")
+        }
+    }
+
+    func testOnlyAnUnchangedOriginalIsRemoved() throws {
+        try write(path("F/a.txt"), "a")
+        try write(path("F/sub/b.txt"), "b")
+        try fm.createSymbolicLink(atPath: path("F/link"), withDestinationPath: "/usr/bin")
+        let before = try SourceSnapshot(path("F"))
+
+        try write(path("F/sub/b.txt"), "changed")
+        var went = false
+        XCTAssertThrowsError(try before.remove { went = true }) { e in
+            guard case OperationError.sourceKept = e else { return XCTFail("\(e)") }
+        }
+        XCTAssertFalse(went)
+        XCTAssertEqual(names(path("F")), ["a.txt", "link", "sub"])
+
+        let again = try SourceSnapshot(path("F"))
+        // Finder's view settings change by themselves.
+        try write(path("F/.DS_Store"), "x")
+        try again.remove { went = true }
+        XCTAssertTrue(went)
+        XCTAssertFalse(fm.fileExists(atPath: path("F")))
+        XCTAssertTrue(fm.fileExists(atPath: "/usr/bin/true"), "a link goes, not what it leads to")
+    }
+
+    func testCancelStopsTheLookAtTheOriginal() throws {
+        try write(path("F/a.txt"), "a")
+        let cancel = CancelToken()
+        XCTAssertNoThrow(try SourceSnapshot(path("F"), cancel: cancel))
+        cancel.cancel()
+        XCTAssertThrowsError(try SourceSnapshot(path("F"), cancel: cancel)) { e in
+            guard case OperationError.cancelled = e else { return XCTFail("\(e)") }
+        }
+    }
+
+    func testAnOriginalThatChangesWhileItGoesKeepsTheRest() throws {
+        for f in ["a.txt", "b.txt", "c.txt"] { try write(path("F/" + f), "x") }
+        let before = try SourceSnapshot(path("F"))
+        XCTAssertThrowsError(try before.remove { [self] in try? write(path("F/new.txt"), "new") }) { e in
+            guard case OperationError.sourcePartlyKept = e else { return XCTFail("\(e)") }
+        }
+        XCTAssertEqual(read(path("F/new.txt")), "new")
+    }
+
+    func testACopiedItemWhoseOriginalStaysIsNotRetried() throws {
+        let disk = try DiskImage.attach(format: "APFS", in: root)
+        try write(path("src/a.txt"), "a")
+        chmod(path("src"), 0o555)
+        defer { chmod(path("src"), 0o755) }
+        let t = Transfer(mode: .move, sources: [path("src/a.txt")], into: disk)
+        let record = try XCTUnwrap(t.run(), "Undo takes the copy away")
+        XCTAssertEqual(t.results, [disk + "/a.txt"])
+        XCTAssertEqual(t.unfinished, [], "Retry would make “a 2.txt”")
+        XCTAssertEqual(t.errors.count, 1)
+        _ = try record.revert()
+        XCTAssertEqual(read(path("src/a.txt")), "a")
+    }
+
+    // MARK: Words the shell must not read, paths with a line break (bugs 38, 30)
+
+    func testATerminalActionsNameIsOnlyText() throws {
+        let script = path("run.command")
+        let mark = path("made")
+        let name = "Photos $(touch '\(mark)') `touch '\(mark)'` \"x\" \\n it's"
+        try write(script, TerminalScript.text(name: name, calls: [["/bin/echo", "a b", "$HOME"]]))
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = [script]
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = out
+        try p.run()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        XCTAssertFalse(fm.fileExists(atPath: mark), "the name ran as a command")
+        XCTAssertEqual(text.components(separatedBy: "\n").prefix(2), ["▶ " + name, "a b $HOME"])
+    }
+
+    func testASearchComesBackFromTheHistoryWhateverItsFolderIsCalled() throws {
+        for base in ["/Users/x/Plain", "/a\nb/100% c", "/ends in return\r", "/50%0A off", "/é\r\n:1"] {
+            for walk in [false, true] {
+                let s = SearchSpec(text: "kind:pdf\nnew", base: base, walk: walk)
+                XCTAssertEqual(SearchSpec(historyKey: s.historyKey), s)
+            }
+        }
+        XCTAssertEqual(SearchSpec(historyKey: "filee-search:1:/a%20b\ntext"), SearchSpec(text: "text", base: "/a%20b", walk: true), "one of an older Filee")
+        XCTAssertNil(SearchSpec(historyKey: "/a"))
+    }
+
+    // MARK: A transfer's speed (bug 29)
+
+    func testWaitsAndPausesAreNotWork() {
+        var c = WorkClock()
+        XCTAssertEqual(c.elapsed(100), 0, "waiting for its turn")
+        c.start(100)
+        c.start(103)
+        XCTAssertEqual(c.elapsed(105), 5)
+        c.stop(105)
+        c.stop(150)
+        XCTAssertEqual(c.elapsed(200), 5, "paused")
+        c.start(200)
+        XCTAssertEqual(c.elapsed(202), 7)
+    }
 }

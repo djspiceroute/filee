@@ -544,6 +544,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 }
             }
         }
+        // Invisible files or the type filter changed: the folders opened in place show the same kinds of files as the rest.
+        // Also those a filter hides just now.
+        let shows = ChildrenShow(hidden: model.showHidden, types: model.types)
+        if shows != childrenShow, model.loading == .no {
+            for node in nodeCache.values where node.children != nil { node.children = loadChildren(of: node) }
+            childrenShow = shows
+        }
         // Sorted another way: the files inside folders opened in place follow, also those a filter hides just now.
         if model.sort != childrenSort {
             for node in nodeCache.values where node.children != nil { sortChildren(of: node, model) }
@@ -576,6 +583,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if let c = n.children { restoreExpansion(c) }
         }
     }
+
+    /// Which files the rows inside open folders show.
+    private struct ChildrenShow: Equatable { var hidden: Bool, types: FileTypeFilter }
+    private var childrenShow: ChildrenShow?
 
     /// The sort the rows inside open folders have.
     private var childrenSort: FileSortOrder?

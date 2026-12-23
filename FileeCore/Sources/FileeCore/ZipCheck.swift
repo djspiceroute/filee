@@ -93,7 +93,7 @@ public enum ZipCheck {
             let at = r.u64(end - 12)
             // Bytes before the archive shift every offset: find the record from the locator's position too.
             let candidates = [at, end - 20 >= 56 ? end - 20 - 56 : at]
-            if let rec = candidates.first(where: { $0 + 56 <= size && r.u32($0) == 0x0606_4b50 }) {
+            if let rec = candidates.first(where: { size >= 56 && $0 <= size - 56 && r.u32($0) == 0x0606_4b50 }) {
                 guard r.u32(rec + 16) == 0, r.u32(rec + 20) == 0 else { throw ZipProblem.unreadable("split across several files") }
                 count = r.u64(rec + 32)
                 dirSize = r.u64(rec + 40)
@@ -152,7 +152,8 @@ public enum ZipCheck {
         var lastEnd: UInt64 = 0
         for (i, e) in sorted.enumerated() {
             let at = e.localHeaderOffset
-            guard at + 30 <= dirStart, r.u32(at) == 0x0403_4b50 else { throw ZipProblem.unreadable("damaged entry “\(e.name)”") }
+            // Compared without adding to `at`: a damaged zip can say any 64-bit number.
+            guard dirStart >= 30, at <= dirStart - 30, r.u32(at) == 0x0403_4b50 else { throw ZipProblem.unreadable("damaged entry “\(e.name)”") }
             if i > 0, at < lastEnd { throw ZipProblem.overlapping }
             let (end, overflow) = (at + 30 + UInt64(r.u16(at + 26)) + UInt64(r.u16(at + 28))).addingReportingOverflow(e.compressedSize)
             guard !overflow, end <= dirStart else { throw ZipProblem.unreadable("damaged entry “\(e.name)”") }

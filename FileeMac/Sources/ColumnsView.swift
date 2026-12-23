@@ -328,11 +328,18 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     }
 
     private func truncate(after index: Int) {
+        let hadKeys = columns.indices.contains(focused) && columns[focused].table.window?.firstResponder === columns[focused].table
         while columns.count > index + 1 {
             let c = columns.removeLast()
             FolderWatch.shared.unsubscribe(c.watchID)
             c.scroll.removeFromSuperview()
         }
+        // The column with the keys closed (its folder was deleted or renamed): the last one left has them now.
+        guard focused >= columns.count, let last = columns.last else { return }
+        focused = columns.count - 1
+        if hadKeys { last.table.window?.makeFirstResponder(last.table) }
+        refreshSelectionStyle()
+        delegate?.fileViewSelectionChanged()
     }
 
     // MARK: Table
@@ -525,7 +532,14 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     }
 
     func select(paths: [String], scroll doScroll: Bool) {
-        guard let first = paths.first else { return }
+        guard let first = paths.first else {
+            // Nothing: the column with the keys has no selection then (Invert Selection with everything selected).
+            guard columns.indices.contains(focused), !columns[focused].table.selectedRowIndexes.isEmpty else { return }
+            let c = columns[focused]
+            reselect(c, [])
+            tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: c.table))
+            return
+        }
         let folder = (first as NSString).deletingLastPathComponent
         guard let i = columns.firstIndex(where: { $0.folder == folder }) else { return }
         let c = columns[i]

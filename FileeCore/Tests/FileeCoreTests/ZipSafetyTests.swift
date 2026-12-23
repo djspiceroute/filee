@@ -160,6 +160,44 @@ final class ZipSafetyTests: XCTestCase {
 
     // MARK: Passwords
 
+    /// Bug 39: offsets near the largest number went past it, and Filee quit.
+    func testOffsetsBeyondEveryFileAreRefused() throws {
+        func end(entries: UInt16, size: UInt32, offset: UInt32) -> Data {
+            var d = Data()
+            d.u32(0x0605_4b50)
+            for v in [0, 0, entries, entries] as [UInt16] { d.u16(v) }
+            d.u32(size)
+            d.u32(offset)
+            d.u16(0)
+            return d
+        }
+        for bad in [.max, .max - 5, .max - 29, .max - 55, 1 << 63] as [UInt64] {
+            // An entry whose 64-bit offset is `bad`.
+            var zip = Data(count: 40)
+            zip.u32(0x0201_4b50)
+            for v in [20, 20, 0, 0, 0, 0] as [UInt16] { zip.u16(v) }
+            for v in [0, 0, 0] as [UInt32] { zip.u32(v) }
+            for v in [1, 12, 0, 0, 0] as [UInt16] { zip.u16(v) }
+            zip.u32(0)
+            zip.u32(0xFFFF_FFFF)
+            zip.append(contentsOf: Array("a".utf8))
+            zip.u16(1)
+            zip.u16(8)
+            zip.u64(bad)
+            zip.append(end(entries: 1, size: 59, offset: 40))
+            XCTAssertThrowsError(try ZipCheck.entries(in: zip), "entry at \(bad)") { XCTAssertTrue($0 is ZipProblem) }
+
+            // A Zip64 locator that points to `bad`.
+            var locator = Data(count: 80)
+            locator.u32(0x0706_4b50)
+            locator.u32(0)
+            locator.u64(bad)
+            locator.u32(1)
+            locator.append(end(entries: 1, size: 0xFFFF_FFFF, offset: 0xFFFF_FFFF))
+            XCTAssertThrowsError(try ZipCheck.entries(in: locator), "locator to \(bad)") { XCTAssertTrue($0 is ZipProblem) }
+        }
+    }
+
     func testEncryptedZipIsHandedBack() throws {
         let z = try zip("enc/secret.zip", [.init(name: Array("a.txt".utf8), data: Data("scrambled".utf8), flags: 0x0801)])
         assertRefused(z) { $0 == .encrypted }

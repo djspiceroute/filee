@@ -109,16 +109,7 @@ final class ActionRunner {
     /// terminal app (`Theme.settings.terminalApp`, same setting `BrowserWindowController.openTerminal(at:)`
     /// reads), then waits for a key.
     private func runInTerminal(_ calls: [[String]], action: CustomAction, browser: BrowserWindowController) {
-        let lines = calls.map { argv in argv.map(Self.shellQuote).joined(separator: " ") }
-        let script = """
-        #!/bin/zsh
-        unset PYTHONPATH
-        echo "▶ \(action.name.replacingOccurrences(of: "\"", with: ""))"
-        \(lines.joined(separator: "\n"))
-        echo
-        echo "✅ Done. Press Return to close."
-        read
-        """
+        let script = TerminalScript.text(name: action.name, calls: calls)
         let dir = AppDelegate.shared.config.logsURL
         let url = dir.appendingPathComponent("run-\(UUID().uuidString.prefix(8)).command")
         do {
@@ -154,10 +145,6 @@ final class ActionRunner {
         where f.pathExtension == "command" {
             if let d = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, d < old { try? fm.removeItem(at: f) }
         }
-    }
-
-    static func shellQuote(_ s: String) -> String {
-        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     private let logLock = NSLock()

@@ -17,7 +17,6 @@ final class TransferPanel: FlippedView {
         let cancel: NSButton
         /// A failed row's warning, beside the reason.
         let warning = NSImageView()
-        let started = ProcessInfo.processInfo.systemUptime
         /// How the transfer ended, nil while it runs or waits.
         private(set) var end: End?
         var finished: Bool { end != nil }
@@ -671,8 +670,8 @@ final class TransferPanel: FlippedView {
     }
 
     /// Shows or updates the row of 1 transfer. `place`: where it's going, named on the row. `onCancel` is used when
-    /// the row is created.
-    func update(_ key: AnyObject, _ p: OperationProgress, place: String? = nil, onCancel: @escaping () -> Void) {
+    /// the row is created. `elapsed`: the seconds it has worked, for the speed and the time left (none for 0).
+    func update(_ key: AnyObject, _ p: OperationProgress, place: String? = nil, elapsed: TimeInterval = 0, onCancel: @escaping () -> Void) {
         let row = ensureRow(key, onCancel: onCancel)
         guard !row.finished, !row.held else { return }
         row.bar.report(p.fraction)
@@ -680,7 +679,7 @@ final class TransferPanel: FlippedView {
         if let place { title += " \(p.title == "Verifying" ? "in" : "to") \(place.singleLine)" }
         if !p.currentName.isEmpty { title += " · \(p.currentName)" }
         row.title.stringValue = title
-        row.detail.stringValue = Self.detail(p, elapsed: ProcessInfo.processInfo.systemUptime - row.started)
+        row.detail.stringValue = Self.detail(p, elapsed: elapsed)
         row.needsLayout = true
     }
 

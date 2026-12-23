@@ -11,7 +11,15 @@ final class TransferJob {
     let place: String
     /// False for a move within 1 disk (renames), which never waits.
     let needsLane: Bool
-    var state: QueueState = .waiting
+    var state: QueueState = .waiting {
+        didSet {
+            let now = ProcessInfo.processInfo.systemUptime
+            if state == .running { clock.start(now) } else { clock.stop(now) }
+        }
+    }
+    private var clock = WorkClock()
+    /// The seconds it has worked, for its speed: not the wait for its turn, not its pauses.
+    var elapsed: TimeInterval { clock.elapsed(ProcessInfo.processInfo.systemUptime) }
     /// Its transfer has begun (a paused or resumed job has a thread waiting at the pause gate).
     var started = false
     /// Paused by Pause All, so Resume All resumes it and not the ones paused by hand.
@@ -80,7 +88,7 @@ extension OperationCenter {
         let t = job.transfer
         let start = OperationProgress(title: t.workTitle ?? (t.mode == .copy ? "Copying" : "Moving"), currentName: "", itemsDone: 0,
                                       itemsTotal: t.sources.count, bytesDone: 0, bytesTotal: 0)
-        panel.update(t, t.lastProgress ?? start, place: job.rowPlace) { [weak self] in self?.cancelJob(job.id) }
+        panel.update(t, t.lastProgress ?? start, place: job.rowPlace, elapsed: job.elapsed) { [weak self] in self?.cancelJob(job.id) }
         panel.setMenu(t) { [weak self, weak job] in job.flatMap { self?.menu(for: $0) } }
     }
 
@@ -159,7 +167,7 @@ extension OperationCenter {
             lastUpdate = now
             DispatchQueue.main.async { [weak self] in
                 // The job's panel now: Show in Filee can move the row to another window.
-                job.panel?.update(t, p, place: job.rowPlace) { self?.cancelJob(job.id) }
+                job.panel?.update(t, p, place: job.rowPlace, elapsed: job.elapsed) { self?.cancelJob(job.id) }
                 fill(p)
             }
         }

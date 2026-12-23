@@ -27,6 +27,25 @@ this file is the human-readable summary of it.
   Cloud, compare and Git marks return after Esc in a rename. Columns keep the
   open folder marked. The Go menu names your terminal. Files from several
   folders open in 1 tab each, in order.
+- **Nothing lost, part 2** (bug hunt, 34, 35, 37, 39): a file that an app saves
+  into a folder while Filee moves it to another disk is never deleted: the
+  original stays, and the row says why. After a crash, a half-copied file is
+  never taken for the whole one because the original's disk is away: Filee
+  asks for that disk. An item that was copied but whose original can't be
+  removed isn't offered for Retry, which made a second copy. A damaged zip no
+  longer makes Filee quit.
+- **More small things that went wrong** (bug hunt, 23 to 44): a click on a tab
+  in the other pane gives it the keyboard, so ⌘⌫ never acts on the files you
+  left. **Move Here** keeps skipped files in the Drop Stack. A drop on a search
+  tab's name is refused. Folders opened in place follow invisible files. Invert
+  Selection with everything selected works in columns, and a deleted folder's
+  column gives the keyboard back. A custom action's name is only text in the
+  terminal. **Calculate Folder Sizes** stops when you leave the folder or choose
+  it again. Details of the last file don't return once nothing is selected.
+  Thumbnails appear in both panes. Speed and time left leave out waits and
+  pauses. A cancelled video job doesn't say it did everything. Back finds a
+  search in a folder with a line break in its name. Settings on screen follows
+  `settings.json`, and a workspace's **Holds** isn't a field.
 - **Glass strength changes what you see**: the 5 steps are further apart, so
   each one shows. Before, one step could change the sidebar's colour by 2 of
   255. The step's name (Standard, More see-through) is beside the setting,

@@ -917,14 +917,17 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // The type filter sits right of the tabs; a narrow pane keeps the room for its tabs.
         // It also steps aside when it would leave the tabs too little room: at the largest zoom it covered every tab but 1.
         typeBar.isHidden = b.width < 420 || b.width - typeBar.width - Theme.Space.s < max(200, Theme.listSize * 12)
+        // The type buttons have a word under their icon: their row is taller than the tabs, which sit in its middle.
+        let tabRowFull = typeBar.isHidden ? tabH : max(tabH, typeBar.rowHeight)
         let typeW = typeBar.isHidden ? 0 : typeBar.width + Theme.Space.s
-        typeBar.frame = NSRect(x: b.width - typeW, y: tabTop, width: typeBar.width, height: tabH)
-        tabStrip.frame = NSRect(x: 0, y: tabTop, width: b.width - typeW, height: tabH)
+        typeBar.frame = NSRect(x: b.width - typeW, y: tabTop, width: typeBar.width, height: tabRowFull)
+        // A gap after the tabs: the + isn't one of the type buttons.
+        tabStrip.frame = NSRect(x: 0, y: tabTop + ((tabRowFull - tabH) / 2).rounded(), width: b.width - typeW - (typeBar.isHidden ? 0 : Theme.Space.s), height: tabH)
         // The row tabStrip and typeBar share only fully collapses when both are hidden — typeBar can be
         // showing its type-filter buttons even with a single (hidden) tab, and still needs the row.
-        let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabH
+        let tabRowH: CGFloat = (tabStrip.isHidden && typeBar.isHidden) ? 0 : tabRowFull
         // Editing a search: the Names / Contents switch takes the count's place.
-        let switchShown = rowShown && editingSearch && Theme.settings.searchContentsSwitch
+        let switchShown = rowShown && editingSearch
         searchSwitch.isHidden = !switchShown
         let switchSize = searchSwitch.fittingSize
         let countH = ceil(Theme.listSize * 1.3)
@@ -1067,6 +1070,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         activeEdge.isHidden = !(Theme.settings.activePaneEdge && active && window.dualPane)
         activeEdge.color = key ? (container.tint?.mark ?? Theme.activeBar) : Theme.line2
         driveBar.active = active && key
+        typeBar.active = active && key
         updatePathLabel()
         fileView?.activeChanged(active && key)
     }
@@ -1173,6 +1177,8 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             menu.addItem(.separator())
             add("Eject “\(name.singleLine)”") { [weak self] in self?.window.eject(root) }
         }
+        menu.addItem(.separator())
+        add("Drive Bar Settings…") { SettingsWindowController.shared.show(setting: "driveBar") }
         return MenuImages.decorate(menu)
     }
 
@@ -1542,16 +1548,13 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             } else if m.types != .all, !m.items.isEmpty {
                 messageLabel.stringValue = "No \(m.types.title) files here"
                 action = ("Show All Files", { [weak self] in self?.setTypeFilter(.all) })
-            } else if Theme.settings.emptyFolderHelp {
+            } else {
                 // An icon, "Drop files here, or", New Folder and Paste (items 32, SPEC 3.1).
                 messageLabel.attributedStringValue = Self.emptyHelpText
                 let help = emptyFolderActions()
                 actions = help.0
                 images = help.1
                 emptyHelp = true
-            } else {
-                messageLabel.stringValue = "Empty folder"
-                action = ("New Folder", { [weak self] in _ = self?.window.perform("newFolder") })
             }
             messageLabel.isHidden = false
         } else {
@@ -1705,7 +1708,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         pathField.textColor = Theme.fg
         var text = prefill ?? folderModel.search?.text ?? ""
         // Names / Contents: a search typed as text: words opens on Contents, with the words shown plain.
-        let contents = Theme.settings.searchContentsSwitch && SearchQuery.field(of: text) == .contents
+        let contents = SearchQuery.field(of: text) == .contents
         if contents { text = SearchQuery.namesText(text) }
         searchSwitch.selectedSegment = contents ? 1 : 0
         searchPlaceholder()
@@ -1718,12 +1721,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     private(set) var editingSearch = false
 
-    /// The search box's Names / Contents switch (roadmap item 5, settings.json `searchContentsSwitch`). Contents
+    /// The search box's Names / Contents switch (roadmap item 5). Contents
     /// sends plain words as text: (inside the files, Spotlight's index). It never takes the keys: the box stays edited.
     let searchSwitch: NSSegmentedControl = {
         let c = QuietSegments(labels: ["Names", "Contents"], trackingMode: .selectOne, target: nil, action: nil)
         c.selectedSegment = 0
-        c.selectedSegmentBezelColor = Theme.accentFill
+        c.selectedSegmentBezelColor = Theme.accentOn
         c.controlSize = .small
         c.segmentStyle = .rounded
         c.setToolTip("Match the words against file names", forSegment: 0)
@@ -1733,7 +1736,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         return c
     }()
 
-    var searchingContents: Bool { Theme.settings.searchContentsSwitch && searchSwitch.selectedSegment == 1 }
+    var searchingContents: Bool { searchSwitch.selectedSegment == 1 }
 
     private func searchPlaceholder() {
         // On the cell: the control's own setter may end an edit in progress (the switch is clicked while typing).
@@ -2083,7 +2086,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         setView(mode)
         AppDelegate.shared.rememberView(for: path, mode)
         if mode == .thumbnails, NetworkFolders.previewsOff(in: path) {
-            window.showMessage("Thumbnails are off on network drives", detail: "Settings > Browser turns them on")
+            window.showMessage("Thumbnails are off on network drives", setting: "networkPreviews")
         }
         window.stateChanged()
     }
@@ -2112,7 +2115,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabStrip.isHidden = Theme.settings.hideSingleTabBar && tabStrip.titles.count <= 1
         // activePaneEdge, on or off.
         activeChanged()
-        // emptyFolderHelp, on or off (a Settings switch), or a cut: the empty folder's message and buttons again.
+        // A cut: the empty folder's message and buttons again.
         if folderModel.visible.isEmpty, folderModel.error == nil, !folderModel.isSearch { modelChanged(reloaded: false) }
         layout()
     }

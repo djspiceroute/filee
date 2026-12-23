@@ -119,10 +119,8 @@ final class CloudStatusTests: XCTestCase {
     func testSettingsDefaultsAndDecode() throws {
         let d = Settings()
         XCTAssertTrue(d.cloudBadges)
-        XCTAssertTrue(d.cloudDownloads)
-        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"cloudBadges": false, "cloudDownloads": false}"#.utf8))
+        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"cloudBadges": false}"#.utf8))
         XCTAssertFalse(s.cloudBadges)
-        XCTAssertFalse(s.cloudDownloads)
         XCTAssertTrue(Settings.fileText.contains("cloudBadges"))
     }
 

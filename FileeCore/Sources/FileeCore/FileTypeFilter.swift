@@ -17,6 +17,20 @@ public enum FileTypeFilter: String, CaseIterable, Sendable {
         }
     }
 
+    /// The word under the family's button: 3 letters at most, in capitals.
+    public var shortLabel: String {
+        switch self {
+        case .all: return "ALL"
+        case .pdf: return "PDF"
+        case .powerpoint: return "PPT"
+        case .word: return "DOC"
+        case .excel: return "XLS"
+        case .markdown: return "MD"
+        case .video: return "VID"
+        case .images: return "IMG"
+        }
+    }
+
     /// Lowercase extensions of the family. Excel includes CSV, which opens in Excel.
     public var extensions: Set<String> {
         switch self {

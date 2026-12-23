@@ -46,7 +46,7 @@ final class ColumnTableView: NSTableView, NSSpringLoadingDestination {
         return owner?.menu(column: column, clickedRow: r)
     }
 
-    // MARK: Spring-loaded folders (Settings > Browser). No delay to set: AppKit follows the
+    // MARK: Spring-loaded folders (Settings > Browsing). No delay to set: AppKit follows the
     // system's own Accessibility > Pointer Control spring-loading delay, the one Finder uses too.
 
     private func springLoadRow(_ draggingInfo: NSDraggingInfo) -> Int? {
@@ -440,7 +440,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         if !it.isFolder { delegate?.fileView(open: it) }
     }
 
-    // MARK: Spring-loaded folders (Settings > Browser), ColumnTableView calls into its owner since
+    // MARK: Spring-loaded folders (Settings > Browsing), ColumnTableView calls into its owner since
     // `columns` is private. Selecting a folder row is this view's own "open it" — it's what already
     // reveals the next column (tableViewSelectionDidChange above), there's no separate open action here.
 

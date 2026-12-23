@@ -52,7 +52,7 @@ final class SidebarOutline: NSOutlineView {
 }
 
 /// Favourites (a tree from the root), Locations (cloud folders, disks, the Trash) or Volumes, recent folders, tags and
-/// the drop stack (SPEC 6). Settings > Navigation turns Locations, Recent and Tags on and off.
+/// the drop stack (SPEC 6). Settings > Sidebar turns Locations, Recent and Tags on and off.
 final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     final class Section {
         var title: String
@@ -705,6 +705,14 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
         return MenuImages.decorate(menu)
     }
 
+    /// QA: a section title's right-click menu.
+    func qaHeaderMenu(_ title: String) -> NSMenu? {
+        guard let s = sections.first(where: { $0.title == title }) else { return nil }
+        let menu = NSMenu()
+        fill(menu, for: s)
+        return MenuImages.decorate(menu)
+    }
+
     private func section(of item: Any?) -> Section? {
         var it = item
         while let current = it {
@@ -771,9 +779,24 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
 extension SidebarController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard let row = outline.item(atRow: outline.clickedRow) as? Row else { return }
-        fill(menu, for: row)
+        let item = outline.item(atRow: outline.clickedRow)
+        if let section = item as? Section { fill(menu, for: section) } else if let row = item as? Row { fill(menu, for: row) }
         MenuImages.decorate(menu)
+    }
+
+    /// A section title's right-click menu: the setting that shows or hides that section, opened in Settings (item 76).
+    func fill(_ menu: NSMenu, for section: Section) {
+        guard let setting = Self.setting(for: section.title) else { return }
+        menu.addItem(ClosureMenuItem(title: "\(section.title) Settings…") { SettingsWindowController.shared.show(setting: setting) })
+        if section === workspacesSection {
+            menu.addItem(ClosureMenuItem(title: "Manage Workspaces…") { [weak self] in _ = self?.window.perform("manageWorkspaces") })
+        }
+    }
+
+    /// The setting (SettingsCatalog's id) behind a section. The Drop Stack has none: it always shows.
+    static func setting(for title: String) -> String? {
+        ["Favourites": "favourites", "Workspaces": "sidebarWorkspaces", "Locations": "sidebarLocations", "Volumes": "sidebarLocations",
+         "Recent": "sidebarRecent", "Tags": "sidebarTags"][title]
     }
 
     /// A row's right-click menu: what the row can do, with the mouse.
@@ -797,6 +820,8 @@ extension SidebarController: NSMenuDelegate {
                 guard let self else { return }
                 self.showTagged(row.name, in: self.window.otherPane)
             }
+            menu.addItem(.separator())
+            add("Tags Settings…") { SettingsWindowController.shared.show(setting: "sidebarTags") }
             return
         }
         add("Open") { [weak self] in self?.open(row) }

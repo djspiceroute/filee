@@ -16,7 +16,7 @@ public struct Workspace: Codable, Equatable, Sendable {
     public var sidebarVisible: Bool
     public var sidebarWidth: Double
     public var previewVisible: Bool
-    /// When it was saved or last updated (seconds since 1970), shown in Settings > Workspaces.
+    /// When it was saved or last updated (seconds since 1970), shown in Settings > Window > Workspaces.
     public var saved: Double
 
     public init(name: String, panes: [PaneState], activePane: Int = 0, dualPane: Bool = true, paneSplit: Double = PaneSplit.equal,
@@ -53,7 +53,7 @@ public struct Workspace: Codable, Equatable, Sendable {
         return panes.flatMap(\.tabs).map(\.path).filter { seen.insert($0).inserted }
     }
 
-    /// "3 tabs · 2 panes": Settings > Workspaces' second column and the sidebar row's tooltip.
+    /// "3 tabs · 2 panes": Settings > Window > Workspaces' second column and the sidebar row's tooltip.
     public var summary: String {
         let tabs = panes.prefix(dualPane ? 2 : 1).reduce(0) { $0 + $1.tabs.count }
         return Count.of(tabs, "tab", "tabs") + " · " + (dualPane ? "2 panes" : "1 pane")
@@ -135,7 +135,7 @@ public enum WorkspaceList {
         return out
     }
 
-    /// Settings > Workspaces after an edit of its names column: `before` the names the rows showed, `after` the names
+    /// Settings > Window > Workspaces after an edit of its names column: `before` the names the rows showed, `after` the names
     /// they show now. The table makes 1 edit at a time: ↑ ↓ (the same names, moved), − (1 fewer) or a cell renamed in
     /// place (the same count, the same places).
     public static func edited(_ list: [Workspace], before: [String], after: [String]) -> [Workspace] {
@@ -149,7 +149,7 @@ public enum WorkspaceList {
         return reordered(list, rows: rows)
     }
 
-    /// Settings > Workspaces' rows after an edit (↑ ↓, −, a renamed cell): each row names the workspace it showed
+    /// Settings > Window > Workspaces' rows after an edit (↑ ↓, −, a renamed cell): each row names the workspace it showed
     /// (`old`) and the name in its cell now. A row whose new name is empty or taken by another row keeps the old name.
     public static func reordered(_ list: [Workspace], rows: [(old: String, name: String)]) -> [Workspace] {
         let wanted = rows.map { clean($0.name) ?? $0.old }

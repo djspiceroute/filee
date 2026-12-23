@@ -147,7 +147,7 @@ final class FileOutlineView: NSOutlineView, NSSpringLoadingDestination {
         return super.validateProposedFirstResponder(responder, for: event)
     }
 
-    // MARK: Spring-loaded folders (Settings > Browser). No delay to set: AppKit follows the
+    // MARK: Spring-loaded folders (Settings > Browsing). No delay to set: AppKit follows the
     // system's own Accessibility > Pointer Control spring-loading delay, the one Finder uses too.
 
     private func springLoadTarget(_ draggingInfo: NSDraggingInfo) -> ListNode? {

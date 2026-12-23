@@ -32,6 +32,8 @@ final class PreviewPane: FlippedView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        // Until `setShown`: its first slide in is like every other.
+        isHidden = true
         wantsLayer = true
         paint()
         placeholder.alignment = .center
@@ -46,7 +48,7 @@ final class PreviewPane: FlippedView {
         }
         showButton.bezelStyle = .rounded
         showButton.font = Theme.ui(.control)
-        showButton.toolTip = "Reads this file from the network drive. Settings > Browser turns previews on for every file there."
+        showButton.toolTip = "Reads this file from the network drive. Settings > Browsing turns previews on for every file there."
         showButton.target = self
         showButton.action = #selector(showAsked)
         typeIcon.imageScaling = .scaleProportionallyUpOrDown
@@ -106,6 +108,8 @@ final class PreviewPane: FlippedView {
 
     /// Hidden: the Quick Look view goes, with its memory.
     func setShown(_ shown: Bool) {
+        // Sliding in: "Select a file…" only once it's known that none is (`show` says so a moment later).
+        if shown && isHidden { placeholder.isHidden = true }
         isHidden = !shown
         if !shown {
             details.finishComment()
@@ -401,7 +405,7 @@ final class PreviewDetailsView: FlippedView, NSTextFieldDelegate {
         case "Tags": return .menu
         case "Comment": return .comment
         case "Opens with": return shown?.type != nil ? .menu : .plain
-        case "Permissions": return shown?.ownedByUs == true && Theme.settings.infoEditPermissions ? .menu : .plain
+        case "Permissions": return shown?.ownedByUs == true ? .menu : .plain
         default: return .plain
         }
     }

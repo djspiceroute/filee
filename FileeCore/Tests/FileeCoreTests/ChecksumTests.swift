@@ -236,13 +236,9 @@ final class ChecksumTests: XCTestCase {
 
     func testInfoSettings() throws {
         let d = Settings()
-        XCTAssertTrue(d.infoChecksums)
         XCTAssertEqual(d.infoChecksumAlgorithm, "sha256")
-        XCTAssertTrue(d.infoEditPermissions)
-        let set = try JSONDecoder().decode(Settings.self, from: Data(#"{"infoChecksums": false, "infoChecksumAlgorithm": "md5", "infoEditPermissions": false}"#.utf8))
-        XCTAssertFalse(set.infoChecksums)
+        let set = try JSONDecoder().decode(Settings.self, from: Data(#"{"infoChecksumAlgorithm": "md5"}"#.utf8))
         XCTAssertEqual(set.infoChecksumAlgorithm, "md5")
-        XCTAssertFalse(set.infoEditPermissions)
         let bad = try JSONDecoder().decode(Settings.self, from: Data(#"{"infoChecksumAlgorithm": "crc32"}"#.utf8))
         XCTAssertEqual(bad.infoChecksumAlgorithm, "sha256", "an unknown algorithm falls back to SHA-256")
     }

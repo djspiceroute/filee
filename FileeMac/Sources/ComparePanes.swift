@@ -285,7 +285,6 @@ extension BrowserWindowController {
     /// View > Compare Panes, the top bar's Compare button, the right-click menu: on, or off again.
     func toggleCompare() {
         if compare != nil { endCompare(); return }
-        guard Theme.settings.comparePanes else { NSSound.beep(); return }
         if !dualPane { setDual(true) }
         let s = CompareSession(window: self)
         compare = s

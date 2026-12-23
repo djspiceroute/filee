@@ -48,13 +48,10 @@ final class CopyVerifyTests: XCTestCase {
 
     func testConfigDefaultsAndRejectsUnknownValues() throws {
         XCTAssertEqual(Settings().verifyCopies, "off")
-        XCTAssertEqual(Settings().verifyAlgorithm, "sha256")
-        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"verifyCopies": "always", "verifyAlgorithm": "crc"}"#.utf8))
+        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"verifyCopies": "always"}"#.utf8))
         XCTAssertEqual(s.verifyCopies, "off")
-        XCTAssertEqual(s.verifyAlgorithm, "sha256")
-        let t = try JSONDecoder().decode(Settings.self, from: Data(#"{"verifyCopies": "moves", "verifyAlgorithm": "md5"}"#.utf8))
+        let t = try JSONDecoder().decode(Settings.self, from: Data(#"{"verifyCopies": "moves"}"#.utf8))
         XCTAssertEqual(t.verifyCopies, "moves")
-        XCTAssertEqual(t.verifyAlgorithm, "md5")
     }
 
     // MARK: CopyVerifier

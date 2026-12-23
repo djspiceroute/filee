@@ -118,15 +118,12 @@ final class PaneCompareTests: XCTestCase {
 
     func testSettingsDefaults() throws {
         let d = Settings()
-        XCTAssertTrue(d.comparePanes)
-        XCTAssertTrue(d.compareSizes)
         XCTAssertTrue(d.compareDates)
         XCTAssertTrue(d.compareIgnoreCase)
         XCTAssertFalse(d.compareDifferencesOnly)
         let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"compareDates": false, "compareDifferencesOnly": true}"#.utf8))
         XCTAssertFalse(s.compareDates)
         XCTAssertTrue(s.compareDifferencesOnly)
-        XCTAssertTrue(s.compareSizes)
         XCTAssertEqual(s.compareOptions, PaneCompare.Options(sizes: true, dates: false, ignoreCase: true))
     }
 }

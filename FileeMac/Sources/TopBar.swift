@@ -8,7 +8,7 @@ import FileeCore
 ///
 /// Mouse-first: every button runs the command of the same id (BrowserWindowController.perform), greys out when it
 /// can't run (`canRun`), shows its on state (`isOn`), and has a tooltip that names its key. Icons only by default;
-/// Settings > Window > Show toolbar labels (settings.json `toolbarLabels`), or a right-click on any button, puts the
+/// Settings > Window > Words beside toolbar icons (settings.json `toolbarLabels`), or a right-click on any button, puts the
 /// words beside them. Customize Toolbar (right-click) drags groups in and out, the old command bar's buttons included.
 final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     let toolbar = NSToolbar(identifier: "filee.topbar")
@@ -386,8 +386,8 @@ final class TopBarSegments: QuietSegments {
         }
         segmentStyle = .automatic
         controlSize = .large
-        // On: the same accent as a selected row.
-        selectedSegmentBezelColor = Theme.accentFill
+        // On: a light tint of the accent. The accent itself is the selected row's.
+        selectedSegmentBezelColor = Theme.accentOn
         for (i, item) in group.items.enumerated() {
             setImage(Self.image(for: item), forSegment: i)
             setImageScaling(.scaleProportionallyDown, forSegment: i)

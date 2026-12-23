@@ -333,6 +333,10 @@ struct AccessibilityAudit {
             for (name, accent) in [("blue", NSColor.systemBlue), ("purple", .systemPurple), ("pink", .systemPink), ("red", .systemRed),
                                    ("orange", .systemOrange), ("yellow", .systemYellow), ("green", .systemGreen), ("graphite", .systemGray)] {
                 let bar = on(Theme.soft(accent, dark: look.isDark), bg)
+                // A lit button, the pane's drive and its current folder: the pane itself can be the other one (its type filter).
+                let lit = on(Theme.tint(accent.usingColorSpace(.sRGB) ?? accent, Theme.onShare, over: Theme.bg), bg), k = Double(Theme.otherPane)
+                found.append((on(Theme.fg, lit).contrast(with: lit), "text on a \(name) button that is on"))
+                found.append((bg.mixed(with: on(Theme.fg, lit), k).contrast(with: bg.mixed(with: lit, k)), "the same in the other pane, \(name)"))
                 for (what, ink) in [("small text", Theme.fg2), ("text", Theme.fg)] {
                     found.append((on(ink, bar).contrast(with: bar), "\(what) on a \(name) bar"))
                 }

@@ -171,7 +171,7 @@ final class ThumbCollectionView: NSCollectionView, NSSpringLoadingDestination {
         }
     }
 
-    // MARK: Spring-loaded folders (Settings > Browser). No delay to set: AppKit follows the
+    // MARK: Spring-loaded folders (Settings > Browsing). No delay to set: AppKit follows the
     // system's own Accessibility > Pointer Control spring-loading delay, the one Finder uses too.
 
     private func springLoadTarget(_ draggingInfo: NSDraggingInfo) -> FileItem? {
@@ -343,7 +343,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         let size = thumbSize
         // A 0-byte file has nothing to preview: Quick Look drew a blank tile, the type icon says what it is.
         // A cloud-only file: its type icon. A Quick Look thumbnail would download it.
-        // A file on a network drive: the same, a large image can hold a slow drive (item 21, Settings > Browser).
+        // A file on a network drive: the same, a large image can hold a slow drive (item 21, Settings > Browsing).
         if it.isFolder || it.kind == .other || (it.kind == .file && it.size == 0) || it.isDataless || NetworkFolders.previewsOff(for: it) {
             cell.thumb.image = Icons.icon(for: it, large: true)
         } else {

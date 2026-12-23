@@ -6,7 +6,6 @@ import QuickLookThumbnailing
 /// each with its preview, kind, date and size, and which is newer. Skip, Keep Both, Keep Newer (2 folders: Merge),
 /// Replace, Stop, and "Do this for the other N clashes". A window sheet, not an app-modal alert: the transfer waits
 /// on its own thread, the window and its other panes keep working, and QA can read and press it.
-/// `clashSheetDetails` off: a short question with the same answers (`OperationCenter.askConflict`).
 final class ClashSheet: NSObject {
     /// The sheets on screen, oldest first (several transfers can clash at once; AppKit queues their sheets).
     private(set) static var open: [ClashSheet] = []

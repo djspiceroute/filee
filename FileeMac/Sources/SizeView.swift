@@ -146,6 +146,8 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     private var pendingChanges = Set<String>()
     private var pendingAll = false
     private var quiet: DispatchWorkItem?
+    /// Seconds without a change on disk before the changed folders are read again.
+    private static let quietTime: TimeInterval = 1
     private var refreshToken: CancelToken?
     /// The skip settings the tree was walked with: a change in Settings walks again.
     private var skipKey = SizeView.currentSkipKey
@@ -246,7 +248,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         startWalk(path)
     }
 
-    /// What a walk leaves out (Settings > Features > Size Browser): the privacy folders, Filee's own container
+    /// What a walk leaves out (Settings > Tools and keys > Size Browser): the privacy folders, Filee's own container
     /// excepted, and the folders Nic listed.
     private static func skipper(root: String) -> (String) -> Bool {
         PrivacyFolders.skipper(privacy: Theme.settings.sizeSkipPrivateFolders, ownContainers: [Bundle.main.bundleIdentifier ?? ""],
@@ -318,7 +320,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         quiet?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.applyChanges() }
         quiet = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Theme.settings.sizeRefreshDelay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.quietTime, execute: work)
     }
 
     /// After 1 s of quiet: reads the changed folders again in the background. A walk or a refresh that still runs

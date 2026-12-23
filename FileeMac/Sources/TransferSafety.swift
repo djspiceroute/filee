@@ -54,17 +54,11 @@ extension OperationCenter {
     }
 
     /// Before an eject: with transfers on the volume, asks whether to wait for them or cancel them; `go` runs
-    /// once none is left (at once when none runs, or when Settings > File Actions > Ask before quitting is off).
+    /// once none is left (at once when none runs).
     /// `qaAnswer` answers without a dialog.
     func whenSafeToEject(_ volume: String, name: String, qaAnswer: WaitAnswer? = nil, go: @escaping () -> Void) {
         let busy = transfers(on: volume)
-        guard !busy.isEmpty, Theme.settings.safeQuit else {
-            busy.forEach { $0.cancel.cancel() }
-            pumpQueue()
-            // Cancelled waiting jobs end at once: look at what's left, not at the list from before.
-            if transfers(on: volume).isEmpty { go() } else { waiters.append((ready: { [weak self] in self?.transfers(on: volume).isEmpty ?? true }, run: go)) }
-            return
-        }
+        guard !busy.isEmpty else { return go() }
         let answer = qaAnswer ?? SafetyAlert.ask(SafetyAlert.eject(snapshots(on: volume), name: name))
         switch answer {
         case .keep: return
@@ -103,7 +97,6 @@ extension OperationCenter {
     /// At launch: each transfer an earlier launch didn't finish gets a row above the status bar, with what
     /// happened and what Filee can do (SPEC 5.6). Nothing changes on disk until a button is clicked.
     func offerRecovery(in window: BrowserWindowController) {
-        guard Theme.settings.transferRecovery else { return }
         for r in journal.interrupted() { showRecovery(r, in: window) }
     }
 
@@ -206,7 +199,6 @@ extension AppDelegate {
     func quitDecision(qaAnswer: OperationCenter.WaitAnswer? = nil) -> NSApplication.TerminateReply {
         let ops = OperationCenter.shared
         if quitWhenIdle || ops.running.isEmpty { return .terminateNow }
-        guard Theme.settings.safeQuit else { return .terminateNow }
         let answer = qaAnswer ?? SafetyAlert.ask(SafetyAlert.quit(ops.snapshots()))
         switch answer {
         case .keep: return .terminateCancel

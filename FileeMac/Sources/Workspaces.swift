@@ -3,7 +3,7 @@ import FileeCore
 
 /// Workspaces (SPEC 3.7, roadmap item 7): saved pane setups. Each owns its tabs (folder, view, sort) and the window's
 /// widths. Mouse paths: Window > Workspaces, the sidebar's Workspaces section (a click opens one, right-click: Update,
-/// Rename…, Delete), its header's +, Settings > Workspaces (a table: rename in place, ↑ ↓, −, +) and the palette.
+/// Rename…, Delete), its header's +, Settings > Window > Workspaces (a table: rename in place, ↑ ↓, −, +) and the palette.
 /// A folder that is gone, on a disk that isn't connected, or that macOS refuses keeps its tab, with the pane's
 /// message saying why (Pane.modelChanged): never dropped.
 extension BrowserWindowController {
@@ -44,7 +44,7 @@ extension BrowserWindowController {
         let replacing = WorkspaceList.index(of: name, in: app.state.workspaces) != nil
         let ws = workspaceSnapshot(named: name)
         guard let list = WorkspaceList.saving(ws, in: app.state.workspaces) else {
-            showMessage("\(WorkspaceList.maxCount) workspaces is the most", detail: "Delete one in Settings > Workspaces first.", error: true)
+            showMessage("\(WorkspaceList.maxCount) workspaces is the most", detail: "Delete one in Settings > Window first.", error: true)
             return false
         }
         app.setWorkspaces(list, current: name)

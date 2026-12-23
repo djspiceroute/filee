@@ -364,6 +364,10 @@ final class GitBranchView: NSView {
         let go = ClosureMenuItem(title: "Go to “\((top as NSString).lastPathComponent.singleLine)”") { [weak self] in self?.onTop?(top) }
         go.image = Icons.symbol("folder", size: MenuImages.iconSize)
         menu.addItem(go)
+        menu.addItem(.separator())
+        let settings = ClosureMenuItem(title: "Git Settings…") { SettingsWindowController.shared.show(setting: "gitStatus") }
+        settings.image = Icons.symbol("gearshape", size: MenuImages.iconSize)
+        menu.addItem(settings)
         return menu
     }
 }

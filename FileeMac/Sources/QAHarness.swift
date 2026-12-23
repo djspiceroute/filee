@@ -19,6 +19,8 @@ final class QAHarness {
     private var failures = 0
     /// An eject that `ejectAsk` asked about would have gone ahead (SPEC 5.6).
     private var qaEjected = false
+    /// The seconds the 1st job had worked at the last queue step.
+    private var queueWorked: TimeInterval = 0
     /// The command palette's top edge at the last paletteList step.
     private var paletteTop: CGFloat = 0
 
@@ -816,9 +818,12 @@ final class QAHarness {
             let looks = panel.qaLooks
             if let want = step["looks"] as? [String] { ok = ok && want == looks }
             if let n = step["history"] as? Int { ok = ok && ops.history.entries.count == n }
-            // "historyBytes": the last transfer's bytes. "workedBelow": the seconds the 1st job has worked, its pauses left out.
+            // "historyBytes": the last transfer's bytes. "workedStill": the 1st job has worked no longer
+            // than at the queue step before (it was paused all along).
             if let n = step["historyBytes"] as? Int { ok = ok && ops.history.entries.first?.bytes == Int64(n) }
-            if let s = step["workedBelow"] as? Double { ok = ok && (ops.jobs.first.map { $0.started && $0.elapsed < s } ?? false) }
+            let worked = ops.jobs.first?.elapsed ?? 0
+            if step["workedStill"] as? Bool == true { ok = ok && worked > 0 && worked - queueWorked < 0.05 }
+            queueWorked = worked
             if let t = step["historyTitle"] as? String { ok = ok && (hist.first?.title.contains(t) ?? false) }
             if let b = step["historyRetry"] as? Bool { ok = ok && (hist.first?.retry ?? false) == b }
             for key in ["headerShown", "showingHistory", "pauseAll", "resumeAll", "clearHistory"] {
@@ -828,7 +833,7 @@ final class QAHarness {
             if let want = step["tabs"] as? [String] { ok = ok && (header["tabs"] as? [String]) == want }
             if let want = step["menu"] as? [String] { ok = ok && menu == want }
             record(step, ok: ok, ["pressed": pressed, "states": states, "looks": looks, "menu": menu, "header": header,
-                                  "worked": ops.jobs.first?.elapsed ?? 0, "bytes": ops.history.entries.first?.bytes ?? 0,
+                                  "worked": worked, "bytes": ops.history.entries.first?.bytes ?? 0,
                                   "rows": rows.map { ["title": $0.title, "detail": $0.detail, "action": $0.action ?? ""] },
                                   "historyRows": hist.prefix(5).map { ["title": $0.title, "detail": $0.detail, "retry": $0.retry] as [String: Any] }])
             done()

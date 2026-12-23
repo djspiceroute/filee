@@ -4820,12 +4820,14 @@ def more_leftovers(fx: dict, f: dict) -> list:
 
         # 25: the open column's folder goes: the keys and the target are the column before it.
         {"op": "navigate", "pane": 0, "path": columns},
+        {"op": "command", "id": "viewColumns"},
         {"op": "select", "pane": 0, "names": ["Inner"]},
         {"op": "key", "keys": "right"},
         {"op": "expect", "label": "the keyboard is in Inner", "filesFocused": True, "columnsSelected": [["Inner"], ["Deep"], []]},
         {"op": "remove", "path": columns + "/Inner"},
         {"op": "wait", "ms": 1500},
-        {"op": "expect", "label": "Inner deleted: the 1st column has the keyboard", "filesFocused": True, "columnsSelected": [[]]},
+        {"op": "expect", "label": "Inner deleted: the 1st column has the keyboard, its 1st file is selected", "filesFocused": True,
+         "columnsSelected": [["new.txt"]]},
         {"op": "command", "id": "viewList"},
 
         # 26: another view opened while another window has the keys is grey like the rest.
@@ -4858,9 +4860,10 @@ def more_leftovers(fx: dict, f: dict) -> list:
 
         # 23: a file's details read too late never show under “Select a file”.
         {"op": "navigate", "pane": 0, "path": two},
+        {"op": "select", "pane": 0, "names": []},
         {"op": "command", "id": "togglePreview"},
-        {"op": "wait", "ms": 600},
-        {"op": "previewLate", "name": "a.txt", "label": "a file chosen, then none: its details don't come back"},
+        {"op": "wait", "ms": 1200},
+        {"op": "previewLate", "name": "b.txt", "label": "a file chosen, then none: its details don't come back"},
         {"op": "command", "id": "togglePreview"},
 
         # 24: the same picture asked for twice.
@@ -5937,7 +5940,7 @@ def queue_suite(fx: dict) -> list:
          "actions": ["Resume", "Pause", "Pause"], "resumeAll": True},
         {"op": "shots", "name": "queue-02-paused"},
         {"op": "wait", "ms": 1500},
-        {"op": "queue", "label": "the pause isn't work: it doesn't lower the speed", "workedBelow": 1.4},
+        {"op": "queue", "label": "the pause isn't work: it doesn't lower the speed", "workedStill": True},
         {"op": "queue", "press": "Resume", "row": 0, "label": "Resume: it waits for its disk again",
          "states": ["waiting", "running", "running"], "titles": ["Resuming · Copy 3 items to B"],
          "details": ["waiting for Copy 2 items to B"]},

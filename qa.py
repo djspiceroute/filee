@@ -90,6 +90,32 @@ def build_zip_fixtures(z: Path):
     z.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(z / "fine.zip", "w") as f:
         f.writestr("fine/readme.txt", "fine")
+        f.writestr("fine/second.txt", "second")
+        f.writestr("fine/x.zip/folder.txt", "a folder named x.zip")
+    # A zip inside a zip, and a link kept as a link rather than an entry written through it.
+    import io
+    nested = io.BytesIO()
+    with zipfile.ZipFile(nested, "w") as f:
+        f.writestr("nested.txt", "inside the inner zip")
+    with zipfile.ZipFile(z / "nested.zip", "w") as f:
+        f.writestr("inner.zip", nested.getvalue())
+    with zipfile.ZipFile(z / "links-only.zip", "w") as f:
+        link = zipfile.ZipInfo("outside")
+        link.create_system = 3
+        link.external_attr = 0o120755 << 16
+        f.writestr(link, str(z.parent / "A"))
+        f.writestr("safe.txt", "safe")
+    with zipfile.ZipFile(z / "quarantine.zip", "w") as f:
+        locked = zipfile.ZipInfo("download.txt")
+        locked.create_system = 3
+        locked.external_attr = 0o100444 << 16
+        f.writestr(locked, "downloaded file")
+    if sys.platform == "darwin":
+        # Python has no os.setxattr on macOS.
+        subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", "0083;abcdef01;Filee QA;ARCHIVE-QA", str(z / "quarantine.zip")], check=True)
+    for name, entry, text in (("changed.zip", "old.txt", "old"), ("changed-new.zip", "new.txt", "new contents")):
+        with zipfile.ZipFile(z / name, "w") as f:
+            f.writestr(entry, text)
     with zipfile.ZipFile(z / "traversal.zip", "w") as f:
         f.writestr("ok.txt", "ok")
         f.writestr(zipfile.ZipInfo("../../evil.txt"), "pwned")
@@ -3683,7 +3709,9 @@ def suites(fx: dict) -> dict:
             {"op": "select", "pane": 0, "names": ["sub.zip"]},
             {"op": "command", "id": "open"},
             {"op": "wait", "ms": 1500},
-            {"op": "expect", "label": "opening a zip extracts it in Filee, not in Archive Utility", "exists": A + "/sub 3/deeper/deep.txt"},
+            {"op": "archive", "action": "wait"},
+            {"op": "archive", "path": A + "/sub.zip", "inside": True, "label": "opening a zip browses it, read-only"},
+            {"op": "navigate", "pane": 0, "path": A},
             {"op": "select", "pane": 0, "names": ["alpha.txt"]},
             {"op": "command", "id": "duplicate"},
             {"op": "waitIdle"},
@@ -5472,8 +5500,7 @@ def menubar_suite(fx: dict) -> list:
 
 
 def zip_suite(fx: dict) -> list:
-    """Zips that must not be extracted (SPEC 5.3): each is refused before anything is written, with a message that
-    says why, shot in light and dark. Fixtures from build_zip_fixtures, never real folders."""
+    """Zip checks, extraction and read-only browsing on build_zip_fixtures, never real folders or external apps."""
     Z = fx.get("zips", "")
     parent = str(Path(Z).parent) if Z else ""
     steps = [{"op": "navigate", "pane": 0, "path": Z}]
@@ -5493,11 +5520,24 @@ def zip_suite(fx: dict) -> list:
         steps.append({"op": "shots", "name": shot})
     steps += [
         # Opening (double-click, Return) takes the same checks as Extract Here.
+        {"op": "archive", "action": "cacheMark"},
         {"op": "select", "pane": 0, "names": ["traversal.zip"]},
         {"op": "command", "id": "open"},
         {"op": "wait", "ms": 1200},
         {"op": "expect", "label": "opening traversal.zip is refused too", "statusContains": "outside the folder",
          "missing": parent + "/evil.txt"},
+        {"op": "archive", "action": "cacheUnchanged"},
+        {"op": "select", "pane": 0, "names": ["link-escape.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "expect", "label": "Open as Folder refuses writes through links", "statusContains": "would be written through a link",
+         "missing": parent + "/evil.txt"},
+        {"op": "archive", "action": "cacheUnchanged"},
+        {"op": "select", "pane": 0, "names": ["bomb.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "expect", "label": "Open as Folder refuses a zip bomb", "statusContains": "zip bomb"},
+        {"op": "archive", "action": "cacheUnchanged"},
         {"op": "select", "pane": 0, "names": ["secret.zip"]},
         {"op": "command", "id": "open"},
         {"op": "wait", "ms": 1200},
@@ -5505,9 +5545,9 @@ def zip_suite(fx: dict) -> list:
          "statusContains": "has a password", "missing": Z + "/secret"},
         {"op": "shots", "name": "zip-04-password"},
         {"op": "select", "pane": 0, "names": ["fine.zip"]},
-        {"op": "command", "id": "open"},
+        {"op": "command", "id": "extract"},
         {"op": "wait", "ms": 1500},
-        {"op": "expect", "label": "a plain zip still extracts", "exists": Z + "/fine/readme.txt", "statusContains": "Extracted"},
+        {"op": "expect", "label": "a plain zip still extracts through Extract Here", "exists": Z + "/fine/readme.txt", "statusContains": "Extracted"},
         {"op": "shots", "name": "zip-05-fine"},
         # The Settings switch (Files and menus): off, opening a zip leaves it to Archive Utility. Only the setting is checked:
         # QA never opens another app.
@@ -5519,6 +5559,148 @@ def zip_suite(fx: dict) -> list:
         {"op": "settingsShots", "pane": "files/openZipsInFilee", "name": "zip-07-settings-on"},
         {"op": "settingsControls", "want": {"openZipsInFilee": True},
          "label": "Settings > Files and menus shows Open zips in Filee on"},
+    ]
+    return steps + zip_browse_steps(fx)
+
+
+def zip_browse_steps(fx: dict) -> list:
+    """Opening is asynchronous; wait on its tab request rather than guessing an extraction delay."""
+    Z, A, B = fx.get("zips", ""), fx.get("A", ""), fx.get("B", "")
+    quarantine = "0083;abcdef01;Filee QA;ARCHIVE-QA"
+    steps = [
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "select", "pane": 0, "names": ["fine.zip"]},
+        {"op": "command", "id": "open"},
+        {"op": "archive", "action": "wait"},
+        {"op": "archive", "path": Z + "/fine.zip", "bar": "fine.zip · Read-only", "tab": "fine.zip",
+         "contains": ["fine"], "inside": True, "noTemporaryPaths": True,
+         "label": "Open shows the zip path, tab and read-only bar"},
+        {"op": "expect", "crumbsEnd": ["zips", "fine.zip"]},
+        {"op": "shots", "name": "zip-08-bar-wide"},
+        {"op": "dragDivider", "at": 320},
+        {"op": "archive", "bar": "fine.zip · Read-only", "label": "Extract All fits a 320-point pane"},
+        {"op": "shots", "name": "zip-09-bar-narrow"},
+    ] + audited("read-only archive bar") + [
+        {"op": "command", "id": "equalPanes"},
+        {"op": "select", "pane": 0, "names": ["fine"]},
+        {"op": "command", "id": "quickLook"},
+        {"op": "expect", "label": "Quick Look never hands Finder a folder of the temporary copy", "statusContains": "Extract it first"},
+        {"op": "command", "id": "open"},
+        {"op": "archive", "path": Z + "/fine.zip/fine", "contains": ["readme.txt", "second.txt", "x.zip"]},
+        {"op": "select", "pane": 0, "names": ["readme.txt"]},
+        {"op": "command", "id": "copyPath"},
+        {"op": "expect", "label": "Copy Path uses the zip path", "clipboard": Z + "/fine.zip/fine/readme.txt"},
+        {"op": "archive", "action": "openCopy", "label": "external opening prepares a separate locked copy without launching an app"},
+    ]
+    for view in ("viewThumbnails", "viewColumns", "viewSizes", "viewList"):
+        steps.append({"op": "command", "id": view})
+        if view == "viewSizes":
+            steps.append({"op": "waitSizeWalk"})
+        steps.append({"op": "archive", "path": Z + "/fine.zip/fine", "bar": "fine.zip · Read-only",
+                      "contains": ["readme.txt", "second.txt", "x.zip"], "label": f"the archive works in {view}"})
+    steps.append({"op": "select", "pane": 0, "names": ["readme.txt"]})
+    for command in ("rename", "trash", "newFolder", "paste", "cut", "duplicate", "compress", "findDuplicates"):
+        steps.append({"op": "archive", "action": "refuse", "id": command,
+                      "label": f"{command} is refused with files and undo records unchanged"})
+    steps += [
+        {"op": "archive", "action": "directRename", "label": "OperationCenter refuses a direct rename"},
+        {"op": "archive", "action": "drop", "paths": [A + "/alpha.txt"], "label": "a drop into an archive is refused"},
+        {"op": "select", "pane": 0, "names": ["readme.txt"]},
+        {"op": "command", "id": "copyToOther"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "F5 copies out", "fileText": {B + "/readme.txt": "fine"}},
+        {"op": "select", "pane": 0, "names": ["second.txt"]},
+        {"op": "command", "id": "moveToOther"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "F6 copies out too", "fileText": {B + "/second.txt": "second"}},
+        {"op": "archive", "fileText": {"second.txt": "second"}, "label": "F6 leaves the source intact"},
+        {"op": "command", "id": "up"},
+        {"op": "archive", "path": Z + "/fine.zip"},
+        {"op": "command", "id": "up"},
+        {"op": "archive", "path": Z, "inside": False, "selected": ["fine.zip"], "label": "Up crosses the edge and selects the zip"},
+        {"op": "command", "id": "back"},
+        {"op": "archive", "path": Z + "/fine.zip", "inside": True},
+        {"op": "command", "id": "forward"},
+        {"op": "archive", "path": Z, "inside": False, "label": "Back and Forward cross the archive edge"},
+        {"op": "command", "id": "back"},
+        {"op": "archive", "action": "extractBar"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "label": "the bar extracts the real zip next to itself",
+         "exists": Z + "/fine 2/readme.txt", "statusContains": "Extracted"},
+        {"op": "command", "id": "undo"},
+        {"op": "wait", "ms": 500},
+        {"op": "expect", "label": "Undo of Extract All works from inside the zip", "missing": Z + "/fine 2"},
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "select", "pane": 0, "names": ["nested.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "select", "pane": 0, "names": ["inner.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "archive", "path": Z + "/nested.zip/inner.zip", "tab": "inner.zip", "contains": ["nested.txt"],
+         "label": "nested zips chain their display paths"},
+        {"op": "command", "id": "up"},
+        {"op": "archive", "path": Z + "/nested.zip", "selected": ["inner.zip"]},
+        {"op": "command", "id": "extract"},
+        {"op": "wait", "ms": 1500},
+        {"op": "expect", "exists": Z + "/nested/inner.zip", "label": "Extract Here on a nested zip extracts the outermost real zip"},
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "select", "pane": 0, "names": ["links-only.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "select", "pane": 0, "names": ["outside"]},
+        {"op": "command", "id": "openInNewTab"},
+        {"op": "archive", "path": Z + "/links-only.zip", "tab": "links-only.zip", "label": "Open in New Tab doesn't follow a link out either"},
+        {"op": "command", "id": "open"},
+        {"op": "archive", "path": Z + "/links-only.zip", "inside": True, "label": "a link out is not followed"},
+        {"op": "expect", "statusContains": "is a link to somewhere outside links-only.zip"},
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "select", "pane": 0, "names": ["quarantine.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "select", "pane": 0, "names": ["download.txt"]},
+        {"op": "archive", "action": "openCopy", "quarantine": quarantine, "label": "the locked opening copy keeps quarantine"},
+        {"op": "command", "id": "copyToOther"},
+        {"op": "waitTransfers"},
+        {"op": "archive", "action": "quarantine", "path": B + "/download.txt", "value": quarantine,
+         "label": "copying out keeps the exact quarantine"},
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "select", "pane": 0, "names": ["changed.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "archive", "contains": ["old.txt"]},
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "archive", "action": "replace", "path": Z + "/changed.zip", "source": Z + "/changed-new.zip"},
+        {"op": "select", "pane": 0, "names": ["changed.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "archive", "contains": ["new.txt"], "fileText": {"new.txt": "new contents"},
+         "label": "a changed zip shows its new content"},
+        {"op": "archive", "action": "state", "label": "state.json holds no filee-archives paths"},
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "typePath", "text": Z + "/fine.zip"},
+        {"op": "pathKey", "key": "return"},
+        {"op": "archive", "action": "wait"},
+        {"op": "archive", "path": Z + "/fine.zip", "label": "typing the zip display path opens its folder"},
+        {"op": "typePath", "text": Z + "/fine.zip/fine/second.txt"},
+        {"op": "pathKey", "key": "return"},
+        {"op": "archive", "action": "wait"},
+        {"op": "archive", "path": Z + "/fine.zip/fine", "selected": ["second.txt"],
+         "label": "a typed path to a file in the zip opens its folder and selects it"},
+        {"op": "archive", "action": "crumb", "title": "fine.zip"},
+        {"op": "archive", "path": Z + "/fine.zip", "selected": ["fine"], "label": "a crumb inside the zip selects the folder it came from"},
+        {"op": "archive", "action": "crumb", "title": "zips"},
+        {"op": "archive", "path": Z, "inside": False, "selected": ["fine.zip"], "label": "the real folder's crumb selects the zip"},
+        {"op": "archive", "action": "cancel", "path": Z + "/fine.zip"},
+        {"op": "wait", "ms": 500},
+        {"op": "archive", "path": Z, "inside": False, "label": "a late result cannot replace subsequent navigation"},
+        {"op": "settings", "set": {"openZipsInFilee": False}},
+        {"op": "select", "pane": 0, "names": ["fine.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "archive", "path": Z + "/fine.zip", "inside": True, "label": "Open as Folder works with the switch off"},
+        {"op": "settings", "set": {"openZipsInFilee": True}},
     ]
     return steps
 

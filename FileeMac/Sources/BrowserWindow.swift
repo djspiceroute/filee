@@ -548,11 +548,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func updateTitle() {
-        window?.title = activePane.folderModel.displayPath
-        let path = activePane.folderModel.displayPath.singleLine
+        window?.title = ArchiveCache.shared.displayPath(activePane.folderModel.displayPath)
+        let path = ArchiveCache.shared.displayPath(activePane.folderModel.displayPath).singleLine
         let name = activePane.path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent
         topBar.title.show(name: activePane.folderModel.isSearch ? path : name, path: path)
-        window?.representedURL = URL(fileURLWithPath: activePane.path)
+        window?.representedURL = URL(fileURLWithPath: ArchiveCache.shared.displayPath(activePane.path))
     }
 
     func selectionChanged(in pane: PaneController) {
@@ -582,6 +582,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// `undo`: the undo step this message reports (UndoStack.push's number). Only then does the pill offer Undo, and
     /// only while that step is the next to undo: a message about anything else never offers another operation's Undo.
     func showMessage(_ text: String, detail: String? = nil, error: Bool = false, undo step: Int? = nil) {
+        let text = ArchiveCache.shared.displayText(text)
+        let detail = detail.map { ArchiveCache.shared.displayText($0) }
         qaLastMessage = text
         if !error, let step, OperationCenter.shared.undoStack.isNext(step) {
             toast.show(text, detail: detail, action: "Undo", undoStep: step) { [weak self] in self?.perform("undo") }
@@ -619,10 +621,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func perform(_ id: String, args: String? = nil) -> Bool {
         let pane = activePane
         let ops = OperationCenter.shared
+        if let path = archiveRefusal(for: id, args: args) {
+            showMessage(ArchiveRules.refusal(path), error: true)
+            return true
+        }
         // The buttons follow every command: a paste, an undo, a view switch.
         defer { refreshCommandBar() }
         switch id {
         case "open": pane.openSelection()
+        case "openArchive":
+            let zips = pane.selectedItems.filter { $0.ext == "zip" && !$0.isFolder }
+            if zips.count == 1 { pane.openArchive(zips[0].path) } else { pane.openArchivesInTabs(zips.map(\.path)) }
         case "openWith": openWith()
         case "up": pane.goUp()
         case "selectLast":
@@ -650,7 +659,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let current = pane.path
             guard current != "/" else { return beep() }
             if !dualPane { setDual(true) }
-            otherPane.navigate(to: (current as NSString).deletingLastPathComponent, select: [current])
+            otherPane.navigate(to: ArchiveCache.shared.parentOfTop(current) ?? (current as NSString).deletingLastPathComponent,
+                               select: [ArchiveCache.shared.parentOfTop(current).flatMap { _ in ArchiveCache.shared.mount(for: current)?.zip } ?? current])
         case "toggleFavourite":
             // The folder that holds the selection (a tree list can select inside an expanded folder).
             toggleFavourite(pane.selectedItems.first?.parent ?? pane.path)
@@ -929,7 +939,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard !sel.isEmpty else { return beep() }
             ops.compress(sel) { [weak self] zip in if let zip { self?.selectInPanes([zip]) } }
         case "extract":
-            let zips = pane.selectedItems.filter { $0.ext == "zip" }.map(\.path)
+            let zips = ArchiveCache.shared.sourceZip(pane.path).map { [$0] }
+                ?? pane.selectedItems.filter { $0.ext == "zip" }.map(\.path)
             guard !zips.isEmpty else { return beep() }
             ops.extract(zips) { [weak self] out in self?.selectInPanes(out) }
         case "convertToJPEG":
@@ -941,11 +952,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let imgsForPDF = pane.selectedItems.filter(Self.isImage).map(\.path)
             guard !imgsForPDF.isEmpty else { return beep() }
             ops.createPDF(from: imgsForPDF) { [weak self] pdf in if let pdf { self?.selectInPanes([pdf]) } }
-        case "copyPath": copyText(pane.selectedOrFolder.map(\.path).joined(separator: "\n"), what: "path")
-        case "copyTildePath": copyText(pane.selectedOrFolder.map { $0.path.abbreviatingHome }.joined(separator: "\n"), what: "path")
+        case "copyPath": copyText(pane.selectedOrFolder.map { ArchiveCache.shared.displayPath($0.path) }.joined(separator: "\n"), what: "path")
+        case "copyTildePath": copyText(pane.selectedOrFolder.map { ArchiveCache.shared.displayPath($0.path).abbreviatingHome }.joined(separator: "\n"), what: "path")
         case "copyName": copyText(pane.selectedOrFolder.map(\.name).joined(separator: "\n"), what: "name")
         case "copyMarkdownLink":
-            copyText(pane.selectedOrFolder.map { "[\($0.name)](\($0.url.absoluteString))" }.joined(separator: "\n"), what: "link")
+            copyText(pane.selectedOrFolder.map { "[\($0.name)](\(URL(fileURLWithPath: ArchiveCache.shared.displayPath($0.path)).absoluteString))" }.joined(separator: "\n"), what: "link")
         case "revealInFinder":
             let paths = pane.selectedItems.map(\.path)
             revealInFinder(paths.isEmpty ? [pane.path] : paths)
@@ -1147,7 +1158,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// The title bar's copy button: the active pane's full path.
     func copyFolderPath(of pane: PaneController) {
-        copyText(pane.path, what: "path")
+        copyText(ArchiveCache.shared.displayPath(pane.path), what: "path")
     }
 
     private func copyText(_ text: String, what: String) {
@@ -1160,6 +1171,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func openTerminal(at folder: String) {
+        guard !OperationCenter.shared.refuseIfReadOnly([folder]) else { return }
         let app = Theme.settings.terminalApp
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app == "Ghostty" ? "com.mitchellh.ghostty" : app)
             ?? NSWorkspace.shared.fullPath(forApplication: app).map({ URL(fileURLWithPath: $0) }) else {
@@ -1205,12 +1217,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard let window else { return }
         panel.beginSheetModal(for: window) { r in
             guard r == .OK, let app = panel.url else { return }
-            NSWorkspace.shared.open(files, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            guard let files = ArchiveUI.externalURLs(files.map(\.path), window: self) else { return }
+            if !QAHarness.isRunning { NSWorkspace.shared.open(files, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
         }
     }
 
     /// ⇧⌘F: adds the folder to Favourites, at its place in the tree, or removes it when it's there.
     func toggleFavourite(_ path: String) {
+        guard !OperationCenter.shared.refuseIfReadOnly([path]) else { return }
         let name = path == "/" ? "/" : (path as NSString).lastPathComponent
         if Theme.settings.favourites.contains(where: { $0.path.expandingHome == path }) {
             AppDelegate.shared.removeFavourite(path)
@@ -1271,6 +1285,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// Asks Finder itself: NSWorkspace's activateFileViewerSelecting goes to the file viewer set in NSFileViewer,
     /// which can be Filee (SPEC 5.5).
     func revealInFinder(_ paths: [String]) {
+        guard !OperationCenter.shared.refuseIfReadOnly(paths) else { return }
         let items = paths.map { "POSIX file \"\($0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"" }
         LiveState.recordNow(action: "revealInFinder")
         let source = "tell application \"Finder\"\nreveal {\(items.joined(separator: ", "))}\nactivate\nend tell"
@@ -1304,7 +1319,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func drop(urls: [URL], into folder: String, copy: Bool) -> Bool {
         let paths = urls.map(\.path).filter { $0 != folder }
-        guard !paths.isEmpty else { return false }
+        guard !paths.isEmpty, !OperationCenter.shared.refuseIfReadOnly([folder]) else { return false }
         OperationCenter.shared.transfer(copy ? .copy : .move, paths, into: folder) { [weak self] r in self?.selectInPanes(r) }
         return true
     }
@@ -1340,7 +1355,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     @objc func cut(_ sender: Any?) {
         let items = activePane.selectedItems
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty, !OperationCenter.shared.refuseIfReadOnly(items.map(\.path)) else { return }
         writeToPasteboard(items)
         CutState.set(items.map(\.path), changeCount: Clipboard.board.changeCount)
         cutChanged()
@@ -1353,7 +1368,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         pb.writeObjects(items.map { $0.url as NSURL })
         // Paths as text too, for other apps (terminal, editors).
         pb.addTypes([.string], owner: nil)
-        pb.setString(items.map(\.path).joined(separator: "\n"), forType: .string)
+        pb.setString(items.map { ArchiveCache.shared.displayPath($0.path) }.joined(separator: "\n"), forType: .string)
     }
 
     @objc func paste(_ sender: Any?) {
@@ -1361,6 +1376,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let target = activePane.targetFolder
         if !urls.isEmpty {
+            // Refused before the cut is used up: it can still be pasted elsewhere.
+            guard !OperationCenter.shared.refuseIfReadOnly([target]) else { return }
             let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
             OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: target) { [weak self] r in self?.selectInPanes(r) }
             if move {
@@ -1391,6 +1408,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let pb = Clipboard.board
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard !urls.isEmpty else { return NSSound.beep() }
+        guard !OperationCenter.shared.refuseIfReadOnly([folder]) else { return }
         let move = CutState.matches(urls.map(\.path), changeCount: pb.changeCount)
         OperationCenter.shared.transfer(move ? .move : .copy, urls.map(\.path), into: folder) { [weak self] r in self?.selectInPanes(r) }
         if move {
@@ -1413,12 +1431,26 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Command state
 
+    /// The allowlist applies to the pane and its target folder; OperationCenter checks every path again.
+    func archiveRefusal(for id: String, args: String? = nil) -> String? {
+        let cache = ArchiveCache.shared
+        if ["copyToOther", "moveToOther"].contains(id), dualPane,
+           cache.isInside(otherPane.targetFolder) { return otherPane.targetFolder }
+        guard !ArchiveRules.allows(id) else { return nil }
+        // A sidebar or tab menu names its own folder.
+        if id == "toggleFavouritePath", let args { return cache.isInside(args) ? args : nil }
+        // The selection is in one of these 2 folders. Asked for every button at each change of the selection, so the paths
+        // alone are compared: following links here would wait for a slow drive.
+        return [activePane.path, activePane.targetFolder].first { cache.isInside($0) }
+    }
+
     /// Whether a command can run now: the command bar greys out the ones that can't (and the menus, later).
     func canRun(_ id: String) -> Bool {
-        guard panes.count == 2 else { return false }
+        guard panes.count == 2, archiveRefusal(for: id) == nil else { return false }
         // Called once per command bar button: building 50,000 selected items for each cost a pass apiece.
         let hasSelection = activePane.hasSelection
         switch id {
+        case "openArchive": return hasSelection && activePane.selectedItems.contains { $0.ext == "zip" && !$0.isFolder }
         case "cut", "copy", "rename", "batchRename", "trash", "duplicate", "quickLook", "compress", "stackAdd", "copyToOther", "moveToOther":
             return hasSelection
         case "deleteNow": return hasSelection && Theme.settings.deleteImmediately
@@ -1678,7 +1710,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// The menu of a folder outside the file list: a path crumb, a tab. Explorer-style: open it anywhere, copy its path.
     /// The search box's text for 1 folder: `in:"~/Projects" `, the caret after it, ready for the words.
-    static func searchPrefill(_ folder: String) -> String { "in:\"" + folder.abbreviatingHome + "\" " }
+    static func searchPrefill(_ folder: String) -> String { "in:\"" + ArchiveCache.shared.displayPath(folder).abbreviatingHome + "\" " }
 
     func folderMenu(_ folder: String, in pane: PaneController) -> NSMenu {
         let menu = NSMenu()
@@ -1693,8 +1725,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         add("Search in This Folder…") { [weak pane] in pane?.editSearch(prefill: Self.searchPrefill(folder)) }
         menu.addItem(.separator())
-        add("Copy Path") { [weak self] in self?.copyText(folder, what: "path") }
-        add("Copy Path with ~") { [weak self] in self?.copyText(folder.abbreviatingHome, what: "path") }
+        add("Copy Path") { [weak self] in self?.copyText(ArchiveCache.shared.displayPath(folder), what: "path") }
+        add("Copy Path with ~") { [weak self] in self?.copyText(ArchiveCache.shared.displayPath(folder).abbreviatingHome, what: "path") }
         let paste = ClosureMenuItem(title: "Paste Into Folder") { [weak self] in self?.pasteInto(folder) }
         paste.isEnabled = canRun("pasteIntoFolder")
         menu.autoenablesItems = false
@@ -1713,7 +1745,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// The whole path, for 2 folders of the same name. Nil with 1 pane: the palette asks for the folder.
-    var otherPaneTip: String? { dualPane && panes.count == 2 ? otherPane.targetFolder.abbreviatingHome : nil }
+    var otherPaneTip: String? { dualPane && panes.count == 2 ? ArchiveCache.shared.displayPath(otherPane.targetFolder).abbreviatingHome : nil }
 
     // MARK: Context menu
 
@@ -1735,6 +1767,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             menu.addItem(it)
         }
         if items.isEmpty {
+            if ArchiveCache.shared.isInside(pane.path) { add("Extract All", "extract") }
             let newItem = NSMenuItem(title: "New", action: nil, keyEquivalent: "")
             newItem.submenu = newSubmenu(for: pane)
             menu.addItem(newItem)
@@ -1790,6 +1823,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Get Info", "info")
             appendActions(to: menu, items: [])
             return MenuImages.decorate(menu)
+        }
+        if items.contains(where: { $0.ext == "zip" && !$0.isFolder }) {
+            add("Open as Folder", "openArchive")
         }
         add("Open", "open")
         if pane.folderModel.isSearch { add("Show in Enclosing Folder", "showInFolder") }
@@ -1939,16 +1975,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     private func newSubmenu(for pane: PaneController) -> NSMenu {
         let menu = NSMenu()
+        menu.autoenablesItems = false
         NewMenu.fill(menu) { title, id, args in
             let it = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = [id] + (args.map { [$0] } ?? [])
+            it.isEnabled = canRun(id)
             return it
         }
         return menu
     }
 
     private func appendActions(to menu: NSMenu, items: [FileItem]) {
+        guard archiveRefusal(for: "action:") == nil else { return }
         let actions = ActionRunner.shared.actions(for: items)
         guard !actions.isEmpty else { return }
         menu.addItem(.separator())
@@ -1993,6 +2032,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        for pane in panes { for tab in pane.tabs { tab.archiveOpening?.cancel() } }
         // Its compare marks go with it: no other window draws them, no stale badge later.
         endCompare()
         AppDelegate.shared.saveState()
@@ -2095,10 +2135,11 @@ final class OpenWithMenu: NSMenu, NSMenuDelegate {
         for app in apps {
             let title = app == defaultApp ? "\(Self.name(app)) (default)" : Self.name(app)
             let item = ClosureMenuItem(title: title) {
-                if NSEvent.modifierFlags.contains(.option), let ext = files.first?.pathExtension, let type = UTType(filenameExtension: ext) {
+                if !files.contains(where: { ArchiveCache.shared.isInsideResolved($0.path) }), NSEvent.modifierFlags.contains(.option), let ext = files.first?.pathExtension, let type = UTType(filenameExtension: ext) {
                     NSWorkspace.shared.setDefaultApplication(at: app, toOpen: type)
                 }
-                NSWorkspace.shared.open(files, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                guard let browser = self.browser, let files = ArchiveUI.externalURLs(files.map(\.path), window: browser) else { return }
+                if !QAHarness.isRunning { NSWorkspace.shared.open(files, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
             }
             item.image = Icons.small(NSWorkspace.shared.icon(forFile: app.path), px: 32)
             item.representedObject = app

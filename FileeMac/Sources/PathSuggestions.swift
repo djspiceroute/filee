@@ -86,7 +86,7 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
         } else if reading.insert(key).inserted {
             let hidden = q.wantsHidden
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let names = ((try? DirectoryLister.list(q.folder)) ?? []).filter { $0.isFolder && (hidden || !$0.isHidden) }.map(\.name)
+                let names = (ArchiveUI.typedFolder(q.folder).flatMap { try? DirectoryLister.list($0) } ?? []).filter { $0.isFolder && (hidden || !$0.isHidden) }.map(\.name)
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.reading.remove(key)
@@ -181,7 +181,7 @@ final class PathSuggestions: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rv = SuggestionRowView()
         if items.indices.contains(row) {
-            let s = items[row], folder = (s.path as NSString).deletingLastPathComponent.abbreviatingHome.singleLine
+            let s = items[row], folder = (ArchiveCache.shared.displayPath(s.path) as NSString).deletingLastPathComponent.abbreviatingHome.singleLine
             rv.words = { s.name.singleLine + (s.isRecent ? ", recent folder" : ", folder") + ", in " + folder }
         }
         return rv
@@ -326,9 +326,9 @@ private final class PathSuggestionCell: NSTableCellView {
         icon.setAccessibilityLabel(s.isRecent ? "Recent folder" : "Folder")
         name.stringValue = s.name.singleLine
         name.font = Theme.listFont()
-        place.stringValue = (s.path as NSString).deletingLastPathComponent.abbreviatingHome.singleLine
+        place.stringValue = (ArchiveCache.shared.displayPath(s.path) as NSString).deletingLastPathComponent.abbreviatingHome.singleLine
         place.font = Theme.listFont(size: max(9, Theme.listSize - 2))
-        toolTip = s.path.abbreviatingHome
+        toolTip = ArchiveCache.shared.displayPath(s.path).abbreviatingHome
         colour()
         needsLayout = true
     }

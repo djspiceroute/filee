@@ -2681,7 +2681,7 @@ final class QAHarness {
                     self.screenshot(name + "-dark", of: self.shotTarget(step), background: self.shotBackground(step), frame: true)
                     AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: light && dark, ["themes": [light, dark]])
+                        self.record(step, ok: light && dark, self.themes(light, dark))
                         done()
                     }
                 }
@@ -2707,7 +2707,7 @@ final class QAHarness {
                     AppDelegate.shared.setTheme(before, announce: false)
                     if step["keepOpen"] as? Bool != true { ctl.close() }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: light && dark, ["themes": [light, dark]])
+                        self.record(step, ok: light && dark, self.themes(light, dark))
                         done()
                     }
                 }
@@ -3291,7 +3291,7 @@ final class QAHarness {
                     shoot("dark")
                     AppDelegate.shared.setTheme(before, announce: false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.record(step, ok: wrote == 2 && light && dark, ["themes": [light, dark]])
+                        self.record(step, ok: wrote == 2 && light && dark, self.themes(light, dark))
                         done()
                     }
                 }
@@ -4563,19 +4563,36 @@ final class QAHarness {
         return ok
     }
 
+    private var themeStuck: String?
+
+    /// What a picture step reports of both themes, with the view that never took one ("stuck").
+    private func themes(_ light: Bool, _ dark: Bool) -> [String: Any] {
+        defer { themeStuck = nil }
+        return ["themes": [light, dark]].merging(themeStuck.map { ["stuck": $0] } ?? [:]) { a, _ in a }
+    }
+
     /// Switches the theme quietly, then waits until `view` and what is in it really have it (at least 0.35 s, at most 3 s):
     /// the title bar can take it later than the content, and its light picture was drawn dark. False: it never did.
     private func themed(_ theme: String, _ view: NSView?, then: @escaping (Bool) -> Void) {
         AppDelegate.shared.setTheme(theme, announce: false)
         let start = Date()
-        func ready(_ v: NSView) -> Bool {
-            v.isHidden || (v.effectiveAppearance.isDark == (theme == "dark") && v.subviews.allSatisfy(ready))
+        /// The first view without the theme, with the views it lies in, from the inside out.
+        func stuck(_ v: NSView) -> NSView? {
+            if v.isHidden { return nil }
+            if v.effectiveAppearance.isDark != (theme == "dark") { return v }
+            for s in v.subviews { if let found = stuck(s) { return found } }
+            return nil
         }
         func look() {
-            let waited = Date().timeIntervalSince(start), ok = view.map(ready) ?? true
+            let waited = Date().timeIntervalSince(start), late = view.flatMap(stuck), ok = late == nil
             guard ok && waited >= 0.35 || waited > 3 else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look)
                 return
+            }
+            if let late {
+                themeStuck = "\(theme): " + sequence(first: late, next: \.superview).map {
+                    "\(type(of: $0))" + ($0.appearance.map { " (its own: \($0.name.rawValue))" } ?? "")
+                }.joined(separator: " < ")
             }
             view?.displayIfNeeded()
             then(ok)

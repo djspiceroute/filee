@@ -550,6 +550,8 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         })
     }
 
+    func leaveScrollBarRoom(_ width: CGFloat) { scroll.leaveScrollBarRoom(width) }
+
     @discardableResult func reveal(path: String, select: Bool) -> Bool {
         guard let row = rows.firstIndex(where: { $0.item.path == path }) else { return false }
         if select { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }

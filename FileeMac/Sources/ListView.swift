@@ -1201,6 +1201,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     func selectedComparisonRow(in map: DifferenceMap) -> Int? { outline.selectedRowIndexes.first }
 
+    func leaveScrollBarRoom(_ width: CGFloat) { scroll.leaveScrollBarRoom(width) }
+
     @discardableResult func reveal(path: String, select: Bool) -> Bool {
         guard let node = nodeCache[path], roots.contains(where: { $0 === node }) else { return false }
         if let header = headers.first(where: { h in collapsedGroups.contains(h.id) && h.nodes.contains { $0 === node } }) {

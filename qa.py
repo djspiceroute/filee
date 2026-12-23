@@ -2858,7 +2858,7 @@ def build_ticks_fixtures(base: Path) -> dict:
 
 def ticks_suite(fx: dict) -> list:
     """Both folders on the divider: geometry, real hit targets, jumps, row changes and resize forwarding."""
-    if not fx.get("CL"):
+    if not fx.get("TL"):
         return []
     CL, CR = fx["CL"], fx["CR"]
     TL, TR, DL, DR, ML, MR = [fx[k] for k in ("TL", "TR", "DL", "DR", "ML", "MR")]
@@ -2919,6 +2919,7 @@ def ticks_suite(fx: dict) -> list:
         {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": "drawn-point hitTest jump from outside both viewports"},
         {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]},
          "visible": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+        {"op": "ticks", "action": "scrollBar", "label": "the left pane's scroll bar is clear of the ticks"},
         {"op": "ticks", "action": "remember"},
         {"op": "ticks", "action": "scroll", "label": "scrolling never rebuilds the map"},
         {"op": "ticks", "action": "unchanged"},
@@ -2959,6 +2960,7 @@ def ticks_suite(fx: dict) -> list:
             {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": mode + " reveals both copies"},
             {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]},
              "visible": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+            {"op": "ticks", "action": "scrollBar", "label": mode + ": the scroll bar is clear of the ticks"},
         ]
     steps += [
         {"op": "command", "id": "typeFilter", "args": "pdf"},
@@ -2969,6 +2971,8 @@ def ticks_suite(fx: dict) -> list:
         {"op": "ticks", "counts": [400, 400], "mergedWords": "differences, from “file-", "label": "merged ticks describe their first and last items"},
         {"op": "ticks", "action": "click", "side": 0, "name": "file-00000.txt", "label": "a merged tick jumps to its first item"},
         {"op": "ticks", "selected": {"0": ["file-00000.txt"], "1": ["file-00000.txt"]}},
+        {"op": "ticks", "action": "click", "side": 0, "index": 40, "halfHidden": True,
+         "label": "a row half under the column headings comes out whole"},
         {"op": "settings", "set": {"dividerButtons": True}},
         {"op": "shots", "name": "ticks-03-dense-400"},
         {"op": "navigate", "pane": 1, "path": MR},

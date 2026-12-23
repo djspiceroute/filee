@@ -241,8 +241,7 @@ final class CompareSession {
         scheduled = false
         guard window.compare === self else { return }
         guard window.dualPane, note == nil else {
-            window.spine.map = nil
-            ticks = nil
+            removeTicks()
             return
         }
         if rowsDirty {
@@ -254,19 +253,25 @@ final class CompareSession {
             mapBuilds += 1
             mapMilliseconds = (Profile.now - started) * 1000
             if maps.allSatisfy({ $0.differences.isEmpty }) {
-                window.spine.map = nil
-                ticks = nil
+                removeTicks()
             } else {
                 if ticks == nil {
                     ticks = DifferenceTicksView(session: self)
                     window.spine.map = ticks
                 }
+                window.panes[0].scrollBarRoom = DifferenceTicksView.scrollBarRoom
                 ticks?.frame = window.spine.bounds
                 ticks?.reproject(force: true)
             }
         } else {
             ticks?.reproject()
         }
+    }
+
+    private func removeTicks() {
+        window.spine.map = nil
+        ticks = nil
+        window.panes.first?.scrollBarRoom = 0
     }
 
     /// A tick's click, and Next and Previous Difference: the item selected in its pane, its twin in the other. One that is
@@ -349,8 +354,7 @@ final class CompareSession {
     }
 
     func end() {
-        window.spine.map = nil
-        ticks = nil
+        removeTicks()
         CompareMarks.set([:], owner: window)
         for p in window.panes {
             for t in p.tabs { t.folder.compareHide = [] }

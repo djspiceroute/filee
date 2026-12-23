@@ -455,6 +455,8 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         grid.selectionIndexPaths.map(\.item).sorted().compactMap { item(at: $0) }
     }
 
+    func leaveScrollBarRoom(_ width: CGFloat) { scroll.leaveScrollBarRoom(width) }
+
     @discardableResult func reveal(path: String, select: Bool) -> Bool {
         guard let row = items.firstIndex(where: { $0.path == path }) else { return false }
         let ip = IndexPath(item: row, section: 0)

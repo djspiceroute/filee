@@ -23,6 +23,8 @@ protocol FileView: AnyObject {
     /// Keep an on-screen item still; otherwise bring it near the middle, without animation.
     /// `select` false: only scrolls, and opens nothing.
     @discardableResult func reveal(path: String, select: Bool) -> Bool
+    /// Moves the scroll bars this far in from the right edge: Compare Panes' ticks lie there on the left pane.
+    func leaveScrollBarRoom(_ width: CGFloat)
     /// The folder new items, pastes and drops go to. Columns: the deepest folder in focus.
     var targetFolder: String { get }
     /// Inline rename of the single selected item. False when the view has no inline editor.
@@ -740,6 +742,11 @@ final class FloatingRename: NSObject, NSTextFieldDelegate {
 }
 
 extension NSScrollView {
+    func leaveScrollBarRoom(_ width: CGFloat) {
+        guard scrollerInsets.right != width else { return }
+        scrollerInsets.right = width
+    }
+
     /// The same jump in tables and tiles; scrolling the clip view avoids implicit animation.
     func revealFileRect(_ rect: NSRect) {
         let clip = contentView, inset = clip.contentInsets

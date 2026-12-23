@@ -2034,6 +2034,11 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
 
     // MARK: Views
 
+    /// How far the scroll bars move in from the right edge (`FileView.leaveScrollBarRoom`), whichever view shows.
+    var scrollBarRoom: CGFloat = 0 {
+        didSet { if scrollBarRoom != oldValue { fileView?.leaveScrollBarRoom(scrollBarRoom) } }
+    }
+
     func setView(_ mode: ViewMode, focus: Bool = true) {
         let had = fileView != nil && tab.view == mode && views[mode] === fileView
         tab.view = mode
@@ -2055,6 +2060,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
                 views[mode] = v
             }
             fileView = v
+            v.leaveScrollBarRoom(scrollBarRoom)
             contentHost.addSubview(v.root)
             v.root.frame = contentHost.bounds
             v.root.autoresizingMask = [.width, .height]

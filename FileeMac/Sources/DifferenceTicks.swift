@@ -15,6 +15,8 @@ final class DifferenceTicksView: NSView {
         static let slack = CGFloat(3)
         static let dragDistance = CGFloat(3)
     }
+    /// How far the left ticks reach into the left pane, whose scroll bar moves clear of them.
+    static let scrollBarRoom = (SpineView.width - 1) / 2 - Metrics.left
     unowned let session: CompareSession
     private(set) var ticks: [[DifferenceMap.Tick]] = [[], []]
     private(set) var intervals: [NSRect] = [.zero, .zero]
@@ -298,10 +300,21 @@ enum DifferenceTicksQA {
         if action == "click" || action == "drag" || action == "doubleClick" || action == "hover" {
             let side = step["side"] as? Int ?? 0
             let name = step["name"] as? String
-            guard let index = map.ticks[side].firstIndex(where: { name == nil || $0.first == name }) else {
+            guard let index = (step["index"] as? Int).flatMap({ map.ticks[side].indices.contains($0) ? $0 : nil })
+                    ?? map.ticks[side].firstIndex(where: { name == nil || $0.first == name }) else {
                 done(false, ["error": "no drawn tick for requested item"]); return
             }
             let tick = map.ticks[side][index]
+            if step["halfHidden"] as? Bool == true {
+                // Its row half under the column headings: the jump must bring it out whole.
+                guard let row = fileRect(tick.first, pane: wc.panes[side]), let scroll = scrollView(wc.panes[side]) else {
+                    done(false, ["error": "no row to half hide"]); return
+                }
+                let clip = scroll.contentView
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: row.midY - clip.contentInsets.top))
+                scroll.reflectScrolledClipView(clip)
+                ok = ok && !isVisible(tick.first, pane: wc.panes[side])
+            }
             let rect = map.drawnRect(.init(side: side, index: index))
             let point = NSPoint(x: rect.midX, y: rect.midY)
             guard let target = wc.root.hitTest(map.convert(point, to: wc.root.superview)), target === map,
@@ -352,6 +365,15 @@ enum DifferenceTicksQA {
                 extra["jumped"] = tick.first
             }
         }
+        if action == "scrollBar" {
+            // The left pane's scroll bar and the left ticks lie side by side.
+            if let scroll = scrollView(wc.panes[0]), let bar = scroll.verticalScroller {
+                let edge = map.convert(NSPoint(x: bar.bounds.maxX, y: 0), from: bar).x
+                extra["scrollBarEdge"] = edge
+                extra["scrollerStyle"] = scroll.scrollerStyle == .legacy ? "legacy" : "overlay"
+                ok = ok && edge <= 7.5
+            } else { ok = false }
+        }
         if action == "scroll" {
             let builds = session.mapBuilds
             let p = wc.activePane
@@ -366,7 +388,11 @@ enum DifferenceTicksQA {
             let start = Profile.now
             for p in wc.panes { p.folderModel.load(sync: true) }
             session.flushMap()
-            extra["refresh_ms"] = (Profile.now - start) * 1000
+            extra["reload_ms"] = (Profile.now - start) * 1000
+            let compared = Profile.now
+            session.refresh()
+            extra["compare_ms"] = (Profile.now - compared) * 1000
+            session.flushMap()
             extra["map_ms"] = session.mapMilliseconds
             if let budget = step["mapBudgetMs"] as? Double { ok = ok && session.mapMilliseconds <= budget }
         }
@@ -384,27 +410,29 @@ enum DifferenceTicksQA {
         return (pane.fileView as? SizeView)?.scroll
     }
 
+    /// The whole row or tile in view, clear of the column headings.
     private static func isVisible(_ name: String, pane: PaneController) -> Bool {
+        guard let rect = fileRect(name, pane: pane), let clip = scrollView(pane)?.contentView else { return false }
+        let top = clip.bounds.minY + clip.contentInsets.top, bottom = clip.bounds.maxY - clip.contentInsets.bottom
+        return rect.minY >= top - 0.5 && rect.maxY <= bottom + 0.5
+    }
+
+    private static func fileRect(_ name: String, pane: PaneController) -> NSRect? {
         if let view = pane.fileView as? ListView {
             for row in 0..<view.outline.numberOfRows {
-                if let node = view.outline.item(atRow: row) as? ListNode, node.item.name == name {
-                    return view.outline.rect(ofRow: row).intersects(view.outline.visibleRect)
-                }
+                if let node = view.outline.item(atRow: row) as? ListNode, node.item.name == name { return view.outline.rect(ofRow: row) }
             }
-            return false
+            return nil
         }
         if let view = pane.fileView as? ColumnsView, let table = view.qaTables.first,
            let row = pane.folderModel.visible.firstIndex(where: { $0.name == name }) {
-            return table.rect(ofRow: row).intersects(table.visibleRect)
+            return table.rect(ofRow: row)
         }
         if let view = pane.fileView as? ThumbnailsView,
-           let row = pane.folderModel.visible.firstIndex(where: { $0.name == name }),
-           let rect = view.grid.collectionViewLayout?.layoutAttributesForItem(at: IndexPath(item: row, section: 0))?.frame {
-            return rect.intersects(view.grid.visibleRect)
+           let row = pane.folderModel.visible.firstIndex(where: { $0.name == name }) {
+            return view.grid.collectionViewLayout?.layoutAttributesForItem(at: IndexPath(item: row, section: 0))?.frame
         }
-        if let view = pane.fileView as? SizeView, let row = view.rowNames.firstIndex(of: name) {
-            return view.table.rect(ofRow: row).intersects(view.table.visibleRect)
-        }
-        return false
+        if let view = pane.fileView as? SizeView, let row = view.rowNames.firstIndex(of: name) { return view.table.rect(ofRow: row) }
+        return nil
     }
 }

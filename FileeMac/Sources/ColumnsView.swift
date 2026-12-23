@@ -122,6 +122,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         }
     }
 
+    /// For the columns opened later (`leaveScrollBarRoom`).
+    private var scrollBarRoom: CGFloat = 0
     let scroll = NSScrollView()
     let strip = FlippedView()
     weak var delegate: FileViewDelegate?
@@ -226,6 +228,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         c.scroll.documentView = c.table
         c.scroll.hasVerticalScroller = true
         c.scroll.autohidesScrollers = true
+        c.scroll.leaveScrollBarRoom(scrollBarRoom)
         c.scroll.borderType = .noBorder
         c.scroll.drawsBackground = true
         c.scroll.backgroundColor = Theme.bg
@@ -537,6 +540,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     func selectedComparisonRow(in map: DifferenceMap) -> Int? {
         columns.first?.table.selectedRowIndexes.first
+    }
+
+    func leaveScrollBarRoom(_ width: CGFloat) {
+        scrollBarRoom = width
+        for c in columns { c.scroll.leaveScrollBarRoom(width) }
     }
 
     @discardableResult func reveal(path: String, select: Bool) -> Bool {

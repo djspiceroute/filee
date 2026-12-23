@@ -2861,7 +2861,7 @@ final class QAHarness {
         case "scrollRows":
             // The active pane's list, or the sidebar ("table"), scrolled by "notches" of a mouse wheel, down and back up. The rows that
             // scrolled away must be given back ("keepsRows": the most alive after, 3 times what fits by default), and every
-            // reused row must be its file's alone: its path, its selection, no fade and no pointer's tint from the last one.
+            // reused row must be its file's alone: its path, name and icon, the file a drag takes, its selection, no fade and no pointer's tint from the last one.
             let table: NSTableView? = step["table"] as? String == "sidebar" ? wc.sidebar.outline : (pane(step).fileView as? ListView)?.outline
             guard let table, let scroll = table.enclosingScrollView else {
                 record(step, ok: false)
@@ -2889,6 +2889,9 @@ final class QAHarness {
                         var fine = rv.alphaValue == 1 && rv.isSelected == table.selectedRowIndexes.contains(row)
                         if let r = rv as? FileRowView, let node = (table as? NSOutlineView)?.item(atRow: row) as? ListNode {
                             fine = fine && r.path == node.item.path && r.accessibilityLabel()?.contains(node.item.name) == true
+                            let cell = r.view(atColumn: table.column(withIdentifier: NSUserInterfaceItemIdentifier("name"))) as? NameCellView
+                            let dragged = (self.pane(step).fileView as? ListView)?.outlineView(table as! NSOutlineView, pasteboardWriterForItem: node) as? NSURL
+                            fine = fine && cell?.name.stringValue == node.item.name.singleLine && cell?.icon.image != nil && dragged?.path == node.item.path
                         }
                         if let r = rv as? any PointedRow { fine = fine && !r.hoverTint.qaShown }
                         if !fine { wrong.append(row) }

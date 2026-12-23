@@ -92,6 +92,9 @@ def build_zip_fixtures(z: Path):
         f.writestr("fine/readme.txt", "fine")
         f.writestr("fine/second.txt", "second")
         f.writestr("fine/x.zip/folder.txt", "a folder named x.zip")
+    with zipfile.ZipFile(z / "many.zip", "w") as f:
+        for i in range(900):
+            f.writestr(f"file-{i:03d}." + ("txt", "pdf", "png")[i % 3], f"file {i}")
     # A zip inside a zip, and a link kept as a link rather than an entry written through it.
     import io
     nested = io.BytesIO()
@@ -5775,6 +5778,18 @@ def zip_browse_steps(fx: dict) -> list:
         {"op": "archive", "action": "wait"},
         {"op": "archive", "path": Z + "/fine.zip", "inside": True, "label": "Open as Folder works with the switch off"},
         {"op": "settings", "set": {"openZipsInFilee": True}},
+        # Rows are used again while a zip scrolls, as in any folder: each keeps its own name, icon and file to drag.
+        {"op": "navigate", "pane": 0, "path": Z},
+        {"op": "select", "pane": 0, "names": ["many.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "select", "pane": 0, "names": ["file-000.txt", "file-001.pdf"]},
+        {"op": "scrollRows", "pane": 0, "notches": 120, "label": "900 files in a zip scrolled: no old rows kept, none mixed up"},
+        {"op": "shots", "name": "zip-many"},
+        {"op": "command", "id": "copyToOther"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "the 2 selected files copy out after the scroll", "fileText": {B + "/file-000.txt": "file 0", B + "/file-001.pdf": "file 1"}},
+        {"op": "archive", "fileText": {"file-000.txt": "file 0"}, "label": "and stay in the zip"},
     ]
     return steps
 

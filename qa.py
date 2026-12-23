@@ -7510,6 +7510,7 @@ def suite_cli() -> int:
     fake `open` (FILEE_OPEN_TOOL), and the app's own echo runs through the QA harness `url` op.
     """
     import re
+    import select
     import threading
     fails = 0
     checks = 0
@@ -7580,6 +7581,28 @@ def suite_cli() -> int:
     ok(rc == 0 and s and s["count"] == 2 and len(s["paths"]) == 1 and s["more"] is True, "selection -n 1 --json is bounded")
     rc, s = j(["tabs"])
     ok(rc == 0 and s and len(s["panes"]) == 2, "tabs --json")
+    # A name with terminal codes: shown as text in a terminal, given as it is to a script.
+    was, odd = live.read_text(encoding="utf-8"), str(a / "x\x1b]0;hi\x07\x9b31m.txt")
+    live.write_text(json.dumps(dict(json.loads(was), selection=[odd], stack=[odd], panes=[{"tabs": [odd], "active_tab": 0}])), encoding="utf-8")
+    for command in (["selection"], ["stack"], ["tabs"], ["selection", "--json"], ["reveal", odd]):
+        main_end, term = os.openpty()
+        r = subprocess.Popen(cli + command, env=env, stdout=term, stderr=term)
+        shown = b""
+        # Read while our own end stays open: macOS drops what nobody read once the last one closes.
+        while True:
+            over = r.poll() is not None
+            if select.select([main_end], [], [], 0.05)[0]:
+                shown += os.read(main_end, 4096)
+            elif over:
+                break
+        os.close(term)
+        os.close(main_end)
+        text = shown.decode("utf-8")
+        ok("hi" in text and not any(ord(c) < 32 and c not in "\r\n" or 127 <= ord(c) < 160 for c in text), f"{' '.join(command[:1])}: no terminal codes from a name")
+    ok(subprocess.run(cli + ["selection"], env=env, capture_output=True).stdout.decode("utf-8") == odd + "\n", "a pipe gets the name as it is")
+    rc, s = j(["selection"])
+    ok(s and s["paths"] == [odd], "--json gives the name as it is")
+    live.write_text(was, encoding="utf-8")
     rc, s = j(["stack-add", str(a / "beta.md")])
     ok(rc == 0 and s and s["confirmed"] and s["stack"] == 1, "stack-add --json is confirmed and changes status")
     rc, s = j(["reveal", str(b)])

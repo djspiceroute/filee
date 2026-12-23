@@ -232,9 +232,9 @@ public enum FileOps {
             stem = name
             ext = ""
         }
-        // "report 2" -> "report 3", not "report 2 2".
+        // "report 2" -> "report 3", not "report 2 2". A number too large to count on from stays part of the name.
         var n = 2
-        if let space = stem.lastIndex(of: " "), let k = Int(stem[stem.index(after: space)...]), k >= 2 {
+        if let space = stem.lastIndex(of: " "), let k = Int(stem[stem.index(after: space)...]), k >= 2, k < Int.max / 2 {
             stem = String(stem[..<space])
             n = k + 1
         }

@@ -8,6 +8,10 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Safer with odd files**: Git badges can't start another program, whatever a
+  folder's Git settings say. Duplicate and Keep Both work on a name that ends
+  in a very large number (it crashed). The `filee` command shows a name's
+  control characters as text in Terminal.
 - **Differences on the line between the panes**: Compare Panes puts a small
   tick beside each changed item's place in its folder, even off screen.
   Left ticks belong to the left pane, right ticks to the right. Click one

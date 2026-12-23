@@ -80,6 +80,22 @@ extension Icons {
         return image
     }
 
+    /// The icon turned left to right, as a template image: an arrow that points at the pane on the left.
+    static func mirrored(_ name: String, size: CGFloat = 16) -> NSImage? {
+        guard symbol(name, size: size) != nil else { return nil }
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            let turn = NSAffineTransform()
+            turn.translateX(by: rect.width, yBy: 0)
+            turn.scaleX(by: -1, yBy: 1)
+            turn.concat()
+            draw(name, size: size, style: .template, in: rect)
+            return true
+        }
+        image.cacheMode = .never
+        image.isTemplate = true
+        return image
+    }
+
     /// After a change to iconSet, iconWeight or duotoneSymbols: a feature icon is a template only while duotone is off.
     /// Then every window redraws.
     static func symbolSettingsChanged() {

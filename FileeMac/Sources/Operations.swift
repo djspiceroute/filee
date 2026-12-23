@@ -45,6 +45,7 @@ final class OperationCenter {
     init() {
         watchUnmounts()
         undoStack.onChange = {
+            ArrivalGlow.undoStepsChanged()
             for w in AppDelegate.shared.windows {
                 w.toast.undoStepsChanged()
                 w.transfers.undoStepsChanged()
@@ -353,6 +354,7 @@ final class OperationCenter {
             if items.isEmpty {
                 let path = try FileOps.newFolder(in: folder)
                 undoStack.push(.created([path]))
+                ArrivalGlow.ignore(path)
                 touched([folder])
                 return path
             }
@@ -362,6 +364,7 @@ final class OperationCenter {
             if let first = made.errors.first {
                 window?.showMessage("⚠️ \(Format.items(made.errors.count)) not moved: \(first)", undo: step)
             }
+            ArrivalGlow.ignore(made.path)
             touched([folder] + made.moved.map { ($0.from as NSString).deletingLastPathComponent })
             return made.path
         } catch {
@@ -375,6 +378,7 @@ final class OperationCenter {
         do {
             let path = try FileOps.newFile(in: folder, name: name)
             undoStack.push(.created([path]))
+            ArrivalGlow.ignore(path)
             touched([folder])
             return path
         } catch {
@@ -388,6 +392,7 @@ final class OperationCenter {
         do {
             let path = try FileOps.copyTemplate(templateURL, baseName: baseName, ext: ext, in: folder)
             undoStack.push(.created([path]))
+            ArrivalGlow.ignore(path)
             touched([folder])
             return path
         } catch {
@@ -402,6 +407,7 @@ final class OperationCenter {
         do {
             let made = try FileOps.newFromTemplate(path, in: folder)
             undoStack.push(.created([made]))
+            ArrivalGlow.ignore(made)
             touched([folder])
             return made
         } catch {

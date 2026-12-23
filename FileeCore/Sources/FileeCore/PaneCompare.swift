@@ -95,11 +95,26 @@ public enum PaneCompare {
         /// By item name, for each side.
         public var left: [String: Mark] = [:]
         public var right: [String: Mark] = [:]
+        private var leftTwins: [String: String] = [:]
+        private var rightTwins: [String: String] = [:]
         public var leftCounts = Counts()
         public var rightCounts = Counts()
         public init() {}
 
         public func marks(_ side: Int) -> [String: Mark] { side == 0 ? left : right }
+        /// Most pairs have the same spelling, so only exceptions need another name.
+        public func twin(of name: String, side: Int) -> String? {
+            guard let mark = marks(side)[name], mark != .onlyHere else { return nil }
+            return (side == 0 ? leftTwins[name] : rightTwins[name]) ?? name
+        }
+
+        fileprivate mutating func pair(_ left: String, _ right: String) {
+            if !left.utf8.elementsEqual(right.utf8) {
+                leftTwins[left] = right
+                rightTwins[right] = left
+            }
+        }
+
         public func counts(_ side: Int) -> Counts { side == 0 ? leftCounts : rightCounts }
         /// No difference found on either side: nothing is only here, newer, older or different.
         public var identical: Bool { leftCounts.differences == 0 && rightCounts.differences == 0 }
@@ -150,6 +165,7 @@ public enum PaneCompare {
                 if !rights.isEmpty { pairs.append((l, rights.removeFirst())) } else { set(&r, side: 0, left[l].name, .onlyHere) }
             }
             for (l, ri) in pairs {
+                r.pair(left[l].name, right[ri].name)
                 rightUsed[ri] = true
                 let (a, b) = marks(left[l], right[ri], options)
                 set(&r, side: 0, left[l].name, a)

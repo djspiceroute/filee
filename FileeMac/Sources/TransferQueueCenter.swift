@@ -7,6 +7,8 @@ final class TransferJob {
     let id: Int
     let transfer: Transfer
     let disks: Set<String>
+    /// The folders its items come from, each once.
+    private(set) lazy var sourceFolders = Array(Set(transfer.sources.map { ($0 as NSString).deletingLastPathComponent }))
     /// Where it's going ("DJ_SSD", "Projects"), read once: the disk may be gone by the time the row needs its name.
     let place: String
     /// False for a move within 1 disk (renames), which never waits.
@@ -26,6 +28,8 @@ final class TransferJob {
     var pausedByAll = false
     weak var panel: TransferPanel?
     let completion: (([String]) -> Void)?
+    /// The names it makes in its folder, so what other apps put there meanwhile still glows (item 31).
+    let names: TransferNames
     let added = Date()
     var startedAt: Date?
 
@@ -38,6 +42,8 @@ final class TransferJob {
         self.needsLane = needsLane
         self.panel = panel
         self.completion = completion
+        // A Quick Action names its files its own way.
+        names = TransferNames(sources: t.sources, anyName: t.work != nil)
     }
 
     var slot: QueueSlot { QueueSlot(id: id, disks: disks, state: state, needsLane: needsLane) }
@@ -111,6 +117,21 @@ extension OperationCenter {
         return (try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeURLKey]))?.volume?.path ?? "/"
     }
 
+    /// The started jobs writing into `folder` or a folder above it. `inside` is then the item of the job's own folder
+    /// that holds `folder`, nil when it is that folder.
+    func writers(into folder: String) -> [(names: TransferNames, inside: String?)] {
+        guard !jobs.isEmpty else { return [] }
+        let target = canonicalFolder(folder)
+        return jobs.compactMap { job -> (names: TransferNames, inside: String?)? in
+            guard job.started else { return nil }
+            let dest = canonicalFolder(job.transfer.destinationFolder)
+            if target == dest { return (job.names, nil) }
+            let above = dest == "/" ? "/" : dest + "/"
+            guard target.hasPrefix(above) else { return nil }
+            return (job.names, target.dropFirst(above.count).split(separator: "/").first.map(String.init))
+        }
+    }
+
     /// Starts or resumes what may run now, drops waiting jobs that were cancelled, and says what the rest wait for.
     func pumpQueue() {
         // Cancelled before they started: out of the queue first, all at once, then finished without pumping again
@@ -133,8 +154,14 @@ extension OperationCenter {
             }
         }
         refreshQueueRows()
+        Self.refreshFlows()
         LiveState.publish()
         MenuBarTransfers.shared.refresh()
+    }
+
+    /// The line between the panes of each window follows the copies that go across it (SPEC 3, The Spine).
+    private static func refreshFlows() {
+        for w in AppDelegate.shared.windows { w.refreshFlow() }
     }
 
     private func begin(_ job: TransferJob) {
@@ -169,6 +196,7 @@ extension OperationCenter {
                 // The job's panel now: Show in Filee can move the row to another window.
                 job.panel?.update(t, p, place: job.rowPlace, elapsed: job.elapsed) { self?.cancelJob(job.id) }
                 fill(p)
+                Self.refreshFlows()
             }
         }
         queue.async { [weak self] in
@@ -219,6 +247,7 @@ extension OperationCenter {
                                          bytes: t.lastProgress?.bytesDone ?? 0, itemsDone: t.results.count, errors: errors,
                                          unfinished: unfinished)
         if outcome == .done { MenuBarTransfers.shared.finishedOne() }
+        for w in AppDelegate.shared.windows { w.flowEnded(job, done: outcome == .done && !t.results.isEmpty) }
         // The transfer row already shows the result in place — no need for a second, duplicate toast.
         switch outcome {
         case .failed, .stopped:
@@ -243,8 +272,16 @@ extension OperationCenter {
         }
         remember(entry)
         if !startedNever {
-            let sourceFolders = Array(Set(t.sources.map { ($0 as NSString).deletingLastPathComponent }))
-            touched([folder] + (t.mode == .move && t.work == nil ? sourceFolders : []))
+            var arrived: [String] = []
+            var seen = Set<String>()
+            for path in (record?.arrivals ?? []) + t.results where !path.isEmpty && seen.insert(path).inserted {
+                arrived.append(path)
+            }
+            if !arrived.isEmpty {
+                // A Quick Action's new files glow too, but "Undo this copy" would be wrong for them: their Undo is on their row in Transfers.
+                ArrivalGlow.land(arrived, step: t.work == nil ? undo?.step : nil, isMove: t.mode == .move)
+            }
+            touched([folder] + (t.mode == .move && t.work == nil ? job.sourceFolders : []))
             job.completion?(t.results)
         }
         guard pump else { return }

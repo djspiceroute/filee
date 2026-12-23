@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zipfile
 import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -1651,8 +1652,12 @@ def colours_suite(fx: dict) -> list:
     (Path(backup) / "report.pdf").write_bytes(b"%PDF")
     (Path(acme) / "contract.pdf").write_bytes(b"%PDF")
     (Path(acme) / "brief.md").write_text("# brief", encoding="utf-8")
+    with zipfile.ZipFile(Path(backup) / "Letters.zip", "w") as z:
+        z.writestr("Letters/may.txt", "may")
     volumes = [{"name": "Macintosh HD", "path": "/", "free": "412 GB", "internal": True},
                {"name": "Backup", "path": backup, "free": "1.2 TB", "local": True}]
+    disk_menu = [c.capitalize() for c in ("red", "orange", "yellow", "green", "blue", "purple", "pink", "teal", "grey")] \
+        + ["", "Automatic", "", "Colour Panes by Disk", "Location Colours Settings…"]
     return [
         {"op": "demoVolumes", "volumes": volumes},
         {"op": "navigate", "pane": 1, "path": backup},
@@ -1682,11 +1687,33 @@ def colours_suite(fx: dict) -> list:
          "fillContrast": 4.5, "sidebarVolumeColour": {"Backup": "#e08a1e"}},
         {"op": "shots", "name": "colours-02-backup-orange"},
 
+        # Each disk has 1 colour (roadmap item 30): the line over a pane, the disk in its drive bar and the disk's icon at
+        # the start of its path are the same shade, in both panes, in Light and in Dark.
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "expect", "label": "Light: this Mac's line, drive and path icon are 1 blue", "thread": True, "diskInk": "#2f6fdb"},
+        {"op": "expect", "label": "Light: Backup's are 1 orange", "pane": 1, "thread": True, "diskInk": "#e08a1e"},
+        {"op": "theme", "theme": "dark", "quiet": True},
+        {"op": "expect", "label": "Dark: this Mac's line, drive and path icon are 1 blue", "thread": True, "diskInk": "#2f6fdb"},
+        {"op": "expect", "label": "Dark: Backup's are 1 orange", "pane": 1, "thread": True, "diskInk": "#e08a1e"},
+        {"op": "theme", "theme": "light", "quiet": True},
+        # A zip on Backup keeps Backup's colour: its browsing copy is on the startup disk.
+        {"op": "navigate", "pane": 0, "path": backup},
+        {"op": "select", "pane": 0, "names": ["Letters.zip"]},
+        {"op": "command", "id": "openArchive"},
+        {"op": "archive", "action": "wait"},
+        {"op": "expect", "label": "inside a zip: still the colour and the drive of the disk it is on", "thread": True,
+         "tint": "#e08a1e", "diskInk": "#e08a1e", "driveCurrent": "Backup"},
+        {"op": "shots", "name": "colours-02b-zip-on-backup"},
+        {"op": "command", "id": "closeTab"},
+        {"op": "navigate", "pane": 0, "path": A},
+
         # Add Folder…: a client folder gets its own colour (green, the 1st free one), for everything inside it.
         {"op": "addLocationFolder", "path": clients, "label": "Settings > Look > Add Folder… (Clients)"},
         {"op": "navigate", "pane": 0, "path": acme},
         {"op": "select", "pane": 0, "names": ["contract.pdf"]},
         {"op": "expect", "label": "a folder inside the added one is green", "tint": "#2f8a3a", "fillContrast": 4.5},
+        {"op": "expect", "label": "its line is the folder's green; the disk keeps its blue in the drive bar and the path",
+         "thread": False, "diskInk": "#2f6fdb"},
         {"op": "expect", "label": "Settings lists the folder", "settingsLocations": ["Backup", clients]},
         {"op": "shots", "name": "colours-03-client-folder"},
         {"op": "key", "keys": "tab"},
@@ -1703,6 +1730,29 @@ def colours_suite(fx: dict) -> list:
         {"op": "expect", "label": "back to the accent theme: no colours", "noTint": True},
         {"op": "expect", "label": "back to the accent theme: the other pane neither", "pane": 1, "noTint": True},
         {"op": "shots", "name": "colours-06-accent-again"},
+
+        # The mouse way, in 1 right-click: a disk's Disk Colour menu, in the drive bar and in the sidebar.
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "checked": ["Purple"],
+         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "Disk Colour"] + disk_menu
+         + ["", "Drive Bar Settings…"], "label": "a drive's right-click has Disk Colour, purple checked"},
+        {"op": "menuShot", "name": "colours-07-drive-menu", "menu": "drive", "drive": "Backup"},
+        {"op": "settingsShow", "pane": "look/locationColours"},
+        {"op": "expect", "label": "Settings is open on Backup's purple", "wellColours": {"Backup": "#8e44ad"}},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "pick": "Disk Colour > Teal"},
+        {"op": "expect", "label": "the open Settings follows the menu: Backup's well is teal", "wellColours": {"Backup": "#16a085"}},
+        {"op": "expect", "label": "Teal: the panes take their disk's colour at once", "pane": 1, "tint": "#16a085", "thread": True,
+         "diskInk": "#16a085", "sidebarVolumeColour": {"Backup": "#16a085"}},
+        {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "checked": ["Teal", "Colour Panes by Disk"]},
+        {"op": "shots", "name": "colours-08-backup-teal"},
+        {"op": "sidebarMenu", "section": "Locations", "row": "Backup", "pick": "Disk Colour > Automatic"},
+        {"op": "expect", "label": "Automatic, from the sidebar: Backup's own colour again", "pane": 1, "tintSource": "Backup",
+         "tintMatchesSidebar": "Backup", "thread": True},
+        {"op": "drive", "pane": 0, "name": "Macintosh HD", "action": "menu", "pick": "Disk Colour > Pink"},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "expect", "label": "this Mac can be pink too", "pane": 0, "tint": "#d63384", "thread": True, "diskInk": "#d63384"},
+        {"op": "drive", "pane": 0, "name": "Macintosh HD", "action": "menu", "pick": "Disk Colour > Automatic"},
+        {"op": "drive", "pane": 0, "name": "Macintosh HD", "action": "menu", "pick": "Disk Colour > Colour Panes by Disk"},
+        {"op": "expect", "label": "Colour Panes by Disk off: the accent look again, no colours", "noTint": True},
     ]
 
 
@@ -2398,7 +2448,9 @@ def navigation_suite(fx: dict) -> list:
         {"op": "drive", "pane": 0, "name": "Backup", "action": "drop", "paths": [backup + "/alpha.txt"], "refused": True},
         {"op": "expect", "label": "a drop onto the folder that already holds the file is refused", "exists": backup + "/alpha.txt"},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu",
-         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "", "Drive Bar Settings…"]},
+         "items": ["Open “Backup”", "Open the Top of the Drive", "Open in Other Pane", "Reveal in Finder", "Disk Colour",
+                   "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Pink", "Teal", "Grey", "", "Automatic", "",
+                   "Colour Panes by Disk", "Location Colours Settings…", "", "Drive Bar Settings…"]},
         {"op": "drive", "pane": 0, "name": "Backup", "action": "menu", "pick": "Open in Other Pane"},
         {"op": "expect", "label": "a drive's right-click Open in Other Pane", "pane": 1, "path": backup, "driveCurrent": "Backup"},
         {"op": "shots", "name": "nav-02-drive-bar"},
@@ -2828,6 +2880,179 @@ def build_compare_fixtures(base: Path) -> tuple:
     (cl / "Notes").mkdir()
     write(cr / "Notes", 10, t0)
     return str(cl), str(cr)
+
+
+def build_ticks_fixtures(base: Path) -> dict:
+    """Separate sparse, dense and timing pairs keep compare's fixtures and checks intact."""
+    out = {}
+    when = time.time() - 86400
+    for prefix, count in (("T", 400), ("D", 400), ("M", 10_000)):
+        for side in ("L", "R"):
+            folder = base / ("Ticks " + prefix) / side
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True)
+            out[prefix + side] = str(folder)
+            for i in range(count):
+                name = f"file-{i:05d}.txt"
+                size = 20 + (1 if side == "R" and (prefix == "D" or prefix == "M" and i % 2) else 0)
+                stamp = when
+                if prefix == "T":
+                    if i == 0:
+                        name = "a-only-left.md" if side == "L" else "a-only-right.md"
+                    elif i == count - 1:
+                        name = "Report.PDF" if side == "L" else "report.pdf"
+                        stamp += 100 if side == "L" else 0
+                path = folder / name
+                path.write_bytes(b"x" * size)
+                os.utime(path, (stamp, stamp))
+    return out
+
+
+def ticks_suite(fx: dict) -> list:
+    """Both folders on the divider: geometry, real hit targets, jumps, row changes and resize forwarding."""
+    if not fx.get("TL"):
+        return []
+    CL, CR = fx["CL"], fx["CR"]
+    TL, TR, DL, DR, ML, MR = [fx[k] for k in ("TL", "TR", "DL", "DR", "ML", "MR")]
+    steps = [
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 0, "path": CL},
+        {"op": "command", "id": "viewList"},
+        {"op": "ticks", "on": False, "label": "no ticks before Compare Panes"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "ticks", "counts": [4, 4], "label": "each side's marks and row-centre positions",
+         "marks": {"0": {"newer.pdf": "newer", "only-left.md": "onlyHere", "size.csv": "differs", "Notes": "differs"},
+                   "1": {"newer.pdf": "older", "only-right.key": "onlyHere", "size.csv": "differs", "Notes": "differs"}},
+         "positions": {"0": {"size.csv": 6.5 / 7}, "1": {"size.csv": 6.5 / 7}}},
+        {"op": "shots", "name": "ticks-01-marks-and-selection"},
+        {"op": "settings", "set": {"dividerButtons": False}},
+        {"op": "ticks", "side": 0, "name": "size.csv", "words": "The same date, but smaller"},
+        {"op": "ticks", "action": "hover", "side": 1, "name": "newer.pdf", "label": "older is short and a pointed tick grows"},
+        {"op": "ticks", "action": "offTick", "label": "the empty central lane still hits ResizeHandle"},
+        {"op": "ticks", "action": "coalesce", "label": "several row invalidations build once in one turn"},
+        {"op": "select", "pane": 0, "names": ["Shared"]},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "expand"},
+        {"op": "ticks", "action": "changed", "counts": [4, 4], "label": "open-folder children count as unmarked rows"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "touch", "path": CL + "/Shared/child-late.txt", "bytes": 3},
+        {"op": "wait", "ms": 1500},
+        {"op": "ticks", "action": "changed", "counts": [4, 4], "label": "an expanded child's disk change updates the row map"},
+        {"op": "command", "id": "collapse"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "query", "pane": 0, "text": "only"},
+        {"op": "ticks", "action": "changed", "counts": [1, 4], "label": "text filter rebuilds row positions"},
+        {"op": "query", "pane": 0, "text": ""},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "sort", "args": "descending"},
+        {"op": "ticks", "action": "changed", "label": "sorting moves the map"},
+        {"op": "command", "id": "sort", "args": "ascending"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "groupBy", "args": "kind"},
+        {"op": "ticks", "action": "changed", "label": "Group By includes headers"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "collapseGroups"},
+        {"op": "ticks", "action": "changed", "counts": [4, 4], "label": "folded differences move to their headers"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "Notes", "label": "a tick opens its folded group first"},
+        {"op": "ticks", "selected": {"0": ["Notes"], "1": ["Notes"]}, "visible": {"0": ["Notes"], "1": ["Notes"]}},
+        {"op": "command", "id": "groupBy", "args": "none"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "command", "id": "compareDifferencesOnly"},
+        {"op": "ticks", "action": "changed", "label": "Differences Only uses the rows that remain"},
+        {"op": "command", "id": "compareDifferencesOnly"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "touch", "path": CL + "/z-new.txt", "bytes": 8},
+        {"op": "wait", "ms": 1500},
+        {"op": "ticks", "action": "changed", "counts": [5, 4], "label": "a disk change moves ticks without restarting Compare"},
+        {"op": "navigate", "pane": 1, "path": TR},
+        {"op": "navigate", "pane": 0, "path": TL},
+        {"op": "ticks", "counts": [2, 2], "offscreen": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+        {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": "drawn-point hitTest jump from outside both viewports"},
+        {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]},
+         "visible": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+        {"op": "ticks", "action": "scrollBar", "label": "the left pane's scroll bar is clear of the ticks"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "ticks", "action": "scroll", "label": "scrolling never rebuilds the map"},
+        {"op": "ticks", "action": "unchanged"},
+        {"op": "ticks", "action": "drag", "side": 0, "name": "Report.PDF", "label": "dragging a tick moves the divider without rebuilding rows"},
+        {"op": "ticks", "action": "doubleClick", "side": 0, "name": "Report.PDF", "label": "a double-click on a tick leaves the divider where it is"},
+        {"op": "command", "id": "equalPanes"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "a-only-left.md", "label": "only-here selects here and scrolls the other to a neighbour"},
+        {"op": "ticks", "selected": {"0": ["a-only-left.md"], "1": ["report.pdf"]}, "visible": {"1": ["file-00001.txt"]}},
+        {"op": "key", "keys": "alt+cmd+]"},
+        {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]}, "label": "Next Difference"},
+        {"op": "command", "id": "nextDifference"},
+        {"op": "ticks", "selected": {"0": ["a-only-left.md"]}, "label": "next wraps to the first row"},
+        {"op": "key", "keys": "alt+cmd+["},
+        {"op": "ticks", "selected": {"0": ["Report.PDF"]}, "label": "previous wraps to the last row"},
+        {"op": "command", "id": "previousDifference"},
+        {"op": "ticks", "selected": {"0": ["a-only-left.md"]}, "label": "Previous Difference"},
+        {"op": "menu", "path": ["View", "Next Difference"], "enabled": True},
+        {"op": "contextPick", "pane": 0, "empty": True, "has": ["Next Difference", "Previous Difference"]},
+        {"op": "paletteOpen", "text": "Next Difference"},
+        {"op": "paletteList", "first": "Next Difference", "key": "⌥⌘]", "countAtLeast": 1},
+        {"op": "key", "keys": "escape"},
+        {"op": "query", "pane": 1, "text": "file"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": "a filtered twin does not select or scroll"},
+        {"op": "ticks", "counts": [2, 0]},
+        {"op": "query", "pane": 1, "text": ""},
+        {"op": "settings", "set": {"dividerButtons": True}},
+        {"op": "shots", "name": "ticks-02-400-files"},
+        {"op": "settings", "set": {"dividerButtons": False}},
+    ]
+    for mode in ("viewColumns", "viewThumbnails", "viewSizes", "viewList"):
+        steps += [
+            {"op": "navigate", "pane": 1, "path": TR},
+            {"op": "command", "id": mode},
+            {"op": "navigate", "pane": 0, "path": TL},
+            {"op": "command", "id": mode},
+            {"op": "wait", "ms": 600},
+            {"op": "ticks", "counts": [2, 2], "label": mode + " uses its own rows"},
+            {"op": "ticks", "action": "click", "side": 0, "name": "Report.PDF", "label": mode + " reveals both copies"},
+            {"op": "ticks", "selected": {"0": ["Report.PDF"], "1": ["report.pdf"]},
+             "visible": {"0": ["Report.PDF"], "1": ["report.pdf"]}},
+            {"op": "ticks", "action": "scrollBar", "label": mode + ": the scroll bar is clear of the ticks"},
+        ]
+    steps += [
+        {"op": "command", "id": "typeFilter", "args": "pdf"},
+        {"op": "ticks", "counts": [1, 2], "label": "type filtering changes rows and counts"},
+        {"op": "command", "id": "typeFilter", "args": "all"},
+        {"op": "navigate", "pane": 1, "path": DR},
+        {"op": "navigate", "pane": 0, "path": DL},
+        {"op": "ticks", "counts": [400, 400], "mergedWords": "differences, from “file-", "label": "merged ticks describe their first and last items"},
+        {"op": "ticks", "action": "click", "side": 0, "name": "file-00000.txt", "label": "a merged tick jumps to its first item"},
+        {"op": "ticks", "selected": {"0": ["file-00000.txt"], "1": ["file-00000.txt"]}},
+        {"op": "ticks", "action": "click", "side": 0, "index": 40, "halfHidden": True,
+         "label": "a row half under the column headings comes out whole"},
+        {"op": "settings", "set": {"dividerButtons": True}},
+        {"op": "shots", "name": "ticks-03-dense-400"},
+        {"op": "navigate", "pane": 1, "path": MR},
+        {"op": "navigate", "pane": 0, "path": ML},
+        {"op": "ticks", "action": "measure", "mapBudgetMs": 10, "label": "10,000-file refresh and map cost"},
+        {"op": "ticks", "action": "remember"},
+        {"op": "window", "width": 1400, "height": 760},
+        {"op": "ticks", "action": "changed", "label": "height changes reproject cached positions"},
+        {"op": "window", "width": 1400, "height": 900},
+        {"op": "query", "pane": 0, "text": "file-00000"},
+        {"op": "query", "pane": 1, "text": "file-00000"},
+        {"op": "ticks", "on": False, "label": "matching represented rows leave no map"},
+        {"op": "menu", "path": ["View", "Next Difference"], "enabled": False},
+        {"op": "query", "pane": 0, "text": ""},
+        {"op": "query", "pane": 1, "text": ""},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "ticks", "on": False, "unmarked": True, "label": "ending Compare removes the map, and the marks of rows just out of view"},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "command", "id": "singlePane"},
+        {"op": "ticks", "on": False, "label": "one pane removes the map"},
+        {"op": "command", "id": "dualPane"},
+        {"op": "navigate", "pane": 1, "path": CR},
+        {"op": "navigate", "pane": 0, "path": CR},
+        {"op": "command", "id": "comparePanes"},
+        {"op": "ticks", "on": False, "label": "the same folder cannot show ticks"},
+        {"op": "command", "id": "comparePanes"},
+    ]
+    return steps
 
 
 def compare_suite(fx: dict) -> list:
@@ -4221,12 +4446,14 @@ def suites(fx: dict) -> dict:
         "groups": groups_suite(fx),
         "rows": rows_suite(fx),
         "compare": compare_suite(fx),
+        "ticks": ticks_suite(fx),
         "sorts": sorts_suite(fx),
         "recovery": recovery_suite(fx),
         "verify": verify_suite(fx),
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
         "progress": progress_suite(fx),
+        "spine": spine_suite(fx),
         "menubar": menubar_suite(fx),
         "quick": quick_suite(fx),
         "access": access_suite(fx),
@@ -4250,8 +4477,255 @@ def suites(fx: dict) -> dict:
         "details": details_suite(fx),
         "newfiles": newfiles_suite(fx),
         "hide": hide_suite(fx),
+        "arrivals": arrivals_suite(fx),
         "leftovers": leftovers_suite(fx),
     }
+
+
+def arrivals_suite(fx: dict) -> list:
+    """Item 31: new arrivals glow once across views, ignore renames and New Folder, and offer Undo while still next."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    many = Path(A).parent / "ManySrc"
+    manyDst = Path(A).parent / "ManyDst"
+    otherDst = Path(A).parent / "OtherDst"
+    outside = Path(A).parent / "Outside"
+    for d in (many, manyDst, otherDst, outside):
+        d.mkdir(parents=True, exist_ok=True)
+    for i in range(3000):
+        (many / f"m-{i:04d}.txt").write_text("x", encoding="utf-8")
+    (outside / "move-me.txt").write_text("moved", encoding="utf-8")
+    (outside / "later.txt").write_text("later", encoding="utf-8")
+    (outside / "thumb.png").write_bytes(png_bytes(64, 48, (47, 138, 58)))
+    for theme in ("light", "dark"):
+        (outside / f"shot-plain-{theme}.txt").write_text("plain", encoding="utf-8")
+        (outside / f"shot-selected-{theme}.txt").write_text("selected", encoding="utf-8")
+        (outside / f"shot-thumb-{theme}.png").write_bytes(png_bytes(64, 48, (11, 107, 203)))
+    for name in ("slow-1.txt", "slow-2.txt", "hidden-pane.txt", "return.txt"):
+        (outside / name).write_text(name, encoding="utf-8")
+    nested = Path(A).parent / "Nested"
+    (nested / "Nest").mkdir(parents=True, exist_ok=True)
+    (nested / "Nest" / "there.txt").write_text("there before", encoding="utf-8")
+    M, MD, OD, O, NP = str(many), str(manyDst), str(otherDst), str(outside), str(nested)
+    many_files = [str(many / f"m-{i:04d}.txt") for i in range(3000)]
+    # The job is over, and the folder it went to is listed again.
+    landed = [{"op": "waitTransfers"}, {"op": "wait", "ms": 300}]
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "arrivals", "action": "resetCounts"},
+
+        # Copy glows in the other pane, once; sort, reload and zoom never restart it; gone after 2.2 s.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "copy glows in the other pane",
+         "glowing": ["alpha.txt"], "glowStarts": {"alpha.txt": 1},
+         "rowVoiceOver": {"alpha.txt": "just arrived"}},
+        {"op": "arrivals", "action": "activate", "pane": 1},
+        {"op": "command", "id": "sort", "args": "size"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "key", "keys": "cmd+="},
+        {"op": "expect", "pane": 1, "label": "sort, reload and zoom keep the same single glow",
+         "glowing": ["alpha.txt"], "glowStarts": {"alpha.txt": 1}},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "arrivals", "action": "activate", "pane": 0},
+        {"op": "wait", "ms": 2200},
+        {"op": "expect", "pane": 1, "label": "glow is gone after 2.2 s",
+         "glowing": [], "glowStarts": {"alpha.txt": 1}},
+
+        # Pointer on arrived row shows Undo; click undoes the copy.
+        {"op": "pointer", "pane": 1, "name": "alpha.txt"},
+        {"op": "expect", "pane": 1, "label": "Undo button appears on hovered arrived row", "undoOnRow": "alpha.txt"},
+        {"op": "arrivals", "pane": 1, "action": "rowUndo", "name": "alpha.txt", "label": "clicking row Undo reverts copy"},
+        {"op": "expect", "pane": 1, "label": "copy removed and Undo button gone", "missing": B + "/alpha.txt", "undoOnRow": ""},
+
+        # A newer copy takes the older one's Undo away; right-click shows Undo This Copy first with separator.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        *landed,
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": B},
+        *landed,
+        {"op": "pointer", "pane": 1, "name": "alpha.txt"},
+        {"op": "expect", "pane": 1, "label": "newer copy removes Undo from older copy's row", "undoOnRow": ""},
+        {"op": "pointer", "pane": 1, "name": "beta.md"},
+        {"op": "expect", "pane": 1, "label": "Undo shows on the newer copy's row", "undoOnRow": "beta.md"},
+        {"op": "select", "pane": 1, "names": ["beta.md"]},
+        {"op": "arrivals", "pane": 1, "action": "contextUndo", "firstTitle": "Undo This Copy",
+         "separatorAfterFirst": True, "hasIcon": True, "pick": True, "label": "right-click Undo This Copy reverts it"},
+        # alpha.txt's copy is the next Undo again, so its row may offer it: only the file is checked.
+        {"op": "expect", "pane": 1, "label": "beta.md is gone", "missing": B + "/beta.md"},
+
+        # A move glows and offers Undo This Move in right-click.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "move", "paths": [O + "/move-me.txt"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "moved file glows", "glowing": ["move-me.txt"], "glowStarts": {"move-me.txt": 1}},
+        {"op": "select", "pane": 1, "names": ["move-me.txt"]},
+        {"op": "arrivals", "pane": 1, "action": "contextUndo", "firstTitle": "Undo This Move",
+         "separatorAfterFirst": True, "hasIcon": True, "pick": False, "label": "right-click Undo This Move shows"},
+
+        # Leaving the folder and coming back: a fresh copy, so the 2 s are enough on a slow Mac too.
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/return.txt"], "into": B},
+        *landed,
+        {"op": "navigate", "pane": 1, "path": OD},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "expect", "pane": 1, "label": "leaving and returning within 2 s keeps going",
+         "glowStarts": {"return.txt": 1}, "glowingToo": ["return.txt"]},
+
+        # External write glows; external rename does not; partial download waits until renamed to final name.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/external.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "file written outside Filee glows", "glowing": ["external.txt"]},
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "renameFile", "from": B + "/external.txt", "to": B + "/renamed.txt"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "rename outside Filee does not glow", "glowing": []},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/archive.crdownload", "text": "part"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "partial download does not glow", "glowing": []},
+        {"op": "arrivals", "action": "renameFile", "from": B + "/archive.crdownload", "to": B + "/archive.zip"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "completed download glows once renamed to final name", "glowing": ["archive.zip"]},
+
+        # Another app's file glows while Filee copies into the same folder; the copy's own file waits for its end.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/slow-1.txt", O + "/slow-2.txt"], "into": B, "pauseMs": 4000},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/meanwhile.txt", "text": "hello"},
+        {"op": "wait", "ms": 4600},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "another app's file glows during a copy, the copy's own file not yet",
+         "exists": B + "/slow-1.txt", "glowStarts": {"meanwhile.txt": 1, "slow-1.txt": 0}},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "the copy's files glow once it ends",
+         "glowStarts": {"meanwhile.txt": 1, "slow-1.txt": 1, "slow-2.txt": 1}},
+
+        # A pane hidden by Single Pane keeps the glow for when it shows again.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "activate", "pane": 0},
+        {"op": "command", "id": "singlePane"},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/hidden-pane.txt"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "nothing glows in a hidden pane", "glowing": [], "glowStarts": {"hidden-pane.txt": 0}},
+        {"op": "command", "id": "dualPane"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "the pane shows again and its file glows",
+         "glowing": ["hidden-pane.txt"], "glowStarts": {"hidden-pane.txt": 1}},
+
+        # Inside a folder opened in place, and in a deeper column.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "activate", "pane": 1},
+        {"op": "navigate", "pane": 1, "path": NP},
+        {"op": "select", "pane": 1, "names": ["Nest"]},
+        {"op": "command", "id": "expand"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "writeFile", "path": NP + "/Nest/in-list.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "an outside file glows in a folder opened in place",
+         "glowing": ["in-list.txt"], "glowStarts": {"in-list.txt": 1, "there.txt": 0}},
+        {"op": "wait", "ms": 2200},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "wait", "ms": 300},
+        {"op": "select", "pane": 1, "names": ["Nest"]},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "writeFile", "path": NP + "/Nest/in-column.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "an outside file glows in a deeper column",
+         "glowing": ["in-column.txt"], "glowStarts": {"in-column.txt": 1, "in-list.txt": 1, "there.txt": 0}},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 1, "path": B},
+
+        # New Folder never glows.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "activate", "pane": 0},
+        {"op": "command", "id": "newFolder"},
+        {"op": "key", "keys": "escape"},
+        {"op": "arrivals", "pane": 0, "action": "reload"},
+        {"op": "expect", "pane": 0, "label": "New Folder does not glow", "glowing": []},
+
+        # Copy into a folder not on screen glows when opened.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/later.txt"], "into": OD},
+        *landed,
+        {"op": "navigate", "pane": 1, "path": OD},
+        {"op": "expect", "pane": 1, "label": "unseen arrival glows when opened",
+         "glowing": ["later.txt"], "glowStarts": {"later.txt": 1}},
+
+        # 3,000 files copied: only rows on screen start glowing.
+        {"op": "navigate", "pane": 1, "path": MD},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": many_files, "into": MD},
+        {"op": "waitTransfers", "ms": 60000},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "pane": 1, "label": "only visible rows start glowing out of 3,000", "glowStartsAtMost": 120},
+
+        # Columns and Thumbnails views glow.
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "arrivals", "action": "activate", "pane": 1},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "Columns view glows", "glowing": ["IMG01.png"]},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/thumb.png"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "Thumbnails view glows", "glowing": ["thumb.png"]},
+        {"op": "command", "id": "viewList"},
+
+        # Reduce Motion: still tint for 2 s. The wait lets thumb.png's moving glow end first.
+        {"op": "wait", "ms": 2200},
+        {"op": "reduceMotion", "value": True},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "Reduce Motion uses still glow", "glowing": ["IMG02.png"], "glowStill": True},
+        {"op": "reduceMotion"},
+
+        # windowShot, because a glow lives in an animation and the other pictures draw the window without its animations.
+        # Fresh copy per picture in light and dark so theme switches never outlast the 2 s glow.
+        *[s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "navigate", "pane": 1, "path": B},
+            {"op": "navigate", "pane": 0, "path": A},
+            {"op": "arrivals", "action": "activate", "pane": 0},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-plain-{theme}.txt"], "into": B},
+            *landed,
+            {"op": "expect", "pane": 1, "label": f"a plain row's glow fills the row, {theme}",
+             "glowing": [f"shot-plain-{theme}.txt"], "glowRingInside": []},
+            {"op": "windowShot", "name": f"arrivals-plain-other-pane-{theme}"},
+            {"op": "arrivals", "action": "activate", "pane": 1},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-selected-{theme}.txt"], "into": B},
+            *landed,
+            {"op": "select", "pane": 1, "names": [f"shot-selected-{theme}.txt"]},
+            {"op": "expect", "pane": 1, "label": f"the glow's ring is inside the selected row's colour, {theme}",
+             "glowRingInside": [f"shot-selected-{theme}.txt"]},
+            {"op": "pointer", "pane": 1, "name": f"shot-selected-{theme}.txt"},
+            {"op": "expect", "pane": 1, "label": f"the Undo button is clear of the glow's ring, {theme}",
+             "undoOnRow": f"shot-selected-{theme}.txt", "undoClearOfRing": True},
+            {"op": "windowShot", "name": f"arrivals-selected-undo-{theme}"},
+            {"op": "pointer", "pane": 1},
+            {"op": "command", "id": "viewThumbnails"},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-thumb-{theme}.png"], "into": B},
+            *landed,
+            {"op": "windowShot", "name": f"arrivals-thumb-{theme}"},
+            {"op": "command", "id": "viewList"},
+        )],
+    ]
 
 
 def customactions_suite(fx: dict) -> list:
@@ -6032,6 +6506,138 @@ def progress_suite(fx: dict) -> list:
     ]
 
 
+def spine_suite(fx: dict) -> list:
+    """The line between the panes (SPEC 3, The Spine; roadmap items 27 and 28): Copy and Move open on it while files are
+    selected and point at the other pane; a copy from one pane to the other fills it, top to bottom."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    # Outside the shared fixtures: every suite's folders are made on every run, and the sizes suite adds up that folder.
+    root = Path(A).parent.parent / "spine-fixture"
+    shutil.rmtree(root, ignore_errors=True)
+    C = root / "Spine"
+    C.mkdir(parents=True)
+    # 6 files of the same size: each is 1/6 of the line.
+    big = root / "Spine source"
+    big.mkdir()
+    six = [str(big / f"Reel {n}.mov") for n in range(1, 7)]
+    for f in six:
+        Path(f).write_bytes(b"0" * 1_000_000)
+    three = [A + "/alpha.txt", A + "/beta.md", A + "/IMG01.png"]
+    return [
+        {"op": "settings", "set": {"dividerButtons": True}},
+        {"op": "reduceMotion", "value": False},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "spine", "label": "nothing selected: only the line and its grip", "offered": False, "flow": False},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "a file selected: Copy and Move around the grip, naming the other pane's folder", "offered": True,
+         "toLeft": False, "copyTip": "Copy to “B” in the other pane", "moveTip": "Move to “B” in the other pane", "canMove": True, "placed": True},
+        {"op": "wait", "ms": 400},
+        {"op": "shots", "name": "spine-01-buttons"},
+        # The largest File list text size: the buttons keep their size and their place around the grip.
+        {"op": "settingsSet", "key": "fontSize", "value": 28},
+        {"op": "wait", "ms": 600},
+        {"op": "spine", "label": "at the largest text size they stay around the grip", "offered": True, "placed": True},
+        {"op": "shots", "name": "spine-06-large-text"},
+        {"op": "settingsSet", "key": "fontSize", "value": 14},
+        {"op": "wait", "ms": 400},
+    ] + audited("Copy and Move on the divider") + [
+        {"op": "dragDivider", "fraction": 0.3},
+        {"op": "spine", "label": "they follow the dragged divider", "placed": True},
+        {"op": "dividerGrip", "doubleClick": True},
+        {"op": "spine", "label": "and the double-click for equal halves", "placed": True},
+
+        # A click copies; the files keep the keyboard and the selection.
+        {"op": "spine", "label": "a click on Copy", "press": "copy"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "copied to the other pane, the original stays", "exists": [A + "/alpha.txt", B + "/alpha.txt"]},
+        {"op": "spine", "label": "a copy that is done at once fills the line to the bottom", "flow": True, "atLeast": 0.99, "ms": 1000},
+        {"op": "spine", "label": "then the line is itself again", "flow": False, "ms": 3000},
+
+        # From the other pane they point left, and Move moves.
+        {"op": "navigate", "pane": 0, "path": str(C)},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "select", "pane": 1, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "the right pane active: they point left", "offered": True, "toLeft": True, "copyTip": "“Spine”"},
+        {"op": "wait", "ms": 400},
+        {"op": "shots", "name": "spine-02-pointing-left"},
+        {"op": "spine", "label": "a click on Move", "press": "move"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "moved to the left pane", "exists": str(C / "alpha.txt"), "missing": B + "/alpha.txt"},
+
+        # The same folder in both panes, 1 pane, the switch off: no buttons.
+        {"op": "navigate", "pane": 1, "path": A},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "both panes show the same folder: nowhere to copy to", "offered": False},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "the other pane went elsewhere: they come back", "offered": True, "ms": 1000},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "spine", "label": "1 pane: no buttons", "offered": False},
+        {"op": "key", "keys": "cmd+2"},
+        {"op": "spine", "label": "2 panes again", "offered": True, "placed": True},
+        {"op": "settingsShots", "pane": "window/dividerButtons", "name": "spine-03-settings"},
+        {"op": "settingsSet", "key": "dividerButtons", "value": False},
+        {"op": "spine", "label": "Settings > Window: off", "offered": False},
+        {"op": "startTransfer", "mode": "copy", "paths": three, "into": B, "pauseMs": 1500},
+        {"op": "spine", "label": "off: a copy still flows across", "flow": True, "ms": 1000},
+        {"op": "waitTransfers"},
+        {"op": "settingsSet", "key": "dividerButtons", "value": True},
+        {"op": "spine", "label": "on again", "offered": True},
+        {"op": "spine", "flow": False, "ms": 3000},
+
+        # A slow copy: the line fills with it, stands still in grey while it's paused, and ends full. The finished copy's
+        # row stays 5 s with its Undo: wait for it to go, so that row 0 is the slow copy's.
+        {"op": "wait", "ms": 5500},
+        {"op": "expect", "label": "the finished copies' rows are gone", "transferRows": 0},
+        {"op": "navigate", "pane": 0, "path": str(big)},
+        {"op": "startTransfer", "mode": "copy", "paths": six, "into": B, "pauseMs": 2000},
+        {"op": "spine", "label": "a copy runs: the line has begun to fill", "flow": True, "below": 0.1, "held": False, "ms": 1000},
+        {"op": "spine", "label": "part of the way down with the first files done", "flow": True, "atLeast": 0.15, "below": 0.6, "ms": 7000},
+        {"op": "queue", "press": "Pause", "label": "Pause"},
+        {"op": "spine", "label": "paused: it stands still, in grey", "flow": True, "held": True, "ms": 1000},
+        {"op": "shots", "name": "spine-04-paused"},
+        {"op": "queue", "press": "Resume", "label": "Resume"},
+        {"op": "spine", "label": "resumed: the accent again", "flow": True, "held": False, "ms": 1000},
+        {"op": "shots", "name": "spine-05-flowing"},
+        {"op": "navigate", "pane": 1, "path": str(C)},
+        {"op": "spine", "label": "the other pane left the folder it goes to: no line", "flow": False, "ms": 1000},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "spine", "label": "back there: the line again", "flow": True, "ms": 1000},
+        {"op": "waitTransfers", "ms": 30000},
+        {"op": "spine", "flow": True, "label": "done: full", "atLeast": 0.99, "ms": 1000},
+        {"op": "spine", "flow": False, "label": "then gone", "ms": 3000},
+
+        # A copy to somewhere else, and a cancelled one.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "startTransfer", "mode": "copy", "paths": three, "into": str(C), "pauseMs": 1000},
+        {"op": "wait", "ms": 300},
+        {"op": "spine", "label": "a copy to a folder no pane shows: only its row", "flow": False},
+        {"op": "waitTransfers"},
+        {"op": "startTransfer", "mode": "copy", "paths": three, "into": B, "pauseMs": 3000},
+        {"op": "spine", "flow": True, "ms": 1000},
+        {"op": "queue", "cancel": 0, "label": "Cancel"},
+        {"op": "waitTransfers"},
+        {"op": "spine", "label": "cancelled: the line empties at once, it never looks done", "flow": False, "ms": 200},
+
+        # Reduce motion: no glide and no fade, the same ends.
+        {"op": "reduceMotion", "value": True},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "spine", "offered": False},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "spine", "label": "Reduce motion: the buttons are there at once", "offered": True, "placed": True},
+        {"op": "spine", "press": "copy"},
+        {"op": "waitTransfers"},
+        {"op": "spine", "label": "and the line fills at once", "flow": True, "atLeast": 0.99, "ms": 500},
+        {"op": "spine", "flow": False, "ms": 3000},
+        {"op": "reduceMotion"},
+        {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
+    ]
+
+
 def queue_suite(fx: dict) -> list:
     """The transfer queue (SPEC 5.7, roadmap R5b): 1 copy per disk at a time, Pause, Resume, Move Up, Pause All, Retry,
     History, the queue off, and a quit that waits for a paused copy. QA has 1 disk, so the op queue's "disks" makes
@@ -7164,6 +7770,12 @@ def main():
                 write_workspace_state(home, fx)
             if name in ("compare", "a11y"):
                 fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+            if name == "ticks":
+                fx["CL"], fx["CR"] = build_compare_fixtures(base / "fixtures")
+                fx.update(build_ticks_fixtures(base / "fixtures"))
+                for root in (fx["CL"], fx["CR"]):
+                    for i in range(8):
+                        Path(root, "Shared", f"child-{i}.txt").write_text("child", encoding="utf-8")
             if name == "duplicates":
                 fx["duplicates"] = build_duplicate_fixtures(base / "fixtures")
             if name == "textsize":

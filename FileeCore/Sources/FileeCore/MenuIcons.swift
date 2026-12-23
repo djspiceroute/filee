@@ -55,6 +55,7 @@ public enum MenuIcons {
         "sortReset": "arrow.uturn.backward", "sortUseAsDefault": "checkmark.square",
         "comparePanes": "notequal.circle", "compareSelectDifferences": "checkmark.square",
         "compareDifferencesOnly": "line.3.horizontal.decrease",
+        "nextDifference": "chevron.down", "previousDifference": "chevron.up",
         "customActions": "bolt",
     ]
 
@@ -69,11 +70,14 @@ public enum MenuIcons {
         "Search in This Folder": "text.magnifyingglass",
         "Copy Path": "link", "Copy Path with ~": "house",
         "Paste Into Folder": "doc.on.clipboard",
+        "Undo This Copy": "arrow.uturn.backward",
+        "Undo This Move": "arrow.uturn.backward",
         "Add to Favourites": "star", "Add Folder to Favourites": "star",
         "Remove from Favourites": "star.fill", "Remove Folder from Favourites": "star.fill",
         "Reveal in Finder": "macwindow.on.rectangle",
         "Close Tab": "xmark", "Close Other Tabs": "xmark.square", "Duplicate Tab": "square.on.square",
         "Eject": "eject.fill",
+        "Disk Colour": "paintpalette", "Colour Panes by Disk": "rectangle.split.2x1",
         "Show Sidebar": "sidebar.left", "Hide Sidebar": "eye.slash",
         "Empty Trash": "trash",
         "Remove from Drop Stack": "xmark", "Remove from Recent": "xmark",

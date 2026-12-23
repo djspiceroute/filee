@@ -222,11 +222,13 @@ struct PaneTint: Equatable {
     /// Where the colour came from: a settings.json key, a volume name or "startup" (QA reads it).
     let source: String
 
-    /// The 4 px bar over the pane: the colour itself, a little lighter in dark mode.
+    /// The thin line over the pane, and the disk's icon in its drive bar and path: 1 shade for the 3 of them.
     var mark: NSColor {
         let b = base
-        return NSColor(name: nil) { a in NSColor(a.isDark ? b.mixed(with: .white, 0.15) : b) }
+        return NSColor(name: nil) { a in NSColor(Self.shade(b, dark: a.isDark)) }
     }
+    /// The colour itself, a little lighter in dark mode.
+    static func shade(_ c: RGB, dark: Bool) -> RGB { dark ? c.mixed(with: .white, 0.15) : c }
     /// Selected rows and the current folder: dark enough for white text (4.5:1), in both modes.
     var fill: NSColor { NSColor(base.fillForWhiteText) }
     var fillText: NSColor { .white }

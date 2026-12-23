@@ -307,6 +307,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         toggle("hideSingleTabBar", \.hideSingleTabBar)
         layout("dualPane", \.dualPane, on: "dualPane", off: "singlePane")
         toggle("activePaneEdge", \.activePaneEdge)
+        toggle("dividerButtons", \.dividerButtons)
         toggle("driveBar", \.driveBar)
         controls["workspaces"] = .view({ [unowned self] in self.workspacesEditor() }, stretches: true, refresh: { [weak self] in self?.fillWorkspacesTable() })
         // Sidebar
@@ -1990,6 +1991,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
             }
         }
     }
+
+    /// QA: the colour a place's well shows, on the page as it is now.
+    func qaWellHex(_ key: String) -> String? { wells.first { $0.identifier?.rawValue == key }?.color.rgb?.hex }
 
     /// QA: the places Look > Colours lists. No window is made for it: every QA step reads this.
     static var qaLocationTitles: [String] { locationEntries.map(\.title) }

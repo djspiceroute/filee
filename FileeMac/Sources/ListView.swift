@@ -7,6 +7,8 @@ final class ListNode {
     var children: [ListNode]?
     weak var parent: ListNode?
     var watchID: UUID?
+    /// While it's open: finds what arrives in it (item 31).
+    var listing = NestedListing()
 
     init(_ item: FileItem, parent: ListNode?) {
         self.item = item
@@ -607,6 +609,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             select(paths: selected, scroll: false)
         }
         Profile.mark("select", t0)
+        delegate?.fileViewRowsChanged()
     }
 
     private func restoreExpansion(_ nodes: [ListNode]) {
@@ -634,6 +637,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     private func loadChildren(of node: ListNode) -> [ListNode] {
         guard let delegate, let model else { return [] }
         var items = delegate.listing(of: node.item.path)
+        node.listing.update(items, folder: node.item.path)
         if !model.showHidden { items.removeAll { $0.isHidden } }
         if model.types != .all { items.removeAll { !model.types.matches($0) } }
         items = FolderModel.sortItems(items, order: model.sort, sizes: model.folderSizes)
@@ -715,6 +719,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             outline.removeItems(at: IndexSet(integersIn: range), inParent: nil, withAnimation: animation)
         }
         outline.reloadItem(h)
+        delegate?.fileViewRowsChanged()
         delegate?.fileViewSelectionChanged()
     }
 
@@ -730,6 +735,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         restoreExpansion(top.compactMap { $0 as? ListNode })
         restoringExpansion = false
         if !selected.isEmpty { select(paths: selected, scroll: false) }
+        delegate?.fileViewRowsChanged()
         delegate?.fileViewSelectionChanged()
         return true
     }
@@ -829,6 +835,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         if item is PlaceholderRow { return PlaceholderRowView() }
         let rv = FileRowView.reused(in: outlineView)
         rv.activePane = outline.activePane
+        rv.canStartGlow = model?.isSearch != true
         if let it = (item as? ListNode)?.item {
             rv.path = it.path
             rv.words = { [weak self] in
@@ -919,10 +926,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 let selected = Set(self.selectedItems.map(\.path))
                 self.outline.reloadItem(node, reloadChildren: true)
                 self.contents = nil
+                self.delegate?.fileViewRowsChanged()
                 self.select(paths: Array(selected), scroll: false)
             }
         }
-        if !restoringExpansion { autosize() }
+        if !restoringExpansion {
+            autosize()
+            delegate?.fileViewRowsChanged()
+        }
     }
 
     func outlineViewItemDidCollapse(_ notification: Notification) {
@@ -930,7 +941,9 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         expandedPaths.remove(node.item.path)
         unwatch(node)
         node.children = nil
+        node.listing = NestedListing()
         autosize()
+        delegate?.fileViewRowsChanged()
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
@@ -1161,6 +1174,56 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     var hasSelection: Bool { !outline.selectedRowIndexes.isEmpty }
 
+    func comparisonRows(in model: FolderModel, marks: [String: PaneCompare.Mark]) -> DifferenceMap {
+        if headers.isEmpty, expandedPaths.isEmpty {
+            let items = roots.enumerated().map {
+                DifferenceMap.Item(name: $0.element.item.name, row: $0.offset, mark: marks[$0.element.item.name])
+            }
+            return DifferenceMap(rowCount: top.count, items: items)
+        }
+        var items: [DifferenceMap.Item] = []
+        items.reserveCapacity(roots.count)
+        var row = 0
+        func append(_ node: ListNode, compared: Bool) {
+            if compared { items.append(.init(name: node.item.name, row: row, mark: marks[node.item.name])) }
+            row += 1
+            if expandedPaths.contains(node.item.path) {
+                for child in node.children ?? [] { append(child, compared: false) }
+            }
+        }
+        for entry in top {
+            if let header = entry as? GroupHeader {
+                if collapsedGroups.contains(header.id) {
+                    for node in header.nodes { items.append(.init(name: node.item.name, row: row, mark: marks[node.item.name])) }
+                }
+                row += 1
+            } else if let node = entry as? ListNode {
+                append(node, compared: true)
+            } else { row += 1 }
+        }
+        return DifferenceMap(rowCount: row, items: items)
+    }
+
+    func selectedComparisonRow(in map: DifferenceMap) -> Int? { outline.selectedRowIndexes.first }
+
+    func leaveScrollBarRoom(_ width: CGFloat) { scroll.leaveScrollBarRoom(width) }
+
+    @discardableResult func reveal(path: String, select: Bool) -> Bool {
+        guard let node = nodeCache[path], roots.contains(where: { $0 === node }) else { return false }
+        if let header = headers.first(where: { h in collapsedGroups.contains(h.id) && h.nodes.contains { $0 === node } }) {
+            guard select else {
+                scroll.revealFileRect(outline.rect(ofRow: outline.row(forItem: header)))
+                return true
+            }
+            toggleGroup(header)
+        }
+        let row = outline.row(forItem: node)
+        guard row >= 0 else { return false }
+        if select { outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        scroll.revealFileRect(outline.rect(ofRow: row))
+        return true
+    }
+
     func select(paths: [String], scroll doScroll: Bool) {
         var rows = IndexSet()
         if paths.count <= 64 {
@@ -1253,6 +1316,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             return true
         }
         select(paths: selected, scroll: false)
+        delegate?.fileViewRowsChanged()
         return true
     }
 
@@ -1299,6 +1363,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         cell.showCloud(nil)
         cell.compare.show(nil, size: NameCellView.cloudSize)
         cell.showGit(nil)
+        cell.hideUndo()
         cell.layoutSubtreeIfNeeded()
         outline.window?.makeFirstResponder(cell.name)
         if let editor = cell.name.currentEditor() {
@@ -1412,11 +1477,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         // A compare mark takes room after its name: the column grows for it.
         if n.name == CompareMarks.changed { autosize() }
         let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
-        let visible = outline.rows(in: outline.visibleRect)
-        guard col >= 0, visible.length > 0 else { return }
+        guard col >= 0 else { return }
         var rows = IndexSet()
-        for r in visible.location..<NSMaxRange(visible) {
-            if let node = outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
+        // Also the rows AppKit keeps ready just out of view: they scroll in as they are.
+        outline.enumerateAvailableRowViews { _, r in
+            if let node = self.outline.item(atRow: r) as? ListNode, paths.contains(node.item.path) { rows.insert(r) }
         }
         if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: col)) }
     }

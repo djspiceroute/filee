@@ -248,6 +248,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTa
         toggle("hideSingleTabBar", \.hideSingleTabBar)
         layout("dualPane", \.dualPane, on: "dualPane", off: "singlePane")
         toggle("activePaneEdge", \.activePaneEdge)
+        toggle("dividerButtons", \.dividerButtons)
         toggle("driveBar", \.driveBar)
         controls["workspaces"] = .view({ [unowned self] in self.workspacesEditor() }, stretches: true, refresh: { [weak self] in self?.fillWorkspacesTable() })
         // Sidebar

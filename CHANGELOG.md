@@ -8,6 +8,13 @@ this file is the human-readable summary of it.
 
 ## 2026-12-23
 
+- **Copy and Move on the line between the panes**: select files and 2
+  buttons open on it, pointing at the other pane. 1 click copies or moves
+  there, like F5 and F6. Settings > Window has a switch.
+- **A copy flows across**: while files go from one pane to the other, the
+  line between them fills from top to bottom in the accent colour. Its row
+  in the Transfers panel stays, for Pause, Cancel and Undo.
+
 - **Settings gives its memory back**: a minute after it's closed, the window
   and its pages go. The next open is as it was left (section and size).
 - **Settings opens and changes section faster**: it no longer runs 2 Terminal

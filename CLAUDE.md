@@ -21,6 +21,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   RecentFolders; FinderTags), FolderAccess (SPEC 3.6: refusal kinds, Grant Access…'s folder, the Files & Folders link),
                   MacOSCompat (what differs per macOS release: the square-corner gate, menu images, Quick Look Markdown),
                   Workspaces (SPEC 3.7: Workspace, WorkspaceList's naming and table-edit rules, MissingFolder's words),
+                  Spine (SPEC 3: when the line between the panes offers Copy and Move, and which transfers go from one pane to the other),
                   TransferTitle (the menus' "Copy to <folder>" words for F5 and F6),
                   PanelSlide (SPEC 3: PanelSlide, a reversible 0 to 1 slide by the clock; SidebarFold, open, strip or hidden by window width),
                   SidebarGlass (SPEC 3: the 5 notches of Settings > Look > Glass strength, as the veil's opacity in dark and light),
@@ -54,6 +55,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   ArchiveBrowser (SPEC 5.3: the read-only archive bar, path boundaries and locked copies for external apps),
                   FileWatch (FSEvents), Commands (catalog + key map), QAHarness, Profile,
                   ProgressBar (roadmap item 25: a copy's bar, gliding, never ahead of the last report; ProgressQA measures it and the panel's slide),
+                  Spine (SPEC 3, The Spine: SpineView over the divider: Copy and Move, the line a copy fills, `map` for marks along it),
                   Toast (messages), TransferPanel (copy and move progress, and the recovery rows after a crash),
                   ClashSheet (SPEC 5.8: the name-clash sheet, both items side by side; Keep Newer, Merge; Transfer's resolveClash),
                   TransferSafety (SPEC 5.6: recovery at launch, Wait/Cancel Copies before quit and eject, unmounts stop transfers),
@@ -142,6 +144,7 @@ python3 release_test.py   # release.sh against fake Apple tools (the Developer I
 python3 qa.py             # all QA suites (about 2 min); python3 qa.py --only ops
 python3 qa.py --only queue  # transfer queue: 1 copy per disk, Pause/Resume/Move Up/Pause All, History, Retry
 python3 qa.py --only progress # the copy bar's glide and the panel's slide, sampled on screen, with and without Reduce motion
+python3 qa.py --only spine  # Copy and Move on the line between the panes, and the copies that fill it
 python3 qa.py --only duplicates # Find Duplicates: selection, Trash safety, Undo, no-Trash volumes, light and dark
 python3 qa.py --only menubar # the menu bar icon of copies and moves: when it shows, its menu, Show in Filee, the switch
 python3 qa.py --only info   # Get Info: checksums (Calculate, Cancel, clipboard match) and permission edits with Undo

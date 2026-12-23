@@ -83,6 +83,8 @@ public enum SettingsCatalog {
             Group("Panes", [
                 Item("dualPane", "2 panes", "2 folders side by side[dualPane], or 1[singlePane].", words: "dual pane split single"),
                 Item("activePaneEdge", "Accent edge on the active pane", "A thin accent line on the left of the pane you are in.", words: "highlight border"),
+                Item("dividerButtons", "Copy and Move between the panes", "2 buttons on the line between the panes while files are selected.",
+                     words: "divider spine other pane transfer"),
                 Item("driveBar", "Drive bar", "Every drive as a button above the tabs: click to go there, drop files to copy them there.",
                      words: "disks volumes eject"),
             ]),

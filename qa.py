@@ -4046,6 +4046,7 @@ def suites(fx: dict) -> dict:
         "clash": clash_suite(fx),
         "queue": queue_suite(fx),
         "progress": progress_suite(fx),
+        "spine": spine_suite(fx),
         "menubar": menubar_suite(fx),
         "quick": quick_suite(fx),
         "access": access_suite(fx),
@@ -5365,6 +5366,127 @@ def progress_suite(fx: dict) -> list:
         {"op": "wait", "ms": 600},
         {"op": "shots", "name": "progress-02-halfway"},
         {"op": "reduceMotion"},
+    ]
+
+
+def spine_suite(fx: dict) -> list:
+    """The line between the panes (SPEC 3, The Spine; roadmap items 27 and 28): Copy and Move open on it while files are
+    selected and point at the other pane; a copy from one pane to the other fills it, top to bottom."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    C = Path(A).parent / "Spine"
+    shutil.rmtree(C, ignore_errors=True)
+    C.mkdir(parents=True)
+    # 6 files of the same size: each is 1/6 of the line.
+    big = Path(A).parent / "Spine source"
+    shutil.rmtree(big, ignore_errors=True)
+    big.mkdir()
+    six = [str(big / f"Reel {n}.mov") for n in range(1, 7)]
+    for f in six:
+        Path(f).write_bytes(b"0" * 1_000_000)
+    three = [A + "/alpha.txt", A + "/beta.md", A + "/IMG01.png"]
+    return [
+        {"op": "settings", "set": {"dividerButtons": True}},
+        {"op": "reduceMotion", "value": False},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "spine", "label": "nothing selected: only the line and its grip", "offered": False, "flow": False},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "a file selected: Copy and Move around the grip, naming the other pane's folder", "offered": True,
+         "toLeft": False, "copyTip": "Copy to “B” in the other pane", "moveTip": "Move to “B” in the other pane", "canMove": True, "placed": True},
+        {"op": "wait", "ms": 400},
+        {"op": "shots", "name": "spine-01-buttons"},
+    ] + audited("Copy and Move on the divider") + [
+        {"op": "dragDivider", "fraction": 0.3},
+        {"op": "spine", "label": "they follow the dragged divider", "placed": True},
+        {"op": "dividerGrip", "doubleClick": True},
+        {"op": "spine", "label": "and the double-click for equal halves", "placed": True},
+
+        # A click copies; the files keep the keyboard and the selection.
+        {"op": "spine", "label": "a click on Copy", "press": "copy"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "copied to the other pane, the original stays", "exists": [A + "/alpha.txt", B + "/alpha.txt"]},
+        {"op": "spine", "label": "a copy that is done at once fills the line to the bottom", "flow": True, "atLeast": 0.99, "ms": 1000},
+        {"op": "spine", "label": "then the line is itself again", "flow": False, "ms": 3000},
+
+        # From the other pane they point left, and Move moves.
+        {"op": "navigate", "pane": 0, "path": str(C)},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "select", "pane": 1, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "the right pane active: they point left", "offered": True, "toLeft": True, "copyTip": "“Spine”"},
+        {"op": "wait", "ms": 400},
+        {"op": "shots", "name": "spine-02-pointing-left"},
+        {"op": "spine", "label": "a click on Move", "press": "move"},
+        {"op": "waitTransfers"},
+        {"op": "expect", "label": "moved to the left pane", "exists": str(C / "alpha.txt"), "missing": B + "/alpha.txt"},
+
+        # The same folder in both panes, 1 pane, the switch off: no buttons.
+        {"op": "navigate", "pane": 1, "path": A},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "both panes show the same folder: nowhere to copy to", "offered": False},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "select", "pane": 0, "names": ["alpha.txt"]},
+        {"op": "spine", "label": "the other pane went elsewhere: they come back", "offered": True, "ms": 1000},
+        {"op": "key", "keys": "cmd+1"},
+        {"op": "spine", "label": "1 pane: no buttons", "offered": False},
+        {"op": "key", "keys": "cmd+2"},
+        {"op": "spine", "label": "2 panes again", "offered": True, "placed": True},
+        {"op": "settingsShots", "pane": "window/dividerButtons", "name": "spine-03-settings"},
+        {"op": "settingsSet", "key": "dividerButtons", "value": False},
+        {"op": "spine", "label": "Settings > Window: off", "offered": False},
+        {"op": "startTransfer", "mode": "copy", "paths": three, "into": B, "pauseMs": 1500},
+        {"op": "spine", "label": "off: a copy still flows across", "flow": True, "ms": 1000},
+        {"op": "waitTransfers"},
+        {"op": "settingsSet", "key": "dividerButtons", "value": True},
+        {"op": "spine", "label": "on again", "offered": True},
+        {"op": "spine", "flow": False, "ms": 3000},
+
+        # A slow copy: the line fills with it, stands still in grey while it's paused, and ends full.
+        {"op": "navigate", "pane": 0, "path": str(big)},
+        {"op": "startTransfer", "mode": "copy", "paths": six, "into": B, "pauseMs": 2000},
+        {"op": "spine", "label": "a copy runs: the line has begun to fill", "flow": True, "below": 0.1, "held": False, "ms": 1000},
+        {"op": "spine", "label": "part of the way down with the first files done", "flow": True, "atLeast": 0.15, "below": 0.6, "ms": 7000},
+        {"op": "queue", "press": "Pause", "label": "Pause"},
+        {"op": "spine", "label": "paused: it stands still, in grey", "flow": True, "held": True, "ms": 1000},
+        {"op": "shots", "name": "spine-04-paused"},
+        {"op": "queue", "press": "Resume", "label": "Resume"},
+        {"op": "spine", "label": "resumed: the accent again", "flow": True, "held": False, "ms": 1000},
+        {"op": "shots", "name": "spine-05-flowing"},
+        {"op": "navigate", "pane": 1, "path": str(C)},
+        {"op": "spine", "label": "the other pane left the folder it goes to: no line", "flow": False, "ms": 1000},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "spine", "label": "back there: the line again", "flow": True, "ms": 1000},
+        {"op": "waitTransfers", "ms": 30000},
+        {"op": "spine", "flow": True, "label": "done: full", "atLeast": 0.99, "ms": 1000},
+        {"op": "spine", "flow": False, "label": "then gone", "ms": 3000},
+
+        # A copy to somewhere else, and a cancelled one.
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "startTransfer", "mode": "copy", "paths": three, "into": str(C), "pauseMs": 1000},
+        {"op": "wait", "ms": 300},
+        {"op": "spine", "label": "a copy to a folder no pane shows: only its row", "flow": False},
+        {"op": "waitTransfers"},
+        {"op": "startTransfer", "mode": "copy", "paths": three, "into": B, "pauseMs": 3000},
+        {"op": "spine", "flow": True, "ms": 1000},
+        {"op": "queue", "cancel": 0, "label": "Cancel"},
+        {"op": "waitTransfers"},
+        {"op": "spine", "label": "cancelled: the line empties at once, it never looks done", "flow": False, "ms": 200},
+
+        # Reduce motion: no glide and no fade, the same ends.
+        {"op": "reduceMotion", "value": True},
+        {"op": "select", "pane": 0, "names": []},
+        {"op": "spine", "offered": False},
+        {"op": "select", "pane": 0, "names": ["beta.md"]},
+        {"op": "spine", "label": "Reduce motion: the buttons are there at once", "offered": True, "placed": True},
+        {"op": "spine", "press": "copy"},
+        {"op": "waitTransfers"},
+        {"op": "spine", "label": "and the line fills at once", "flow": True, "atLeast": 0.99, "ms": 500},
+        {"op": "spine", "flow": False, "ms": 3000},
+        {"op": "reduceMotion"},
+        {"op": "expect", "label": "memory stays in budget", "memoryBelowMB": 125},
     ]
 
 

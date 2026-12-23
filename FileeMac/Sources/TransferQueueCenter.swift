@@ -7,6 +7,8 @@ final class TransferJob {
     let id: Int
     let transfer: Transfer
     let disks: Set<String>
+    /// The folders its items come from, each once.
+    private(set) lazy var sourceFolders = Array(Set(transfer.sources.map { ($0 as NSString).deletingLastPathComponent }))
     /// Where it's going ("DJ_SSD", "Projects"), read once: the disk may be gone by the time the row needs its name.
     let place: String
     /// False for a move within 1 disk (renames), which never waits.
@@ -125,8 +127,14 @@ extension OperationCenter {
             }
         }
         refreshQueueRows()
+        Self.refreshFlows()
         LiveState.publish()
         MenuBarTransfers.shared.refresh()
+    }
+
+    /// The line between the panes of each window follows the copies that go across it (SPEC 3, The Spine).
+    private static func refreshFlows() {
+        for w in AppDelegate.shared.windows { w.refreshFlow() }
     }
 
     private func begin(_ job: TransferJob) {
@@ -161,6 +169,7 @@ extension OperationCenter {
                 // The job's panel now: Show in Filee can move the row to another window.
                 job.panel?.update(t, p, place: job.rowPlace) { self?.cancelJob(job.id) }
                 fill(p)
+                Self.refreshFlows()
             }
         }
         queue.async { [weak self] in
@@ -211,6 +220,7 @@ extension OperationCenter {
                                          bytes: t.lastProgress?.bytesDone ?? 0, itemsDone: t.results.count, errors: errors,
                                          unfinished: unfinished)
         if outcome == .done { MenuBarTransfers.shared.finishedOne() }
+        for w in AppDelegate.shared.windows { w.flowEnded(job, done: outcome == .done && !t.results.isEmpty) }
         // The transfer row already shows the result in place — no need for a second, duplicate toast.
         switch outcome {
         case .failed, .stopped:
@@ -235,8 +245,7 @@ extension OperationCenter {
         }
         remember(entry)
         if !startedNever {
-            let sourceFolders = Array(Set(t.sources.map { ($0 as NSString).deletingLastPathComponent }))
-            touched([folder] + (t.mode == .move && t.work == nil ? sourceFolders : []))
+            touched([folder] + (t.mode == .move && t.work == nil ? job.sourceFolders : []))
             job.completion?(t.results)
         }
         guard pump else { return }

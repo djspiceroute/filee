@@ -2116,6 +2116,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         tabStrip.isHidden = Theme.settings.hideSingleTabBar && tabStrip.titles.count <= 1
         // activePaneEdge, on or off.
         activeChanged()
+        window.refreshSpine()
         // A cut: the empty folder's message and buttons again.
         if folderModel.visible.isEmpty, folderModel.error == nil, !folderModel.isSearch { modelChanged(reloaded: false) }
         layout()

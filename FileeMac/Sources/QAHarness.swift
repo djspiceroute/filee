@@ -1965,6 +1965,56 @@ final class QAHarness {
             record(step)
             done()
 
+        case "spine":
+            // The Spine (SPEC 3). First "press": "copy" or "move", a click where the button is drawn. Then the checks, tried
+            // until they hold or "ms" (default 0) is over: "offered", "toLeft", "copyTip"/"moveTip" (contains), "canMove",
+            // "placed" (centred on the line and the grip, on top there, with the rest of the line left to the divider),
+            // "flow" (a copy fills the line), "atLeast"/"below" (its share on screen), "held" (paused, grey).
+            let s = wc.spine
+            var pressed = true
+            if let press = step["press"] as? String {
+                let b = press == "move" ? s.moveButton : s.copyButton
+                let at = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: wc.root.superview)
+                pressed = wc.root.hitTest(at) === b
+                if pressed { b.performClick(nil) }
+            }
+            let limit = Date().addingTimeInterval((step["ms"] as? Double ?? 0) / 1000)
+            func placed() -> Bool {
+                guard let grip = wc.qaDividerGrip, s.qaOffered else { return false }
+                func hit(_ p: NSPoint) -> NSView? { wc.root.hitTest(wc.root.convert(p, to: wc.root.superview)) }
+                let card = s.convert(s.qaCapsule, to: wc.root), copy = s.copyButton.convert(s.copyButton.bounds, to: wc.root)
+                let move = s.moveButton.convert(s.moveButton.bounds, to: wc.root)
+                return abs(card.midX - grip.midX) < 1 && abs(card.midY - grip.midY) < 1 && copy.maxY <= grip.minY && move.minY >= grip.maxY
+                    && hit(NSPoint(x: copy.midX, y: copy.midY)) === s.copyButton && hit(NSPoint(x: move.midX, y: move.midY)) === s.moveButton
+                    && hit(NSPoint(x: grip.midX, y: grip.midY)) is ResizeHandle && hit(NSPoint(x: grip.midX, y: card.minY - 30)) is ResizeHandle
+                    && !(hit(NSPoint(x: card.minX + 2, y: card.minY - 30)) is ResizeHandle)
+            }
+            func check() -> Bool {
+                var ok = pressed
+                if let v = step["offered"] as? Bool { ok = ok && s.qaOffered == v }
+                if let v = step["toLeft"] as? Bool { ok = ok && s.copyButton.toLeft == v && s.moveButton.toLeft == v }
+                if let v = step["copyTip"] as? String { ok = ok && (s.copyButton.toolTip ?? "").contains(v) }
+                if let v = step["moveTip"] as? String { ok = ok && (s.moveButton.toolTip ?? "").contains(v) }
+                if let v = step["canMove"] as? Bool { ok = ok && s.moveButton.isEnabled == v }
+                if let v = step["placed"] as? Bool { ok = ok && placed() == v }
+                if let v = step["flow"] as? Bool { ok = ok && (s.qaFlow != nil) == v }
+                if let v = step["atLeast"] as? Double { ok = ok && (s.qaFlow ?? -1) >= v }
+                if let v = step["below"] as? Double { ok = ok && (s.qaFlow ?? 2) < v }
+                if let v = step["held"] as? Bool { ok = ok && s.qaFlowHeld == v }
+                return ok
+            }
+            func look() {
+                let ok = check()
+                guard !ok, pressed, Date() < limit else {
+                    record(step, ok: ok, ["pressed": pressed, "offered": s.qaOffered, "toLeft": s.copyButton.toLeft as Any, "copyTip": s.copyButton.toolTip ?? "",
+                                          "moveTip": s.moveButton.toolTip ?? "", "canMove": s.moveButton.isEnabled, "placed": placed(),
+                                          "flow": s.qaFlow as Any, "held": s.qaFlowHeld])
+                    return done()
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: look)
+            }
+            look()
+
         case "dragDivider":
             // The divider between the panes, dragged (the handle's path) to `at` points from the left of the panes' room,
             // or to `fraction` of it.

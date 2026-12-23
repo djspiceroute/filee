@@ -179,7 +179,7 @@ public enum SettingsCatalog {
                      words: "custom script actions.json key shortcut command"),
             ]),
             Group("Opening files", [
-                Item("openZipsInFilee", "Open zips in Filee", "A double-click unpacks a zip beside it; off, Archive Utility does.", words: "archive extract unzip"),
+                Item("openZipsInFilee", "Open zips in Filee", "A double-click opens a zip as a read-only folder; off, its default app opens it.", words: "archive extract unzip"),
                 Item("terminalApp", "Terminal app", "The app that Open Terminal Here uses[terminalHere].", words: "ghostty iterm shell"),
             ]),
         ]),

@@ -13,6 +13,7 @@ final class ThumbnailCache {
     }
 
     func image(for item: FileItem, size: CGFloat, scale: CGFloat, done: @escaping (NSImage) -> Void) -> NSImage? {
+        guard !ArchiveCache.shared.leavesArchive(item.path) else { return nil }
         let key = "\(item.path)|\(Int(size))|\(Int(item.modified))" as NSString
         if let img = cache.object(forKey: key) { return img }
         guard !inFlight.contains(key as String) else { return nil }
@@ -175,7 +176,7 @@ final class ThumbCollectionView: NSCollectionView, NSSpringLoadingDestination {
 
     private func springLoadTarget(_ draggingInfo: NSDraggingInfo) -> FileItem? {
         let p = convert(draggingInfo.draggingLocation, from: nil)
-        guard let ip = indexPathForItem(at: p), let it = owner?.item(at: ip.item), it.isFolder else { return nil }
+        guard let ip = indexPathForItem(at: p), let it = owner?.item(at: ip.item), it.isFolder, !ArchiveCache.shared.isInsideResolved(it.path) else { return nil }
         return it
     }
 
@@ -401,6 +402,7 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     func beginInlineRename() -> Bool {
         let ips = grid.selectionIndexPaths
         guard ips.count == 1, let ip = ips.first, let it = item(at: ip.item) else { return false }
+        guard !ArchiveCache.shared.isInsideResolved(it.path) else { return false }
         grid.scrollToItems(at: [ip], scrollPosition: .nearestHorizontalEdge)
         guard let cell = grid.item(at: ip) as? ThumbItem else { return false }
         let r = cell.view.convert(cell.name.frame, to: grid)
@@ -470,7 +472,11 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
     // MARK: Drag and drop
 
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
-        item(at: indexPath.item)?.url as NSURL?
+        guard let item = item(at: indexPath.item) else { return nil }
+        let archive = ArchiveCache.shared.isInside(item.path)
+        collectionView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move, .link], forLocal: false)
+        collectionView.setDraggingSourceOperationMask(archive ? .copy : [.copy, .move], forLocal: true)
+        return item.url as NSURL
     }
 
     func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo, proposedIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>, dropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {

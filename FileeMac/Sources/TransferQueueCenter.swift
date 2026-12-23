@@ -52,6 +52,17 @@ extension OperationCenter {
     // MARK: Adding and starting
 
     func enqueue(_ t: Transfer, panel: TransferPanel?, completion: (([String]) -> Void)?) {
+        guard !refuseIfReadOnly([t.destinationFolder] + (t.work == nil ? [] : t.sources)) else { return }
+        let archiveSources = t.sources.filter { ArchiveCache.shared.isInsideResolved($0) }
+        if t.mode == .move, !archiveSources.isEmpty {
+            guard archiveSources.count == t.sources.count else {
+                window?.showMessage("Archive items can only be copied. Copy this mixed selection instead.", error: true)
+                return
+            }
+            transfer(.copy, t.sources, into: t.destinationFolder, completion: completion)
+            return
+        }
+        if !archiveSources.isEmpty { t.journal = nil }
         let dest = disk(of: t.destinationFolder)
         var disks: Set<String> = [dest]
         for s in t.sources { disks.insert(disk(of: (s as NSString).deletingLastPathComponent)) }
@@ -119,6 +130,15 @@ extension OperationCenter {
     }
 
     private func begin(_ job: TransferJob) {
+        let guarded = job.transfer
+        let paths = [guarded.destinationFolder] + (guarded.mode == .move || guarded.work != nil ? guarded.sources : [])
+        // A queued destination may have been replaced with a link since it was accepted.
+        guard !refuseIfReadOnly(paths) else {
+            guarded.cancel.cancel()
+            end(job, record: nil, startedNever: true, pump: false)
+            DispatchQueue.main.async { [weak self] in self?.pumpQueue(); self?.runWaiters() }
+            return
+        }
         job.started = true
         job.startedAt = Date()
         let t = job.transfer
@@ -172,8 +192,8 @@ extension OperationCenter {
         let retry: (() -> Void)? = unfinished.isEmpty || t.work != nil ? nil : { [weak self, weak panel] in
             self?.retry(t.mode, unfinished, into: folder, panel: panel)
         }
-        var errors = t.errors
-        if let stopped { errors.insert(stopped, at: 0) }
+        var errors = t.errors.map { ArchiveCache.shared.displayText($0) }
+        if let stopped { errors.insert(ArchiveCache.shared.displayText(stopped), at: 0) }
         let outcome: TransferHistoryEntry.Outcome
         if stopped != nil || t.stoppedReason != nil {
             // A waiting job too: its disk went away, nobody cancelled it.
@@ -204,7 +224,7 @@ extension OperationCenter {
         case .done:
             if let title = t.workTitle {
                 var text = t.results.isEmpty ? "\(title): nothing to do" : "✅ \(title): made \(Format.items(t.results.count))"
-                if !t.skippedNotes.isEmpty { text += " · " + t.skippedNotes.prefix(2).joined(separator: " · ") }
+                if !t.skippedNotes.isEmpty { text += " · " + t.skippedNotes.prefix(2).map { ArchiveCache.shared.displayText($0) }.joined(separator: " · ") }
                 panel?.finish(t, .done, text: text, sticky: !t.skippedNotes.isEmpty, undo: undo)
             } else {
                 var text = "✅ \(verb) \(Format.items(t.results.count)) to \(folder.abbreviatingHome)"
@@ -309,7 +329,10 @@ extension OperationCenter {
     }
 
     private func saveHistory() {
-        let h = history
+        let h = TransferHistory(entries: history.entries.filter { entry in
+            !ArchiveCache.shared.isInside(entry.destination) && !entry.unfinished.contains(where: { ArchiveCache.shared.isInside($0) })
+                && !entry.errors.contains(where: { $0.contains("filee-archives") })
+        })
         let url = AppDelegate.shared.config.transferHistoryURL
         // 1 serial writer: snapshots land in the order they were taken (a Clear History never comes back).
         if !readOnly { Self.historyWriter.async { try? h.save(to: url) } }

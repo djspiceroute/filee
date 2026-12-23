@@ -90,7 +90,7 @@ final class FolderModel {
     var isSearch: Bool { search != nil }
     /// What Back and Forward keep: the folder, or the search.
     var historyKey: String { search?.historyKey ?? path }
-    var displayPath: String { path.abbreviatingHome }
+    var displayPath: String { ArchiveCache.shared.displayPath(path).abbreviatingHome }
     var name: String {
         if let s = search { return "Search: " + s.text }
         return path == "/" ? "Macintosh HD" : (path as NSString).lastPathComponent
@@ -98,7 +98,7 @@ final class FolderModel {
 
     func startWatching() {
         // Spotlight's query is live: no FSEvents stream for a search.
-        guard watchID == nil, search == nil else { return }
+        guard watchID == nil, search == nil, !ArchiveCache.shared.isInside(path) else { return }
         watchID = FolderWatch.shared.subscribe(path) { [weak self] in self?.scheduleReload() }
     }
 
@@ -396,6 +396,9 @@ final class TabModel {
     private(set) var folder: FolderModel
     var back: [String] = []
     var forward: [String] = []
+    var archiveOpening: ArchiveCancellation?
+
+    deinit { archiveOpening?.cancel() }
     var view: ViewMode
     /// The file-type filter: it stays with the tab from folder to folder.
     var types: FileTypeFilter = .all

@@ -26,6 +26,7 @@ final class ActionRunner {
             return
         }
         let pane = browser.activePane
+        guard !OperationCenter.shared.refuseIfReadOnly([pane.path, pane.targetFolder] + pane.selectedItems.map(\.path)) else { return }
         var items = pane.selectedItems
         // Folder actions with nothing selected act on the current folder.
         if items.isEmpty, action.extensions == ["/"] { items = pane.selectedOrFolder }

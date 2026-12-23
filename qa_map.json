@@ -15,6 +15,7 @@
                "benchmark.py", "screenshots.py", ".github/ISSUE_TEMPLATE/*", ".github/workflows/perf.yml",
                ".github/workflows/sync-upstream.yml"],
   "files": {
+    "FileeCore/Tests/FileeCoreTests/ArchiveBrowserTests.swift": ["zip"],
     "FileeCore/Tests/*": [],
     "release.sh": [],
     "release_test.py": [],
@@ -34,6 +35,7 @@
     "FileeCore/Sources/FileeCore/CommandLineText.swift": ["customactions"],
     "FileeCore/Sources/FileeCore/JSONArrayText.swift": ["shortcuts", "customactions", "customactions-readonly"],
     "FileeCore/Sources/FileeCore/Archive.swift": ["ops", "settings", "zip"],
+    "FileeCore/Sources/FileeCore/ArchiveBrowser.swift": ["zip"],
     "FileeCore/Sources/FileeCore/DuplicateFinder.swift": ["duplicates"],
     "FileeMac/Sources/DuplicatesWindow.swift": ["duplicates"],
     "FileeCore/Sources/FileeCore/Checksum.swift": ["info", "verify"],
@@ -86,6 +88,7 @@
     "FileeMac/Sources/AccessibilityAudit.swift": ["a11y", "duplicates", "shortcuts"],
     "FileeMac/Sources/ActionRunner.swift": ["ops", "rename", "customactions"],
     "FileeMac/Sources/ActionSheet.swift": ["customactions", "customactions-readonly", "a11y"],
+    "FileeMac/Sources/ArchiveBrowser.swift": ["zip"],
     "FileeMac/Sources/ClashSheet.swift": ["clash", "a11y"],
     "FileeMac/Sources/CloudBadges.swift": ["cloud", "browse", "ux", "menuicons", "a11y"],
     "FileeMac/Sources/ColumnsView.swift": ["slow", "rows", "browse", "ux", "ops", "rename", "sorts", "compare", "cloud", "workspaces", "panes", "groups", "a11y"],

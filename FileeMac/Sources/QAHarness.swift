@@ -66,6 +66,12 @@ final class QAHarness {
             return
         }
         let step = steps[index]
+        // The test window is on screen, so a stray click can close it: a failed step that says so, not a crash.
+        guard AppDelegate.shared.activeWindow != nil else {
+            record(step, ok: false, ["error": "the test window was closed from outside: run the suite again"])
+            finish()
+            return
+        }
         index += 1
         Keymap.qaWindow = wc.window
         let delay = (step["after"] as? Double) ?? 0.12
@@ -4756,32 +4762,44 @@ final class QAHarness {
     }
 
     private var themeStuck: String?
+    private var themeLoading = false
 
-    /// What a picture step reports of both themes, with the view that never took one ("stuck").
+    /// What a picture step reports of both themes, with the view that never took one ("stuck"), and whether Quick Look
+    /// was still loading in a picture ("loading").
     private func themes(_ light: Bool, _ dark: Bool) -> [String: Any] {
-        defer { themeStuck = nil }
-        return ["themes": [light, dark]].merging(themeStuck.map { ["stuck": $0] } ?? [:]) { a, _ in a }
+        defer { themeStuck = nil; themeLoading = false }
+        var r: [String: Any] = ["themes": [light, dark]]
+        if let themeStuck { r["stuck"] = themeStuck }
+        if themeLoading { r["loading"] = true }
+        return r
     }
 
     /// Switches the theme quietly, then waits until `view` and what is in it really have it (at least 0.35 s, at most 3 s):
     /// the title bar can take it later than the content, and its light picture was drawn dark. False: it never did.
+    /// Quick Look's own loading view keeps the look it was made with (VibrantLight), so it can't count: the picture waits
+    /// up to 6 s for the preview instead, which GitHub's Macs can take more than 3 s to load.
     private func themed(_ theme: String, _ view: NSView?, then: @escaping (Bool) -> Void) {
         AppDelegate.shared.setTheme(theme, announce: false)
         let start = Date()
-        /// The first view without the theme, with the views it lies in, from the inside out.
+        var loading = false
+        /// The first view without the theme.
         func stuck(_ v: NSView) -> NSView? {
             if v.isHidden { return nil }
+            if "\(type(of: v))" == "QLLoadingView" { loading = true; return nil }
             if v.effectiveAppearance.isDark != (theme == "dark") { return v }
             for s in v.subviews { if let found = stuck(s) { return found } }
             return nil
         }
         func look() {
+            loading = false
             let waited = Date().timeIntervalSince(start), late = view.flatMap(stuck), ok = late == nil
-            guard ok && waited >= 0.35 || waited > 3 else {
+            guard ok && waited >= 0.35 && (!loading || waited > 6) || !ok && waited > 3 else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: look)
                 return
             }
+            if loading { themeLoading = true }
             if let late {
+                // With the views it lies in, from the inside out.
                 themeStuck = "\(theme): " + sequence(first: late, next: \.superview).map {
                     "\(type(of: $0))" + ($0.appearance.map { " (its own: \($0.name.rawValue))" } ?? "")
                 }.joined(separator: " < ")

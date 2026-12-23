@@ -25,6 +25,12 @@ this file is the human-readable summary of it.
   the disk in the drive bar and the icon at the start of the path are 1 colour.
   Right-click a disk in the drive bar or the sidebar > Disk Colour to pick it.
   A zip now takes the colour of the disk it is on.
+- **New arrivals glow once**: files and folders that arrive by copy, move,
+  download or another app get a soft 2 s glow when they first appear on screen
+  in List, Columns or Thumbnails (still under Reduce Motion). While that copy
+  or move is still the next undo step (within 60 s), hovering an arrived row
+  shows an **Undo** button and its right-click menu starts with **Undo This
+  Copy** or **Undo This Move**. Renames and New Folder never glow.
 - **Text size sliders change the text as you drag**: File list > Text size
   and Sidebar > Text size show every size before you let go, about 5 times
   faster than before with 10,000 files. After a zoom, Settings shows the size

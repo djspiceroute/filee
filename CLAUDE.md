@@ -29,6 +29,7 @@ FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; Fo
                   PaneCompare (SPEC 3.8: Compare Panes' rules: name keys, marks, counts and actual twin spellings; metadata only),
                   DifferenceMap (SPEC 3.8: cached row positions, merged ticks, an only-here item's neighbour and next/previous differences),
                   MenuIcons (R15: the icon of each right-click menu item, by command id or title; choice lists get none),
+                  Arrivals (item 31: monotonic-clock arrival glow state and pure listing diff with partial-download completion),
                   SettingsCatalog (SPEC 8: every setting once, with its section, name, sentence and search words; `fileOnly`, `retired`),
                   KeybindingEditor (item 40: edits keybindings.json as text, comments kept; KeybindingRules: which keys can be recorded, clashes),
                   JSONArrayText (shared byte-based JSONC array scanner/editor for KeybindingEditor and ActionsEditor),
@@ -70,7 +71,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   FolderGrants (SPEC 3.6: Grant Access…, security-scoped bookmarks in state.json `folderGrants`, never Full Disk Access),
                   LiveState (run/live.json for `filee status`: active folder, selection, transfers, last URL action),
                   NetworkFolders (SPEC 3.10: whether previews are off for an item or folder), PlaceholderRows (the grey bars while a slow folder lists: like GroupHeader rows, never file targets),
-                  FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
+                  FileView (what every view offers its pane), RowHover (the tint under the pointer: 1 tracking area per table; rows are `PointedRow`s), ArrivalGlow (item 31: `GlowTint` 2 s CALayer glow, `RowUndoButton`, global purge and occlusion observer), FinderIntegration (Settings' default file viewer, hide Finder's desktop icons, quit Finder),
                   SettingsWindow (⌘,: 8 sections, each page built from FileeCore's SettingsCatalog; `buildControls` gives every setting its
                   control; a page is made when first shown (`page(for:)`) or, once the window is up, ahead of time (`warmNext`; not under QA); 60 s after closing the window is dropped (at once under QA; `shared` makes a new one, so never keep a reference to it); `show(setting:)` opens and tints one, for the menus that lead to it),
                   DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
@@ -159,6 +160,7 @@ python3 qa.py --only quick  # Quick Actions: which show for which files, each ac
 python3 qa.py --only verify # copy verification: each mode, copies made to differ, a move onto a disk image
 python3 qa.py --only workspaces # saved pane setups: menu, sidebar, Settings, gone folders, a disk not connected
 python3 qa.py --only undo   # Undo only on the message or copy row it belongs to
+python3 qa.py --only arrivals # new arrivals glow once across views, ignore renames and New Folder, per-row and right-click Undo
 python3 qa.py --only design # design rules: labels at the shared sizes, motion under Reduce motion, the main views in light and dark
 python3 qa.py --only preview # the side preview in Light on a Dark Mac, and the reverse; its rows, Technical details; 1 date and size style
 python3 qa.py --only details # the preview's changeable rows: tags, comment, default app, permissions, each with Undo

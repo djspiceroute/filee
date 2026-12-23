@@ -4477,8 +4477,255 @@ def suites(fx: dict) -> dict:
         "details": details_suite(fx),
         "newfiles": newfiles_suite(fx),
         "hide": hide_suite(fx),
+        "arrivals": arrivals_suite(fx),
         "leftovers": leftovers_suite(fx),
     }
+
+
+def arrivals_suite(fx: dict) -> list:
+    """Item 31: new arrivals glow once across views, ignore renames and New Folder, and offer Undo while still next."""
+    A, B = fx["A"], fx["B"]
+    if not A:
+        return []
+    many = Path(A).parent / "ManySrc"
+    manyDst = Path(A).parent / "ManyDst"
+    otherDst = Path(A).parent / "OtherDst"
+    outside = Path(A).parent / "Outside"
+    for d in (many, manyDst, otherDst, outside):
+        d.mkdir(parents=True, exist_ok=True)
+    for i in range(3000):
+        (many / f"m-{i:04d}.txt").write_text("x", encoding="utf-8")
+    (outside / "move-me.txt").write_text("moved", encoding="utf-8")
+    (outside / "later.txt").write_text("later", encoding="utf-8")
+    (outside / "thumb.png").write_bytes(png_bytes(64, 48, (47, 138, 58)))
+    for theme in ("light", "dark"):
+        (outside / f"shot-plain-{theme}.txt").write_text("plain", encoding="utf-8")
+        (outside / f"shot-selected-{theme}.txt").write_text("selected", encoding="utf-8")
+        (outside / f"shot-thumb-{theme}.png").write_bytes(png_bytes(64, 48, (11, 107, 203)))
+    for name in ("slow-1.txt", "slow-2.txt", "hidden-pane.txt", "return.txt"):
+        (outside / name).write_text(name, encoding="utf-8")
+    nested = Path(A).parent / "Nested"
+    (nested / "Nest").mkdir(parents=True, exist_ok=True)
+    (nested / "Nest" / "there.txt").write_text("there before", encoding="utf-8")
+    M, MD, OD, O, NP = str(many), str(manyDst), str(otherDst), str(outside), str(nested)
+    many_files = [str(many / f"m-{i:04d}.txt") for i in range(3000)]
+    # The job is over, and the folder it went to is listed again.
+    landed = [{"op": "waitTransfers"}, {"op": "wait", "ms": 300}]
+    return [
+        {"op": "theme", "theme": "light", "quiet": True},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "navigate", "pane": 0, "path": A},
+        {"op": "arrivals", "action": "resetCounts"},
+
+        # Copy glows in the other pane, once; sort, reload and zoom never restart it; gone after 2.2 s.
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "copy glows in the other pane",
+         "glowing": ["alpha.txt"], "glowStarts": {"alpha.txt": 1},
+         "rowVoiceOver": {"alpha.txt": "just arrived"}},
+        {"op": "arrivals", "action": "activate", "pane": 1},
+        {"op": "command", "id": "sort", "args": "size"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "key", "keys": "cmd+="},
+        {"op": "expect", "pane": 1, "label": "sort, reload and zoom keep the same single glow",
+         "glowing": ["alpha.txt"], "glowStarts": {"alpha.txt": 1}},
+        {"op": "key", "keys": "cmd+0"},
+        {"op": "arrivals", "action": "activate", "pane": 0},
+        {"op": "wait", "ms": 2200},
+        {"op": "expect", "pane": 1, "label": "glow is gone after 2.2 s",
+         "glowing": [], "glowStarts": {"alpha.txt": 1}},
+
+        # Pointer on arrived row shows Undo; click undoes the copy.
+        {"op": "pointer", "pane": 1, "name": "alpha.txt"},
+        {"op": "expect", "pane": 1, "label": "Undo button appears on hovered arrived row", "undoOnRow": "alpha.txt"},
+        {"op": "arrivals", "pane": 1, "action": "rowUndo", "name": "alpha.txt", "label": "clicking row Undo reverts copy"},
+        {"op": "expect", "pane": 1, "label": "copy removed and Undo button gone", "missing": B + "/alpha.txt", "undoOnRow": ""},
+
+        # A newer copy takes the older one's Undo away; right-click shows Undo This Copy first with separator.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/alpha.txt"], "into": B},
+        *landed,
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/beta.md"], "into": B},
+        *landed,
+        {"op": "pointer", "pane": 1, "name": "alpha.txt"},
+        {"op": "expect", "pane": 1, "label": "newer copy removes Undo from older copy's row", "undoOnRow": ""},
+        {"op": "pointer", "pane": 1, "name": "beta.md"},
+        {"op": "expect", "pane": 1, "label": "Undo shows on the newer copy's row", "undoOnRow": "beta.md"},
+        {"op": "select", "pane": 1, "names": ["beta.md"]},
+        {"op": "arrivals", "pane": 1, "action": "contextUndo", "firstTitle": "Undo This Copy",
+         "separatorAfterFirst": True, "hasIcon": True, "pick": True, "label": "right-click Undo This Copy reverts it"},
+        # alpha.txt's copy is the next Undo again, so its row may offer it: only the file is checked.
+        {"op": "expect", "pane": 1, "label": "beta.md is gone", "missing": B + "/beta.md"},
+
+        # A move glows and offers Undo This Move in right-click.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "move", "paths": [O + "/move-me.txt"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "moved file glows", "glowing": ["move-me.txt"], "glowStarts": {"move-me.txt": 1}},
+        {"op": "select", "pane": 1, "names": ["move-me.txt"]},
+        {"op": "arrivals", "pane": 1, "action": "contextUndo", "firstTitle": "Undo This Move",
+         "separatorAfterFirst": True, "hasIcon": True, "pick": False, "label": "right-click Undo This Move shows"},
+
+        # Leaving the folder and coming back: a fresh copy, so the 2 s are enough on a slow Mac too.
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/return.txt"], "into": B},
+        *landed,
+        {"op": "navigate", "pane": 1, "path": OD},
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "expect", "pane": 1, "label": "leaving and returning within 2 s keeps going",
+         "glowStarts": {"return.txt": 1}, "glowingToo": ["return.txt"]},
+
+        # External write glows; external rename does not; partial download waits until renamed to final name.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/external.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "file written outside Filee glows", "glowing": ["external.txt"]},
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "renameFile", "from": B + "/external.txt", "to": B + "/renamed.txt"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "rename outside Filee does not glow", "glowing": []},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/archive.crdownload", "text": "part"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "partial download does not glow", "glowing": []},
+        {"op": "arrivals", "action": "renameFile", "from": B + "/archive.crdownload", "to": B + "/archive.zip"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "expect", "pane": 1, "label": "completed download glows once renamed to final name", "glowing": ["archive.zip"]},
+
+        # Another app's file glows while Filee copies into the same folder; the copy's own file waits for its end.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/slow-1.txt", O + "/slow-2.txt"], "into": B, "pauseMs": 4000},
+        {"op": "arrivals", "action": "writeFile", "path": B + "/meanwhile.txt", "text": "hello"},
+        {"op": "wait", "ms": 4600},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "another app's file glows during a copy, the copy's own file not yet",
+         "exists": B + "/slow-1.txt", "glowStarts": {"meanwhile.txt": 1, "slow-1.txt": 0}},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "the copy's files glow once it ends",
+         "glowStarts": {"meanwhile.txt": 1, "slow-1.txt": 1, "slow-2.txt": 1}},
+
+        # A pane hidden by Single Pane keeps the glow for when it shows again.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "activate", "pane": 0},
+        {"op": "command", "id": "singlePane"},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/hidden-pane.txt"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "nothing glows in a hidden pane", "glowing": [], "glowStarts": {"hidden-pane.txt": 0}},
+        {"op": "command", "id": "dualPane"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "the pane shows again and its file glows",
+         "glowing": ["hidden-pane.txt"], "glowStarts": {"hidden-pane.txt": 1}},
+
+        # Inside a folder opened in place, and in a deeper column.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "activate", "pane": 1},
+        {"op": "navigate", "pane": 1, "path": NP},
+        {"op": "select", "pane": 1, "names": ["Nest"]},
+        {"op": "command", "id": "expand"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "writeFile", "path": NP + "/Nest/in-list.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "an outside file glows in a folder opened in place",
+         "glowing": ["in-list.txt"], "glowStarts": {"in-list.txt": 1, "there.txt": 0}},
+        {"op": "wait", "ms": 2200},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "wait", "ms": 300},
+        {"op": "select", "pane": 1, "names": ["Nest"]},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "writeFile", "path": NP + "/Nest/in-column.txt", "text": "hello"},
+        {"op": "arrivals", "pane": 1, "action": "reload"},
+        {"op": "wait", "ms": 200},
+        {"op": "expect", "pane": 1, "label": "an outside file glows in a deeper column",
+         "glowing": ["in-column.txt"], "glowStarts": {"in-column.txt": 1, "in-list.txt": 1, "there.txt": 0}},
+        {"op": "command", "id": "viewList"},
+        {"op": "navigate", "pane": 1, "path": B},
+
+        # New Folder never glows.
+        {"op": "wait", "ms": 2200},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "arrivals", "action": "activate", "pane": 0},
+        {"op": "command", "id": "newFolder"},
+        {"op": "key", "keys": "escape"},
+        {"op": "arrivals", "pane": 0, "action": "reload"},
+        {"op": "expect", "pane": 0, "label": "New Folder does not glow", "glowing": []},
+
+        # Copy into a folder not on screen glows when opened.
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/later.txt"], "into": OD},
+        *landed,
+        {"op": "navigate", "pane": 1, "path": OD},
+        {"op": "expect", "pane": 1, "label": "unseen arrival glows when opened",
+         "glowing": ["later.txt"], "glowStarts": {"later.txt": 1}},
+
+        # 3,000 files copied: only rows on screen start glowing.
+        {"op": "navigate", "pane": 1, "path": MD},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": many_files, "into": MD},
+        {"op": "waitTransfers", "ms": 60000},
+        {"op": "wait", "ms": 300},
+        {"op": "expect", "pane": 1, "label": "only visible rows start glowing out of 3,000", "glowStartsAtMost": 120},
+
+        # Columns and Thumbnails views glow.
+        {"op": "navigate", "pane": 1, "path": B},
+        {"op": "arrivals", "action": "activate", "pane": 1},
+        {"op": "command", "id": "viewColumns"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG01.png"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "Columns view glows", "glowing": ["IMG01.png"]},
+        {"op": "command", "id": "viewThumbnails"},
+        {"op": "wait", "ms": 300},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [O + "/thumb.png"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "Thumbnails view glows", "glowing": ["thumb.png"]},
+        {"op": "command", "id": "viewList"},
+
+        # Reduce Motion: still tint for 2 s. The wait lets thumb.png's moving glow end first.
+        {"op": "wait", "ms": 2200},
+        {"op": "reduceMotion", "value": True},
+        {"op": "arrivals", "action": "resetCounts"},
+        {"op": "startTransfer", "mode": "copy", "paths": [A + "/IMG02.png"], "into": B},
+        *landed,
+        {"op": "expect", "pane": 1, "label": "Reduce Motion uses still glow", "glowing": ["IMG02.png"], "glowStill": True},
+        {"op": "reduceMotion"},
+
+        # windowShot, because a glow lives in an animation and the other pictures draw the window without its animations.
+        # Fresh copy per picture in light and dark so theme switches never outlast the 2 s glow.
+        *[s for theme in ("light", "dark") for s in (
+            {"op": "theme", "theme": theme, "quiet": True},
+            {"op": "navigate", "pane": 1, "path": B},
+            {"op": "navigate", "pane": 0, "path": A},
+            {"op": "arrivals", "action": "activate", "pane": 0},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-plain-{theme}.txt"], "into": B},
+            *landed,
+            {"op": "expect", "pane": 1, "label": f"a plain row's glow fills the row, {theme}",
+             "glowing": [f"shot-plain-{theme}.txt"], "glowRingInside": []},
+            {"op": "windowShot", "name": f"arrivals-plain-other-pane-{theme}"},
+            {"op": "arrivals", "action": "activate", "pane": 1},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-selected-{theme}.txt"], "into": B},
+            *landed,
+            {"op": "select", "pane": 1, "names": [f"shot-selected-{theme}.txt"]},
+            {"op": "expect", "pane": 1, "label": f"the glow's ring is inside the selected row's colour, {theme}",
+             "glowRingInside": [f"shot-selected-{theme}.txt"]},
+            {"op": "pointer", "pane": 1, "name": f"shot-selected-{theme}.txt"},
+            {"op": "expect", "pane": 1, "label": f"the Undo button is clear of the glow's ring, {theme}",
+             "undoOnRow": f"shot-selected-{theme}.txt", "undoClearOfRing": True},
+            {"op": "windowShot", "name": f"arrivals-selected-undo-{theme}"},
+            {"op": "pointer", "pane": 1},
+            {"op": "command", "id": "viewThumbnails"},
+            {"op": "startTransfer", "mode": "copy", "paths": [f"{O}/shot-thumb-{theme}.png"], "into": B},
+            *landed,
+            {"op": "windowShot", "name": f"arrivals-thumb-{theme}"},
+            {"op": "command", "id": "viewList"},
+        )],
+    ]
 
 
 def customactions_suite(fx: dict) -> list:

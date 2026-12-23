@@ -13,6 +13,7 @@ final class FolderModel {
     /// QA: folders listed as macOS privacy refuses them (EPERM), since QA can't answer a real prompt.
     static var qaDenied = Set<String>()
     private(set) var loaded = false
+    private var lastLoadedAt: TimeInterval = 0
     /// The first listing while it isn't done (item 22): `.waiting` shows an empty view for a moment, `.slow` (after
     /// `SlowFolder.delay`) the items that have arrived and grey rows for the rest. A folder listed again keeps its rows.
     enum Loading { case no, waiting, slow }
@@ -127,6 +128,7 @@ final class FolderModel {
         private var stopped = false
         /// Written before the main thread is told, and read only there.
         var result: [FileItem] = []
+        var foundArrivals: [String] = []
         var error: String?
         var refusal: FolderAccess.Refusal?
         var milliseconds = 0
@@ -152,7 +154,8 @@ final class FolderModel {
             return items
         }
 
-        func run(_ path: String, denied: Bool, slow: (batch: Int, delay: TimeInterval)?) {
+        func run(_ path: String, denied: Bool, slow: (batch: Int, delay: TimeInterval)?,
+                 diffAgainst: (old: [FileItem], sinceLast: TimeInterval)? = nil) {
             let start = ProcessInfo.processInfo.systemUptime
             do {
                 if denied { throw POSIXError(.EPERM) }
@@ -165,6 +168,10 @@ final class FolderModel {
                     result = all
                 } else {
                     result = try DirectoryLister.list(path, onBatch: add)
+                }
+                if let diffAgainst {
+                    foundArrivals = Arrivals.found(old: diffAgainst.old, new: result,
+                                                   now: Date().timeIntervalSince1970, sinceLast: diffAgainst.sinceLast)
                 }
             } catch let e as POSIXError {
                 // EPERM: macOS privacy (TCC) blocks Filee: the pane offers Grant Access…, never Full Disk Access.
@@ -205,16 +212,19 @@ final class FolderModel {
         let folder = canonicalFolder(p)
         let denied = Self.qaDenied.contains(folder)
         let slow = Self.qaSlow[folder]
+        let diffAgainst: (old: [FileItem], sinceLast: TimeInterval)? = loaded && error == nil && search == nil && !ArchiveCache.shared.isInside(p)
+            ? (items, lastLoadedAt > 0 ? ProcessInfo.processInfo.systemUptime - lastLoadedAt : Arrivals.wait)
+            : nil
         listing?.cancel()
         let run = Listing()
         listing = run
         if sync {
-            run.run(p, denied: denied, slow: nil)
+            run.run(p, denied: denied, slow: nil, diffAgainst: diffAgainst)
             finish(run, gen)
             return
         }
         let work = DispatchWorkItem { [weak self] in
-            run.run(p, denied: denied, slow: slow)
+            run.run(p, denied: denied, slow: slow, diffAgainst: diffAgainst)
             DispatchQueue.main.async { self?.finish(run, gen) }
         }
         let start = ProcessInfo.processInfo.systemUptime
@@ -243,6 +253,10 @@ final class FolderModel {
         loaded = true
         loading = .no
         loadMilliseconds = run.milliseconds
+        if run.error == nil {
+            lastLoadedAt = ProcessInfo.processInfo.systemUptime
+            ArrivalGlow.noticeFound(run.foundArrivals, in: path)
+        }
         if !folderSizes.isEmpty {
             let present = Set(items.map(\.path))
             folderSizes = folderSizes.filter { present.contains($0.key) }

@@ -10,6 +10,7 @@ enum RowWords {
         if let b = CloudStatusCache.shared.badge(for: item) { notes.append(b.title) }
         if let g = GitCenter.shared.mark(for: item) { notes.append(g.title) }
         if Theme.settings.newTodayMarker, item.isNew(since: startOfDay()) { notes.append("new today") }
+        if ArrivalGlow.isRecent(item.path) { notes.append("just arrived") }
         if CutState.contains(item.path) { notes.append("cut") }
         return RowText.words(item, size: size, folder: search ? item.parent.abbreviatingHome : nil, notes: notes)
     }
@@ -78,6 +79,12 @@ final class DrawnControls {
 final class ThumbTile: FlippedView {
     var words: (() -> String)?
     var open: (() -> Void)?
+    var onAppearance: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearance?()
+    }
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .cell }

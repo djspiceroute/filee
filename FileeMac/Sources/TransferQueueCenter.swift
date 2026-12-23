@@ -28,6 +28,8 @@ final class TransferJob {
     var pausedByAll = false
     weak var panel: TransferPanel?
     let completion: (([String]) -> Void)?
+    /// The names it makes in its folder, so what other apps put there meanwhile still glows (item 31).
+    let names: TransferNames
     let added = Date()
     var startedAt: Date?
 
@@ -40,6 +42,8 @@ final class TransferJob {
         self.needsLane = needsLane
         self.panel = panel
         self.completion = completion
+        // A Quick Action names its files its own way.
+        names = TransferNames(sources: t.sources, anyName: t.work != nil)
     }
 
     var slot: QueueSlot { QueueSlot(id: id, disks: disks, state: state, needsLane: needsLane) }
@@ -111,6 +115,21 @@ extension OperationCenter {
         let parts = folder.split(separator: "/", omittingEmptySubsequences: true)
         if parts.count >= 2, parts[0] == "Volumes" { return "/Volumes/" + parts[1] }
         return (try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeURLKey]))?.volume?.path ?? "/"
+    }
+
+    /// The started jobs writing into `folder` or a folder above it. `inside` is then the item of the job's own folder
+    /// that holds `folder`, nil when it is that folder.
+    func writers(into folder: String) -> [(names: TransferNames, inside: String?)] {
+        guard !jobs.isEmpty else { return [] }
+        let target = canonicalFolder(folder)
+        return jobs.compactMap { job -> (names: TransferNames, inside: String?)? in
+            guard job.started else { return nil }
+            let dest = canonicalFolder(job.transfer.destinationFolder)
+            if target == dest { return (job.names, nil) }
+            let above = dest == "/" ? "/" : dest + "/"
+            guard target.hasPrefix(above) else { return nil }
+            return (job.names, target.dropFirst(above.count).split(separator: "/").first.map(String.init))
+        }
     }
 
     /// Starts or resumes what may run now, drops waiting jobs that were cancelled, and says what the rest wait for.
@@ -253,6 +272,15 @@ extension OperationCenter {
         }
         remember(entry)
         if !startedNever {
+            var arrived: [String] = []
+            var seen = Set<String>()
+            for path in (record?.arrivals ?? []) + t.results where !path.isEmpty && seen.insert(path).inserted {
+                arrived.append(path)
+            }
+            if !arrived.isEmpty {
+                // A Quick Action's new files glow too, but "Undo this copy" would be wrong for them: their Undo is on their row in Transfers.
+                ArrivalGlow.land(arrived, step: t.work == nil ? undo?.step : nil, isMove: t.mode == .move)
+            }
             touched([folder] + (t.mode == .move && t.work == nil ? job.sourceFolders : []))
             job.completion?(t.results)
         }

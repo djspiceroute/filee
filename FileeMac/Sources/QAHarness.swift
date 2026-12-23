@@ -4093,6 +4093,96 @@ final class QAHarness {
                 done()
             }
 
+        case "arrivals":
+            // QA checks for item 31 (new arrivals glow once and per-row Undo).
+            let p = pane(step)
+            let action = step["action"] as? String ?? "check"
+            var ok = true
+            var info: [String: Any] = [:]
+            switch action {
+            case "resetCounts":
+                ArrivalGlow.qaResetCounts()
+            case "activate":
+                wc.activate(pane: step["pane"] as? Int ?? 0)
+            case "writeFile":
+                let path = (step["path"] as? String ?? "").expandingHome
+                let text = step["text"] as? String ?? "arrived"
+                do {
+                    try text.write(toFile: path, atomically: true, encoding: .utf8)
+                    info["path"] = path
+                } catch {
+                    ok = false
+                    info["error"] = error.localizedDescription
+                }
+            case "renameFile":
+                let from = (step["from"] as? String ?? "").expandingHome
+                let to = (step["to"] as? String ?? "").expandingHome
+                do {
+                    try FileManager.default.moveItem(atPath: from, toPath: to)
+                    info["to"] = to
+                } catch {
+                    ok = false
+                    info["error"] = error.localizedDescription
+                }
+            case "reload":
+                p.folderModel.load(sync: true)
+            case "rowUndo":
+                var clicked: RowUndoButton?
+                func find(_ table: NSTableView, _ nameAt: (Int) -> String?) {
+                    let want = step["name"] as? String
+                    table.enumerateAvailableRowViews { rv, row in
+                        guard clicked == nil, let r = rv as? FileRowView,
+                              want == nil || nameAt(row) == want,
+                              let cell = r.subviews.first(where: { $0 is NameCellView }) as? NameCellView,
+                              let b = cell.undoButton, !b.isHidden else { return }
+                        clicked = b
+                    }
+                }
+                if let list = p.fileView as? ListView {
+                    find(list.outline) { (list.outline.item(atRow: $0) as? ListNode)?.item.name }
+                } else if let cols = p.fileView as? ColumnsView {
+                    for (t, c) in zip(cols.qaTables, cols.qaColumns) {
+                        find(t) { (c["names"] as? [String])?[$0] }
+                    }
+                }
+                if let b = clicked {
+                    b.performClick(nil)
+                } else {
+                    ok = false
+                }
+                info["clicked"] = clicked != nil
+            case "contextUndo":
+                let menu = wc.contextMenu(for: p.selectedItems, in: p)
+                let firstTitle = menu.items.first?.title ?? ""
+                let sepAfter = menu.items.count > 1 && menu.items[1].isSeparatorItem
+                let hasIcon = menu.items.first?.image != nil
+                info["firstTitle"] = firstTitle
+                info["separatorAfterFirst"] = sepAfter
+                info["hasIcon"] = hasIcon
+                if let want = step["firstTitle"] as? String { ok = ok && firstTitle == want }
+                if let want = step["separatorAfterFirst"] as? Bool { ok = ok && sepAfter == want }
+                if let want = step["hasIcon"] as? Bool { ok = ok && hasIcon == want }
+                if step["pick"] as? Bool == true {
+                    if let first = menu.items.first, first.isEnabled {
+                        menu.performActionForItem(at: 0)
+                    } else {
+                        ok = false
+                    }
+                }
+            default:
+                ok = false
+            }
+            if action == "reload" || action == "rowUndo" || action == "contextUndo" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    p.folderModel.load(sync: true)
+                    self.record(step, ok: ok, info)
+                    done()
+                }
+            } else {
+                record(step, ok: ok, info)
+                done()
+            }
+
         case "actionOpen":
             let ok = SettingsWindowController.shared.qaOpenActionSheet(named: step["name"] as? String, viaShortcuts: step["via"] as? String == "shortcuts")
             if let sz = step["size"] as? [Double], sz.count == 2, let sheet = ActionSheet.current?.qaWindow {
@@ -5264,6 +5354,7 @@ final class QAHarness {
             ok = ok && SettingsWindowController.shared.qaAccessRows == want.map { canonicalFolder($0.expandingHome) }
         }
         ok = ok && checkWorkspaces(step, p)
+        ok = ok && checkArrivals(step, p)
         return ok
     }
 
@@ -5285,6 +5376,77 @@ final class QAHarness {
                     let parts = t.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
                     return ([parts[0].expandingHome] + parts.dropFirst()).joined(separator: "|")
                 }
+            }
+        }
+        return ok
+    }
+
+    private func checkArrivals(_ step: [String: Any], _ p: PaneController) -> Bool {
+        var ok = true
+        var active: [(name: String, still: Bool)] = []
+        var ringInside: [String] = []
+        var undoRow = ""
+        var undoClear = false
+        var labels: [String: String] = [:]
+        func collectRows(_ table: NSTableView, _ nameAt: (Int) -> String?) {
+            table.enumerateAvailableRowViews { rv, row in
+                guard let r = rv as? FileRowView, let name = nameAt(row) else { return }
+                if r.glow.qaActive { active.append((name, r.glow.qaStill)) }
+                if r.glow.qaRingInside(r.bounds.insetBy(dx: Theme.Space.xs, dy: 1)) { ringInside.append(name) }
+                if let cell = r.subviews.first(where: { $0 is NameCellView }) as? NameCellView,
+                   let b = cell.undoButton, !b.isHidden {
+                    undoRow = name
+                    undoClear = r.glow.qaRingClear(of: b.convert(b.bounds, to: r))
+                }
+                if let w = r.accessibilityLabel() { labels[name] = w }
+            }
+        }
+        if let list = p.fileView as? ListView {
+            collectRows(list.outline) { (list.outline.item(atRow: $0) as? ListNode)?.item.name }
+        } else if let cols = p.fileView as? ColumnsView {
+            for (t, c) in zip(cols.qaTables, cols.qaColumns) {
+                collectRows(t) { (c["names"] as? [String])?[$0] }
+            }
+        } else if let sizes = p.fileView as? SizeView {
+            collectRows(sizes.table) { sizes.rowNames[$0] }
+        } else if let thumbs = p.fileView as? ThumbnailsView {
+            for case let item as ThumbItem in thumbs.grid.visibleItems() {
+                let name = (item.path as NSString).lastPathComponent
+                if item.glow.qaActive { active.append((name, item.glow.qaStill)) }
+                if item.glow.qaRingInside(item.view.bounds) { ringInside.append(name) }
+                if let w = item.view.accessibilityLabel() { labels[name] = w }
+            }
+        }
+        if let want = step["glowing"] as? [String] {
+            ok = ok && Set(active.map(\.name)) == Set(want)
+        }
+        if let want = step["glowingToo"] as? [String] {
+            ok = ok && Set(want).isSubset(of: active.map(\.name))
+        }
+        if let want = step["glowRingInside"] as? [String] {
+            ok = ok && Set(ringInside) == Set(want)
+        }
+        if let want = step["undoClearOfRing"] as? Bool {
+            ok = ok && undoClear == want
+        }
+        if let want = step["glowStill"] as? Bool {
+            ok = ok && !active.isEmpty && active.allSatisfy { $0.still == want }
+        }
+        if let want = step["glowStarts"] as? [String: Int] {
+            for (name, count) in want {
+                ok = ok && (ArrivalGlow.qaGlowStarts[name] ?? 0) == count
+            }
+        }
+        if let most = step["glowStartsAtMost"] as? Int {
+            let total = ArrivalGlow.qaGlowStarts.values.reduce(0, +)
+            ok = ok && total > 0 && total <= most
+        }
+        if let want = step["undoOnRow"] as? String {
+            ok = ok && undoRow == want
+        }
+        if let want = step["rowVoiceOver"] as? [String: String] {
+            for (name, sub) in want {
+                ok = ok && (labels[name]?.contains(sub) == true)
             }
         }
         return ok

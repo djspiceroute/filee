@@ -471,6 +471,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let w = b.width - x0 - previewW
         panesX = x0
         panesW = w
+        let hadHidden = panes.contains { $0.container.isHidden }
         if dualPane {
             let left = CGFloat(PaneSplit.leftWidth(total: Double(w), ratio: paneSplit))
             panes[0].container.isHidden = false
@@ -502,6 +503,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         toast.anchor = (x: b.midX, bottom: top + h - 24, maxWidth: max(200, b.width * 0.7))
         if !toast.isHidden { toast.place() }
         for p in panes { p.layout() }
+        if hadHidden { ArrivalGlow.revealed(in: window) }
     }
 
     /// The title bar's height, the top bar's included: the content runs under it (full-size content view).
@@ -1930,6 +1932,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             add("Get Info", "info")
             appendActions(to: menu, items: [])
             return MenuImages.decorate(menu)
+        }
+        if let arrival = ArrivalGlow.sharedUndoStep(for: items) {
+            let title = arrival.isMove ? "Undo This Move" : "Undo This Copy"
+            let undoItem = ClosureMenuItem(title: title) { [weak self] in
+                guard OperationCenter.shared.undoStack.isNext(arrival.step) else { return }
+                _ = self?.perform("undo")
+            }
+            menu.addItem(undoItem)
+            menu.addItem(.separator())
         }
         if items.contains(where: { $0.ext == "zip" && !$0.isFolder }) {
             add("Open as Folder", "openArchive")

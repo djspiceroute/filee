@@ -9,6 +9,10 @@ final class ListNode {
     var watchID: UUID?
     /// While it's open: finds what arrives in it (item 31).
     var listing = NestedListing()
+    let load = SubfolderLoad()
+    /// Open, but its slow drive hasn't answered yet: 1 grey row stands for its files.
+    var waits: Bool { load.isLoading && children?.isEmpty == true }
+    private(set) lazy var greyRow = PlaceholderRow(0)
 
     init(_ item: FileItem, parent: ListNode?) {
         self.item = item
@@ -346,7 +350,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     private static func isNoFile(_ item: Any?) -> Bool { item is GroupHeader || item is PlaceholderRow }
 
     /// QA: the grey rows shown.
-    var qaPlaceholders: Int { placeholders.count }
+    var qaPlaceholders: Int {
+        guard placeholders.isEmpty, outline.hasHeaders else { return placeholders.count }
+        return (0..<outline.numberOfRows).filter { outline.item(atRow: $0) is PlaceholderRow }.count
+    }
     private var collapsedGroups = Set<String>()
     private var groupedBy: GroupBy = .none
     private var columns: [ListColumn] = []
@@ -635,8 +642,40 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     }
 
     private func loadChildren(of node: ListNode) -> [ListNode] {
-        guard let delegate, let model else { return [] }
-        var items = delegate.listing(of: node.item.path)
+        guard let delegate else { return [] }
+        let listed = delegate.listing(of: node.item.path, by: node.load) { [weak self, weak node] late in
+            guard let self, let node, node.children != nil else { return }
+            node.children = self.childNodes(late.items, of: node)
+            guard self.editingNode == nil else {
+                self.deferredReload = true
+                return
+            }
+            self.childrenChanged(of: node)
+        }
+        // Late: what it showed stays until then.
+        guard let listed else { return node.children ?? [] }
+        return childNodes(listed.items, of: node)
+    }
+
+    /// The rows inside an open folder are new: drawn again, with the selection and the folders open inside them kept.
+    private func childrenChanged(of node: ListNode) {
+        let selected = selectedItems.map(\.path)
+        outline.reloadItem(node, reloadChildren: true)
+        if outline.isItemExpanded(node), let children = node.children {
+            let was = restoringExpansion
+            restoringExpansion = true
+            restoreExpansion(children)
+            restoringExpansion = was
+        }
+        autosize()
+        delegate?.fileViewRowsChanged()
+        select(paths: selected, scroll: false)
+    }
+
+    /// A folder's listing as nodes, in the model's sort. A file that was there keeps its node, so its row stays open.
+    private func childNodes(_ listed: [FileItem], of node: ListNode) -> [ListNode] {
+        guard let model else { return [] }
+        var items = listed
         node.listing.update(items, folder: node.item.path)
         if !model.showHidden { items.removeAll { $0.isHidden } }
         if model.types != .all { items.removeAll { !model.types.matches($0) } }
@@ -792,12 +831,16 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         if Self.isNoFile(item) { return 0 }
         guard let node = item as? ListNode else { return top.count }
         if node.children == nil { node.children = loadChildren(of: node) }
-        return node.children?.count ?? 0
+        guard node.waits else { return node.children?.count ?? 0 }
+        // The grey row is no file: the checks for headers count it too.
+        outline.hasHeaders = true
+        return 1
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         guard let node = item as? ListNode else { return top[index] }
-        return node.children![index]
+        guard let children = node.children, children.indices.contains(index) else { return node.greyRow }
+        return children[index]
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
@@ -1138,9 +1181,13 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         let kept = widths[.folder].map { Double(min($0, larger ? minName : .infinity) + gap) } ?? 0
         let hidden = Set(giving.prefix(ColumnFit.hidden(name: Double(widths[.name] ?? 0), giving: least, kept: kept, gap: Double(gap),
                                                         available: Double(room), text: text)))
+        var othersShow = false
         for col in outline.tableColumns {
             let hide = ListColumn(rawValue: col.identifier.rawValue).map { hidden.contains($0) } ?? false
-            if col.isHidden != hide { col.isHidden = hide }
+            if col.isHidden != hide {
+                col.isHidden = hide
+                othersShow = true
+            }
         }
         let shown = columns.filter { !hidden.contains($0) }
         // The table adds the spacing after every column, the last one too: with 1 less it was wider than the pane.
@@ -1163,7 +1210,14 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         }
         // The last column takes any space left, so the header line runs to the edge.
         let total = visible.reduce(CGFloat(0)) { $0 + $1.width }
-        if total < available, let last = visible.last { last.width += available - total }
+        guard let last = visible.last else { return }
+        if total < available { last.width += available - total }
+        guard othersShow else { return }
+        // Once more: when columns hide, the table goes on answering the old width for the one that is last now, and its cells and
+        // heading take that (bug 63: "158 B" read "1 B").
+        let width = last.width
+        last.width = width + 1
+        last.width = width
     }
 
     // MARK: Selection
@@ -1188,6 +1242,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             if compared { items.append(.init(name: node.item.name, row: row, mark: marks[node.item.name])) }
             row += 1
             if expandedPaths.contains(node.item.path) {
+                if node.waits { row += 1 }
                 for child in node.children ?? [] { append(child, compared: false) }
             }
         }

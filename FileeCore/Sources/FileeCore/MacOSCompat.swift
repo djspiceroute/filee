@@ -67,9 +67,6 @@ public enum MacOSCompat {
     /// Filee's rule (roadmap item 6): text only in the menu bar, icons in right-click and pop-up menus.
     public static func menuImagesVisible(in place: MenuPlace) -> Bool { place == .contextMenu }
 
-    /// From macOS 27, menus hide images by default, so Filee says what it wants on each item.
-    public static let menuImageVisibilityFirst = Version(27, 0)
-
     // MARK: Quick Look
 
     /// From macOS 27.3 Quick Look draws Markdown itself (headings, lists, code), so the side preview shows it rendered;

@@ -104,6 +104,8 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
     }
 
     var isVisible: Bool { panel.isVisible }
+    /// For QA: the icon of a command's result.
+    static func qaSymbol(_ id: String) -> String { commandSymbol(for: id) }
     var contentView: NSView? { panel.contentView }
 
     /// For QA: every shown row's shortcut sits inside the panel's visible width.
@@ -281,7 +283,7 @@ final class PaletteController: NSObject, NSTextFieldDelegate, NSTableViewDataSou
     /// One icon per command category, not per command — about 40 commands, not 40 icons.
     /// A few high-frequency or destructive ones (naming, copying, trash) get their own on top of that.
     private static let namingCommands: Set<String> = ["rename", "batchRename", "prefixToday", "slugifyNames"]
-    private static let copyCommands: Set<String> = ["copy", "copyToOther", "moveToOther", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "duplicate"]
+    private static let copyCommands: Set<String> = ["copy", "moveToOther", "copyPath", "copyTildePath", "copyName", "copyMarkdownLink", "duplicate"]
     private static let trashCommands: Set<String> = ["trash", "emptyTrash", "deleteNow"]
     private static let stackCommands: Set<String> = ["stackAdd", "stackCopyHere", "stackMoveHere", "stackClear"]
     private static let appCommands: Set<String> = ["cancelOperation", "openSettings", "editSettingsFile", "keyboardShortcuts", "openKeybindings", "customActions", "openActions", "showMemory", "newWindow"]

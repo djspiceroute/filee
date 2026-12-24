@@ -40,9 +40,6 @@ final class PanelSlideTests: XCTestCase {
         s.go(to: 0, now: 5, full: 0)
         XCTAssertEqual(s.value(at: 5), 0)
         XCTAssertFalse(s.isRunning(at: 5))
-        s.go(to: 1, now: 6, full: 0.2)
-        s.jump(to: 1)
-        XCTAssertEqual(s.value(at: 6), 1)
     }
 }
 

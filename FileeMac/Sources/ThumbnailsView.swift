@@ -102,7 +102,7 @@ final class ThumbItem: NSCollectionViewItem {
         v.layer?.cornerRadius = Theme.radius(.medium)
         v.onAppearance = { [weak self] in
             guard let self else { return }
-            self.glow.colour(in: self.view, selected: self.isSelected, activePane: self.activePane)
+            self.updateSelection()
         }
         thumb.imageScaling = .scaleProportionallyUpOrDown
         name.alignment = .center
@@ -197,10 +197,12 @@ final class ThumbItem: NSCollectionViewItem {
         view.layer?.cornerRadius = Theme.radius(.medium)
         let tint = view.paneTint
         let fill = activePane ? (tint?.fill ?? Theme.accentFill) : (tint?.soft ?? Theme.selectionInactive)
-        view.layer?.backgroundColor = isSelected ? fill.cgColor : NSColor.clear.cgColor
-        let dropTarget = highlightState == .asDropTarget
-        view.layer?.borderWidth = dropTarget ? 2 : 0
-        view.layer?.borderColor = Theme.accent.cgColor
+        view.layer?.borderWidth = highlightState == .asDropTarget ? 2 : 0
+        // In the tile's own theme: Filee's can differ from the Mac's (bug 56).
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.layer?.backgroundColor = isSelected ? fill.cgColor : NSColor.clear.cgColor
+            view.layer?.borderColor = Theme.accent.cgColor
+        }
         name.textColor = isSelected && activePane ? Theme.accentFillText : Theme.fg
         cloud.setSelected(isSelected && activePane)
         compare.setSelected(isSelected && activePane)
@@ -567,6 +569,21 @@ final class ThumbnailsView: NSObject, FileView, NSCollectionViewDataSource, NSCo
         guard renamer.isEditing else { return }
         grid.layoutSubtreeIfNeeded()
         renamer.follow(renameSpot)
+    }
+
+    /// QA: whether a selected tile takes the grey of its own theme when AppKit happens to draw in the other one.
+    func qaGreyFollowsTheme(_ name: String) -> Bool {
+        guard let cell = grid.visibleItems().compactMap({ $0 as? ThumbItem }).first(where: { $0.fullName == name && $0.isSelected }) else { return false }
+        let own = cell.view.effectiveAppearance, was = cell.activePane
+        defer {
+            cell.activePane = was
+            cell.updateSelection()
+        }
+        cell.activePane = false
+        NSAppearance(named: own.isDark ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance { cell.updateSelection() }
+        var want: CGColor?
+        own.performAsCurrentDrawingAppearance { want = (cell.view.paneTint?.soft ?? Theme.selectionInactive).cgColor }
+        return cell.view.layer?.backgroundColor == want
     }
 
     /// QA: the badge of each tile on screen, by name ("" for none).

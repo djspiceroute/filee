@@ -177,7 +177,7 @@ final class ClashTests: XCTestCase {
         touch("src/a.txt", "copy", age: 0)
         touch("dst/a.txt", "there", age: 5)
         let t = Transfer(mode: .copy, sources: [path("src/a.txt")], into: path("dst"))
-        t.resolveConflict = { _ in (.keepNewer, false) }
+        t.resolveClash = { _ in (.keepNewer, false) }
         _ = t.run()
         XCTAssertEqual(text("dst/a.txt"), "copy")
     }

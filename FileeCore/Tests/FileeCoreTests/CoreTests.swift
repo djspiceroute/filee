@@ -425,15 +425,15 @@ final class CoreTests: XCTestCase {
         touch("c/a.txt", "new")
         touch("d/a.txt", "old")
         let t = Transfer(mode: .copy, sources: [path("c/a.txt")], into: path("d"))
-        t.resolveConflict = { _ in (.keepBoth, false) }
+        t.resolveClash = { _ in (.keepBoth, false) }
         _ = t.run()
         XCTAssertTrue(fm.fileExists(atPath: path("d/a 2.txt")))
         let t2 = Transfer(mode: .copy, sources: [path("c/a.txt")], into: path("d"))
-        t2.resolveConflict = { _ in (.replace, false) }
+        t2.resolveClash = { _ in (.replace, false) }
         _ = t2.run()
         XCTAssertEqual(try String(contentsOfFile: path("d/a.txt"), encoding: .utf8), "new")
         let t3 = Transfer(mode: .copy, sources: [path("c/a.txt")], into: path("d"))
-        t3.resolveConflict = { _ in (.skip, true) }
+        t3.resolveClash = { _ in (.skip, true) }
         XCTAssertNil(t3.run())
     }
 
@@ -444,7 +444,7 @@ final class CoreTests: XCTestCase {
         try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path("src/a.txt"))
         defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path("src/a.txt")) }
         let t = Transfer(mode: .copy, sources: [path("src/a.txt")], into: path("dst"))
-        t.resolveConflict = { _ in (.replace, false) }
+        t.resolveClash = { _ in (.replace, false) }
         XCTAssertNil(t.run())
         XCTAssertFalse(t.errors.isEmpty)
         XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "old")
@@ -456,7 +456,7 @@ final class CoreTests: XCTestCase {
             touch("src/a.txt", "new")
             touch("dst/a.txt", "old")
             let t = Transfer(mode: mode, sources: [path("src/a.txt")], into: path("dst"))
-            t.resolveConflict = { _ in (.replace, false) }
+            t.resolveClash = { _ in (.replace, false) }
             let record = try XCTUnwrap(t.run())
             XCTAssertEqual(record.title, mode == .copy ? "Create" : "Move")
             XCTAssertEqual(try String(contentsOfFile: path("dst/a.txt"), encoding: .utf8), "new")
@@ -478,7 +478,7 @@ final class CoreTests: XCTestCase {
         touch("src/\(long)", "new")
         touch("dst/\(long)", "old")
         let t = Transfer(mode: .copy, sources: [path("src/\(long)")], into: path("dst"))
-        t.resolveConflict = { _ in (.replace, false) }
+        t.resolveClash = { _ in (.replace, false) }
         XCTAssertNotNil(t.run())
         XCTAssertEqual(t.errors, [])
         XCTAssertEqual(try String(contentsOfFile: path("dst/\(long)"), encoding: .utf8), "new")

@@ -228,12 +228,6 @@ public final class ArchiveCache: @unchecked Sendable {
         return !Self.contains(Self.pathKey(found.root), Self.pathKey(resolved))
     }
 
-    /// Saved navigation returns to the real folder, never a session's temporary pathname.
-    public func persistentPath(_ path: String) -> String {
-        guard let zip = sourceZip(path) else { return path }
-        return (zip as NSString).deletingLastPathComponent
-    }
-
     /// External editors get their own locked copy, so a save cannot silently alter a browsed snapshot.
     public func copyForOpening(_ path: String) throws -> String {
         guard let found = mount(for: path) else { return path }

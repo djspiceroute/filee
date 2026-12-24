@@ -132,6 +132,7 @@ public enum UndoRecord: Sendable, Equatable {
             }
             return .hidden(paths, !hidden)
         case .defaultApp(let type, let from, let to):
+            // The app answers later: `UndoStack.settled` puts the step back when macOS refuses it.
             DefaultApp.set?(type, from)
             return .defaultApp(type, from: to, to: from)
         }
@@ -141,10 +142,12 @@ public enum UndoRecord: Sendable, Equatable {
     private static func moveBack(_ pairs: [Pair], _ work: StepWork?) throws -> UndoRecord {
         // Names passed on in 1 batch rename ("1" to "2", "2" to "3", or a swap): an old name can still be held by
         // another item of the step. Those holders step aside first, under a hidden name.
-        let wanted = Set(pairs.map(\.from))
+        // Compared as the disk does: "a" and "B" that became "b" and "A" hold each other's names too.
+        let olds = pairs.map { FileOps.comparable($0.from) }, news = pairs.map { FileOps.comparable($0.to) }
+        let wanted = Dictionary(zip(olds, pairs.indices), uniquingKeysWith: { first, _ in first })
         let token = UUID().uuidString.prefix(8)
         var aside: [Int: String] = [:]
-        for (i, p) in pairs.enumerated() where wanted.contains(p.to) && p.from != p.to {
+        for (i, p) in pairs.enumerated() where (wanted[news[i]] ?? i) != i {
             let t = ((p.to as NSString).deletingLastPathComponent as NSString).appendingPathComponent(".filee-undo-\(token)-\(i)")
             if (try? FileOps.moveItem(p.to, to: t)) != nil { aside[i] = t }
         }
@@ -170,7 +173,7 @@ public enum UndoRecord: Sendable, Equatable {
         // returns to its new name first. So a later Undo and Redo still know every name of the rename.
         func keepsItsName(_ i: Int, at now: String) {
             let name = kept[i].to
-            if let k = done.firstIndex(where: { kept[$0].from == name }) {
+            if let k = done.firstIndex(where: { olds[$0] == FileOps.comparable(name) }) {
                 let holder = done.remove(at: k)
                 left.insert(holder)
                 keepsItsName(holder, at: name)
@@ -255,6 +258,53 @@ public final class UndoStack: @unchecked Sendable {
     public var onChange: (() -> Void)?
     public init() {}
 
+    /// An Undo or Redo whose change is still on its way when it returns: Finder saves a comment, macOS changes a default app.
+    private struct Late {
+        var record: UndoRecord
+        var made: UndoRecord
+        /// The undo step's number: the one undone, or the one a Redo made.
+        var step: Int
+        var isRedo: Bool
+        /// Undone or redone again before it was settled: the next one's outcome counts, not this one's.
+        var isPast = false
+    }
+    private var late: [Late] = []
+    /// The number of the step `popUndo` took last: `endUndo` ends that one.
+    private var taken = 0
+
+    private func remember(_ l: Late) {
+        if let i = late.lastIndex(where: { $0.isRedo != l.isRedo && $0.made == l.record }) { late[i].isPast = true }
+        switch l.record {
+        case .comment, .defaultApp: late.append(l)
+        default: break
+        }
+    }
+
+    /// Such a change is done, or it failed: then its step is back where it was, to try again (bug 50). `matches` finds the
+    /// record that was undone or redone; `gone`: its file isn't there anymore, so there's nothing to try.
+    public func settled(failed: Bool, gone: Bool = false, _ matches: (UndoRecord) -> Bool) {
+        guard let i = late.firstIndex(where: { matches($0.record) }) else { return }
+        let l = late.remove(at: i)
+        guard failed, !l.isPast else { return }
+        if l.isRedo {
+            guard let u = steps.lastIndex(of: l.step) else { return }
+            let isLast = u == steps.count - 1
+            undo.remove(at: u)
+            steps.remove(at: u)
+            // Newer work since then has emptied Redo, as always.
+            if isLast, !gone { redo.append(l.record) }
+        } else {
+            if let r = redo.lastIndex(of: l.made) { redo.remove(at: r) }
+            if !gone {
+                // Below any newer step.
+                let at = steps.firstIndex { $0 > l.step } ?? steps.count
+                undo.insert(l.record, at: at)
+                steps.insert(l.step, at: at)
+            }
+        }
+        onChange?()
+    }
+
     /// Adds a step and returns its number.
     @discardableResult
     public func push(_ r: UndoRecord) -> Int {
@@ -279,7 +329,7 @@ public final class UndoStack: @unchecked Sendable {
 
     public func popUndo() -> UndoRecord? {
         guard let r = undo.popLast() else { return nil }
-        steps.removeLast()
+        taken = steps.removeLast()
         onChange?()
         return r
     }
@@ -298,6 +348,7 @@ public final class UndoStack: @unchecked Sendable {
         do {
             let back = try result.get()
             if keepsRedo { pushRedo(back) }
+            remember(Late(record: r, made: back, step: taken, isRedo: false))
             return (r, back)
         } catch {
             let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
@@ -318,7 +369,9 @@ public final class UndoStack: @unchecked Sendable {
         let keepsRedo = since == nil || since == lastStep
         do {
             let back = try result.get()
-            return (r, back, pushUndoKeepingRedo(back))
+            let step = pushUndoKeepingRedo(back)
+            remember(Late(record: r, made: back, step: step, isRedo: true))
+            return (r, back, step)
         } catch {
             let part = error as? UndoIncomplete ?? UndoIncomplete(done: nil, left: r, reason: error.localizedDescription)
             if let done = part.done { pushUndoKeepingRedo(done) }
@@ -343,8 +396,7 @@ public final class Transfer: @unchecked Sendable {
     public let destinationFolder: String
     public let cancel = CancelToken()
     /// Called on the transfer's thread. Return the choice for 1 conflicting name. `applyToAll` is the user's tick.
-    public var resolveConflict: ((String) -> (ConflictChoice, Bool))?
-    /// Like `resolveConflict`, with both items' details (the clash sheet, SPEC 5.8). Asked first when set.
+    /// It gets both items' details (the clash sheet, SPEC 5.8).
     public var resolveClash: ((Clash) -> (ConflictChoice, Bool))?
     public var onProgress: ((OperationProgress) -> Void)?
 
@@ -580,7 +632,7 @@ public final class Transfer: @unchecked Sendable {
                             let there = (folder as NSString).appendingPathComponent((w.source as NSString).lastPathComponent)
                             return there != w.source && Clash.Side.isRealFolder(there) && Clash.Side.isRealFolder(w.source)
                         }.count
-                        let (c, all) = resolveClash?(clash) ?? resolveConflict?(name) ?? (.keepBoth, false)
+                        let (c, all) = resolveClash?(clash) ?? (.keepBoth, false)
                         choice = c
                         if all {
                             policies[policies.count - 1].deletes = clash.deletesTarget
@@ -726,7 +778,11 @@ public final class Transfer: @unchecked Sendable {
                     record?.phase(.replacing)
                     try finishReplace(staged: landing, target: target, source: source, stagedIsCopy: true, deletesOld: deletesOld).map { replaced.append($0) }
                     do {
-                        try before.remove(willRemove: sourceGoes)
+                        try before.remove(copy: target, willRemove: sourceGoes)
+                    } catch OperationError.cancelled {
+                        // The new item has its place already, so it stays, and the original too.
+                        copiedOnly(OperationError.sourceKept(name, "the move was cancelled"))
+                        break
                     } catch {
                         copiedOnly(error)
                         continue

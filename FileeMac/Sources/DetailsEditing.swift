@@ -53,6 +53,10 @@ enum DefaultApps {
 
     static func set(_ type: String, _ app: URL, done: @escaping (Error?) -> Void) {
         if isQA {
+            // An app that's gone is refused, a moment later, as macOS does.
+            guard FileManager.default.fileExists(atPath: app.path) else {
+                return DispatchQueue.main.async { done(CocoaError(.fileNoSuchFile)) }
+            }
             qaChoice[type] = app
             done(nil)
             return
@@ -69,6 +73,9 @@ enum DefaultApps {
         FinderComment.setLater = { OperationCenter.shared.restoreComment($0, $1) }
         DefaultApp.set = { type, app in
             set(type, URL(fileURLWithPath: app)) { error in
+                OperationCenter.shared.undoStack.settled(failed: error != nil) {
+                    if case .defaultApp(type, from: app, to: _) = $0 { return true } else { return false }
+                }
                 if let error { OperationCenter.shared.window?.showMessage("❌ \(error.localizedDescription)", error: true) }
                 OperationCenter.shared.detailsChanged()
             }
@@ -121,15 +128,23 @@ extension OperationCenter {
         }
     }
 
-    /// Undo and Redo of a comment.
+    /// Undo and Redo of a comment. When Finder refuses it, the step is back, to try again.
     func restoreComment(_ path: String, _ text: String) {
-        guard !refuseIfReadOnly([path]) else { return }
         Self.commentQueue.async { [weak self] in
             let result = Result { try FinderComment.set(path, text) }
-            DispatchQueue.main.async {
-                if case .failure(let e) = result { self?.window?.showMessage("❌ \(e.localizedDescription)", error: true) }
-                self?.detailsChanged()
+            Self.commentsSaved.add {
+                guard let self else { return }
+                var failed = false
+                if case .failure(let e) = result {
+                    failed = true
+                    self.window?.showMessage("❌ \(e.localizedDescription)", error: true)
+                }
+                self.undoStack.settled(failed: failed, gone: failed && FileOps.isGone(path)) {
+                    if case .comment(path, from: text, to: _) = $0 { return true } else { return false }
+                }
+                self.detailsChanged()
             }
+            DispatchQueue.main.async { Self.commentsSaved.run() }
         }
     }
 

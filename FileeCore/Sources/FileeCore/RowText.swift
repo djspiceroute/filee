@@ -24,7 +24,4 @@ public extension String {
         guard key == "Esc" || key.contains(where: { "⌘⌃⌥⇧".contains($0) }) else { return self }
         return String(self[..<open.lowerBound])
     }
-
-    /// A setting's title without the colon its row ends with.
-    var withoutColon: String { hasSuffix(":") ? String(dropLast()) : self }
 }

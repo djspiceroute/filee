@@ -3,8 +3,8 @@ import FileeCore
 
 /// The top bar (SPEC 3, Top bar): the window's own NSToolbar, 1 row of capsules beside the traffic lights.
 /// Back and Forward, the Filee chevrons with the folder's name and its path under it, then the views, Sort, the file
-/// commands, Filee's own commands, the panes and the filter field (TopBarLayout). Each group is 1 segmented control,
-/// which macOS 26 draws as 1 glass capsule; AppKit puts the groups that don't fit in its » overflow menu.
+/// commands, Filee's own commands, the panes and the filter field (TopBarLayout). Each group is 1 view that draws its
+/// buttons (TopBarSegments), on the glass capsule macOS puts behind it; AppKit puts the groups that don't fit in its » overflow menu.
 ///
 /// Mouse-first: every button runs the command of the same id (BrowserWindowController.perform), greys out when it
 /// can't run (`canRun`), shows its on state (`isOn`), and has a tooltip that names its key. Icons only by default;
@@ -88,13 +88,14 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         default:
             guard let group = TopBarLayout.group(id) else { return nil }
             let seg = TopBarSegments(group: group, labels: labels)
-            seg.target = self
-            seg.action = #selector(segmentClicked(_:))
+            seg.onPress = { [weak self, weak seg] i in seg.map { self?.run($0.group.items[i].id, in: $0, segment: i) } }
             seg.menu = contextMenu()
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.label = group.label
             item.paletteLabel = group.label
             item.view = seg
+            // The glass behind it.
+            item.isBordered = true
             item.menuFormRepresentation = overflowItem(group)
             // Narrow windows: the extras go into » first, then the file commands; Back/Forward and the views last.
             item.visibilityPriority = ["nav", "views"].contains(id) ? .high : TopBarLayout.defaultOrder.contains(id) ? .standard : .low
@@ -119,24 +120,15 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
 
     // MARK: Clicks
 
-    @objc private func segmentClicked(_ seg: TopBarSegments) {
-        let i = seg.selectedSegment
-        guard i >= 0, i < seg.group.items.count else { return }
-        run(seg.group.items[i].id, in: seg, segment: i)
-    }
-
     /// A click on a button, or QA's stand-in for one.
     private func run(_ id: String, in seg: TopBarSegments, segment: Int) {
         if id.hasSuffix("Menu") {
             guard let menu = menuFor?(id) else { return }
-            // Under the button: the capsule's own segment (a 1-button menu group is the whole capsule).
-            let x = seg.segmentCount == 1 ? 0 : seg.bounds.width * CGFloat(segment) / CGFloat(seg.segmentCount)
-            menu.popUp(positioning: nil, at: NSPoint(x: x, y: seg.isFlipped ? seg.bounds.maxY + 4 : -4), in: seg)
+            menu.popUp(positioning: nil, at: NSPoint(x: seg.rects[segment].minX, y: seg.bounds.maxY + 4), in: seg)
             onCommand?("refreshTopBar", nil)
             return
         }
         onCommand?(id, nil)
-        // The click turned the button over by itself: a click on the view that already shows must leave it lit.
         onCommand?("refreshTopBar", nil)
     }
 
@@ -230,9 +222,8 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
             for (i, item) in seg.group.items.enumerated() {
                 // A menu button opens its menu any time (Sort, Type); the drop stack's menu greys its own items.
                 let enabled = item.id.hasSuffix("Menu") || canRun(item.id)
-                if seg.isEnabled(forSegment: i) != enabled { seg.setEnabled(enabled, forSegment: i) }
-                let on = item.toggle && isOn(item.id) || seg.highlightedItems.contains(item.id)
-                if seg.trackingMode != .momentary { seg.setOn(on, segment: i) }
+                seg.setEnabled(enabled, forSegment: i)
+                seg.setOn(item.toggle && isOn(item.id) || seg.highlightedItems.contains(item.id), segment: i)
             }
         }
         // The » menu: the same greying and check marks, for groups that don't fit.
@@ -252,15 +243,18 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         guard let seg = segments.values.first(where: { $0.index(of: id) != nil }) else { return }
         if highlighted { seg.highlightedItems.insert(id) } else { seg.highlightedItems.remove(id) }
         seg.setWord(text, for: id)
-        if let i = seg.index(of: id), seg.trackingMode != .momentary { seg.setOn(highlighted, segment: i) }
+        if let i = seg.index(of: id) { seg.setOn(highlighted, segment: i) }
     }
 
     /// Tooltips that name where the files go: the paste target, the other pane's folder.
     func setTip(_ id: String, _ tip: String) {
         for seg in segments.values {
-            if let i = seg.index(of: id), seg.toolTip(forSegment: i) != tip { seg.setToolTip(tip, forSegment: i) }
+            if let i = seg.index(of: id) { seg.setToolTip(tip, forSegment: i) }
         }
     }
+
+    /// The icon set, its weight or the 2 colours changed.
+    func styleChanged() { segments.values.forEach { $0.needsDisplay = true } }
 
     /// Another key in the key map: the tooltips that name one follow (the window sets its own through `setTip`).
     func keysChanged() {
@@ -298,27 +292,25 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     func qaEnabled(_ id: String) -> Bool {
         if id == "toggleFilter" { return searchItem != nil }
         guard let hit = qaSegments(id) else { return false }
-        return hit.0.isEnabled && hit.0.isEnabled(forSegment: hit.1)
+        return hit.0.isEnabled(forSegment: hit.1)
     }
 
     func qaOn(_ id: String) -> Bool {
         guard let hit = qaSegments(id) else { return false }
-        return hit.0.isSelected(forSegment: hit.1)
+        return hit.0.isOn(hit.1)
     }
 
     func qaWord(_ id: String) -> String? {
         segments.values.first { $0.index(of: id) != nil }?.word(for: id)
     }
 
-    /// A click on the button as the segmented control sends it, or, when its group is in the » overflow menu, on its
+    /// A click on the button as the capsule sends it, or, when its group is in the » overflow menu, on its
     /// item there. Nil when it's not in the bar or greyed; else how it was reached ("bar" or "overflow").
     func qaClick(_ id: String) -> String? {
         guard let hit = qaSegments(id), hit.0.isEnabled(forSegment: hit.1) else { return nil }
         let (seg, i) = hit
         if qaShown(id) {
-            // The button isn't turned over first, as a real click does: done from code, it left icons undrawn in the shots.
-            seg.selectedSegment = i
-            run(seg.group.items[i].id, in: seg, segment: i)
+            seg.onPress?(i)
             return "bar"
         }
         guard let gid = TopBarLayout.group(holding: id)?.id,
@@ -355,92 +347,6 @@ private final class ContextMenuState: NSObject, NSMenuDelegate {
 
 private extension NSMenu {
     func item(withIdentifier id: String) -> NSMenuItem? { items.first { $0.identifier?.rawValue == id } }
-}
-
-/// 1 capsule of the top bar: a group's buttons as segments. Works on the first click, also when Filee isn't active.
-final class TopBarSegments: QuietSegments {
-    let group: TopBarLayout.Group
-    /// Menu buttons shown on while they narrow the listing (Type).
-    var highlightedItems: Set<String> = []
-    /// A menu button's word now ("Images" while the Type filter shows images).
-    private var words: [String: String] = [:]
-
-    /// Filee's own features (Copy to Other, Size Browser, the drop stack) are duotone with the accent while that's on.
-    static let features: Set<String> = ["copyToOther", "viewSizes", "stackMenu"]
-
-    /// The button's word goes with its icon: a segment has no other name for VoiceOver.
-    static func image(for item: TopBarLayout.Item) -> NSImage? {
-        Icons.symbol(item.symbol, size: 16, style: features.contains(item.id) ? .feature(line: Theme.fg2) : .template, says: item.label)
-    }
-
-    init(group: TopBarLayout.Group, labels: Bool) {
-        self.group = group
-        super.init(frame: .zero)
-        segmentCount = group.items.count
-        switch group.style {
-        // Not AppKit's .selectOne: it marks the view in grey, and on is the accent everywhere. `update` keeps 1 lit.
-        case .selectOne: trackingMode = .selectAny
-        // A menu button stays lit while its menu narrows the listing; toggles show their on state.
-        case .menu: trackingMode = .selectAny
-        case .momentary: trackingMode = group.items.contains(where: \.toggle) ? .selectAny : .momentary
-        }
-        segmentStyle = .automatic
-        controlSize = .large
-        // On: a light tint of the accent. The accent itself is the selected row's.
-        selectedSegmentBezelColor = Theme.accentOn
-        for (i, item) in group.items.enumerated() {
-            setImage(Self.image(for: item), forSegment: i)
-            setImageScaling(.scaleProportionallyDown, forSegment: i)
-            setToolTip(Keymap.shared.tip(item.tip, item.id), forSegment: i)
-            if item.id.hasSuffix("Menu") { setShowsMenuIndicator(true, forSegment: i) }
-        }
-        setAccessibilityLabel(group.label)
-        showLabels(labels)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    private var plainIcons = Set<Int>()
-
-    /// Lights a button. A feature's 2-colour icon would lose its accent on the accent: it's plain while on.
-    func setOn(_ on: Bool, segment i: Int) {
-        if isSelected(forSegment: i) != on { setSelected(on, forSegment: i) }
-        let item = group.items[i]
-        // Kept apart from the selection: a click lights the button before this runs.
-        guard Self.features.contains(item.id), plainIcons.contains(i) != on else { return }
-        if on { plainIcons.insert(i) } else { plainIcons.remove(i) }
-        setImage(on ? Icons.symbol(item.symbol, size: 16, style: .template, says: item.label) : Self.image(for: item), forSegment: i)
-    }
-
-    func index(of id: String) -> Int? { group.items.firstIndex { $0.id == id } }
-
-    func word(for id: String) -> String? {
-        guard let i = index(of: id) else { return nil }
-        return words[id] ?? group.items[i].label
-    }
-
-    func setWord(_ text: String, for id: String) {
-        guard words[id] != text else { return }
-        words[id] = text
-        showLabels(showsLabels)
-    }
-
-    private(set) var showsLabels = false
-
-    /// Icon and Text: the word beside each icon. Icon Only: none (the tooltip names it).
-    func showLabels(_ on: Bool) {
-        showsLabels = on
-        for (i, item) in group.items.enumerated() {
-            // A menu button with a word of its own (Type: "Images") always says it: the filter is on.
-            let w = words[item.id].flatMap { $0 == item.label ? nil : $0 }
-            setLabel(on ? (w ?? item.label) : (w ?? ""), forSegment: i)
-            if width(forSegment: i) != 0 { setWidth(0, forSegment: i) }
-        }
-        invalidateIntrinsicContentSize()
-        sizeToFit()
-    }
 }
 
 /// The folder in the top bar: the Filee chevrons, the folder's name, and its path in grey under it. Not a button

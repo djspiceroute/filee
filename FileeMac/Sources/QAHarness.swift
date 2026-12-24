@@ -2214,6 +2214,33 @@ final class QAHarness {
             if !id.hasPrefix("toggle"), (wc.window?.firstResponder as? NSTextView)?.isFieldEditor != true { wc.activePane.focusContent() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step, ["via": via]); done() }
 
+        case "barMouse":
+            // A press on a top bar button with mouse events, let go on it or, with "out", below the bar (nothing happens then).
+            // Checks: "voice": what VoiceOver gets for it (role, on or off, enabled).
+            guard let (seg, i) = wc.topBar.qaSegments(step["id"] as? String ?? ""), let w = seg.window else {
+                record(step, ok: false, ["error": "no button"]); done(); return
+            }
+            let at = seg.convert(NSPoint(x: seg.rects[i].midX, y: seg.rects[i].midY), to: nil)
+            func event(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            var ok = seg.superview.map { seg.hitTest($0.convert(at, from: nil)) === seg } ?? false
+            if let down = event(.leftMouseDown, at) {
+                let out = step["out"] as? Bool == true ? NSPoint(x: at.x, y: at.y - 200) : at
+                // Greyed: nothing waits for the button to come up.
+                if seg.isEnabled(forSegment: i) {
+                    if out != at, let drag = event(.leftMouseDragged, out) { NSApp.postEvent(drag, atStart: false) }
+                    if let up = event(.leftMouseUp, out) { NSApp.postEvent(up, atStart: false) }
+                }
+                seg.mouseDown(with: down)
+            }
+            let e = seg.accessibilityChildren()?[i] as? NSAccessibilityElement
+            let voice: [String: Any] = ["role": e?.accessibilityRole()?.rawValue ?? "", "label": e?.accessibilityLabel() ?? "",
+                                        "enabled": e?.isAccessibilityEnabled() ?? false, "on": (e?.accessibilityValue() as? Int) == 1]
+            if let want = step["voice"] as? [String: Any] { ok = ok && want.allSatisfy { ($0.value as? NSObject) == (voice[$0.key] as? NSObject) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step, ok: ok, ["voice": voice]); done() }
+
         case "barMenu":
             // A top bar menu button ("newMenu", "typeMenu", "sortMenu", "stackMenu") and the item picked in its menu.
             let id = step["id"] as? String ?? ""
@@ -4799,11 +4826,10 @@ final class QAHarness {
             }
         }
         if let ids = step["barAccent"] as? [String] {
-            // Buttons that are on, in a capsule that marks them in the light accent (.selectOne would mark them grey).
+            // Buttons that are on, in the light accent, their icon in 1 colour.
             for id in ids {
                 guard let (seg, i) = wc.topBar.qaSegments(id) else { ok = false; continue }
-                ok = ok && seg.isSelected(forSegment: i) && seg.trackingMode == .selectAny
-                    && same(seg.selectedSegmentBezelColor?.cgColor(in: p.container), Theme.accentOn) && seg.image(forSegment: i)?.isTemplate == true
+                ok = ok && seg.isOn(i) && same(seg.onFill.cgColor(in: p.container), Theme.accentOn) && seg.image(forSegment: i)?.isTemplate == true
             }
         }
         return ok
@@ -5381,7 +5407,7 @@ final class QAHarness {
                 && wc.topBar.segments.values.allSatisfy { seg in
                     seg.showsLabels == v && (0..<seg.segmentCount).allSatisfy { i in
                         let id = seg.group.items[i].id
-                        return v ? !(seg.label(forSegment: i) ?? "").isEmpty : (seg.label(forSegment: i) ?? "").isEmpty || seg.highlightedItems.contains(id)
+                        return v ? !seg.label(forSegment: i).isEmpty : seg.label(forSegment: i).isEmpty || seg.highlightedItems.contains(id)
                     }
                 }
         }
@@ -5391,7 +5417,7 @@ final class QAHarness {
             // A button's tooltip contains the words (where Paste and Copy to Other go).
             for (id, v) in want {
                 guard let hit = wc.topBar.qaSegments(id) else { ok = false; continue }
-                ok = ok && (hit.0.toolTip(forSegment: hit.1) ?? "").contains(v)
+                ok = ok && hit.0.toolTip(forSegment: hit.1).contains(v)
             }
         }
         if let v = step["toolbar"] as? Bool { ok = ok && wc.toolbarVisible == v && wc.window?.toolbar?.isVisible == v }

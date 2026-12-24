@@ -6,6 +6,11 @@ changelog of its own; this one only covers what's fork-specific, newest
 first. `git log upstream/main..main` is the exact, authoritative list —
 this file is the human-readable summary of it.
 
+## 2026-12-24
+
+- **A lighter top bar**: Filee draws the buttons itself, on macOS's glass,
+  instead of macOS's own controls, which slowed the start.
+
 ## 2026-12-23
 
 - **15 more bugs fixed** (45, 46, 49 to 53 and 56 to 63, issues #221 to #240):

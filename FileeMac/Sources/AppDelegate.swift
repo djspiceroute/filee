@@ -333,6 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         OperationCenter.shared.pumpQueue()
         for w in windows {
             w.toast.styleChanged()
+            w.topBar.styleChanged()
             w.transfers.historyChanged()
             for p in w.panes {
                 // groupBy: folders without their own Group By follow the new default.

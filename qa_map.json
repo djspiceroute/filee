@@ -134,6 +134,7 @@
     "FileeMac/Sources/ThumbnailsView.swift": ["textsize", "slow", "browse", "ux", "ops", "search", "cloud", "compare", "workspaces", "groups", "a11y", "leftovers", "ticks", "arrivals"],
     "FileeMac/Sources/Toast.swift": ["undo", "ux", "ops", "browse", "workspaces", "menus", "a11y"],
     "FileeMac/Sources/TopBar.swift": ["rows", "ux", "browse", "settings", "search", "cloud", "compare", "sorts", "topbar", "a11y"],
+    "FileeMac/Sources/TopBarButtons.swift": ["rows", "ux", "browse", "settings", "search", "cloud", "compare", "sorts", "topbar", "a11y"],
     "FileeMac/Sources/ProgressBar.swift": ["progress", "queue", "clash", "undo"],
     "FileeMac/Sources/ProgressQA.swift": ["progress"],
     "FileeMac/Sources/TransferPanel.swift": ["progress", "undo", "queue", "menubar", "recovery", "ops", "verify", "clash", "quick", "ux", "browse", "menus", "a11y"],

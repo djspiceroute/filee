@@ -4042,7 +4042,7 @@ final class QAHarness {
 
         case "columnDrag":
             // A column's edge in the list or the Size Browser, dragged "by" points with mouse events. The column follows it, and
-            // the others stay as wide as they were.
+            // the others stay as wide as they were. "window": the press goes through the window, as a person's does.
             let p = pane(step)
             guard let (table, header) = headings(p), let w = table.window, let by = step["by"] as? Double,
                   let i = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == step["column"] as? String }) else {
@@ -4060,13 +4060,24 @@ final class QAHarness {
             guard let down = edge(.leftMouseDown, 0) else { record(step, ok: false, ["error": "no event"]); done(); return }
             for k in 1...10 { if let e = edge(.leftMouseDragged, Double(k) / 10) { NSApp.postEvent(e, atStart: false) } }
             if let up = edge(.leftMouseUp, 1) { NSApp.postEvent(up, atStart: false) }
-            // Straight to the header: the window of an inactive app drops the press. It returns once the button is up.
-            header.mouseDown(with: down)
-            let after = table.tableColumns.map(\.width)
-            draggedWidths[p.index] = after
-            let ok = abs(after[i] - before[i] - CGFloat(by)) <= 3 && before.indices.allSatisfy { $0 == i || before[$0] == after[$0] }
-            record(step, ok: ok, ["before": before.map { Double($0) }, "after": after.map { Double($0) }])
-            done()
+            let check = {
+                let after = table.tableColumns.map(\.width)
+                self.draggedWidths[p.index] = after
+                let ok = abs(after[i] - before[i] - CGFloat(by)) <= 3 && before.indices.allSatisfy { $0 == i || before[$0] == after[$0] }
+                self.record(step, ok: ok, ["before": before.map { Double($0) }, "after": after.map { Double($0) }])
+                done()
+            }
+            if step["window"] as? Bool == true {
+                // The window of an inactive app drops the press unless the view under it takes the first one.
+                let yes: @convention(block) (AnyObject, NSEvent?) -> Bool = { _, _ in true }
+                class_replaceMethod(type(of: header), #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(yes), "c@:@")
+                w.sendEvent(down)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: check)
+            } else {
+                // Straight to the header. It returns once the button is up.
+                header.mouseDown(with: down)
+                check()
+            }
 
         case "edgeAtDivider":
             // The left pane's last column, made to end at the line between the panes: a press on its edge reaches the heading,

@@ -1,6 +1,12 @@
 import AppKit
 import FileeCore
 
+/// The Size Browser's headings. Its own mouseDown, like the list's SortHeaderView: without one, macOS 27 adds the sideways scroll
+/// to the width again and again once an edge is dragged past the pane's (40 pt became 560).
+final class SizeHeaderView: NSTableHeaderView {
+    override func mouseDown(with event: NSEvent) { super.mouseDown(with: event) }
+}
+
 /// The Size Browser's table: keys go to the pane first, → enters a folder, ← goes up.
 final class SizeTableView: NSTableView {
     weak var fileDelegate: FileViewDelegate?
@@ -181,7 +187,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         table.dataSource = self
         table.setAccessibilityLabel("Files by size")
         table.delegate = self
-        table.headerView = NSTableHeaderView()
+        table.headerView = SizeHeaderView()
         table.allowsMultipleSelection = true
         table.allowsTypeSelect = false
         table.usesAlternatingRowBackgroundColors = false

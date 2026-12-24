@@ -4431,6 +4431,8 @@ def suites(fx: dict) -> dict:
             {"op": "expect", "label": "the second pane has its own Size Browser", "pane": 1, "activePane": 1, "view": "sizes",
              "sizeWalking": False, "sizeRows": ["B"]},
             {"op": "edgeAtDivider", "label": "the left pane's last column can be grabbed at the line between the panes"},
+            *[{"op": "columnDrag", "pane": p, "column": "items", "by": by, "window": True, "label": f"pane {p}: Files {by:+} pt, past the pane's edge"}
+              for p in (0, 1) for by in (100, -100)],
             *[s for p in (0, 1) for s in (
                 {"op": "headerClick", "pane": p, "column": "name", "label": f"pane {p}: a click on Name"},
                 {"op": "expect", "label": f"pane {p}: names from A", "pane": p, "sizeRows": ["A"], "sizeRowsEnd": ["zips"]},

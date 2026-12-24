@@ -81,6 +81,7 @@
     "FileeCore/Sources/FileeCore/SettingsCatalog.swift": ["settings", "actions", "shortcuts", "customactions", "a11y"],
     "FileeCore/Sources/FileeCore/Spine.swift": ["spine", "ticks"],
     "FileeMac/Sources/Spine.swift": ["spine", "queue", "panes", "a11y", "budgets", "ticks"],
+    "FileeCore/Sources/FileeCore/SizeOrder.swift": ["sizes"],
     "FileeCore/Sources/FileeCore/SizeTree.swift": ["sizes"],
     "FileeCore/Sources/FileeCore/TopBarLayout.swift": ["ux", "settings", "browse", "topbar"],
     "FileeCore/Sources/FileeCore/TransferJournal.swift": ["recovery", "queue", "clash", "verify", "ops"],

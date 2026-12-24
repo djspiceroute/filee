@@ -1099,6 +1099,27 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     /// Nil once the rows, their badges or their tags changed without `autosize()`: the next `fit()` looks at every row again.
     private var contents: Contents?
 
+    /// What the columns were last fitted to: another folder, other columns or another text size fits them again.
+    private struct FitKey: Equatable {
+        let folder: String
+        let columns: [ListColumn]
+        let font: NSFont
+    }
+    private var fittedFor: FitKey?
+    /// The widths as `fitColumns()` left them.
+    private var fitted: [CGFloat] = []
+
+    /// A column has another width than Filee gave it: a person dragged its edge (or double-clicked it). All of them stay
+    /// as they are then, whatever is sorted, added or resized, until `FitKey` changes.
+    private var dragged: Bool {
+        guard let model, let fittedFor, fittedFor == fitKey(model) else { return false }
+        return fitted != outline.tableColumns.map(\.width)
+    }
+
+    private func fitKey(_ model: FolderModel) -> FitKey {
+        FitKey(folder: model.historyKey, columns: columns, font: Theme.listFont())
+    }
+
     /// The text size or the pane's width changed, the rows didn't: the widths from what was found last, if it still holds.
     private func fit() {
         if contents?.day == startOfDay() { fitColumns() } else { autosize() }
@@ -1168,6 +1189,11 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     private func fitColumns() {
         guard let model, let contents else { return }
         outline.sizeHeadings()
+        guard !dragged else { return }
+        defer {
+            fittedFor = fitKey(model)
+            fitted = outline.tableColumns.map(\.width)
+        }
         let small = Theme.listFont(size: max(9, Theme.listSize - 1))
         let bold = Theme.listFont(bold: true)
         let regular = Theme.listFont()

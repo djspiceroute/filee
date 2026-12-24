@@ -4088,19 +4088,22 @@ final class QAHarness {
             let was = name.width
             name.width += header.visibleRect.maxX - header.headerRect(ofColumn: table.numberOfColumns - 1).maxX
             wc.window?.contentView?.layoutSubtreeIfNeeded()
-            let line = header.visibleRect.maxX
+            // Always-shown scroll bars (GitHub's Macs) stand between the last column and the line in a long folder.
+            let edge = header.visibleRect.maxX, pane = wc.panes[0].container
+            let line = header.convert(NSPoint(x: pane.bounds.maxX, y: 0), from: pane).x
+            let below = table.convert(NSPoint(x: pane.bounds.maxX, y: 0), from: pane).x
             func hit(_ x: CGFloat, _ view: NSView, _ y: CGFloat) -> NSView? {
                 wc.root.hitTest(wc.root.convert(view.convert(NSPoint(x: x, y: y), to: wc.root), to: wc.root.superview))
             }
             let rows = table.visibleRect
             let found: [String: Bool] = [
-                "edge at the line": abs(header.headerRect(ofColumn: table.numberOfColumns - 1).maxX - line) <= 1,
-                "the edge": [-2.5, -1.5, -0.5].allSatisfy { hit(line + $0, header, header.bounds.midY) === header },
+                "edge at the line": abs(header.headerRect(ofColumn: table.numberOfColumns - 1).maxX - edge) <= 1,
+                "the edge": [-2.5, -1.5, -0.5].allSatisfy { hit(edge + $0, header, header.bounds.midY) === header },
                 "the line beside it": [0.5, 2.5].allSatisfy { hit(line + $0, header, header.bounds.midY) === handle },
-                "the line below": [-2.5, 2.5].allSatisfy { hit(rows.maxX + $0, table, rows.minY + header.bounds.height * 2 + 4) === handle }
+                "the line below": [-2.5, 2.5].allSatisfy { hit(below + $0, table, rows.minY + header.bounds.height * 2 + 4) === handle }
             ]
             name.width = was
-            record(step, ok: found.values.allSatisfy { $0 }, found)
+            record(step, ok: found.values.allSatisfy { $0 }, found.merging(["scrollBar": line - edge > 1]) { a, _ in a })
             done()
 
         case "columnsKept":

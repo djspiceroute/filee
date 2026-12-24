@@ -217,7 +217,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
 
     private func updateControls() {
         let n = selection.totals
-        totals.stringValue = "\(Count.of(n.files, "file", "files")) ticked · \(Format.size(n.bytes, base1000: Theme.settings.sizeUnitBase1000))"
+        totals.stringValue = "\(Count.of(n.files, "file", "files")) ticked · \(Format.size(n.bytes))"
         totals.toolTip = totals.stringValue
         applyButton.title = "Move \(Count.of(n.files, "Copy", "Copies")) to Trash"
         applyButton.setAccessibilityLabel(applyButton.title)
@@ -305,7 +305,7 @@ final class DuplicatesWindow: NSWindowController, NSWindowDelegate, NSTableViewD
             cell.toggle.title = ""
             cell.toggle.state = set.ticked ? .on : .off
             cell.toggle.setAccessibilityLabel("Select set \(entry.set + 1) for Trash, keeping \(set.kept)")
-            cell.name.stringValue = "\(set.files.count) copies · \(Format.size(set.size, base1000: Theme.settings.sizeUnitBase1000)) each"
+            cell.name.stringValue = "\(set.files.count) copies · \(Format.size(set.size)) each"
             cell.name.font = Theme.listFont(bold: true)
             cell.detail.stringValue = ""
             cell.detail.toolTip = nil

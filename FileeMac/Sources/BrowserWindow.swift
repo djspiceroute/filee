@@ -616,7 +616,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let bytes = sel.reduce(Int64(0)) { $0 + max(0, pane.folderModel.size(of: $1)) }
             let folders = sel.filter(\.isFolder).count
             var text = sel.count == 1 ? sel[0].name.singleLine : "\(sel.count.formatted()) selected"
-            if bytes > 0 { text += " · \(Format.size(bytes, base1000: Theme.settings.sizeUnitBase1000))" }
+            if bytes > 0 { text += " · \(Format.size(bytes))" }
             if folders > 0, sel.count > 1 { text += " · \(Count.of(folders, "folder", "folders"))" }
             statusBar.left.stringValue = text
         }
@@ -1056,7 +1056,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case "openKeybindings": AppDelegate.shared.openConfig(AppDelegate.shared.config.keybindingsURL)
         case "customActions": SettingsWindowController.shared.show(setting: "actionsFile")
         case "openActions": AppDelegate.shared.openConfig(AppDelegate.shared.config.actionsURL)
-        case "showMemory": showMessage("Memory footprint: \(Format.size(Int64(AppDelegate.memoryFootprint()), base1000: Theme.settings.sizeUnitBase1000))")
+        case "showMemory": showMessage("Memory footprint: \(Format.size(Int64(AppDelegate.memoryFootprint())))")
         case "newWindow": AppDelegate.shared.newWindow()
         // Workspaces (SPEC 3.7): Window > Workspaces, the sidebar's Workspaces, the palette, Settings > Window > Workspaces.
         case "saveWorkspace": askWorkspaceName()
@@ -1333,9 +1333,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         OperationCenter.shared.whenSafeToEject(volume.path, name: volume.lastPathComponent) { [weak self] in self?.unmount(volume) }
     }
 
+    /// Panes on the volume go home. Only those: "/Volumes/Work2" isn't on "/Volumes/Work".
+    func leave(_ volume: String) {
+        for p in panes where p.path == volume || p.path.hasPrefix(volume + "/") { p.navigate(to: NSHomeDirectory()) }
+    }
+
     private func unmount(_ volume: URL) {
         // Panes on the volume move home first, so they don't hold it open.
-        for p in panes where p.path.hasPrefix(volume.path) { p.navigate(to: NSHomeDirectory()) }
+        leave(volume.path)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var err: Error?
             do { try NSWorkspace.shared.unmountAndEjectDevice(at: volume) } catch { err = error }

@@ -3,7 +3,6 @@ import FileeCore
 
 /// The path field: shows the folder; a click, ⌘L or ⌃G makes it editable, Tab completes, Enter goes.
 final class PathField: NSTextField {
-    var onSubmit: ((String) -> Void)?
     var onCancel: (() -> Void)?
     var onClick: (() -> Void)?
 
@@ -1302,7 +1301,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
             let free = url.volumeFreeSpace
             DispatchQueue.main.async {
                 guard let self, ask == self.freeAsk else { return }
-                let text = Self.demoFreeSpace.map { "\($0) free" } ?? free.map { "\(Format.size($0, base1000: Theme.settings.sizeUnitBase1000)) free" } ?? ""
+                let text = Self.demoFreeSpace.map { "\($0) free" } ?? free.map { "\(Format.size($0)) free" } ?? ""
                 guard text != self.freeText else { return }
                 self.freeText = text
                 self.updateCount()
@@ -2184,6 +2183,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         updatePathLabel()
         crumbs.styleChanged()
         gitBranch.needsDisplay = true
+        driveBar.styleChanged()
         drivesChanged()
         // The tab names, the path and the type filter follow the file list's size.
         tabStrip.active = tabStrip.active
@@ -2234,10 +2234,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         window.showMessage("Selected \(Format.items(all.count))")
     }
 
-    /// Edit > Invert Selection: every name the list shows that isn't selected, and none that is.
+    /// Edit > Invert Selection: every name the list shows that isn't selected, and none that is. In Columns, those of the column
+    /// with the keyboard.
     func invertSelection() {
         let selected = Set(selectedItems.map(\.path))
-        fileView.select(paths: folderModel.visible.map(\.path).filter { !selected.contains($0) }, scroll: false)
+        let shown = (fileView as? ColumnsView)?.focusedItems ?? folderModel.visible
+        fileView.select(paths: shown.map(\.path).filter { !selected.contains($0) }, scroll: false)
         focusContent()
     }
 
@@ -2519,9 +2521,12 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         if !isActivePane { window.activate(pane: index) }
     }
 
-    func listing(of folder: String) -> [FileItem] {
-        if let message = ArchiveUI.linkMessage(folder) { window.showMessage(message, error: true); return [] }
-        return (try? DirectoryLister.list(folder)) ?? []
+    func listing(of folder: String, by load: SubfolderLoad, later: @escaping (SubfolderLoad.Result) -> Void) -> SubfolderLoad.Result? {
+        if let message = ArchiveUI.linkMessage(folder) {
+            window.showMessage(message, error: true)
+            return .init()
+        }
+        return load.list(folder, later: later)
     }
 }
 

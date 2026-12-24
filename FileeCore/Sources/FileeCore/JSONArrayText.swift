@@ -44,10 +44,6 @@ enum JSONArrayText {
         eol(of: Array(text.utf8))
     }
 
-    static func usesCRLF(_ b: [UInt8]) -> Bool {
-        b.firstIndex(of: 0x0A).map { $0 > 0 && b[$0 - 1] == 0x0D } ?? false
-    }
-
     /// Where the comment starting at `i` ends (its line break not included), or `nil` when no comment starts there.
     static func commentEnd(_ b: [UInt8], _ i: Int) -> Int? {
         guard i + 1 < b.count, b[i] == UInt8(ascii: "/") else { return nil }

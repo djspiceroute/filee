@@ -64,7 +64,7 @@ public enum TopBarLayout {
             Item("toggleSidebar", "sidebar.left", "Sidebar", "Show or hide the sidebar (⌘B)", toggle: true),
             Item("togglePreview", "sidebar.right", "Preview", "Show or hide the preview of the selected file", toggle: true),
             Item("toggleDualPane", "rectangle.split.2x1", "Dual Pane", "Single or dual pane (⌘1, ⌘2)", toggle: true),
-            Item("comparePanes", "arrow.left.arrow.right", "Compare", "Compare the 2 panes: what is only here, newer or different", toggle: true),
+            Item("comparePanes", "notequal.circle", "Compare", "Compare the 2 panes: what is only here, newer or different", toggle: true),
         ]),
         // Offered in Customize Toolbar: the rest of the old command bar.
         Group(id: "edit", label: "Edit", style: .momentary, items: [
@@ -84,7 +84,7 @@ public enum TopBarLayout {
             Item("typeMenu", "line.3.horizontal.decrease", "Type", "Show only 1 kind of file (folders stay)"),
         ]),
         Group(id: "searchMac", label: "Search", style: .momentary, items: [
-            Item("searchDisk", "text.magnifyingglass", "Search", "Search the whole Mac with Spotlight (⌥⌘S)"),
+            Item("searchDisk", "magnifyingglass", "Search", "Search the whole Mac with Spotlight (⌥⌘S)"),
         ]),
         Group(id: "hidden", label: "Invisible Files", style: .momentary, items: [
             Item("toggleHidden", "eye.slash", "Invisible", "Show or hide invisible files (⇧⌘I)", toggle: true),

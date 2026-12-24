@@ -148,6 +148,82 @@ final class NothingLostTests: XCTestCase {
         }
     }
 
+    /// Bug 53: names swapped with other capital letters, on a disk that ignores them and on one that doesn't.
+    func testUndoOfASwapWithOtherCapitals() throws {
+        for (from, to) in [(["a", "b"], ["B", "A"]), (["a", "b", "c"], ["B", "C", "d"]), (["a", "b"], ["A", "B"])] {
+            let folder = path("c-\(from.joined())-\(to.joined())")
+            for n in from { try write(folder + "/" + n, "was \(n)") }
+            let plan = RenamePlan(entries: zip(from, to).map { .init(path: folder + "/" + $0, oldName: $0, newName: $1) })
+            let s = UndoStack()
+            s.push(.moved(try Renamer.apply(plan)))
+            XCTAssertEqual(names(folder), to.sorted())
+            XCTAssertNoThrow(try s.runUndo())
+            XCTAssertEqual(names(folder), from, "no hidden name left")
+            for f in from { XCTAssertEqual(read(folder + "/" + f), "was \(f)") }
+            XCTAssertNoThrow(try s.runRedo())
+            for (f, t) in zip(from, to) { XCTAssertEqual(read(folder + "/" + t), "was \(f)") }
+        }
+    }
+
+    /// Bug 50: Finder and macOS answer after Undo is done. When they refuse, the step is back, below any newer one.
+    func testAnUndoThatFailsLaterIsBack() throws {
+        try write(path("a.txt"), "a")
+        let later = FinderComment.setLater
+        defer { FinderComment.setLater = later }
+        FinderComment.setLater = { _, _ in }
+        let old = UndoRecord.created([path("a.txt")]), step = UndoRecord.comment(path("a.txt"), from: "", to: "note")
+        func undone(_ r: UndoRecord) -> Bool { r == step }
+        let s = UndoStack()
+        s.push(old)
+        s.push(step)
+        XCTAssertNotNil(try s.runUndo())
+        s.settled(failed: true, undone)
+        XCTAssertEqual(s.undo, [old, step])
+        XCTAssertEqual(s.redo, [])
+
+        XCTAssertNotNil(try s.runUndo())
+        let newer = UndoRecord.created([path("new")])
+        s.push(newer)
+        s.settled(failed: true, undone)
+        XCTAssertEqual(s.undo, [old, step, newer])
+        _ = s.popUndo()
+
+        // Done: it stays undone, and a second answer changes nothing.
+        XCTAssertNotNil(try s.runUndo())
+        s.settled(failed: false, undone)
+        s.settled(failed: true, undone)
+        XCTAssertEqual(s.undo, [old])
+
+        // Redone before the Undo failed: only the Redo's outcome counts, so the step is there once.
+        XCTAssertNotNil(try s.runRedo())
+        XCTAssertNotNil(try s.runUndo())
+        XCTAssertNotNil(try s.runRedo())
+        let again = try XCTUnwrap(s.undo.last)
+        XCTAssertEqual(s.undo, [old, step])
+        s.settled(failed: false) { $0 != step }
+        s.settled(failed: true) { $0 == again }
+        XCTAssertEqual(s.undo, [old, step], "not twice")
+        s.settled(failed: false) { $0 != step }
+        XCTAssertNotNil(try s.runUndo())
+        s.settled(failed: false, undone)
+        XCTAssertEqual(s.undo, [old])
+
+        // The same for Redo.
+        let back = try XCTUnwrap(s.redo.last)
+        XCTAssertNotNil(try s.runRedo())
+        XCTAssertEqual(s.undo, [old, step])
+        s.settled(failed: true) { $0 == back }
+        XCTAssertEqual(s.undo, [old])
+        XCTAssertEqual(s.redo, [back])
+
+        // Its file is gone: nothing to try again.
+        XCTAssertNotNil(try s.runRedo())
+        XCTAssertNotNil(try s.runUndo())
+        s.settled(failed: true, gone: true, undone)
+        XCTAssertEqual(s.undo, [old])
+        XCTAssertEqual(s.redo, [])
+    }
+
     /// 1 old name is taken: the names of the others in the chain aren't mixed up, and a later Undo and Redo do it all.
     func testAStuckRenameThatPassesNamesOnKeepsEveryName() throws {
         try write(path("a"), "was a")
@@ -215,7 +291,7 @@ final class NothingLostTests: XCTestCase {
         try write(path("src/a.txt"), "new")
         try write(disk + "/a.txt", "old")
         let t = Transfer(mode: .move, sources: [path("src/a.txt")], into: disk)
-        t.resolveConflict = { _ in (.replace, false) }
+        t.resolveClash = { _ in (.replace, false) }
         var originalWasThere = false
         t.trash = { [self] _ in
             originalWasThere = fm.fileExists(atPath: path("src/a.txt"))
@@ -232,7 +308,7 @@ final class NothingLostTests: XCTestCase {
         XCTAssertEqual(t.unfinished, [path("src/a.txt")], "Retry offers it again")
 
         let ok = Transfer(mode: .move, sources: [path("src/a.txt")], into: disk)
-        ok.resolveConflict = { _ in (.replace, false) }
+        ok.resolveClash = { _ in (.replace, false) }
         ok.trash = { [self] p in
             try fm.moveItem(atPath: p, toPath: path("old.txt"))
             return path("old.txt")
@@ -402,7 +478,7 @@ final class NothingLostTests: XCTestCase {
         for replace in [false, true] {
             try? fm.removeItem(atPath: path("src/F/late.txt"))
             let t = Transfer(mode: .move, sources: [path("src/F")], into: disk)
-            t.resolveConflict = { _ in (.replace, false) }
+            t.resolveClash = { _ in (.replace, false) }
             t.trash = { [self] p in
                 try fm.moveItem(atPath: p, toPath: path("old"))
                 return path("old")
@@ -429,22 +505,105 @@ final class NothingLostTests: XCTestCase {
         try write(path("F/sub/b.txt"), "b")
         try fm.createSymbolicLink(atPath: path("F/link"), withDestinationPath: "/usr/bin")
         let before = try SourceSnapshot(path("F"))
+        try FileOps.copyItem(path("F"), to: path("Copy"))
 
         try write(path("F/sub/b.txt"), "changed")
         var went = false
-        XCTAssertThrowsError(try before.remove { went = true }) { e in
+        XCTAssertThrowsError(try before.remove(copy: path("Copy")) { went = true }) { e in
             guard case OperationError.sourceKept = e else { return XCTFail("\(e)") }
         }
         XCTAssertFalse(went)
         XCTAssertEqual(names(path("F")), ["a.txt", "link", "sub"])
 
         let again = try SourceSnapshot(path("F"))
+        try FileOps.copyItem(path("F"), to: path("Again"))
         // Finder's view settings change by themselves.
         try write(path("F/.DS_Store"), "x")
-        try again.remove { went = true }
+        try again.remove(copy: path("Again")) { went = true }
         XCTAssertTrue(went)
         XCTAssertFalse(fm.fileExists(atPath: path("F")))
         XCTAssertTrue(fm.fileExists(atPath: "/usr/bin/true"), "a link goes, not what it leads to")
+    }
+
+    /// Bug 45: a save the date and size don't show. An app puts the old date back, or the disk keeps dates to 2 seconds.
+    func testASaveTheDateDoesNotShowIsNeverLost() throws {
+        for format in ["APFS", "MS-DOS FAT32", "ExFAT"] {
+            let disk = try DiskImage.attach(format: format, in: root)
+            // From the test's folder to a disk, and from the disk to the test's folder.
+            for (from, to) in [(path("src " + format), disk), (disk + "/src", path("to " + format))] {
+                try fm.createDirectory(atPath: to, withIntermediateDirectories: true)
+                try write(from + "/F/a.txt", "old")
+                try write(from + "/F/same.txt", "same")
+                var st = stat()
+                XCTAssertEqual(lstat(from + "/F/a.txt", &st), 0)
+                XCTAssertThrowsError(try FileOps.moveItem(from + "/F", to: to + "/F", verify: { original, _ in
+                    // Saved once it's copied, before the original goes: same size, same date.
+                    let h = try XCTUnwrap(FileHandle(forWritingAtPath: original + "/a.txt"))
+                    try h.write(contentsOf: Data("new".utf8))
+                    try h.close()
+                    var times = [st.st_atimespec, st.st_mtimespec]
+                    XCTAssertEqual(utimensat(AT_FDCWD, original + "/a.txt", &times, 0), 0)
+                    var now = stat()
+                    XCTAssertEqual(lstat(original + "/a.txt", &now), 0)
+                    XCTAssertEqual(now.st_mtimespec.tv_nsec, st.st_mtimespec.tv_nsec, "the date is the old one")
+                }), "\(format) from \(from)") { e in
+                    guard case OperationError.sourceKept = e else { return XCTFail("\(e)") }
+                }
+                XCTAssertEqual(read(from + "/F/a.txt"), "new", "\(format) from \(from)")
+                XCTAssertEqual(read(from + "/F/same.txt"), "same", "the whole original stays")
+                XCTAssertEqual(read(to + "/F/a.txt"), "old")
+                // Not changed since: files saved a moment ago still go.
+                try fm.removeItem(atPath: to + "/F")
+                XCTAssertNoThrow(try FileOps.moveItem(from + "/F", to: to + "/F"), "\(format) from \(from)")
+                XCTAssertFalse(fm.fileExists(atPath: from + "/F"))
+                XCTAssertEqual(read(to + "/F/a.txt"), "new")
+            }
+        }
+    }
+
+    /// Cancel while the original is compared with its copy: the original stays whole and the copy goes.
+    func testACancelBeforeTheOriginalGoesKeepsIt() throws {
+        let disk = try DiskImage.attach(format: "APFS", in: root)
+        try write(path("F/a.txt"), "a")
+        // A date still to come: always in doubt, so its bytes are read.
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: path("F/a.txt"))
+        let cancel = CancelToken()
+        XCTAssertThrowsError(try FileOps.moveItem(path("F"), to: disk + "/F", cancel: cancel, verify: { _, _ in cancel.cancel() },
+                                                  willRemoveSource: { XCTFail("nothing may go") })) { e in
+            guard case OperationError.cancelled = e else { return XCTFail("\(e)") }
+        }
+        XCTAssertEqual(read(path("F/a.txt")), "a")
+        XCTAssertFalse(fm.fileExists(atPath: disk + "/F"))
+    }
+
+    /// Bug 46: Undo of New Folder with Selection never throws away the only whole copy of an item from another disk.
+    func testUndoOfAFilledFolderKeepsAnOnlyCopy() throws {
+        let disk = try DiskImage.attach(format: "APFS", in: root)
+        try write(path("locked/F/a.txt"), "a")
+        try write(path("locked/c.txt"), "c")
+        try write(path("open/b.txt"), "b")
+        // Its items go, the folder itself can't.
+        chmod(path("locked"), 0o555)
+        defer { chmod(path("locked"), 0o755) }
+        let made = try FileOps.newFolder(in: disk, name: "New", moving: [path("locked/F"), path("open/b.txt")])
+        XCTAssertEqual(made.errors.count, 1)
+        XCTAssertEqual(names(path("locked/F")), [], "part of the original is gone")
+        let s = UndoStack()
+        s.push(try XCTUnwrap(made.undo))
+        XCTAssertNotNil(try s.runUndo())
+        XCTAssertEqual(read(made.path + "/F/a.txt"), "a", "the only copy stays")
+        XCTAssertEqual(read(path("open/b.txt")), "b")
+
+        // Alone in the selection: a folder with a warning, not a failure that leaves one behind.
+        try write(path("locked/F/a.txt"), "again")
+        let alone = try FileOps.newFolder(in: disk, name: "Alone", moving: [path("locked/F")])
+        XCTAssertNil(alone.undo)
+        XCTAssertEqual(read(alone.path + "/F/a.txt"), "again")
+
+        // The original is whole: the folder may go, copy and all.
+        let whole = try FileOps.newFolder(in: disk, name: "Whole", moving: [path("locked/c.txt")])
+        XCTAssertEqual(whole.undo, .group([.created([whole.path])]))
+        XCTAssertEqual(read(path("locked/c.txt")), "c")
     }
 
     func testCancelStopsTheLookAtTheOriginal() throws {
@@ -460,7 +619,8 @@ final class NothingLostTests: XCTestCase {
     func testAnOriginalThatChangesWhileItGoesKeepsTheRest() throws {
         for f in ["a.txt", "b.txt", "c.txt"] { try write(path("F/" + f), "x") }
         let before = try SourceSnapshot(path("F"))
-        XCTAssertThrowsError(try before.remove { [self] in try? write(path("F/new.txt"), "new") }) { e in
+        try FileOps.copyItem(path("F"), to: path("Copy"))
+        XCTAssertThrowsError(try before.remove(copy: path("Copy")) { [self] in try? write(path("F/new.txt"), "new") }) { e in
             guard case OperationError.sourcePartlyKept = e else { return XCTFail("\(e)") }
         }
         XCTAssertEqual(read(path("F/new.txt")), "new")

@@ -44,7 +44,8 @@ public enum FinderComment {
     /// QA: writes the attribute itself, so a test run never controls Finder.
     public static var writesAttributeOnly = false
 
-    /// Undo and Redo put a comment back through this when Filee sets it: Finder's answer is waited for off the main thread.
+    /// Undo and Redo put a comment back through this when Filee sets it: Finder's answer is waited for off the main thread,
+    /// then goes to `UndoStack.settled`.
     public static var setLater: ((String, String) -> Void)?
 
     public static func read(_ path: String) -> String {

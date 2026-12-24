@@ -38,8 +38,8 @@ final class DriveBar: NSView {
     private var dragged: [URL] = []
     private var arrangedWidth: CGFloat = -1
 
-    private let font = Theme.ui(.body)
-    private let currentFont = Theme.ui(.body, weight: .semibold)
+    private var font = Theme.ui(.body)
+    private var currentFont = Theme.ui(.body, weight: .semibold)
     static let height: CGFloat = 26
 
     override var isFlipped: Bool { true }
@@ -83,6 +83,18 @@ final class DriveBar: NSView {
         }
         needsDisplay = true
     }
+
+    /// The interface font changed: the chips fit their names again.
+    func styleChanged() {
+        font = Theme.ui(.body)
+        currentFont = Theme.ui(.body, weight: .semibold)
+        arrangedWidth = -1
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    /// QA: the fonts it draws with.
+    var qaFonts: [String] { [font.fontName, currentFont.fontName] }
 
     // MARK: Layout and drawing
 

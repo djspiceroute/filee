@@ -113,8 +113,8 @@ extension OperationCenter {
         guard !refuseIfReadOnly([folder] + items) else { return }
         makeNewItem("New Folder With Items", from: items, in: folder, lane: true, { work in
             let made = try FileOps.newFolder(in: folder, name: "New Folder With Items", moving: items, work: work)
-            return NewItem(path: made.path, record: .group([.created([made.path]), .moved(made.moved)]),
-                           problem: made.errors.first.map { "⚠️ \(Format.items(items.count - made.moved.count)) not moved: \($0)" },
+            return NewItem(path: made.path, record: made.undo,
+                           problem: made.errors.first.map { "⚠️ \(Format.items(made.errors.count)) not moved: \($0)" },
                            touched: [folder] + made.moved.map { ($0.from as NSString).deletingLastPathComponent })
         }, then: then)
     }
@@ -133,8 +133,8 @@ extension OperationCenter {
 
     private struct NewItem {
         var path: String
-        /// 1 undo step for all of it.
-        var record: UndoRecord
+        /// 1 undo step for all of it. Nil: Undo could only throw away an item's last whole copy (bug 46).
+        var record: UndoRecord?
         var problem: String?
         var touched: [String]
     }
@@ -142,11 +142,11 @@ extension OperationCenter {
     private func makeNewItem(_ title: String, from sources: [String], in folder: String, lane: Bool,
                              _ make: @escaping (StepWork?) throws -> NewItem, then: @escaping (String, Bool) -> Void) {
         func made(_ item: NewItem, late: Bool, row: (Transfer, TransferPanel?)?) {
-            let step = undoStack.push(item.record)
+            let step = item.record.map { undoStack.push($0) }
             if let row {
                 row.1?.finish(row.0, item.problem == nil ? .done : .failed,
                               text: item.problem ?? "✅ Made “\((item.path as NSString).lastPathComponent.singleLine)”",
-                              undo: (step, Self.undoFromRow(row.1)))
+                              undo: step.map { ($0, Self.undoFromRow(row.1)) })
             } else if let problem = item.problem {
                 window?.showMessage(problem, undo: step)
             }

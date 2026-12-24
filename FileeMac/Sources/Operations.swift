@@ -106,10 +106,12 @@ final class OperationCenter {
         t.verify = VerifyMode(rawValue: Theme.settings.verifyCopies) ?? .off
         if qaCorruptCopy { t.willVerify = Self.corrupt }
         let askIn = window?.window
+        // Read now: the transfer asks on its own thread, where the settings can't be read safely (bug 59).
+        let answer = Theme.settings.defaultConflictChoice
         t.resolveClash = { [weak self, weak t] clash in
             if let c = self?.autoConflict { return (c, true) }
             // An answer set in Settings never deletes for good without a word: the sheet asks there.
-            if let c = Theme.settings.defaultConflictChoice, !clash.deletesTarget || c == .keepBoth || c == .skip { return (c, true) }
+            if let c = answer, !clash.deletesTarget || c == .keepBoth || c == .skip { return (c, true) }
             guard let t else { return (.stop, false) }
             return Self.askClash(clash, mode: mode, in: askIn, cancel: t.cancel)
         }

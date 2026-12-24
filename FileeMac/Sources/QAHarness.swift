@@ -172,7 +172,20 @@ final class QAHarness {
         }
     }
 
+    /// Where a background thread read the settings (bug 59), once for each place.
+    private static var backgroundReads = Set<String>()
+    private static let backgroundLock = NSLock()
+
+    static func noteBackgroundRead() {
+        let calls = Thread.callStackSymbols.dropFirst(2).prefix(4).map { line in
+            line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ")
+        }
+        backgroundLock.withLock { _ = backgroundReads.insert(calls.joined(separator: " < ")) }
+    }
+
     private func finish() {
+        let reads = Self.backgroundLock.withLock { Self.backgroundReads.sorted() }
+        if !reads.isEmpty { record(["op": "settingsThread", "label": "the settings are read on the main thread only"], ok: false, ["reads": reads]) }
         writeReport()
         QAHarness.isRunning = false
         if ProcessInfo.processInfo.environment["FILEE_QA_KEEP_OPEN"] != "1" { NSApp.terminate(nil) }
@@ -1447,6 +1460,23 @@ final class QAHarness {
                 done()
             }
 
+        case "leaveVolume":
+            // What Eject does to the panes first, for a folder that stands for a disk ("path").
+            wc.leave((step["path"] as? String ?? "").expandingHome)
+            record(step, ok: true, ["paths": wc.panes.map(\.path)])
+            done()
+
+        case "message":
+            // A message at the bottom of the window ("text"), as after an operation.
+            wc.showMessage(step["text"] as? String ?? "")
+            record(step)
+            done()
+
+        case "thumbGrey":
+            // A selected tile ("name") of the pane that isn't active takes the grey of Filee's theme, not the Mac's.
+            record(step, ok: (pane(step).fileView as? ThumbnailsView)?.qaGreyFollowsTheme(step["name"] as? String ?? "") == true)
+            done()
+
         case "slowFolder":
             // Fixtures can't be on a slow network drive (items 21, 22). "network" makes a folder count as on one, "slow" lists it
             // "batch" items every "delayMs"; "open" goes there as a click does, without waiting for the listing, and records
@@ -1467,6 +1497,15 @@ final class QAHarness {
                 p.navigate(to: o.expandingHome)
                 held = (ProcessInfo.processInfo.systemUptime - t) * 1000
                 p.focusContent()
+            }
+            // "run" a command, or "select" a folder in Columns: what opens a slow folder inside the view.
+            if step["run"] != nil || step["select"] != nil {
+                let p = pane(step), t = ProcessInfo.processInfo.systemUptime
+                if let id = step["run"] as? String { _ = wc.perform(id) }
+                if let name = step["select"] as? String { p.fileView.select(paths: [(p.path as NSString).appendingPathComponent(name)], scroll: true) }
+                p.container.layoutSubtreeIfNeeded()
+                p.container.displayIfNeeded()
+                held = (ProcessInfo.processInfo.systemUptime - t) * 1000
             }
             record(step, ok: held <= step["heldMs"] as? Double ?? .infinity, ["held_ms": held.rounded()])
             done()
@@ -5339,6 +5378,10 @@ final class QAHarness {
         if let want = step["uiFonts"] as? [String] {
             ok = ok && [Theme.ui(points: 13).fontName, Theme.ui(points: 13, weight: .bold).fontName] == want
         }
+        // The same of the drive bar and of the message on screen.
+        if let want = step["barFonts"] as? [String] { ok = ok && p.driveBar.qaFonts == want }
+        if let want = step["toastFont"] as? String { ok = ok && !wc.toast.isHidden && wc.toast.title.font?.fontName == want }
+        if let want = step["paletteIcons"] as? [String: String] { ok = ok && want.allSatisfy { PaletteController.qaSymbol($0) == $1 } }
         if let on = step["windowSheet"] as? Bool { ok = ok && (wc.window?.attachedSheet != nil) == on }
         if let a = step["ascending"] as? Bool { ok = ok && p.folderModel.ascending == a }
         if let first = step["firstVisible"] as? String { ok = ok && p.folderModel.visible.first?.name == first }

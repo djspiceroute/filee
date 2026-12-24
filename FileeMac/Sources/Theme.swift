@@ -132,8 +132,17 @@ enum Theme {
     static let selectionInactive = NSColor.pair("#dcdce0", "#3a3a3c")
     static let folderIcon = NSColor.pair("#6e6e73", "#a1a1a6")
 
-    static var settings = Settings() {
-        didSet { Format.sizeStyle = SizeStyle(base1000: settings.sizeUnitBase1000, threeDigits: settings.sizeThreeDigits) }
+    /// Read and changed on the main thread only: background work gets the values it needs passed in, and sizes are worded with
+    /// `Format.sizeStyle`. A QA run fails when a step reads them anywhere else.
+    static var settings: Settings {
+        _read {
+            if QAHarness.isRunning, !Thread.isMainThread { QAHarness.noteBackgroundRead() }
+            yield current
+        }
+        set { current = newValue }
+    }
+    private static var current = Settings() {
+        didSet { Format.sizeStyle = SizeStyle(base1000: current.sizeUnitBase1000, threeDigits: current.sizeThreeDigits) }
     }
 
     /// ⌘+ and ⌘-: each step scales the file lists by 10%.
@@ -231,7 +240,6 @@ struct PaneTint: Equatable {
     static func shade(_ c: RGB, dark: Bool) -> RGB { dark ? c.mixed(with: .white, 0.15) : c }
     /// Selected rows and the current folder: dark enough for white text (4.5:1), in both modes.
     var fill: NSColor { NSColor(base.fillForWhiteText) }
-    var fillText: NSColor { .white }
     /// The selection while the pane is not active; in the active one, its drive, its current folder and the type filter
     /// that is on: a tint that keeps the normal text colour.
     var soft: NSColor {

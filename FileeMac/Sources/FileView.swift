@@ -79,8 +79,9 @@ protocol FileViewDelegate: AnyObject {
     func fileViewGoUp()
     var isActivePane: Bool { get }
     var folderModel: FolderModel { get }
-    /// Folder model for a sub-folder (tree list children, column view columns).
-    func listing(of folder: String) -> [FileItem]
+    /// The items of a folder shown inside the view (an open row of the list, a deeper column), or nil when its disk takes longer
+    /// than the window waits: `later` gets them then.
+    func listing(of folder: String, by load: SubfolderLoad, later: @escaping (SubfolderLoad.Result) -> Void) -> SubfolderLoad.Result?
 }
 
 /// Each item's copy or move in progress (0-1), by source and target path: its row fills as it copies (calm motion).
@@ -643,7 +644,7 @@ enum ListColumn: String, CaseIterable {
     func sizeParts(_ item: FileItem, size: Int64) -> (number: String, unit: String)? {
         guard self == .size, Theme.settings.sizeThreeDigits else { return nil }
         let bytes = item.isFolder || item.kind == .directory ? size : item.size
-        return Format.sizeParts(bytes, base1000: Theme.settings.sizeUnitBase1000)
+        return Format.sizeParts(bytes)
     }
 
     /// `scopes`: the folders a search looked in, for its Where column.
@@ -651,7 +652,7 @@ enum ListColumn: String, CaseIterable {
         if let p = sizeParts(item, size: size) { return p.unit.isEmpty ? p.number : p.number + " " + p.unit }
         switch self {
         case .name: return item.name
-        case .size: return item.isFolder || item.kind == .directory ? (size >= 0 ? Format.size(size, base1000: Theme.settings.sizeUnitBase1000) : "--") : Format.size(item.size, base1000: Theme.settings.sizeUnitBase1000)
+        case .size: return item.isFolder || item.kind == .directory ? (size >= 0 ? Format.size(size) : "--") : Format.size(item.size)
         case .modified: return Format.date(item.modified)
         case .kind: return Format.shortKind(item)
         case .added: return Format.date(item.addedOrCreated)

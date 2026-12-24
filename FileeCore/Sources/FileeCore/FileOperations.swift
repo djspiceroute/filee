@@ -252,7 +252,7 @@ public enum FileOps {
     }
 
     /// Nothing is at `path` for sure: a folder that can't be read now may still hold it.
-    static func isGone(_ path: String) -> Bool {
+    public static func isGone(_ path: String) -> Bool {
         var st = stat()
         return lstat(path, &st) != 0 && (errno == ENOENT || errno == ENOTDIR)
     }
@@ -261,6 +261,12 @@ public enum FileOps {
     static func sameItem(_ a: String, _ b: String) -> Bool {
         var sa = stat(), sb = stat()
         return lstat(a, &sa) == 0 && lstat(b, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino
+    }
+
+    /// A path as its disk compares names: "Photo" and "photo" are the same item unless the disk tells them apart.
+    static func comparable(_ path: String) -> String {
+        let folder = (path as NSString).deletingLastPathComponent
+        return pathconf(folder, _PC_CASE_SENSITIVE) == 1 ? path : path.lowercased()
     }
 
     /// The paths without those inside another one of them: a folder takes its items along.
@@ -439,7 +445,13 @@ public enum FileOps {
                 throw error
             }
         }
-        try before.remove(willRemove: willRemoveSource)
+        do {
+            try before.remove(copy: destination, willRemove: willRemoveSource)
+        } catch OperationError.cancelled {
+            // The original is whole: the copy goes, as after any cancel.
+            try? fm.removeItem(atPath: destination)
+            throw OperationError.cancelled
+        }
     }
 
     /// Renames in place. A change of case only ("abc" -> "ABC") works on case-insensitive volumes.
@@ -576,11 +588,16 @@ public enum FileOps {
     }
 
     /// A new folder with these items moved into it. 1 item that can't move doesn't hold up the others; when none can,
-    /// there's no folder and it throws. `work`: progress and Cancel, for items on another disk. An item inside another one goes with it; a name taken twice gets a number.
+    /// there's no folder and it throws. An item inside another one goes with it; a name taken twice gets a number.
+    /// `undo` takes it all back in 1 step, but never the only whole copy of an item (nil: nothing it could take back).
+    /// `work`: progress and Cancel, for items on another disk.
     public static func newFolder(in folder: String, name: String, moving items: [String], work: StepWork? = nil) throws
-        -> (path: String, moved: [UndoRecord.Pair], errors: [String]) {
+        -> (path: String, moved: [UndoRecord.Pair], undo: UndoRecord?, errors: [String]) {
         let path = try newFolder(in: folder, name: name)
         var moved: [UndoRecord.Pair] = []
+        // From another disk, with the original still there: whole, or only what's left of it (then the copy must stay).
+        var copied: [String] = []
+        var onlyCopies = false
         var errors: [Error] = []
         for p in outermost(items) {
             let target = (path as NSString).appendingPathComponent(uniqueName((p as NSString).lastPathComponent, in: path))
@@ -589,16 +606,21 @@ public enum FileOps {
                 moved.append(.init(p, target))
             } catch {
                 errors.append(error)
+                if case OperationError.sourceKept = error { copied.append(target) }
+                if case OperationError.sourcePartlyKept = error { onlyCopies = true }
                 // Cancelled: what is in the folder already stays there, the rest where it was.
                 if work?.isCancelled == true { break }
             }
         }
-        if moved.isEmpty, let first = errors.first {
+        if moved.isEmpty, copied.isEmpty, !onlyCopies, let first = errors.first {
             // Only if still empty.
             _ = rmdir(path)
             throw first
         }
-        return (path, moved, errors.map(\.localizedDescription))
+        // Undone last first: the items go back, then the folder goes to the Trash with the copies whose originals are whole.
+        var steps: [UndoRecord] = onlyCopies ? (copied.isEmpty ? [] : [.created(copied)]) : [.created([path])]
+        if !moved.isEmpty { steps.append(.moved(moved)) }
+        return (path, moved, steps.isEmpty ? nil : .group(steps), errors.map(\.localizedDescription))
     }
 
     public static func newFile(in folder: String, name: String = "untitled.txt") throws -> String {

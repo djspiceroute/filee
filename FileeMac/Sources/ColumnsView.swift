@@ -115,11 +115,15 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         var watchID: UUID?
         /// Finds what arrives in a deeper column (item 31); column 0 is the pane's folder.
         var listing = NestedListing()
+        let load: SubfolderLoad
+        /// Its slow drive hasn't answered yet: grey rows stand for its files.
+        var waits: Bool { load.isLoading && items.isEmpty }
         var width: CGFloat = 220
         /// Measured while the folder was still listing.
         var provisional = false
-        init(folder: String, items: [FileItem]) {
+        init(folder: String, items: [FileItem], load: SubfolderLoad) {
             self.folder = folder
+            self.load = load
             self.items = items
         }
     }
@@ -136,7 +140,10 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     private var updating = false
     /// The grey rows after the 1st column's files, while a slow folder lists (item 22).
     private var placeholders = 0
-    var qaPlaceholders: Int { placeholders }
+    var qaPlaceholders: Int { columns.indices.reduce(0) { $0 + greyRows($1) } }
+
+    private static let greyRowsOfAColumn = 3
+    private func greyRows(_ column: Int) -> Int { column == 0 ? placeholders : columns[column].waits ? Self.greyRowsOfAColumn : 0 }
 
     func isFile(column: Int, row: Int) -> Bool { columns.indices.contains(column) && columns[column].items.indices.contains(row) }
 
@@ -161,6 +168,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     }
 
     var root: NSView { scroll }
+    /// The files of the column with the keyboard: what Invert Selection turns round.
+    var focusedItems: [FileItem] { columns.indices.contains(focused) ? columns[focused].items : [] }
     var focusTarget: NSView { columns.indices.contains(focused) ? columns[focused].table : scroll }
 
     // MARK: Model
@@ -185,7 +194,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
             // As wide as the names that have arrived, while a slow folder lists and when it's done.
             if columns[0].provisional || placeholders > 0 { columns[0].width = measure(columns[0]) }
             columns[0].provisional = placeholders > 0
-            // Deeper columns: their folders may be gone. Not at each update of a slow folder: they list on this thread.
+            // Deeper columns: their folders may be gone. Not at each update of a slow folder.
             if model.loading == .no { refreshDeeper() }
         }
         layoutColumns()
@@ -206,8 +215,8 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     /// Builds a column and appends it (the data source finds it by index, so it must be in `columns` first).
     @discardableResult
-    private func makeColumn(folder: String, items: [FileItem]) -> Column {
-        let c = Column(folder: folder, items: items)
+    private func makeColumn(folder: String, items: [FileItem], load: SubfolderLoad = SubfolderLoad()) -> Column {
+        let c = Column(folder: folder, items: items, load: load)
         let col = NSTableColumn(identifier: .init("name"))
         c.table.addTableColumn(col)
         c.table.headerView = nil
@@ -249,27 +258,41 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
     }
 
     private func reloadColumn(_ c: Column) {
-        guard let model = delegate?.folderModel, let i = columns.firstIndex(where: { $0 === c }) else { return }
+        if let listed = list(c.folder, by: c.load) { show(listed, in: c) }
+    }
+
+    /// Lists a deeper column's folder. Nil: its disk is slow, the column gets the files when they come.
+    private func list(_ folder: String, by load: SubfolderLoad) -> SubfolderLoad.Result? {
+        guard let delegate else { return .init() }
+        return delegate.listing(of: folder, by: load) { [weak self] late in
+            guard let self, let c = self.columns.first(where: { $0.load === load }) else { return }
+            self.show(late, in: c)
+        }
+    }
+
+    private func show(_ listed: SubfolderLoad.Result, in c: Column) {
+        guard let model = delegate?.folderModel, let i = columns.firstIndex(where: { $0 === c }), i > 0 else { return }
+        // A folder that vanished closes its column and those after it.
+        if listed.gone {
+            truncate(after: i - 1)
+            layoutColumns()
+            return
+        }
         let selected = c.table.selectedRowIndexes.compactMap { $0 < c.items.count ? c.items[$0].path : nil }
-        let listed = delegate?.listing(of: c.folder) ?? []
-        c.listing.update(listed, folder: c.folder)
-        c.items = sorted(listed, model: model, folder: c.folder)
+        // → went into it before its files came: the 1st one is selected now, as it is in a folder that lists at once.
+        let entered = c.items.isEmpty && i == focused && i == columns.count - 1 && c.table.window?.firstResponder === c.table
+        c.listing.update(listed.items, folder: c.folder)
+        c.items = sorted(listed.items, model: model, folder: c.folder)
         c.table.reloadData()
         reselect(c, selected)
         c.width = measure(c)
-        if i == columns.count - 1 || true { layoutColumns() }
+        layoutColumns()
+        if entered, !c.items.isEmpty { c.table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
     }
 
     private func refreshDeeper() {
-        for c in columns.dropFirst() { reloadColumn(c) }
-        // A folder that vanished closes its column and those after it.
-        for (i, c) in columns.enumerated() where i > 0 {
-            var isDir: ObjCBool = false
-            if !FileManager.default.fileExists(atPath: c.folder, isDirectory: &isDir) || !isDir.boolValue {
-                truncate(after: i - 1)
-                break
-            }
-        }
+        // One that closes takes those after it along.
+        for c in columns.dropFirst() where columns.contains(where: { $0 === c }) { reloadColumn(c) }
     }
 
     /// A column's items in its own folder's sort (roadmap item 39): Downloads newest first even as the 3rd column.
@@ -357,7 +380,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     func numberOfRows(in tableView: NSTableView) -> Int {
         guard let t = tableView as? ColumnTableView, t.column < columns.count else { return 0 }
-        return columns[t.column].items.count + (t.column == 0 ? placeholders : 0)
+        return columns[t.column].items.count + greyRows(t.column)
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -377,7 +400,7 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
 
     /// A grey row is never selected.
     func tableView(_ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
-        guard placeholders > 0, let t = tableView as? ColumnTableView else { return proposed }
+        guard let t = tableView as? ColumnTableView, t.column < columns.count, greyRows(t.column) > 0 else { return proposed }
         let files = proposed.filteredIndexSet { isFile(column: t.column, row: $0) }
         // An arrow key past the last file stays on it.
         return files.isEmpty && !proposed.isEmpty ? tableView.selectedRowIndexes : files
@@ -456,8 +479,11 @@ final class ColumnsView: NSObject, FileView, NSTableViewDataSource, NSTableViewD
         truncate(after: t.column)
         if rows.count == 1, let r = rows.first, r < c.items.count, c.items[r].isFolder, let model = delegate?.folderModel {
             let folder = c.items[r].path
-            let listed = delegate?.listing(of: folder) ?? []
-            makeColumn(folder: folder, items: sorted(listed, model: model, folder: folder)).listing.update(listed, folder: folder)
+            let load = SubfolderLoad()
+            let listed = list(folder, by: load)
+            let column = makeColumn(folder: folder, items: sorted(listed?.items ?? [], model: model, folder: folder), load: load)
+            // The first listing finds nothing new: not the empty one that stands in for a late one.
+            if let listed { column.listing.update(listed.items, folder: folder) }
         }
         layoutColumns()
         delegate?.fileViewSelectionChanged()

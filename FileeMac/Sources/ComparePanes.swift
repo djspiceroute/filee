@@ -122,7 +122,7 @@ final class CompareBar: NSView {
 
     init() {
         super.init(frame: .zero)
-        icon.image = Icons.symbol("arrow.left.arrow.right")
+        icon.image = Icons.symbol("notequal.circle")
         icon.contentTintColor = Theme.accent
         icon.skippedByVoiceOver()
         text.lineBreakMode = .byTruncatingTail

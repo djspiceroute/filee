@@ -4425,16 +4425,15 @@ def suites(fx: dict) -> dict:
             {"op": "screenshot", "name": "08-sizes"},
             # The headings, in both panes (DJ, 24th December 2026): a click sorts, any edge drags to any width.
             {"op": "navigate", "pane": 1, "path": str(Path(A).parent)},
-            {"op": "key", "keys": "tab"},
             {"op": "key", "keys": "cmd+6"},
             {"op": "wait", "ms": 1500},
             {"op": "expect", "label": "the second pane has its own Size Browser", "pane": 1, "activePane": 1, "view": "sizes",
              "sizeWalking": False, "sizeRows": ["B"]},
             *[s for p in (0, 1) for s in (
                 {"op": "headerClick", "pane": p, "column": "name", "label": f"pane {p}: a click on Name"},
-                {"op": "expect", "label": f"pane {p}: names from A", "pane": p, "sizeRows": ["A", "B", "big"]},
+                {"op": "expect", "label": f"pane {p}: names from A", "pane": p, "sizeRows": ["A"], "sizeRowsEnd": ["zips"]},
                 {"op": "headerClick", "pane": p, "column": "name", "label": f"pane {p}: another click on Name"},
-                {"op": "expect", "label": f"pane {p}: turns the names round", "pane": p, "sizeRowsEnd": ["big", "B", "A"]},
+                {"op": "expect", "label": f"pane {p}: turns the names round", "pane": p, "sizeRows": ["zips"], "sizeRowsEnd": ["A"]},
                 {"op": "headerClick", "pane": p, "column": "items", "label": f"pane {p}: a click on Files"},
                 {"op": "expect", "label": f"pane {p}: the most files first", "pane": p, "sizeRows": ["big"]},
                 {"op": "headerClick", "pane": p, "column": "size", "label": f"pane {p}: a click on Size"},

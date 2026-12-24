@@ -4009,14 +4009,11 @@ final class QAHarness {
         case "headerClick":
             // A mouse click on a list column header ("column": "modified", "shift": true/false).
             let p = pane(step)
-            guard let list = p.fileView as? ListView,
-                  let colId = step["column"] as? String,
-                  let colIndex = list.outline.tableColumns.firstIndex(where: { $0.identifier.rawValue == colId }),
-                  let w = list.outline.window else {
+            guard let (table, header) = headings(p), let colId = step["column"] as? String,
+                  let colIndex = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == colId }), let w = table.window else {
                 record(step, ok: false, ["error": "no such column"]); done(); return
             }
-            list.outline.scrollColumnToVisible(colIndex)
-            let header = list.sortHeader
+            table.scrollColumnToVisible(colIndex)
             w.contentView?.layoutSubtreeIfNeeded()
             header.layoutSubtreeIfNeeded()
             let rect = header.headerRect(ofColumn: colIndex)
@@ -4038,9 +4035,47 @@ final class QAHarness {
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                self.record(step, ok: true, ["sort": p.folderModel.sort.text, "marks": list.qaSortMarks])
+                self.record(step, ok: true, ["sort": p.folderModel.sort.text, "marks": (p.fileView as? ListView)?.qaSortMarks ?? [:],
+                                               "arrow": table.sortDescriptors.map { "\($0.key ?? "") \($0.ascending ? "up" : "down")" }])
                 done()
             }
+
+        case "columnDrag":
+            // A column's edge in the list or the Size Browser, dragged "by" points with mouse events. The column follows it, and
+            // the others stay as wide as they were.
+            let p = pane(step)
+            guard let (table, header) = headings(p), let w = table.window, let by = step["by"] as? Double,
+                  let i = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == step["column"] as? String }) else {
+                record(step, ok: false, ["error": "no such column"]); done(); return
+            }
+            w.contentView?.layoutSubtreeIfNeeded()
+            let before = table.tableColumns.map(\.width)
+            let r = header.headerRect(ofColumn: i)
+            let from = header.convert(NSPoint(x: r.maxX - 1, y: r.midY), to: nil)
+            func edge(_ type: NSEvent.EventType, _ part: Double) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: NSPoint(x: from.x + CGFloat(by * part), y: from.y), modifierFlags: [],
+                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                                   eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            guard let down = edge(.leftMouseDown, 0) else { record(step, ok: false, ["error": "no event"]); done(); return }
+            for k in 1...10 { if let e = edge(.leftMouseDragged, Double(k) / 10) { NSApp.postEvent(e, atStart: false) } }
+            if let up = edge(.leftMouseUp, 1) { NSApp.postEvent(up, atStart: false) }
+            // Straight to the header: the window of an inactive app drops the press. It returns once the button is up.
+            header.mouseDown(with: down)
+            let after = table.tableColumns.map(\.width)
+            draggedWidths[p.index] = after
+            let ok = abs(after[i] - before[i] - CGFloat(by)) <= 3 && before.indices.allSatisfy { $0 == i || before[$0] == after[$0] }
+            record(step, ok: ok, ["before": before.map { Double($0) }, "after": after.map { Double($0) }])
+            done()
+
+        case "columnsKept":
+            // The columns are as wide as the last "columnDrag" in this pane left them ("kept" false: they fit again).
+            let p = pane(step)
+            wc.window?.contentView?.layoutSubtreeIfNeeded()
+            let now = headings(p)?.table.tableColumns.map(\.width) ?? [], then = draggedWidths[p.index] ?? []
+            record(step, ok: !now.isEmpty && (now == then) == (step["kept"] as? Bool ?? true),
+                   ["now": now.map { Double($0) }, "dragged": then.map { Double($0) }])
+            done()
 
         case "groupHeader":
             // A Group By header, by title: "click" (a mouse click on it, ⌥ with "option"), "rightClick" (its menu as
@@ -5010,6 +5045,14 @@ final class QAHarness {
         }.sorted()
     }
 
+    /// The pane's table with headings: the list or the Size Browser.
+    private func headings(_ p: PaneController) -> (table: NSTableView, header: NSTableHeaderView)? {
+        let table: NSTableView? = (p.fileView as? ListView)?.outline ?? (p.fileView as? SizeView)?.table
+        return table.flatMap { t in t.headerView.map { (t, $0) } }
+    }
+    /// The columns of each pane as the last "columnDrag" left them.
+    private var draggedWidths: [Int: [CGFloat]] = [:]
+
     private func observed(_ step: [String: Any]) -> [String: Any] {
         if step["iconsResolve"] != nil { return ["iconsMissing": Self.missingIcons(), "icons": Icons.symbolTable.count] }
         if step["memoryBelowMB"] != nil {
@@ -5118,6 +5161,7 @@ final class QAHarness {
         if let path = step["path"] as? String { ok = ok && p.path == canonicalFolder(path.expandingHome) }
         if let v = step["view"] as? String { ok = ok && p.tab.view.rawValue == v }
         if let r = step["sizeRows"] as? [String] { ok = ok && Array(((p.fileView as? SizeView)?.rowNames ?? []).prefix(r.count)) == r }
+        if let r = step["sizeRowsEnd"] as? [String] { ok = ok && Array(((p.fileView as? SizeView)?.rowNames ?? []).suffix(r.count)) == r }
         if let w = step["sizeWalking"] as? Bool { ok = ok && (p.fileView as? SizeView)?.isWalking == w }
         if let n = step["sizeViewsAlive"] as? Int { ok = ok && SizeView.alive == n }
         if let n = step["sizeSkipped"] as? Int { ok = ok && (p.fileView as? SizeView)?.skippedCount == n }

@@ -96,7 +96,7 @@ final class SizeBarCellView: NSTableCellView {
     }
 }
 
-/// Size Browser (SPEC 3.5, ⌘6): the folder's items largest first, with their share of the folder.
+/// Size Browser (SPEC 3.5, ⌘6): the folder's items, largest first until a heading is clicked, with their share of the folder.
 /// 1 background walk (SizeTree) sizes every folder under the folder it started from: entering a sub-folder
 /// or coming back up to that folder needs no new walk. The tree goes when this view goes (another view, pane closed).
 /// FSEvents keeps it current: after 1 s of quiet the changed folders are read again and their parents follow.
@@ -111,6 +111,14 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             case .size: return "Size"
             case .percent: return "%"
             case .items: return "Files"
+            }
+        }
+        /// What a click on the heading sorts by: the share and the percent are the size.
+        var sortKey: SizeOrder.Key {
+            switch self {
+            case .name: return .name
+            case .bar, .size, .percent: return .size
+            case .items: return .files
             }
         }
     }
@@ -159,6 +167,10 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
     private(set) static var alive = 0
     /// Selecting the same rows again after a reload: not a new selection for the pane.
     private var reselecting = false
+    /// Largest first, until a heading is clicked. It lasts from folder to folder, and goes with the view.
+    private var order = SizeOrder()
+    /// The rows of `model.visible` by name, while they are sorted that way: a walk's updates don't change the names.
+    private var byName: [Int]?
 
     init(delegate: FileViewDelegate) {
         self.delegate = delegate
@@ -176,7 +188,8 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         table.backgroundColor = Theme.bg
         table.gridStyleMask = []
         table.intercellSpacing = NSSize(width: 8, height: 0)
-        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        // `fit()` shares out the width: AppKit's own way gave Name all that was left, so its edge couldn't be dragged.
+        table.columnAutoresizingStyle = .noColumnAutoresizing
         table.style = .plain
         table.selectionHighlightStyle = .regular
         table.target = self
@@ -187,12 +200,17 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(c.rawValue))
             col.title = c.title
             col.minWidth = 40
-            col.resizingMask = c == .name ? [.autoresizingMask, .userResizingMask] : .userResizingMask
+            col.resizingMask = .userResizingMask
+            // The first click: names from A, everything else from the largest.
+            col.sortDescriptorPrototype = NSSortDescriptor(key: c.rawValue, ascending: c == .name)
+            col.headerToolTip = "Click to sort"
             if c != .name && c != .bar { col.headerCell.alignment = .right }
             table.addTableColumn(col)
         }
+        table.sortDescriptors = [NSSortDescriptor(key: Column.size.rawValue, ascending: order.ascending)]
         scroll.documentView = table
         scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.bg
@@ -225,7 +243,53 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         let h = ceil(status.intrinsicContentSize.height) + 2 * Theme.Space.xs
         status.frame = NSRect(x: Theme.Space.m, y: Theme.Space.xs, width: max(0, b.width - 2 * Theme.Space.m), height: h - 2 * Theme.Space.xs)
         scroll.frame = NSRect(x: 0, y: h, width: b.width, height: max(0, b.height - h))
-        table.sizeToFit()
+        fit()
+    }
+
+    // MARK: Columns
+
+    /// What the columns were last fitted to: another folder or another text size fits them again.
+    private struct FitKey: Equatable {
+        let folder: String
+        let font: NSFont
+    }
+    private var fittedFor: FitKey?
+    /// The widths as `fit()` left them. A column that has another one now was dragged.
+    private var fitted: [CGFloat] = []
+
+    /// The name takes what the others leave, down to the list's narrowest; the share gives way before that. A column that
+    /// was dragged ends this for the folder: all of them stay as they are.
+    private func fit() {
+        let font = Theme.listFont(), key = FitKey(folder: folder, font: font)
+        guard fittedFor != key || fitted == table.tableColumns.map(\.width) else { return }
+        var widths: [Column: CGFloat] = [
+            .size: textWidth("999.9 MB", font: font) + 16,
+            .percent: textWidth("100.0 %", font: font) + 16,
+            .items: textWidth("9,999,999", font: font) + 16,
+        ]
+        let gaps = CGFloat(table.tableColumns.count) * table.intercellSpacing.width
+        let room = scroll.contentSize.width - gaps - widths.values.reduce(0, +)
+        let least = CGFloat(ColumnFit.minName(text: Double(Theme.listSize)))
+        let bar = min(140, max(60, (room - least).rounded(.down)))
+        widths[.bar] = bar
+        widths[.name] = max(least, (room - bar).rounded(.down))
+        for col in table.tableColumns {
+            guard let c = Column(rawValue: col.identifier.rawValue), let w = widths[c], col.width != w else { continue }
+            col.width = w
+        }
+        fittedFor = key
+        fitted = table.tableColumns.map(\.width)
+    }
+
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        guard let sort = tableView.sortDescriptors.first, let c = sort.key.flatMap(Column.init(rawValue:)) else { return }
+        // Share, Size and % are the same order: only the arrow moves.
+        let new = SizeOrder(c.sortKey, ascending: sort.ascending)
+        table.sizeHeadings()
+        guard new != order else { return }
+        order = new
+        place.forget()
+        refreshRows()
     }
 
     // MARK: Walk
@@ -378,11 +442,12 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             folder = model.path
             dayStart = startOfDay()
         }
+        byName = nil
         ensureWalk(for: model.path)
         refreshRows()
     }
 
-    /// Rows from the listing (filter and hidden files applied), sizes from the tree, largest first.
+    /// Rows from the listing (filter and hidden files applied), sizes from the tree, in `order`.
     private func refreshRows() {
         guard let model else { return }
         let selected = selectedItems.map(\.path)
@@ -400,11 +465,7 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             }
             return Row(item: item, bytes: max(0, item.size), files: -1)
         }
-        rows.sort { a, b in
-            if a.bytes != b.bytes { return a.bytes > b.bytes }
-            // Ties by plain name: localizedStandardCompare costs 250 ms on 10,000 names (CLAUDE.md).
-            return a.item.name < b.item.name
-        }
+        rows = sorted(rows)
         if total < 0 { total = rows.reduce(0) { $0 + max(0, $1.bytes) } }
         folderTotal = total
         table.reloadData()
@@ -417,7 +478,19 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
             if selectedItems.count != selected.count { delegate?.fileViewSelectionChanged() }
         }
         updateStatus()
+        // Another folder, or a scroll bar that takes room now.
+        fit()
         delegate?.fileViewRowsChanged()
+    }
+
+    private func sorted(_ unsorted: [Row]) -> [Row] {
+        guard order.key == .name else {
+            byName = nil
+            return order.indices(bytes: unsorted.map(\.bytes), files: unsorted.map(\.files), names: unsorted.map(\.item.name)).map { unsorted[$0] }
+        }
+        if byName?.count != unsorted.count { byName = SizeOrder.byName(unsorted.map(\.item.name)) }
+        let names = byName ?? []
+        return (order.ascending ? names : names.reversed()).map { unsorted[$0] }
     }
 
     private var folderTotal: Int64 = 0
@@ -590,17 +663,6 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         table.backgroundColor = Theme.bg
         scroll.backgroundColor = Theme.bg
         status.font = Theme.listFont(size: max(11, Theme.listSize - 1))
-        let font = Theme.listFont()
-        let widths: [Column: CGFloat] = [
-            .bar: 140,
-            .size: textWidth("999.9 MB", font: font) + 16,
-            .percent: textWidth("100.0 %", font: font) + 16,
-            .items: textWidth("9,999,999", font: font) + 16,
-        ]
-        for col in table.tableColumns {
-            guard let c = Column(rawValue: col.identifier.rawValue), let w = widths[c] else { continue }
-            col.width = w
-        }
         table.reloadData()
         layout()
     }

@@ -7,7 +7,7 @@ The repo is public. Personal paths, scripts and notes live in `.private/` and `C
 ## Layout
 
 ```
-FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, PrivacyFolders, FileOps and Transfer (copyfile,
+FileeCore/        Swift package, no AppKit: DirectoryLister (getattrlistbulk; FolderReader for size walks), SizeTree, SizeOrder (the Size Browser's order), PrivacyFolders, FileOps and Transfer (copyfile,
                   undo records), Checksum (streaming SHA-256/SHA-1/MD5, cancellable, refuses a file changed mid-read), CopyVerify (SPEC 5.9: CopyVerifier checks a copy against its original before a move deletes it or a Replace trashes the old item; MetadataSnapshot for the fidelity tests), SourceSnapshot (SPEC 5.6: a move to another disk removes only an original that didn't change since its copy began), TerminalScript (the script of a terminal action), SearchSpec (a search tab as Back and Forward keep it), FileMode (Get Info's permission edits), TransferJournal (SPEC 5.6: run/journal records, crash recovery, the quit and eject questions' words), Renamer, Archive (ditto), CustomAction, Config, Fuzzy, NaturalOrder, Keys, SearchQuery (disk search's
                   query language, its Spotlight predicate, LocalMatcher and SearchWalker; SearchContents: the Names / Contents switch's text: rewrite),
                   DuplicateFinder (SPEC 5.11: Find Duplicates, staged hashes, stamped results, keeper/selection and Trash safety),
@@ -76,7 +76,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   SettingsWindow (⌘,: 8 sections, each page built from FileeCore's SettingsCatalog; `buildControls` gives every setting its
                   control; a page is made when first shown (`page(for:)`) or, once the window is up, ahead of time (`warmNext`; not under QA); 60 s after closing the window is dropped (at once under QA; `shared` makes a new one, so never keep a reference to it); `show(setting:)` opens and tints one, for the menus that lead to it),
                   DuplicatesWindow (SPEC 5.11: 1 reusable non-modal Find Duplicates window, background scan, lazy table rows),
-                  SizeView (⌘6 Size Browser: rows largest first from 1 background SizeTree walk, SPEC 3.5),
+                  SizeView (⌘6 Size Browser: rows from 1 background SizeTree walk, in FileeCore's SizeOrder, SPEC 3.5; `fit` shares out the widths until a column is dragged),
                   DiskSearch (SPEC 7.4: NSMetadataQuery or a folder walk; results are a FolderModel with `search` set,
                   kept in history as SearchSpec.historyKey),
                   Symbols (Icons.symbol: every interface icon, Phosphor or SF Symbols, SPEC 3 Icons),

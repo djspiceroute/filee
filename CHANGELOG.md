@@ -8,6 +8,9 @@ this file is the human-readable summary of it.
 
 ## 2026-12-24
 
+- **The Size Browser's headings work like the list's**: a click sorts by
+  that column (largest first is still the start), and any column's edge
+  drags to any width.
 - **A lighter top bar**: Filee draws the buttons itself, on macOS's glass,
   instead of macOS's own controls, which slowed the start.
 - **Smoother panel slides in large folders**: with 10,000 files in both

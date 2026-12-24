@@ -550,14 +550,14 @@ final class TextCellView: NSTableCellView {
         needsLayout = true
     }
 
-    /// The unit column's width for a font: its widest unit, measured once per font size.
+    /// The unit column's width for a font: its widest unit, measured once per font.
     static func unitWidth(_ font: NSFont) -> CGFloat {
-        if let w = unitWidths[font.pointSize] { return w }
+        if let w = unitWidths[font] { return w }
         let w = ["B", "KB", "MB", "GB", "TB", "PB"].map { textWidth($0, font: font) }.max().map { $0 + labelInset } ?? 0
-        unitWidths[font.pointSize] = w
+        unitWidths[font] = w
         return w
     }
-    private static var unitWidths: [CGFloat: CGFloat] = [:]
+    private static var unitWidths: [NSFont: CGFloat] = [:]
 
     /// What a label keeps free around its text, left and right together (just over 4 pt), and 2 pt to spare: a frame as
     /// wide as the text cuts its last letter.
@@ -566,17 +566,17 @@ final class TextCellView: NSTableCellView {
     /// The Size column's width: the widest number and unit that `Format` writes, so no size is ever cut. The same with
     /// `sizeThreeDigits` on or off: the column doesn't move when the setting changes.
     static func sizeColumnWidth(_ font: NSFont) -> CGFloat {
-        if let w = sizeWidths[font.pointSize] { return w }
+        if let w = sizeWidths[font] { return w }
         let pad = Theme.Space.xs
         let digits = Theme.tabular(font)
         let number = ["0.00", "00.0", "000"].map { textWidth($0, font: digits) }.max() ?? 0
         let apart = number + labelInset + unitWidth(font) + 3 * pad
         let text = ["0000", "00.0", "0.00"].flatMap { n in ["B", "KB", "MB", "GB", "TB", "PB"].map { n + " " + $0 } }
         let w = ceil(max(apart, (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad))
-        sizeWidths[font.pointSize] = w
+        sizeWidths[font] = w
         return w
     }
-    private static var sizeWidths: [CGFloat: CGFloat] = [:]
+    private static var sizeWidths: [NSFont: CGFloat] = [:]
 
     /// The text's own width, measured once for each text and font.
     private var whole: CGFloat?

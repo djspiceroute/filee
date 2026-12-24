@@ -539,6 +539,31 @@ def panels_suite(fx: dict) -> list:
         {"op": "slide", "command": "toggleSidebar", "moves": False, "label": "Reduce motion: open at once"},
         {"op": "slide", "command": "togglePreview", "moves": False, "label": "Reduce motion: the preview at once"},
         {"op": "slide", "command": "togglePreview", "moves": False, "label": "and gone at once"},
+        {"op": "reduceMotion", "value": False},
+        # 10,000 files in both panes: as smooth, and the columns end as wide as the whole folder asks for.
+        *[{"op": "navigate", "pane": p, "path": fx["big"]} for p in (1, 0)],
+        {"op": "wait", "ms": 1500},
+        *[{"op": "slide", "command": c, "label": f"10,000 files in both panes: {what} slides, {2 * k + way - 2}"}
+          for k in (1, 2, 3) for c, what in (("toggleSidebar", "the sidebar"), ("togglePreview", "the preview")) for way in (1, 2)],
+        {"op": "columnFit", "label": "the columns are as wide as measured again"},
+        *[s for a, b in ((0.35, 0.65), (0.65, 0.3)) for s in (
+            {"op": "dividerDrag", "from": a, "to": b, "label": f"the line between the panes dragged from {a} to {b}"},
+            {"op": "columnFit", "label": "and the columns fit there"})],
+        # What a list holds changes: the next change of width counts the rows there are now.
+        *[{"op": "navigate", "pane": p, "path": f} for p, f in ((1, B), (0, A))],
+        {"op": "dragDivider", "fraction": 0.7},
+        {"op": "columnFit", "label": "in small folders, resized"},
+        *[s for text, what in (("alpha", "filtered"), ("", "the filter gone")) for s in (
+            {"op": "filterField", "text": text},
+            {"op": "wait", "ms": 200},
+            {"op": "dragDivider", "fraction": 0.65 if text else 0.7},
+            {"op": "columnFit", "label": f"{what}, then resized"})],
+        {"op": "command", "id": "zoomIn"},
+        {"op": "dragDivider", "fraction": 0.65},
+        {"op": "columnFit", "label": "larger text, then resized"},
+        {"op": "command", "id": "zoomReset"},
+        {"op": "dragDivider", "fraction": 0.5},
+        {"op": "columnFit", "label": "the usual text, then resized"},
         {"op": "reduceMotion"},
 
         wide,

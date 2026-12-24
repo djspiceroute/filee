@@ -424,9 +424,10 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         // Pane resized: the columns fit again.
         scroll.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak self] _ in
-            guard let self, abs(self.scroll.frame.width - self.lastWidth) > 1 else { return }
+            guard let self, self.scroll.frame.width != self.lastWidth else { return }
             self.lastWidth = self.scroll.frame.width
-            self.autosize()
+            // Every frame of a sliding panel comes here: only the room changed, not what the widths are measured from.
+            self.fit()
         }
     }
 
@@ -497,7 +498,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             layout()
             outline.rowHeight = Theme.rowHeight
             // The widths first, as in styleChanged.
-            if contents == nil { autosize() } else { fitColumns() }
+            fit()
             let small = Theme.listFont(size: max(9, Theme.listSize - 1))
             outline.enumerateAvailableRowViews { rv, row in
                 let item = self.outline.item(atRow: row)
@@ -758,6 +759,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             outline.removeItems(at: IndexSet(integersIn: range), inParent: nil, withAnimation: animation)
         }
         outline.reloadItem(h)
+        contents = nil
         delegate?.fileViewRowsChanged()
         delegate?.fileViewSelectionChanged()
     }
@@ -770,6 +772,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         collapsedGroups = collapsed ? Set(headers.map(\.id)) : []
         rebuildTop()
         outline.reloadData()
+        contents = nil
         restoringExpansion = true
         restoreExpansion(top.compactMap { $0 as? ListNode })
         restoringExpansion = false
@@ -1083,18 +1086,34 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
     /// The narrowest Kind gets: most of its words still show whole ("Archive"), only the longest are cut.
     static func leastKind(_ font: NSFont) -> CGFloat { ceil(textWidth("Archive", font: font) + 14) }
 
-    /// What the widths are measured from, as the last `autosize()` found it: another text size measures the same words.
+    /// What the widths are measured from, as the last `autosize()` found it: another text size or another width of the pane
+    /// measures the same words.
     private struct Contents {
         /// The 150 longest names, each with its depth.
         var names: [(item: FileItem, level: Int)] = []
         /// Every different text of the other columns.
         var texts: [ListColumn: Set<String>] = [:]
+        /// The day they are from: "today" and "3 days ago" are others tomorrow.
+        let day = startOfDay()
     }
-    /// Nil once the rows changed without `autosize()`: the next text size looks at every row again.
+    /// Nil once the rows, their badges or their tags changed without `autosize()`: the next `fit()` looks at every row again.
     private var contents: Contents?
+
+    /// The text size or the pane's width changed, the rows didn't: the widths from what was found last, if it still holds.
+    private func fit() {
+        if contents?.day == startOfDay() { fitColumns() } else { autosize() }
+    }
+
+    /// QA: how often the whole folder was gone through for the widths.
+    private(set) var qaMeasures = 0
+    /// QA: the columns' widths, a hidden one 0.
+    var qaWidths: [String: Double] {
+        Dictionary(uniqueKeysWithValues: outline.tableColumns.map { ($0.identifier.rawValue, $0.isHidden ? 0 : Double($0.width)) })
+    }
 
     func autosize() {
         guard let model else { return }
+        qaMeasures += 1
         // Rows with their depth. Big folders: the top level only (children rarely hold the longest name).
         var rows: [(FileItem, Int)] = []
         if outline.numberOfRows <= 3000 {
@@ -1123,7 +1142,23 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
             }
         }
         contents = found
+        wordWidths = [:]
         fitColumns()
+    }
+
+    private struct Word: Hashable {
+        let text: String
+        let font: NSFont
+    }
+    private var wordWidths: [Word: CGFloat] = [:]
+
+    /// `textWidth`, once for each word and font: a sliding panel asks for the same ones at every frame.
+    private func wordWidth(_ s: String, font: NSFont) -> CGFloat {
+        let word = Word(text: s, font: font)
+        if let w = wordWidths[word] { return w }
+        let w = textWidth(s, font: font)
+        wordWidths[word] = w
+        return w
     }
 
     /// The columns that hide, whole, when larger text leaves the name too little room, in this order (`ColumnFit.hidden`).
@@ -1139,7 +1174,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         var widths: [ListColumn: CGFloat] = [:]
         let headerFont = Theme.headingFont
         func headingWidth(_ c: ListColumn) -> CGFloat {
-            textWidth(c.title, font: headerFont) + 24
+            wordWidth(c.title, font: headerFont) + 24
                 + (sortHeader.marks[c.rawValue] == nil ? 0 : SortHeaderView.markExtraWidth + SortHeaderCell.markGrowth)
         }
         for c in columns {
@@ -1153,7 +1188,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 for (it, level) in contents.names {
                     // A cloud badge, a compare mark and a Git tag each need their own room after the name.
                     let badges = cloud + (CompareMarks.hasBadge(it.path, owner: owner) ? 1 : 0) + (GitCenter.shared.mark(for: it) == nil ? 0 : 1)
-                    let wide = textWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16
+                    let wide = wordWidth(it.name, font: it.isFolder ? bold : regular) + iconSpace + CGFloat(level) * outline.indentationPerLevel + 16
                         + NameCellView.badgeRoom(badges)
                     w = max(w, wide)
                     measured.append(((it, level), wide))
@@ -1164,12 +1199,12 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
                 // Room for the widest size there is, whatever the folder holds: folder sizes come in later (⌃⌘S).
                 w = max(w, TextCellView.sizeColumnWidth(small))
             default:
-                let measured = (contents.texts[c] ?? []).map { ($0, textWidth($0, font: small)) }.sorted { $0.1 > $1.1 }
+                let measured = (contents.texts[c] ?? []).map { ($0, wordWidth($0, font: small)) }.sorted { $0.1 > $1.1 }
                 if let widest = measured.first { w = max(w, widest.1 + 14) }
                 self.contents?.texts[c] = Set(measured.prefix(20).map(\.0))
             }
             // Grey rows: room for names and dates still to come, so the columns don't jump as they arrive.
-            if !placeholders.isEmpty { w = max(w, textWidth(c == .name ? "A file with a name of ordinary length.pdf" : "3 days ago", font: regular)) }
+            if !placeholders.isEmpty { w = max(w, wordWidth(c == .name ? "A file with a name of ordinary length.pdf" : "3 days ago", font: regular)) }
             widths[c] = ceil(w)
         }
         let gap = outline.intercellSpacing.width, room = scroll.contentSize.width, text = Double(Theme.listSize)
@@ -1202,17 +1237,22 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
         widths[.name] = CGFloat(fit.name)
         widths[.kind] = fit.kind.map { CGFloat($0) }
         let visible = outline.tableColumns.filter { !$0.isHidden }
+        var ends: [CGFloat] = []
         for col in visible {
-            guard let c = ListColumn(rawValue: col.identifier.rawValue), let w = widths[c] else { continue }
+            guard let c = ListColumn(rawValue: col.identifier.rawValue), let w = widths[c] else {
+                ends.append(col.width)
+                continue
+            }
             // Dragged narrower, Size stops where its digits would be cut.
             if c == .size { col.minWidth = min(w, TextCellView.sizeColumnWidth(small)) }
-            col.width = w
+            ends.append(min(max(w, col.minWidth), col.maxWidth))
         }
-        // The last column takes any space left, so the header line runs to the edge.
-        let total = visible.reduce(CGFloat(0)) { $0 + $1.width }
-        guard let last = visible.last else { return }
-        if total < available { last.width += available - total }
-        guard othersShow else { return }
+        // The last column takes any space left, so the header line runs to the edge. Every column is set once, and only to
+        // another width: each change lays out every row on screen, at every frame of a sliding panel.
+        let total = ends.reduce(0, +)
+        if total < available, let last = ends.last { ends[ends.count - 1] = last + available - total }
+        for (col, w) in zip(visible, ends) where col.width != w { col.width = w }
+        guard othersShow, let last = visible.last else { return }
         // Once more: when columns hide, the table goes on answering the old width for the one that is last now, and its cells and
         // heading take that (bug 63: "158 B" read "1 B").
         let width = last.width
@@ -1528,6 +1568,8 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     /// Cloud statuses read in the background: the name cells of those rows on screen draw their badge again.
     @objc private func cloudChanged(_ n: Notification) {
+        // Badges take room after the names.
+        contents = nil
         guard editingNode == nil, let paths = n.userInfo?["paths"] as? Set<String> else { return }
         // A compare mark takes room after its name: the column grows for it.
         if n.name == CompareMarks.changed { autosize() }
@@ -1543,6 +1585,7 @@ final class ListView: NSObject, FileView, NSOutlineViewDataSource, NSOutlineView
 
     /// The Git status is in: the rows on screen show their tags, without a reload.
     @objc private func gitChanged() {
+        contents = nil
         let col = outline.column(withIdentifier: NSUserInterfaceItemIdentifier(ListColumn.name.rawValue))
         guard editingNode == nil, col >= 0 else { return }
         var cut = false

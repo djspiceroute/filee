@@ -961,6 +961,7 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         // Editing a search: the Names / Contents switch takes the count's place.
         let switchShown = rowShown && editingSearch
         if switchShown || searchSwitchMade { searchSwitch.isHidden = !switchShown }
+        // Measured only while it shows: this runs at every frame of a sliding panel.
         let switchSize = switchShown ? searchSwitch.fittingSize : .zero
         let countH = ceil(Theme.listSize * 1.3)
         let fieldH = (Theme.listSize * 1.35).rounded()
@@ -1018,9 +1019,10 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         let top = tabTop + tabRowH + pathH
         headWash.frame = NSRect(x: 0, y: 0, width: b.width, height: top)
         let archiveH: CGFloat = archiveBar.isHidden ? 0 : archiveBar.height
-        archiveBar.frame = NSRect(x: 0, y: top, width: b.width, height: archiveH)
+        // A hidden bar keeps its old place: moving it would lay it out for nothing.
+        if !archiveBar.isHidden { archiveBar.frame = NSRect(x: 0, y: top, width: b.width, height: archiveH) }
         let compareH: CGFloat = (compareBar.isHidden ? 0 : compareBar.height) + archiveH
-        compareBar.frame = NSRect(x: 0, y: top + archiveH, width: b.width, height: compareH - archiveH)
+        if !compareBar.isHidden { compareBar.frame = NSRect(x: 0, y: top + archiveH, width: b.width, height: compareH - archiveH) }
         let filterH: CGFloat = (filterBar.isHidden ? 0 : 34) + compareH
         filterBar.frame = NSRect(x: 0, y: top + compareH, width: b.width, height: filterH - compareH)
         contentHost.frame = NSRect(x: 0, y: top + filterH, width: b.width, height: max(0, b.height - top - filterH))

@@ -46,11 +46,24 @@ final class DriveBar: NSView {
 
     init() {
         super.init(frame: .zero)
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layerContentsPlacement = .topLeft
         clipsToBounds = true
         registerForDraggedTypes([.fileURL])
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
         setAccessibilityLabel("Drives")
+    }
+
+    // What shows starts at the left edge, whatever the width: only `arrange()` or a new height draws it again.
+    override func setFrameSize(_ size: NSSize) {
+        if size.height != frame.height { needsDisplay = true }
+        super.setFrameSize(size)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -103,6 +116,7 @@ final class DriveBar: NSView {
 
     /// Left to right; what doesn't fit goes behind "»" at the right end, the current drive kept in view.
     private func arrange() {
+        let before = shown.map(\.rect), names = shown, more = overflowRect, forced = arrangedWidth < 0
         arrangedWidth = bounds.width
         let overflowW: CGFloat = 26
         let edge = Theme.Space.s
@@ -138,6 +152,8 @@ final class DriveBar: NSView {
         shown = out
         overflow = rest
         overflowRect = rest.isEmpty ? .zero : NSRect(x: bounds.width - overflowW - gap, y: 3, width: overflowW, height: bounds.height - 6)
+        // Another width that shows the same drives at the same place draws nothing again.
+        guard forced || shown != names || shown.map(\.rect) != before || overflowRect != more else { return }
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }

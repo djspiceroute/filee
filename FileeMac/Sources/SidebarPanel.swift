@@ -9,8 +9,11 @@ final class PanelSlides: NSObject {
     var onFrame: (() -> Void)?
     private weak var view: NSView?
     private var link: CADisplayLink?
-    /// A covered window gets no display link frames: this ends the slide all the same.
+    /// A covered window gets no display link frames: this ends the slide all the same. It stays out of the way of a link
+    /// that draws, whose frames it would lay out a second time.
     private var timer: Timer?
+    private static let timerStep: TimeInterval = 0.05
+    private var lastFrame: TimeInterval = 0
 
     /// QA: frames that came from the display link, not the timer. None on a Mac without a display (GitHub's).
     private(set) var qaLinkFrames = 0
@@ -42,13 +45,18 @@ final class PanelSlides: NSObject {
         let l = view?.displayLink(target: self, selector: #selector(frame(_:)))
         l?.add(to: .main, forMode: .common)
         link = l
-        let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.tick() }
+        lastFrame = Self.now
+        let t = Timer(timeInterval: Self.timerStep, repeats: true) { [weak self] _ in
+            guard let self, Self.now - self.lastFrame > Self.timerStep * 0.9 else { return }
+            self.tick()
+        }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
     @objc private func frame(_ link: CADisplayLink) {
         qaLinkFrames += 1
+        lastFrame = Self.now
         tick()
     }
 

@@ -262,8 +262,17 @@ class FileRowView: NSTableRowView, PointedRow {
             updateHover(animated: false)
             glow.colour(in: self, selected: isSelected, activePane: activePane)
             markCells()
+            needsDisplay = true
         }
     }
+
+    override var isTargetForDropOperation: Bool { didSet { needsDisplay = true } }
+
+    /// A row without a selection or a drop's frame draws nothing: the table's own background is under it. macOS asks every
+    /// view to draw again when a panel's slide moves the list, unless it only updates its layer.
+    override var wantsUpdateLayer: Bool { !isSelected && !isTargetForDropOperation }
+
+    override func updateLayer() { layer?.contents = nil }
 
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
@@ -503,9 +512,9 @@ final class TextCellView: NSTableCellView {
         text.cell?.usesSingleLineMode = true
         unit.cell?.usesSingleLineMode = true
         unit.lineBreakMode = .byClipping
+        unit.alignment = .left
         unit.isHidden = true
         addSubview(text)
-        addSubview(unit)
         textField = text
     }
 
@@ -517,6 +526,8 @@ final class TextCellView: NSTableCellView {
         text.stringValue = parts.number
         unit.font = font
         unit.stringValue = parts.unit
+        // Only once it's needed: macOS draws a hidden label too, in every row at each frame of a sliding panel.
+        if unit.superview == nil { addSubview(unit) }
         unit.isHidden = false
         alignRight = true
         needsLayout = true
@@ -526,6 +537,7 @@ final class TextCellView: NSTableCellView {
     func showText(_ s: String, font: NSFont) {
         text.font = font
         text.stringValue = s
+        whole = nil
         unit.isHidden = true
         needsLayout = true
     }
@@ -533,18 +545,19 @@ final class TextCellView: NSTableCellView {
     /// A new text size, for what this cell shows.
     func resize(_ font: NSFont) {
         text.font = unit.isHidden ? font : Theme.tabular(font)
+        whole = nil
         unit.font = font
         needsLayout = true
     }
 
-    /// The unit column's width for a font: its widest unit, measured once per font size.
+    /// The unit column's width for a font: its widest unit, measured once per font.
     static func unitWidth(_ font: NSFont) -> CGFloat {
-        if let w = unitWidths[font.pointSize] { return w }
+        if let w = unitWidths[font] { return w }
         let w = ["B", "KB", "MB", "GB", "TB", "PB"].map { textWidth($0, font: font) }.max().map { $0 + labelInset } ?? 0
-        unitWidths[font.pointSize] = w
+        unitWidths[font] = w
         return w
     }
-    private static var unitWidths: [CGFloat: CGFloat] = [:]
+    private static var unitWidths: [NSFont: CGFloat] = [:]
 
     /// What a label keeps free around its text, left and right together (just over 4 pt), and 2 pt to spare: a frame as
     /// wide as the text cuts its last letter.
@@ -553,27 +566,39 @@ final class TextCellView: NSTableCellView {
     /// The Size column's width: the widest number and unit that `Format` writes, so no size is ever cut. The same with
     /// `sizeThreeDigits` on or off: the column doesn't move when the setting changes.
     static func sizeColumnWidth(_ font: NSFont) -> CGFloat {
+        if let w = sizeWidths[font] { return w }
         let pad = Theme.Space.xs
         let digits = Theme.tabular(font)
         let number = ["0.00", "00.0", "000"].map { textWidth($0, font: digits) }.max() ?? 0
         let apart = number + labelInset + unitWidth(font) + 3 * pad
         let text = ["0000", "00.0", "0.00"].flatMap { n in ["B", "KB", "MB", "GB", "TB", "PB"].map { n + " " + $0 } }
-        return ceil(max(apart, (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad))
+        let w = ceil(max(apart, (text.map { textWidth($0, font: font) }.max() ?? 0) + labelInset + 2 * pad))
+        sizeWidths[font] = w
+        return w
     }
+    private static var sizeWidths: [NSFont: CGFloat] = [:]
+
+    /// The text's own width, measured once for each text and font.
+    private var whole: CGFloat?
 
     override func layout() {
         super.layout()
         let fh = text.intrinsicContentSize.height
         let y = (bounds.height - fh) / 2, pad = Theme.Space.xs
         if unit.isHidden {
-            text.frame = NSRect(x: pad, y: y, width: max(0, bounds.width - 2 * pad), height: fh)
+            let room = max(0, bounds.width - 2 * pad)
+            // No wider than its text: the last column grows and shrinks with the pane, and a label draws again at every new width.
+            let w = alignRight ? room : whole ?? text.wholeWidth
+            if !alignRight { whole = w }
+            text.frame = NSRect(x: pad, y: y, width: min(room, w), height: fh)
         } else {
             let uw = Self.unitWidth(unit.font ?? Theme.listFont())
             unit.frame = NSRect(x: max(pad, bounds.width - pad - uw), y: y, width: uw, height: fh)
             text.frame = NSRect(x: pad, y: y, width: max(0, unit.frame.minX - 2 * pad), height: fh)
-            unit.alignment = .left
         }
-        text.alignment = alignRight ? .right : .left
+        // Only when it changes: setting it draws the label again.
+        let side: NSTextAlignment = alignRight ? .right : .left
+        if text.alignment != side { text.alignment = side }
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {

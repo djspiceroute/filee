@@ -3262,15 +3262,54 @@ final class QAHarness {
             record(step, ok: true, ["motion": Theme.motion])
             done()
 
+        case "columnFit":
+            // The lists' column widths as they are, against those from going through the whole folder again: the same.
+            wc.window?.contentView?.layoutSubtreeIfNeeded()
+            var off: [String] = []
+            for (i, l) in wc.panes.map({ $0.fileView as? ListView }).enumerated() {
+                guard let l else { continue }
+                let now = l.qaWidths
+                l.autosize()
+                let whole = l.qaWidths
+                for (c, w) in whole.sorted(by: { $0.key < $1.key }) where abs(w - (now[c] ?? -1)) > 0.5 {
+                    off.append("pane \(i), \(c): \(now[c] ?? -1), measured again \(w)")
+                }
+            }
+            record(step, ok: off.isEmpty, ["off": off, "widths": wc.panes.map { ($0.fileView as? ListView)?.qaWidths ?? [:] }])
+            done()
+
+        case "dividerDrag":
+            // The divider between the panes, dragged from one share of the room to another ("from", "to") in 40 moves, each drawn.
+            // Each list goes through its whole folder once at most, not at every move.
+            let from = step["from"] as? Double ?? 0.35, to = step["to"] as? Double ?? 0.65, moves = 40
+            let lists = wc.panes.compactMap { $0.fileView as? ListView }
+            wc.setPaneSplit(from, save: false)
+            wc.window?.displayIfNeeded()
+            let before = lists.reduce(0) { $0 + $1.qaMeasures }
+            var times: [Double] = []
+            for k in 1...moves {
+                let t = PanelSlides.now
+                wc.setPaneSplit(from + (to - from) * Double(k) / Double(moves), save: false)
+                wc.window?.displayIfNeeded()
+                times.append((PanelSlides.now - t) * 1000)
+            }
+            let measured = lists.reduce(0) { $0 + $1.qaMeasures } - before
+            times.sort()
+            record(step, ok: measured <= lists.count && !lists.isEmpty, ["measured": measured, "msMedian": (times[moves / 2] * 10).rounded() / 10,
+                                                              "msWorst": (times[moves - 1] * 10).rounded() / 10])
+            done()
+
         case "slide":
             // A command that opens or shuts the sidebar or the preview, with its slide as a person sees it (other steps move
             // the panels at once). With a display on, a slide from end to end draws 8 frames or more; not asked of a step with
             // a "shot", which stops the slide while it draws, nor of GitHub's Macs. "again": ms after which the command runs
             // a 2nd time, which turns the slide round.
+            // Each list goes through its whole folder once at most, not at every frame.
             // "moves" false: Reduce motion, so there at once. "shot": a picture of the window on its way.
             let id = step["command"] as? String ?? "toggleSidebar"
             func edge() -> CGFloat { id == "togglePreview" ? wc.qaPreviewEdge : wc.panesX }
             let start = edge(), began = PanelSlides.now, linkBefore = wc.slides.qaLinkFrames
+            let lists = wc.panes.compactMap { $0.fileView as? ListView }, measuredBefore = lists.reduce(0) { $0 + $1.qaMeasures }
             var seen: [(ms: Double, x: CGFloat)] = [], turnedAt: CGFloat?, shot = step["shot"] as? String
             let onFrame = wc.slides.onFrame
             wc.slides.onFrame = {
@@ -3282,6 +3321,9 @@ final class QAHarness {
                 }
             }
             PanelSlides.qaSlides = true
+            // The main thread's own time, whatever else the Mac does: what a frame costs.
+            func cpu() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
+            let cpuBefore = cpu()
             wc.perform(id)
             let first = edge()
             if let ms = step["again"] as? Double {
@@ -3295,6 +3337,7 @@ final class QAHarness {
                 self.wc.slides.onFrame = onFrame
                 let end = edge(), moves = step["moves"] as? Bool ?? true
                 let between = seen.filter { abs($0.x - start) > 1 && (step["again"] != nil || abs($0.x - end) > 1) }
+                let cost = (cpu() - cpuBefore) / Double(max(1, seen.count))
                 let last = seen.last?.ms ?? 0, linked = self.wc.slides.qaLinkFrames - linkBefore
                 let gaps = zip(seen.dropFirst(), seen).map { $0.ms - $1.ms }
                 let smooth = linked > 0 && CGDisplayIsAsleep(CGMainDisplayID()) == 0 && step["shot"] == nil
@@ -3308,8 +3351,10 @@ final class QAHarness {
                 } else {
                     ok = ok && between.count >= (smooth ? 8 : 2) && abs(first - start) < 1 + abs(end - start) * 0.5 && abs(end - start) > 30 && last >= 150 && last < 700
                 }
-                self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "between": between.count, "ms": last.rounded(),
-                                           "linkFrames": linked, "longestGapMs": (gaps.max() ?? 0).rounded(),
+                let measured = lists.reduce(0) { $0 + $1.qaMeasures } - measuredBefore
+                ok = ok && measured <= lists.count
+                self.record(step, ok: ok, ["from": start, "to": end, "frames": seen.count, "measured": measured, "between": between.count, "ms": last.rounded(),
+                                           "linkFrames": linked, "cpuMsPerFrame": (cost * 10).rounded() / 10, "longestGapMs": (gaps.max() ?? 0).rounded(),
                                            "turnedAt": turnedAt ?? -1, "path": seen.map { "\(Int($0.ms)): \(Int($0.x))" }])
                 done()
             }

@@ -146,6 +146,7 @@ struct AccessibilityAudit {
 
     /// On, with something to press: a capsule whose buttons are all greyed takes no keyboard.
     private static func canPress(_ b: NSControl) -> Bool {
+        if let s = b as? TopBarSegments { return (0..<s.segmentCount).contains { s.isEnabled(forSegment: $0) } }
         guard b.isEnabled, b.action != nil else { return false }
         guard let s = b as? NSSegmentedControl else { return b is NSButton || b is NSSlider || b is NSSwitch }
         return (0..<s.segmentCount).contains { s.isEnabled(forSegment: $0) }

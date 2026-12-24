@@ -8,6 +8,8 @@ this file is the human-readable summary of it.
 
 ## 2026-12-24
 
+- **A lighter top bar**: Filee draws the buttons itself, on macOS's glass,
+  instead of macOS's own controls, which slowed the start.
 - **Smoother panel slides in large folders**: with 10,000 files in both
   panes, the sidebar and the preview slide in 9 to 16 steps, not 4 to 6.
   Dragging the line between the panes gains the same: the columns fit

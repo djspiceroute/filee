@@ -34,6 +34,9 @@ final class DrawnControls {
         var help: String? = nil
         var role: NSAccessibility.Role = .button
         var selected = false
+        var enabled = true
+        /// On or off, for a button that stays lit.
+        var value: Bool? = nil
         let rect: NSRect
         let press: () -> Void
     }
@@ -52,6 +55,9 @@ final class DrawnControls {
 
     init(_ view: NSView) { self.view = view }
 
+    /// Whether an accessibility client has read the elements, and may hold on to them.
+    var inUse: Bool { !made.isEmpty }
+
     func elements(_ items: [Item]) -> [Element] {
         guard let view else { return [] }
         var now: [String: Element] = [:]
@@ -62,7 +68,8 @@ final class DrawnControls {
             e.setAccessibilityLabel(item.label)
             e.setAccessibilityHelp(item.help)
             e.setAccessibilitySelected(item.selected)
-            e.setAccessibilityEnabled(true)
+            e.setAccessibilityEnabled(item.enabled)
+            if let v = item.value { e.setAccessibilityValue(v ? 1 : 0) }
             // From the view's own corner, as AppKit wants it: not flipped.
             let r = item.rect
             e.setAccessibilityFrameInParentSpace(view.isFlipped ? NSRect(x: r.minX, y: view.bounds.height - r.maxY, width: r.width, height: r.height) : r)
@@ -96,8 +103,8 @@ final class ThumbTile: FlippedView {
     }
 }
 
-/// A row of buttons that a click doesn't move the keyboard to (it stays in the files), but the keyboard itself can reach:
-/// ⌃F5 for the toolbar, or Tab from another button. It then shows the focus ring; ← and → move, Space presses.
+/// A row of buttons that a click doesn't move the keyboard to (it stays in the files), but the keyboard itself can reach
+/// with Tab from another button. It then shows the focus ring; ← and → move, Space presses.
 class QuietSegments: NSSegmentedControl {
     override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown && super.acceptsFirstResponder }
 }

@@ -50,7 +50,7 @@ FileeMac/Sources/ AppKit app. AppDelegate (menus, config, state), BrowserWindow 
                   GitBadges (SPEC 3.9: GitCenter reads each pane's repository in the background; GitBranchView in the path
                   row, GitTagView after a name; views draw their tags again on GitCenter.changed),
                   RenameSheet, InfoPanel,
-                  TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of segmented controls from FileeCore's
+                  TopBar (the window's NSToolbar: Back/Forward, the folder, capsules of buttons (TopBarButtons) from FileeCore's
                   TopBarLayout, the filter field; greyed by `canRun`, lit by `isOn`, labels from `toolbarLabels`),
                   PreviewPane (the side preview: QLPreviewView and PreviewDetailsView, the label and value rows with Technical details folded),
                   Corners (FileeWindow and FileePanel: square window corners from settings.json, gated by macOS version),
@@ -273,7 +273,7 @@ filee tabs --json                     # every pane's tabs
 - `NSTableView.style = .sourceList` sets the layer opacity of each row's text and icons to 0.5 in a window that isn't the front
   one (names fell to 2.9:1). The sidebar is `.inset`, which looks the same here: Filee draws its own rows and selection.
 - The window uses a full-size content view, a transparent title bar and the top bar as its unified toolbar: a flat strip (`topStrip`) sits under it at y=0 with the title bar's height (`titleBarHeight`, from `contentLayoutRect`, observed), and everything else starts below it. QA screenshots (`cacheDisplay`) draw the theme frame, toolbar included, but not its glass or the traffic lights; the `windowShot` op asks qa.py for `screencapture -l` (needs Screen Recording for the terminal). That takes the window alone, so its glass paints a grey patch that isn't on screen: the glass suite composites the window over its backdrop with ScreenCaptureKit (`COMPOSITE_SOURCE`). A picture taken during a slide stops it for 0.4 s: judge a slide by a step without a "shot".
-- The top bar's capsules are plain NSToolbarItems whose view is an NSSegmentedControl (`TopBarSegments`), not NSToolbarItemGroup subitems: per-segment enabled state, tooltips, on state and inline labels stay ours. Its order is autosaved in user defaults, except under QA (`FILEE_QA`), which shares Nic's defaults domain.
+- The top bar's capsules are plain NSToolbarItems whose view draws its own buttons (`TopBarSegments`): macOS 26 and later draw each NSSegmentedControl and NSButton with a bezel through SwiftUI, and the bar's cost 35 ms of the start and 5 MB. The toolbar puts the glass behind the item by itself (`isBordered`). Its order is autosaved in user defaults, except under QA (`FILEE_QA`), which shares Nic's defaults domain.
 - Never draw `NSApp.applicationIconImage` or a raw `NSWorkspace` icon in the window: AppKit decodes its 1024 px representations and the footprint grew 35-65 MB (budgets failed). The top bar uses the chevron symbol (`Icons.titleBarSymbol`, a 1 KB SVG); sidebar icons go through `Icons.small` (a 64 px bitmap).
 - Plain keys go to the sidebar while it has the keyboard: `Keymap.handle` steps aside for `SidebarOutline`, else ↩ would open the pane's selection.
 - The sidebar outline draws its own chevrons and indents (`SidebarOutline`): `frameOfOutlineCell` is zero and every cell gets the full row width.

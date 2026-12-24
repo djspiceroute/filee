@@ -11,6 +11,8 @@ this file is the human-readable summary of it.
 - **The Size Browser's headings work like the list's**: a click sorts by
   that column (largest first is still the start), and any column's edge
   drags to any width.
+- **Column widths you drag last until the next folder**: sorting, a new file
+  or the line between the panes no longer resets them.
 - **A lighter top bar**: Filee draws the buttons itself, on macOS's glass,
   instead of macOS's own controls, which slowed the start.
 - **Smoother panel slides in large folders**: with 10,000 files in both

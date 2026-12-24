@@ -3777,6 +3777,30 @@ def rows_suite(fx: dict) -> list:
         {"op": "keyWindow", "value": False},
         {"op": "expect", "label": "another window has the keys: the drive goes grey with the selection", "driveOn": False, "selectionEmphasized": False},
         {"op": "keyWindow"},
+
+        # Widths a person drags last until the next folder (SPEC 3.3), in both panes.
+        *[s for p, name in ((0, "arrived.txt"), (1, "arrived too.txt")) for s in (
+            {"op": "navigate", "pane": p, "path": folder},
+            {"op": "columnDrag", "pane": p, "column": "name", "by": 150, "label": f"pane {p}: Name 150 pt wider"},
+            {"op": "columnDrag", "pane": p, "column": "name", "by": -200, "label": f"pane {p}: Name 200 pt narrower"},
+            {"op": "headerClick", "pane": p, "column": "modified", "label": f"pane {p}: a click on Modified"},
+            {"op": "columnsKept", "pane": p, "label": f"pane {p}: sorting keeps the widths"},
+            {"op": "headerClick", "pane": p, "column": "name", "label": f"pane {p}: a click on Name"},
+            {"op": "touch", "path": f"{folder}/{name}"},
+            {"op": "wait", "ms": 1500},
+            {"op": "expect", "label": f"pane {p}: the new file is in", "pane": p, "visible": 73 + p},
+            {"op": "columnsKept", "pane": p, "label": f"pane {p}: a new file keeps the widths"},
+            {"op": "dragDivider", "fraction": 0.4 + 0.2 * p},
+            {"op": "columnsKept", "pane": p, "label": f"pane {p}: the line between the panes keeps them"})],
+        {"op": "shots", "name": "rows-11-dragged"},
+        {"op": "dragDivider", "fraction": 0.5},
+        *[s for p in (0, 1) for s in (
+            {"op": "navigate", "pane": p, "path": A},
+            {"op": "wait", "ms": 300},
+            {"op": "navigate", "pane": p, "path": folder},
+            {"op": "wait", "ms": 300},
+            {"op": "columnsKept", "pane": p, "kept": False, "label": f"pane {p}: another folder and back: the columns fit again"})],
+        {"op": "columnFit", "label": "as if nothing had been dragged"},
     ]
 
 

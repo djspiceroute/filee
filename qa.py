@@ -2294,6 +2294,8 @@ def topbar_suite(fx: dict) -> list:
          "voice": {"role": "AXButton", "label": "Trash", "enabled": False}},
         {"op": "expect", "exists": A + "/alpha.txt"},
         *shots("topbar-01-icons"),
+        # As in the front window: QA never brings Filee to the front, where the buttons have their full strength.
+        {"op": "barFront", "on": True}, *shots("topbar-01-front"), {"op": "barFront", "on": False},
         {"op": "select", "pane": 0, "names": ["alpha.txt"]},
         {"op": "expect", "label": "a selection: Copy, Trash and Copy to Other on; the tooltips name where files go",
          "barEnabled": {"copy": True, "trash": True, "copyToOther": True},

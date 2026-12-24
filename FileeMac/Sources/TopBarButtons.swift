@@ -26,14 +26,18 @@ final class TopBarSegments: NSControl {
     private lazy var controls = DrawnControls(self)
     private lazy var wide = widthAnchor.constraint(equalToConstant: Self.height)
 
-    // macOS 26's own sizes for a large segmented control in a toolbar.
+    // macOS's own sizes for a large segmented control in a toolbar, measured on 27.3 (24th December 2026).
     static let height: CGFloat = 36
-    private static let side: CGFloat = 36
+    private static let side: CGFloat = 35
+    /// With a menu's arrow, beside other buttons and alone in its capsule.
+    private static let menuSide: CGFloat = 46
+    private static let loneMenuSide: CGFloat = 42
     private static let iconSide: CGFloat = 16
-    private static let arrowSide: CGFloat = 10
+    private static let arrowSide: CGFloat = 12
+    private static let arrowGap: CGFloat = 2
     /// Around what is lit, pressed or under the pointer.
-    private static let inset: CGFloat = 3
-    private static let lineHeight: CGFloat = 18
+    private static let inset = NSSize(width: 2.5, height: 4)
+    private static let lineHeight: CGFloat = 20
     private static let font = Theme.system(.control)
 
     /// Filee's own features (Copy to Other, Size Browser, the drop stack) are duotone with the accent while that's on.
@@ -149,39 +153,60 @@ final class TopBarSegments: NSControl {
     /// The icon, its word and a menu's arrow, side by side.
     private func contentWidth(_ i: Int) -> CGFloat {
         let word = labels[i].isEmpty ? 0 : Theme.Space.xs + textWidth(labels[i], font: Self.font)
-        return Self.iconSide + word + (isMenu(i) ? Theme.Space.xs + Self.arrowSide : 0)
+        return Self.iconSide + word + (isMenu(i) ? Self.arrowGap + Self.arrowSide : 0)
     }
 
-    private func width(_ i: Int) -> CGFloat { ceil(contentWidth(i) + Self.side - Self.iconSide) }
+    /// The line before a button is part of it.
+    private func width(_ i: Int) -> CGFloat {
+        let line: CGFloat = i > 0 ? 1 : 0
+        if labels[i].isEmpty, isMenu(i) { return line + (isAlone ? Self.loneMenuSide : Self.menuSide) }
+        return line + ceil(contentWidth(i) + Self.side - Self.iconSide)
+    }
+
+    private var isAlone: Bool { group.items.count == 1 }
+
+    /// A lit or pressed button's capsule, clear of the line before it.
+    private func box(_ i: Int) -> NSRect {
+        var r = rects[i]
+        if i > 0 { r.origin.x += 1; r.size.width -= 1 }
+        return r.insetBy(dx: Self.inset.width, dy: Self.inset.height)
+    }
+
+    /// The window in front, or QA's picture of it (QA never brings Filee to the front).
+    static var drawsAsMain = false
+    private var isInFront: Bool { Self.drawsAsMain || window.map { !$0.canBecomeMain || $0.isMainWindow } ?? true }
 
     override func draw(_ dirtyRect: NSRect) {
         let ink = Theme.fg
-        // A window in the background steps back, as macOS's own toolbar buttons do.
-        let shown: CGFloat = window.map { $0.canBecomeMain && !$0.isMainWindow } == true ? 0.6 : 1
+        // A window in the background steps back, as macOS's own toolbar buttons do: paler, and grey where the accent was.
+        let front = isInFront
         for (i, r) in rects.enumerated() {
-            let fill: NSColor? = on[i] ? onFill : usable[i] && (pressed == i || hovered == i) ? Theme.rowHover : nil
+            let fill: NSColor? = on[i] ? (front ? onFill : ink.withAlphaComponent(0.09)) : usable[i] && (pressed == i || hovered == i) ? Theme.rowHover : nil
             if let fill {
-                let box = r.insetBy(dx: Self.inset, dy: Self.inset)
+                let box = self.box(i)
                 fill.setFill()
                 NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2).fill()
             }
             if i > 0, !on[i], !on[i - 1] {
-                Theme.line2.setFill()
-                NSRect(x: r.minX - 0.5, y: (bounds.height - Self.lineHeight) / 2, width: 1, height: Self.lineHeight).fill()
+                ink.withAlphaComponent(0.25).setFill()
+                NSRect(x: r.minX, y: (bounds.height - Self.lineHeight) / 2, width: 1, height: Self.lineHeight).fill()
             }
-            let alpha = (usable[i] ? 1 : 0.3) * (pressed == i && usable[i] ? 0.6 : 1) * shown
-            var x = r.minX + ((r.width - contentWidth(i)) / 2).rounded()
+            let two = Self.features.contains(group.items[i].id)
+            let strength: CGFloat = front ? (usable[i] ? 1 : 0.3) : usable[i] ? (two ? 0.6 : 0.35) : 0.25
+            let alpha = strength * (pressed == i && usable[i] ? 0.6 : 1)
+            var x = r.minX + (i > 0 ? 1 : 0) + ((r.width - (i > 0 ? 1 : 0) - contentWidth(i)) / 2).rounded()
             let icon = NSRect(x: x, y: (bounds.height - Self.iconSide) / 2, width: Self.iconSide, height: Self.iconSide)
             if let img = image(forSegment: i) { Self.draw(img, ink, in: icon, alpha: alpha) }
-            x = icon.maxX + Theme.Space.xs
+            x = icon.maxX
             if !labels[i].isEmpty {
                 let text = NSAttributedString(string: labels[i], attributes: [.font: Self.font, .foregroundColor: ink.withAlphaComponent(alpha)])
                 let size = text.size()
+                x += Theme.Space.xs
                 text.draw(at: NSPoint(x: x, y: ((bounds.height - size.height) / 2).rounded()))
-                x += textWidth(labels[i], font: Self.font) + Theme.Space.xs
+                x += textWidth(labels[i], font: Self.font)
             }
             if isMenu(i), let arrow = Icons.symbol("chevron.down", size: Self.arrowSide) {
-                Self.draw(arrow, ink, in: NSRect(x: x, y: (bounds.height - Self.arrowSide) / 2, width: Self.arrowSide, height: Self.arrowSide), alpha: alpha)
+                Self.draw(arrow, ink, in: NSRect(x: x + Self.arrowGap, y: (bounds.height - Self.arrowSide) / 2, width: Self.arrowSide, height: Self.arrowSide), alpha: alpha)
             }
         }
     }
@@ -299,7 +324,7 @@ final class TopBarSegments: NSControl {
         NSAccessibility.post(element: self, notification: .focusedUIElementChanged)
     }
 
-    override var focusRingMaskBounds: NSRect { rects[focused].insetBy(dx: Self.inset, dy: Self.inset) }
+    override var focusRingMaskBounds: NSRect { box(focused) }
     override func drawFocusRingMask() {
         let r = focusRingMaskBounds
         NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()

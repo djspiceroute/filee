@@ -2245,6 +2245,12 @@ final class QAHarness {
                 done()
             }
 
+        case "barFront":
+            // Draws the top bar's buttons as in the front window ("on"), for a picture: QA never brings Filee to the front.
+            TopBarSegments.drawsAsMain = step["on"] as? Bool ?? true
+            wc.topBar.styleChanged()
+            record(step, [:]); done()
+
         case "barMenu":
             // A top bar menu button ("newMenu", "typeMenu", "sortMenu", "stackMenu") and the item picked in its menu.
             let id = step["id"] as? String ?? ""
@@ -2279,8 +2285,12 @@ final class QAHarness {
             for (i, a) in ids.enumerated() {
                 for b in ids[(i + 1)...] where frames[a]!.insetBy(dx: 0.5, dy: 0.5).intersects(frames[b]!) { overlaps.append("\(a)+\(b)") }
             }
-            ok = ok && outside.isEmpty && overlaps.isEmpty
-            record(step, ok: ok, ["items": items, "overflow": overflow, "outside": outside, "overlaps": overlaps,
+            // Each group on its own glass: macOS joins items that touch into 1 long capsule.
+            var joined: [String] = []
+            let row = frames.sorted { $0.value.minX < $1.value.minX }
+            for (a, b) in zip(row, row.dropFirst()) where b.value.minX - a.value.maxX < 4 { joined.append("\(a.key)+\(b.key)") }
+            ok = ok && outside.isEmpty && overlaps.isEmpty && joined.isEmpty
+            record(step, ok: ok, ["items": items, "overflow": overflow, "outside": outside, "overlaps": overlaps, "joined": joined,
                                   "filter": wc.topBar.searchItem.map { NSStringFromRect($0.searchField.convert($0.searchField.bounds, to: nil)) } ?? "",
                                   "frames": frames.mapValues { NSStringFromRect($0) }, "height": wc.titleBarHeight])
             done()

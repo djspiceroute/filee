@@ -90,12 +90,16 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
             let seg = TopBarSegments(group: group, labels: labels)
             seg.onPress = { [weak self, weak seg] i in seg.map { self?.run($0.group.items[i].id, in: $0, segment: i) } }
             seg.menu = contextMenu()
-            let item = NSToolbarItem(itemIdentifier: identifier)
+            let buttons = NSToolbarItem(itemIdentifier: .init(identifier.rawValue + ".buttons"))
+            buttons.label = group.label
+            buttons.view = seg
+            // The glass behind it.
+            buttons.isBordered = true
+            // A group of its own: macOS joins neighbouring views on 1 piece of glass, and a group parts them (WWDC25, session 310).
+            let item = NSToolbarItemGroup(itemIdentifier: identifier)
             item.label = group.label
             item.paletteLabel = group.label
-            item.view = seg
-            // The glass behind it.
-            item.isBordered = true
+            item.subitems = [buttons]
             item.menuFormRepresentation = overflowItem(group)
             // Narrow windows: the extras go into » first, then the file commands; Back/Forward and the views last.
             item.visibilityPriority = ["nav", "views"].contains(id) ? .high : TopBarLayout.defaultOrder.contains(id) ? .standard : .low
@@ -104,17 +108,21 @@ final class TopBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
         }
     }
 
+    private static func buttons(of item: NSToolbarItem) -> TopBarSegments? {
+        (item as? NSToolbarItemGroup)?.subitems.first?.view as? TopBarSegments
+    }
+
     func toolbarWillAddItem(_ notification: Notification) {
         // The palette's copy of a group is a new item: keep the one that goes into the bar.
         guard let item = notification.userInfo?["item"] as? NSToolbarItem, let id = Self.groupID(item.itemIdentifier) else { return }
-        if let seg = item.view as? TopBarSegments { segments[id] = seg }
+        if let seg = Self.buttons(of: item) { segments[id] = seg }
         if let search = item as? NSSearchToolbarItem { searchItem = search }
         DispatchQueue.main.async { [weak self] in self?.onCommand?("refreshTopBar", nil) }
     }
 
     func toolbarDidRemoveItem(_ notification: Notification) {
         guard let item = notification.userInfo?["item"] as? NSToolbarItem, let id = Self.groupID(item.itemIdentifier) else { return }
-        if segments[id] === item.view { segments[id] = nil }
+        if let seg = Self.buttons(of: item), segments[id] === seg { segments[id] = nil }
         if item === searchItem { searchItem = nil }
     }
 

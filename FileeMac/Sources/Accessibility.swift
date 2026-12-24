@@ -55,6 +55,9 @@ final class DrawnControls {
 
     init(_ view: NSView) { self.view = view }
 
+    /// Whether an accessibility client has read the elements, and may hold on to them.
+    var inUse: Bool { !made.isEmpty }
+
     func elements(_ items: [Item]) -> [Element] {
         guard let view else { return [] }
         var now: [String: Element] = [:]

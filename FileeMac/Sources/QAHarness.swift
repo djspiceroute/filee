@@ -2216,10 +2216,12 @@ final class QAHarness {
 
         case "barMouse":
             // A press on a top bar button with mouse events, let go on it or, with "out", below the bar (nothing happens then).
-            // Checks: "voice": what VoiceOver gets for it (role, on or off, enabled).
+            // Checks: "voice": what VoiceOver gets for it (role, on or off, enabled), from
+            // the element it read before the press: it doesn't ask for the buttons again.
             guard let (seg, i) = wc.topBar.qaSegments(step["id"] as? String ?? ""), let w = seg.window else {
                 record(step, ok: false, ["error": "no button"]); done(); return
             }
+            let e = seg.accessibilityChildren()?[i] as? NSAccessibilityElement
             let at = seg.convert(NSPoint(x: seg.rects[i].midX, y: seg.rects[i].midY), to: nil)
             func event(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent? {
                 NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -2235,11 +2237,13 @@ final class QAHarness {
                 }
                 seg.mouseDown(with: down)
             }
-            let e = seg.accessibilityChildren()?[i] as? NSAccessibilityElement
-            let voice: [String: Any] = ["role": e?.accessibilityRole()?.rawValue ?? "", "label": e?.accessibilityLabel() ?? "",
-                                        "enabled": e?.isAccessibilityEnabled() ?? false, "on": (e?.accessibilityValue() as? Int) == 1]
-            if let want = step["voice"] as? [String: Any] { ok = ok && want.allSatisfy { ($0.value as? NSObject) == (voice[$0.key] as? NSObject) } }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.record(step, ok: ok, ["voice": voice]); done() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                let voice: [String: Any] = ["role": e?.accessibilityRole()?.rawValue ?? "", "label": e?.accessibilityLabel() ?? "",
+                                            "enabled": e?.isAccessibilityEnabled() ?? false, "on": (e?.accessibilityValue() as? Int) == 1]
+                if let want = step["voice"] as? [String: Any] { ok = ok && want.allSatisfy { ($0.value as? NSObject) == (voice[$0.key] as? NSObject) } }
+                self.record(step, ok: ok, ["voice": voice])
+                done()
+            }
 
         case "barMenu":
             // A top bar menu button ("newMenu", "typeMenu", "sortMenu", "stackMenu") and the item picked in its menu.

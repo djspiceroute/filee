@@ -76,6 +76,7 @@ final class TopBarSegments: NSControl {
         guard enabled[i] != value else { return }
         enabled[i] = value
         setNeedsDisplay(rects[i])
+        voiceChanged()
     }
 
     func isOn(_ i: Int) -> Bool { on[i] }
@@ -84,10 +85,15 @@ final class TopBarSegments: NSControl {
         on[i] = value
         // The lines beside it come and go with its fill.
         needsDisplay = true
+        voiceChanged(value: i)
     }
 
     func toolTip(forSegment i: Int) -> String { tips[i] }
-    func setToolTip(_ tip: String, forSegment i: Int) { tips[i] = tip }
+    func setToolTip(_ tip: String, forSegment i: Int) {
+        guard tips[i] != tip else { return }
+        tips[i] = tip
+        voiceChanged()
+    }
 
     /// The word drawn beside the icon, "" for none.
     func label(forSegment i: Int) -> String { labels[i] }
@@ -130,6 +136,7 @@ final class TopBarSegments: NSControl {
         removeAllToolTips()
         for r in rects { addToolTip(r, owner: self, userData: nil) }
         needsDisplay = true
+        voiceChanged()
     }
 
     // MARK: Layout and drawing
@@ -306,6 +313,14 @@ final class TopBarSegments: NSControl {
             return .init(id: item.id, label: word(for: item.id) ?? item.label, help: tips[i], role: role, enabled: enabled[i],
                          value: item.toggle ? on[i] : nil, rect: rects[i]) { [weak self] in self?.press(i) }
         })
+    }
+
+    /// VoiceOver can keep a button's element without asking for the children again: it gets the new state now. Costs nothing
+    /// until something has read the elements.
+    private func voiceChanged(value i: Int? = nil) {
+        guard controls.inUse else { return }
+        let now = elements
+        if let i { NSAccessibility.post(element: now[i], notification: .valueChanged) }
     }
 
     override func accessibilityChildren() -> [Any]? { elements }

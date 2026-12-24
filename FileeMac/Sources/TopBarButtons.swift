@@ -15,7 +15,7 @@ final class TopBarSegments: NSControl {
     private var words: [String: String] = [:]
     private var labels: [String]
     private var tips: [String]
-    private var enabled: [Bool]
+    private var usable: [Bool]
     private var on: [Bool]
     private var hovered: Int?
     private var pressed: Int?
@@ -48,7 +48,7 @@ final class TopBarSegments: NSControl {
         let n = group.items.count
         labels = Array(repeating: "", count: n)
         tips = group.items.map { Keymap.shared.tip($0.tip, $0.id) }
-        enabled = Array(repeating: true, count: n)
+        usable = Array(repeating: true, count: n)
         self.on = Array(repeating: false, count: n)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -71,10 +71,10 @@ final class TopBarSegments: NSControl {
     var segmentCount: Int { group.items.count }
     func index(of id: String) -> Int? { group.items.firstIndex { $0.id == id } }
 
-    func isEnabled(forSegment i: Int) -> Bool { enabled[i] }
+    func isEnabled(forSegment i: Int) -> Bool { usable[i] }
     func setEnabled(_ value: Bool, forSegment i: Int) {
-        guard enabled[i] != value else { return }
-        enabled[i] = value
+        guard usable[i] != value else { return }
+        usable[i] = value
         setNeedsDisplay(rects[i])
         voiceChanged()
     }
@@ -159,7 +159,7 @@ final class TopBarSegments: NSControl {
         // A window in the background steps back, as macOS's own toolbar buttons do.
         let shown: CGFloat = window.map { $0.canBecomeMain && !$0.isMainWindow } == true ? 0.6 : 1
         for (i, r) in rects.enumerated() {
-            let fill: NSColor? = on[i] ? onFill : enabled[i] && (pressed == i || hovered == i) ? Theme.rowHover : nil
+            let fill: NSColor? = on[i] ? onFill : usable[i] && (pressed == i || hovered == i) ? Theme.rowHover : nil
             if let fill {
                 let box = r.insetBy(dx: Self.inset, dy: Self.inset)
                 fill.setFill()
@@ -169,7 +169,7 @@ final class TopBarSegments: NSControl {
                 Theme.line2.setFill()
                 NSRect(x: r.minX - 0.5, y: (bounds.height - Self.lineHeight) / 2, width: 1, height: Self.lineHeight).fill()
             }
-            let alpha = (enabled[i] ? 1 : 0.3) * (pressed == i && enabled[i] ? 0.6 : 1) * shown
+            let alpha = (usable[i] ? 1 : 0.3) * (pressed == i && usable[i] ? 0.6 : 1) * shown
             var x = r.minX + ((r.width - contentWidth(i)) / 2).rounded()
             let icon = NSRect(x: x, y: (bounds.height - Self.iconSide) / 2, width: Self.iconSide, height: Self.iconSide)
             if let img = image(forSegment: i) { Self.draw(img, ink, in: icon, alpha: alpha) }
@@ -242,7 +242,7 @@ final class TopBarSegments: NSControl {
     override func mouseExited(with event: NSEvent) { point(at: nil) }
 
     override func mouseDown(with event: NSEvent) {
-        guard let i = segment(at: event), enabled[i] else { return }
+        guard let i = segment(at: event), usable[i] else { return }
         hold(i)
         if isMenu(i) {
             // A menu opens at the press, as macOS's own do: press, drag to an item, let go.
@@ -264,7 +264,7 @@ final class TopBarSegments: NSControl {
     }
 
     private func press(_ i: Int) {
-        guard enabled[i] else { return }
+        guard usable[i] else { return }
         onPress?(i)
     }
 
@@ -272,11 +272,11 @@ final class TopBarSegments: NSControl {
 
     /// A click leaves the keyboard in the files. ⌃F5 brings it to the toolbar, Tab goes from capsule to capsule, ← and → move
     /// inside one, Space presses.
-    override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown && enabled.contains(true) }
+    override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown && usable.contains(true) }
     override var canBecomeKeyView: Bool { NSApp.isFullKeyboardAccessEnabled && super.canBecomeKeyView }
 
     override func becomeFirstResponder() -> Bool {
-        if !enabled[focused] { focused = enabled.firstIndex(of: true) ?? 0 }
+        if !usable[focused] { focused = usable.firstIndex(of: true) ?? 0 }
         noteFocusRingMaskChanged()
         return super.becomeFirstResponder()
     }
@@ -292,8 +292,8 @@ final class TopBarSegments: NSControl {
 
     private func moveFocus(_ step: Int) {
         var i = focused + step
-        while enabled.indices.contains(i), !enabled[i] { i += step }
-        guard enabled.indices.contains(i) else { return }
+        while usable.indices.contains(i), !usable[i] { i += step }
+        guard usable.indices.contains(i) else { return }
         focused = i
         noteFocusRingMaskChanged()
         NSAccessibility.post(element: self, notification: .focusedUIElementChanged)
@@ -310,7 +310,7 @@ final class TopBarSegments: NSControl {
     private var elements: [DrawnControls.Element] {
         controls.elements(group.items.enumerated().map { i, item in
             let role: NSAccessibility.Role = isMenu(i) ? .menuButton : !item.toggle ? .button : group.style == .selectOne ? .radioButton : .checkBox
-            return .init(id: item.id, label: word(for: item.id) ?? item.label, help: tips[i], role: role, enabled: enabled[i],
+            return .init(id: item.id, label: word(for: item.id) ?? item.label, help: tips[i], role: role, enabled: usable[i],
                          value: item.toggle ? on[i] : nil, rect: rects[i]) { [weak self] in self?.press(i) }
         })
     }

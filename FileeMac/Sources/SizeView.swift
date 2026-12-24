@@ -187,7 +187,10 @@ final class SizeView: NSObject, FileView, NSTableViewDataSource, NSTableViewDele
         table.dataSource = self
         table.setAccessibilityLabel("Files by size")
         table.delegate = self
-        table.headerView = SizeHeaderView()
+        let headings = SizeHeaderView()
+        headings.setAccessibilityElement(true)
+        headings.setAccessibilityLabel("Column headings")
+        table.headerView = headings
         table.allowsMultipleSelection = true
         table.allowsTypeSelect = false
         table.usesAlternatingRowBackgroundColors = false

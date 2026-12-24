@@ -176,10 +176,18 @@ final class TopBarSegments: NSControl {
     static var drawsAsMain = false
     private var isInFront: Bool { Self.drawsAsMain || window.map { !$0.canBecomeMain || $0.isMainWindow } ?? true }
 
+    /// How strong a button's icon, word and arrow are, as macOS draws its own (measured on 27.3).
+    private func strength(_ i: Int, front: Bool, dark: Bool) -> CGFloat {
+        if front { return usable[i] ? 1 : 0.3 }
+        if !usable[i] { return dark ? 0.19 : 0.3 }
+        if on[i] { return dark ? 0.29 : 0.4 }
+        return dark ? 0.26 : 0.35
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let ink = Theme.fg
         // A window in the background steps back, as macOS's own toolbar buttons do: paler, and grey where the accent was.
-        let front = isInFront
+        let front = isInFront, dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         for (i, r) in rects.enumerated() {
             let fill: NSColor? = on[i] ? (front ? onFill : ink.withAlphaComponent(0.09)) : usable[i] && (pressed == i || hovered == i) ? Theme.rowHover : nil
             if let fill {
@@ -191,12 +199,13 @@ final class TopBarSegments: NSControl {
                 ink.withAlphaComponent(0.25).setFill()
                 NSRect(x: r.minX, y: (bounds.height - Self.lineHeight) / 2, width: 1, height: Self.lineHeight).fill()
             }
-            let two = Self.features.contains(group.items[i].id)
-            let strength: CGFloat = front ? (usable[i] ? 1 : 0.3) : usable[i] ? (two ? 0.6 : 0.35) : 0.25
-            let alpha = strength * (pressed == i && usable[i] ? 0.6 : 1)
+            let alpha = strength(i, front: front, dark: dark) * (pressed == i && usable[i] ? 0.6 : 1)
             var x = r.minX + (i > 0 ? 1 : 0) + ((r.width - (i > 0 ? 1 : 0) - contentWidth(i)) / 2).rounded()
             let icon = NSRect(x: x, y: (bounds.height - Self.iconSide) / 2, width: Self.iconSide, height: Self.iconSide)
-            if let img = image(forSegment: i) { Self.draw(img, ink, in: icon, alpha: alpha) }
+            // In the background a feature's 2 colours are grey too, a little stronger than the other icons.
+            let feature = Self.features.contains(group.items[i].id) && !on[i] && usable[i]
+            let img = front ? image(forSegment: i) : Icons.symbol(group.items[i].symbol, size: Self.iconSide)
+            if let img { Self.draw(img, ink, in: icon, alpha: !front && feature ? 0.5 : alpha) }
             x = icon.maxX
             if !labels[i].isEmpty {
                 let text = NSAttributedString(string: labels[i], attributes: [.font: Self.font, .foregroundColor: ink.withAlphaComponent(alpha)])

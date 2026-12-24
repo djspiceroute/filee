@@ -187,7 +187,7 @@ final class TopBarSegments: NSControl {
     override func draw(_ dirtyRect: NSRect) {
         let ink = Theme.fg
         // A window in the background steps back, as macOS's own toolbar buttons do: paler, and grey where the accent was.
-        let front = isInFront, dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let front = isInFront, dark = effectiveAppearance.isDark
         for (i, r) in rects.enumerated() {
             let fill: NSColor? = on[i] ? (front ? onFill : ink.withAlphaComponent(0.09)) : usable[i] && (pressed == i || hovered == i) ? Theme.rowHover : nil
             if let fill {

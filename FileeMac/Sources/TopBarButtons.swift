@@ -205,7 +205,7 @@ final class TopBarSegments: NSControl {
             // In the background a feature's 2 colours are grey too, a little stronger than the other icons.
             let feature = Self.features.contains(group.items[i].id) && !on[i] && usable[i]
             let img = front ? image(forSegment: i) : Icons.symbol(group.items[i].symbol, size: Self.iconSide)
-            if let img { Self.draw(img, ink, in: icon, alpha: !front && feature ? 0.5 : alpha) }
+            if let img { Self.draw(img, ink, in: icon, alpha: !front && feature ? 0.43 : alpha) }
             x = icon.maxX
             if !labels[i].isEmpty {
                 let text = NSAttributedString(string: labels[i], attributes: [.font: Self.font, .foregroundColor: ink.withAlphaComponent(alpha)])

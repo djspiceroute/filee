@@ -4068,6 +4068,30 @@ final class QAHarness {
             record(step, ok: ok, ["before": before.map { Double($0) }, "after": after.map { Double($0) }])
             done()
 
+        case "edgeAtDivider":
+            // The left pane's last column, made to end at the line between the panes: a press on its edge reaches the heading,
+            // and the line keeps its other half there and its whole width below.
+            guard let (table, header) = headings(wc.panes[0]), let name = table.tableColumns.first, let handle = wc.spine.handle else {
+                record(step, ok: false, ["error": "no headings"]); done(); return
+            }
+            let was = name.width
+            name.width += header.visibleRect.maxX - header.headerRect(ofColumn: table.numberOfColumns - 1).maxX
+            wc.window?.contentView?.layoutSubtreeIfNeeded()
+            let line = header.visibleRect.maxX
+            func hit(_ x: CGFloat, _ view: NSView, _ y: CGFloat) -> NSView? {
+                wc.root.hitTest(wc.root.convert(view.convert(NSPoint(x: x, y: y), to: wc.root), to: wc.root.superview))
+            }
+            let rows = table.visibleRect
+            let found: [String: Bool] = [
+                "edge at the line": abs(header.headerRect(ofColumn: table.numberOfColumns - 1).maxX - line) <= 1,
+                "the edge": [-2.5, -1.5, -0.5].allSatisfy { hit(line + $0, header, header.bounds.midY) === header },
+                "the line beside it": [0.5, 2.5].allSatisfy { hit(line + $0, header, header.bounds.midY) === handle },
+                "the line below": [-2.5, 2.5].allSatisfy { hit(rows.maxX + $0, table, rows.minY + header.bounds.height * 2 + 4) === handle }
+            ]
+            name.width = was
+            record(step, ok: found.values.allSatisfy { $0 }, found)
+            done()
+
         case "columnsKept":
             // The columns are as wide as the last "columnDrag" in this pane left them ("kept" false: they fit again).
             let p = pane(step)

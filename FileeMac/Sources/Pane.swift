@@ -2217,6 +2217,15 @@ final class PaneController: NSObject, FileViewDelegate, NSTextFieldDelegate, NSM
         fileView.sizeChanged(layout)
     }
 
+    /// Whether a column of the list or the Size Browser ends within 3 pt of this point of the window, in its headings.
+    func hasColumnEdge(at point: NSPoint) -> Bool {
+        guard let table = fileView?.scroll.documentView as? NSTableView, let header = table.headerView else { return false }
+        let at = header.convert(point, from: nil)
+        guard header.visibleRect.contains(at) else { return false }
+        return table.tableColumns.indices.contains {
+            !table.tableColumns[$0].isHidden && abs(header.headerRect(ofColumn: $0).maxX - at.x) <= 3
+        }
+    }
     var selectedItems: [FileItem] { fileView.selectedItems }
     var hasSelection: Bool { fileView.hasSelection }
     var targetFolder: String { fileView.targetFolder }

@@ -101,6 +101,8 @@ final class ResizeHandle: NSView {
     var onDoubleClick: (() -> Void)?
     /// The pointer came in (true) or left (false): the pane divider's grip lights up.
     var onHover: ((Bool) -> Void)?
+    /// Whether a column's edge is under this point of the window: it takes the press, not the strip over it.
+    var columnEdge: ((NSPoint) -> Bool)?
     private var tracking: NSTrackingArea?
     /// Buttons that lie over the strip: the pointer is an arrow there, not ↔.
     var keepClear: [NSView] = [] { didSet { if keepClear != oldValue { window?.invalidateCursorRects(for: self) } } }
@@ -115,6 +117,11 @@ final class ResizeHandle: NSView {
             remaining = remaining.flatMap { $0.subtracting(rect) }
         }
         for rect in remaining { addCursorRect(rect, cursor: .resizeLeftRight) }
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard hit === self, let superview, let columnEdge, columnEdge(superview.convert(point, to: nil)) else { return hit }
+        return nil
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -381,6 +388,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         paneHandle.onEnd = { [weak self] in self?.stateChanged() }
         paneHandle.onDoubleClick = { [weak self] in self?.setPaneSplit(PaneSplit.equal) }
         paneHandle.onHover = { [weak self] on in self?.paneGrip.hot = on }
+        // The strip lies over the left pane's last 3 pt, where its last column ends.
+        paneHandle.columnEdge = { [weak self] in self?.panes[0].hasColumnEdge(at: $0) ?? false }
         spine.handle = paneHandle
         paneHandle.mapClearRects = { [weak self] in
             guard let self, let map = self.spine.map as? DifferenceTicksView else { return [] }

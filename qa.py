@@ -3778,6 +3778,7 @@ def rows_suite(fx: dict) -> list:
         {"op": "expect", "label": "another window has the keys: the drive goes grey with the selection", "driveOn": False, "selectionEmphasized": False},
         {"op": "keyWindow"},
 
+        {"op": "edgeAtDivider", "label": "the left pane's last column can be grabbed at the line between the panes"},
         # Widths a person drags last until the next folder (SPEC 3.3), in both panes.
         *[s for p, name in ((0, "arrived.txt"), (1, "arrived too.txt")) for s in (
             {"op": "navigate", "pane": p, "path": folder},
@@ -4429,6 +4430,7 @@ def suites(fx: dict) -> dict:
             {"op": "wait", "ms": 1500},
             {"op": "expect", "label": "the second pane has its own Size Browser", "pane": 1, "activePane": 1, "view": "sizes",
              "sizeWalking": False, "sizeRows": ["B"]},
+            {"op": "edgeAtDivider", "label": "the left pane's last column can be grabbed at the line between the panes"},
             *[s for p in (0, 1) for s in (
                 {"op": "headerClick", "pane": p, "column": "name", "label": f"pane {p}: a click on Name"},
                 {"op": "expect", "label": f"pane {p}: names from A", "pane": p, "sizeRows": ["A"], "sizeRowsEnd": ["zips"]},
